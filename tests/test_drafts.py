@@ -126,10 +126,10 @@ def yaml_fingerprint(draft):
 
 
 def test_update_settings_keeps_comments(make):
-    draft = make("f", yaml="# important\ntimeout: 10\nmemory: 64 # low\n")
+    draft = make("f", yaml="# important\ntimeout: 10  # seconds\nmemory: 64 # low\n")
     drafts.update_settings(draft, {"timeout": 5, "memory": 64, "methods": ["get"]}, yaml_fingerprint(draft))
     text = (draft / "function.yaml").read_text()
-    assert text == "# important\ntimeout: 5\nmemory: 64 # low\nmethods: [GET]\n"
+    assert text == "# important\ntimeout: 5  # seconds\nmemory: 64 # low\nmethods: [GET]\n"
 
 
 def test_update_settings_list_on_several_lines(make):

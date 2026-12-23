@@ -110,7 +110,7 @@ def test_malformed_form(client, deploy):
 
 def test_not_found(client, make):
     make("never-published")
-    for url in ("/", "/missing", "/never-published", "/api", "/chains/x", "/console", "/..%2Fx"):
+    for url in ("/", "/missing", "/never-published", "/api", "/chains/x", "/..%2Fx"):
         error(client.get(url), 404)
 
 

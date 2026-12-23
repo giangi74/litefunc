@@ -1,84 +1,215 @@
 # OpenLambda
 
-Una piattaforma in stile AWS Lambda che gira sul proprio computer. Ogni funzione è una cartella con del codice Python; il motore la esegue in un processo separato a ogni chiamata HTTP.
+[Italiano](#italiano) · [English](#english)
 
-## Avvio
+## Italiano
+
+Una piattaforma in stile AWS Lambda che gira sul proprio computer. Ogni funzione è una cartella con del codice Python; il motore la esegue in un processo separato a ogni chiamata HTTP. Una console web permette di scrivere, provare e pubblicare le funzioni.
+
+### Avvio
 
 Serve Docker.
 
 ```bash
 docker compose up -d --build --wait
-docker compose exec openlambda openlambda pubblica somma
-curl -d '{"a": 2, "b": 3}' localhost:8080/somma
 ```
+
+Apri <http://localhost:8080/console> e scegli la password. Per cambiarla, cancella `data/console.json` e ricarica la pagina.
 
 Su Linux, se il proprio utente non ha numero 1000, avviare con `OPENLAMBDA_UID=$(id -u) OPENLAMBDA_GID=$(id -g)`.
 
-## Creare una funzione
+### Console
+
+- **Prova** salva ed esegue la bozza: la versione in uso non cambia.
+- **Pubblica** crea una versione numerata di codice, file e impostazioni, attiva dalla chiamata successiva.
+- **Ripristina**, nella scheda Versioni, riattiva una versione precedente senza cancellare le altre.
+- Le bozze sono file normali: si possono modificare anche con un altro editor. Se un file cambia mentre è aperto nella console con modifiche non salvate, un avviso chiede quale copia tenere.
+- `Ctrl`/`Cmd`+`S` salva, `Ctrl`/`Cmd`+`Invio` prova.
+
+Dal terminale si pubblica con `docker compose exec openlambda openlambda publish <nome>`.
+
+### Funzioni
 
 ```
-dati/funzioni/<nome>/
-  bozza/
-    handler.py        codice (obbligatorio)
-    funzione.yaml     impostazioni
-    requisiti.txt     librerie
-  ambiente.env        variabili e segreti, una riga NOME=valore ciascuno
+data/functions/<nome>/
+  draft/
+    handler.py         codice (obbligatorio)
+    function.yaml      impostazioni
+    requirements.txt   librerie
+  tests/               richieste di esempio salvate dalla console
+  versions/            copie pubblicate
+  variables.env        variabili e segreti, una riga NOME=valore ciascuno
 ```
 
-Il nome usa lettere minuscole, cifre e trattini. `api`, `catene`, `console` e `salute` sono riservati.
+Il nome usa lettere minuscole, cifre e trattini. `api`, `chains`, `console` e `health` sono riservati.
 
 ```python
-from openlambda import DatiNonValidi, Risposta
+from openlambda import InvalidData, Response
 
 def handler(event, context):
-    if "nome" not in event.parametri:
-        raise DatiNonValidi("manca il parametro nome")   # 422
+    if "name" not in event.params:
+        raise InvalidData("manca il parametro name")   # 422
     context.log.info("saluto in corso")
-    return Risposta("<h1>Ciao</h1>", "text/html", 200, {"X-Prova": "1"})
+    return Response("<h1>Ciao</h1>", "text/html", 200, {"X-Test": "1"})
 ```
 
 | `event` | Contenuto |
 | --- | --- |
-| `metodo`, `percorso` | `GET`, `/a/b` (la parte dopo il nome, vuota se manca) |
-| `parametri` | Parametri dell'indirizzo e del modulo; se ripetuti, una lista |
-| `intestazioni` | Nomi in minuscolo |
-| `corpo`, `testo`, `json()` | Byte, testo, JSON; se illeggibile, 422 |
-| `file["campo"]` | `.percorso` su disco, `.nome` originale, `.tipo` |
+| `method`, `path` | `GET`, `/a/b` (la parte dopo il nome, vuota se manca) |
+| `params` | Parametri dell'indirizzo e del modulo; se ripetuti, una lista |
+| `headers` | Nomi in minuscolo |
+| `body`, `text`, `json()` | Byte, testo, JSON; se illeggibile, 422 |
+| `files["campo"]` | `.path` su disco, `.name` originale, `.type` |
+
+`context` contiene `folder`, `env` e `log`. Una funzione può restituire testo, byte, `None` (204), qualsiasi valore convertibile in JSON oppure una `Response`.
+
+Impostazioni di `function.yaml`, con i valori iniziali:
+
+```yaml
+language: python
+timeout: 30          # secondi
+memory: 512          # MB
+max_request: 20      # MB
+methods: [GET, POST]
+```
 
 I file temporanei (`tempfile`) vengono cancellati a fine chiamata. Thread e processi ancora attivi quando `handler` restituisce il risultato vengono chiusi: se il loro lavoro serve, va atteso prima.
 
-`context` contiene `cartella`, `env` e `log`. Una funzione può restituire testo, byte, `None` (204), qualsiasi valore convertibile in JSON oppure una `Risposta`.
+### Funzioni incluse
 
-Impostazioni di `funzione.yaml`, con i valori iniziali:
-
-```yaml
-linguaggio: python
-timeout: 30          # secondi
-memoria: 512         # MB
-richiesta_max: 20    # MB
-metodi: [GET, POST]
-```
-
-`openlambda pubblica <nome>` copia la bozza in una nuova versione, attiva dalla chiamata successiva. Le modifiche ad `ambiente.env` valgono subito.
-
-## Funzioni incluse
+Vanno pubblicate una volta, dalla console o dal terminale.
 
 | Funzione | Esempio |
 | --- | --- |
-| `somma` | `curl -d '{"a": 2, "b": 3}' localhost:8080/somma` |
-| `ridimensiona` | `curl -F file=@foto.jpg -F larghezza=800 localhost:8080/ridimensiona -o piccola.jpg` |
-| `titolo-pagina` | `curl "localhost:8080/titolo-pagina?url=https://example.com"` |
+| `sum` | `curl -d '{"a": 2, "b": 3}' localhost:8080/sum` |
+| `resize` | `curl -F file=@foto.jpg -F width=800 localhost:8080/resize -o piccola.jpg` |
+| `page-title` | `curl "localhost:8080/page-title?url=https://example.com"` |
 
-## Limiti da conoscere
+### Limiti da conoscere
 
 - Le funzioni non sono protette l'una dall'altra: eseguire solo codice proprio.
 - Il servizio risponde solo da questo computer e rifiuta le richieste che partono da altre pagine web, comprese quelle su altre porte di `localhost`.
+- Le pagine HTML prodotte dalle funzioni sono isolate con `Content-Security-Policy: sandbox`, perché condividono l'indirizzo con la console: i loro script non possono chiamare il servizio. Una funzione che serve un'applicazione web completa può indicare la propria `Content-Security-Policy`, ma allora i suoi script possono usare la console a nome di chi è entrato.
 - Il limite di memoria vale per ogni processo, non per la somma dei processi figli, e solo su Linux (quindi sempre nel container).
-- Il registro (`dati/registro.db`) conserva 30 giorni di esiti e log. Non contiene richieste e risposte, salvo ciò che la funzione stessa scrive nel log o in un messaggio d'errore.
+- Il registro (`data/calls.db`) conserva 30 giorni di esiti e log. Non contiene richieste e risposte, salvo ciò che la funzione stessa scrive nel log o in un messaggio d'errore. Le richieste di esempio salvate dalla console restano invece in `tests/`, file compresi.
 
-## Sviluppo
+### Sviluppo
 
 ```bash
-uv run pytest                                                                     # sul computer
-docker build --target test -t openlambda-test . && docker run --rm --init openlambda-test   # come in produzione
+uv run pytest                                                                                # sul computer
+docker build --target test -t openlambda-test . && docker run --rm --init openlambda-test    # come in produzione
+```
+
+Per usare la console senza Docker serve l'editor Monaco, che l'immagine Docker scarica da sola:
+
+```bash
+mkdir -p src/openlambda/static/monaco
+curl -fsSL https://registry.npmjs.org/monaco-editor/-/monaco-editor-0.58.0.tgz | tar xz -C src/openlambda/static/monaco --strip-components=1 package/min package/LICENSE package/ThirdPartyNotices.txt
+uv run openlambda serve
+```
+
+## English
+
+An AWS Lambda-style platform that runs on your own computer. Each function is a folder with Python code; the engine runs it in a separate process for every HTTP call. A web console lets you write, try and publish functions. The console and the error messages are in Italian.
+
+### Getting started
+
+You need Docker.
+
+```bash
+docker compose up -d --build --wait
+```
+
+Open <http://localhost:8080/console> and choose the password. To change it, delete `data/console.json` and reload the page.
+
+On Linux, if your user is not number 1000, start it with `OPENLAMBDA_UID=$(id -u) OPENLAMBDA_GID=$(id -g)`.
+
+### Console
+
+- **Prova** (run) saves and runs the draft: the version in use does not change.
+- **Pubblica** (publish) creates a numbered version of code, files and settings, active from the next call.
+- **Ripristina** (restore), in the Versioni tab, reactivates an earlier version without deleting the others.
+- Drafts are ordinary files: you can edit them with another editor too. If a file changes while it is open in the console with unsaved edits, a dialog asks which copy to keep.
+- `Ctrl`/`Cmd`+`S` saves, `Ctrl`/`Cmd`+`Enter` runs.
+
+From the terminal, publish with `docker compose exec openlambda openlambda publish <name>`.
+
+### Functions
+
+```
+data/functions/<name>/
+  draft/
+    handler.py         code (required)
+    function.yaml      settings
+    requirements.txt   libraries
+  tests/               sample requests saved by the console
+  versions/            published copies
+  variables.env        variables and secrets, one NAME=value per line
+```
+
+Names use lowercase letters, digits and hyphens. `api`, `chains`, `console` and `health` are reserved.
+
+```python
+from openlambda import InvalidData, Response
+
+def handler(event, context):
+    if "name" not in event.params:
+        raise InvalidData("the name parameter is missing")   # 422
+    context.log.info("greeting")
+    return Response("<h1>Hello</h1>", "text/html", 200, {"X-Test": "1"})
+```
+
+| `event` | Content |
+| --- | --- |
+| `method`, `path` | `GET`, `/a/b` (the part after the name, empty if missing) |
+| `params` | Query and form parameters; a list when repeated |
+| `headers` | Lowercase names |
+| `body`, `text`, `json()` | Bytes, text, JSON; 422 if unreadable |
+| `files["field"]` | `.path` on disk, original `.name`, `.type` |
+
+`context` holds `folder`, `env` and `log`. A function can return text, bytes, `None` (204), any value that converts to JSON, or a `Response`.
+
+Settings in `function.yaml`, with their defaults:
+
+```yaml
+language: python
+timeout: 30          # seconds
+memory: 512          # MB
+max_request: 20      # MB
+methods: [GET, POST]
+```
+
+Temporary files (`tempfile`) are deleted when the call ends. Threads and processes still running when `handler` returns are stopped: if you need their work, wait for it first.
+
+### Included functions
+
+Publish them once, from the console or the terminal.
+
+| Function | Example |
+| --- | --- |
+| `sum` | `curl -d '{"a": 2, "b": 3}' localhost:8080/sum` |
+| `resize` | `curl -F file=@photo.jpg -F width=800 localhost:8080/resize -o small.jpg` |
+| `page-title` | `curl "localhost:8080/page-title?url=https://example.com"` |
+
+### Known limits
+
+- Functions are not protected from each other: run only your own code.
+- The service answers only from this computer and rejects requests coming from other web pages, including those on other `localhost` ports.
+- HTML pages produced by functions are isolated with `Content-Security-Policy: sandbox`, because they share their address with the console: their scripts cannot call the service. A function that serves a complete web app can set its own `Content-Security-Policy`, but then its scripts can use the console on behalf of whoever is logged in.
+- The memory limit applies to each process, not to the sum of its children, and only on Linux (so always in the container).
+- The call log (`data/calls.db`) keeps 30 days of outcomes and messages. It does not contain requests and responses, except what the function itself writes to the log or to an error message. Sample requests saved by the console do stay in `tests/`, files included.
+
+### Development
+
+```bash
+uv run pytest                                                                                # on your computer
+docker build --target test -t openlambda-test . && docker run --rm --init openlambda-test    # as in production
+```
+
+To use the console without Docker you need the Monaco editor, which the Docker image downloads by itself:
+
+```bash
+mkdir -p src/openlambda/static/monaco
+curl -fsSL https://registry.npmjs.org/monaco-editor/-/monaco-editor-0.58.0.tgz | tar xz -C src/openlambda/static/monaco --strip-components=1 package/min package/LICENSE package/ThirdPartyNotices.txt
+uv run openlambda serve
 ```

@@ -19,9 +19,19 @@ from starlette.routing import Route
 
 from openlambda.call_log import CallLog
 from openlambda.executor import Executor, FunctionRequest, Outcome
-from openlambda.functions import EngineError, active_version, function_folder, read_settings, read_variables
+from openlambda.functions import (
+    EngineError,
+    active_version,
+    draft_folder,
+    function_folder,
+    read_settings,
+    read_variables,
+)
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+# The console shares this address: without it, a page produced by a function could use the console
+# API with the user's session. A function that serves a whole web app can set its own policy.
+SANDBOX = "sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads"
 # handled by the server: repeating them would produce an invalid HTTP response
 IGNORED = {"content-length", "transfer-encoding", "connection"}
 
@@ -100,7 +110,9 @@ async def read_form(request: Request, exchange: Path, params: dict, max_mb: int)
 
 def to_response(outcome: Outcome) -> Response:
     """ValueError if the function set a header that HTTP does not allow."""
-    headers = {"content-type": outcome.type} if outcome.type else {}
+    headers = {"content-security-policy": SANDBOX}
+    if outcome.type:
+        headers["content-type"] = outcome.type
     headers |= {k.lower(): v.strip(" \t") for k, v in outcome.headers.items() if k.lower() not in IGNORED}
     for name, value in headers.items():
         if not re.fullmatch(r"[a-z0-9!#$%&'*+.^_`|~-]+", name) or not re.fullmatch(r"[\t\x20-\x7e\xa0-\xff]*", value):
@@ -125,12 +137,12 @@ class Engine:
         response = await self.handle(Request(scope, receive), name, slash + rest)
         await response(scope, receive, send)
 
-    async def handle(self, request: Request, name: str, path: str) -> Response:
-        """Every error comes out in the same JSON format."""
+    async def handle(self, request: Request, name: str, path: str, draft: bool = False) -> Response:
+        """Runs the active version, or the draft. Every error comes out in the same JSON format."""
         id = uuid.uuid4().hex
         extra = {"x-call-id": id}  # headers added to every response, errors included
         try:
-            response = await self._call(request, id, name, path, extra)
+            response = await self._call(request, id, name, path, draft, extra)
         except EngineError as e:
             response = error_response(e.code, e.message, function=name, call=id)
         except ClientDisconnect:
@@ -141,10 +153,13 @@ class Engine:
         response.headers.update(extra)
         return response
 
-    async def _call(self, request: Request, id: str, name: str, path: str, extra: dict) -> Response:
+    async def _call(self, request: Request, id: str, name: str, path: str, draft: bool, extra: dict) -> Response:
         if is_external(request.headers):
             raise EngineError(403, "richiesta rifiutata: parte da un'altra pagina web")
-        version, folder = active_version(self.data, name)
+        if draft:
+            version, folder = "draft", draft_folder(self.data, name)
+        else:
+            version, folder = active_version(self.data, name)
         extra["x-version"] = version
         try:
             settings = read_settings(folder)
@@ -167,6 +182,8 @@ class Engine:
                     add_value(params, key, value)
                 files = await read_form(request, exchange, params, settings.max_request)
                 headers = {k: ", ".join(request.headers.getlist(k)) for k in request.headers}
+                if draft:
+                    headers.pop("cookie", None)  # it holds the console session
                 function_request = FunctionRequest(request.method, path, params, headers, files)
 
                 start = time.time()
@@ -193,5 +210,7 @@ async def health(request: Request) -> Response:
 
 
 def create_app(data: Path, environments: Path, concurrent: int = 4, waiting: int = 20) -> Starlette:
+    from openlambda.console import console_routes  # it needs this module
+
     engine = Engine(data, environments, concurrent, waiting)
-    return Starlette(routes=[Route("/health", health), Route("/{path:path}", engine)])
+    return Starlette(routes=[Route("/health", health), *console_routes(engine), Route("/{path:path}", engine)])

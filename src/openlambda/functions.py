@@ -70,10 +70,12 @@ def settings_from(data: dict) -> Settings:
 
 
 def read_variables(file: Path) -> dict[str, str]:
-    if not file.exists():
-        return {}
+    return parse_variables(file.read_text(encoding="utf-8")) if file.exists() else {}
+
+
+def parse_variables(text: str) -> dict[str, str]:
     variables = {}
-    for number, line in enumerate(file.read_text(encoding="utf-8").splitlines(), 1):
+    for number, line in enumerate(text.splitlines(), 1):
         line = line.strip()
         if not line or line.startswith("#"):
             continue
@@ -81,7 +83,7 @@ def read_variables(file: Path) -> dict[str, str]:
         key, value = key.strip(), value.strip()
         if not equals or not key:
             # the line may contain a secret: report only its number
-            raise ValueError(f"{file.name}, riga {number}: serve la forma NOME=valore")
+            raise ValueError(f"variables.env, riga {number}: serve la forma NOME=valore")
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
             value = value[1:-1]
         variables[key] = value
@@ -96,6 +98,13 @@ def function_folder(data: Path, name: str) -> Path:
     folder = data / "functions" / name
     if not is_valid_name(name) or not folder.is_dir():
         raise EngineError(404, f"la funzione «{name}» non esiste")
+    return folder
+
+
+def draft_folder(data: Path, name: str) -> Path:
+    folder = function_folder(data, name) / "draft"
+    if not folder.is_dir():
+        raise EngineError(404, f"la funzione «{name}» non ha una bozza")
     return folder
 
 

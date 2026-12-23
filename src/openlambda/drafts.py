@@ -141,7 +141,7 @@ def update_settings(draft: Path, values: dict, fingerprint: str | None) -> dict:
         if value == _plain(current)[key]:
             continue
         line = f"{key}: [{', '.join(value)}]" if isinstance(value, list) else f"{key}: {value}"
-        new, replaced = re.subn(rf"(?m)^{key}\s*:.*$", lambda _: line, new)
+        new, replaced = re.subn(rf"(?m)^{key}\s*:[^#\n]*?(\s+#.*)?$", lambda m: line + (m[1] or ""), new)
         if not replaced:
             new += ("\n" if new and not new.endswith("\n") else "") + line + "\n"
     try:
