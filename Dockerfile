@@ -6,18 +6,18 @@ COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --no-cache --locked --no-dev --no-install-project
 COPY src src
 RUN uv sync --no-cache --locked --no-dev
-# scrivibile da tutti: l'utente del container si può cambiare in compose.yaml
-RUN install -d -m 777 /ambienti
-ENV UV_CACHE_DIR=/ambienti/.cache
+# writable by anyone: the container user can be changed in compose.yaml
+RUN install -d -m 777 /environments
+ENV UV_CACHE_DIR=/environments/.cache
 
 FROM base AS test
 RUN uv sync --no-cache --locked
 COPY tests tests
-COPY dati dati
+COPY data data
 USER 1000:1000
 CMD ["pytest", "-q", "-p", "no:cacheprovider"]
 
-FROM base AS servizio
-ENV OPENLAMBDA_DATI=/dati OPENLAMBDA_AMBIENTI=/ambienti OPENLAMBDA_HOST=0.0.0.0
+FROM base AS service
+ENV OPENLAMBDA_DATA=/data OPENLAMBDA_ENVIRONMENTS=/environments OPENLAMBDA_HOST=0.0.0.0
 USER 1000:1000
-CMD ["openlambda", "avvia"]
+CMD ["openlambda", "serve"]

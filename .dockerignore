@@ -5,9 +5,11 @@
 .superpowers
 .pytest_cache
 docs
+dati
 **/__pycache__
-**/ambiente.env
-dati/registro.db*
-dati/.ambienti
-dati/funzioni/*/versioni
-dati/funzioni/*/attiva
+**/variables.env
+data/calls.db*
+data/console.json
+data/.environments
+data/functions/*/versions
+data/functions/*/active

@@ -1,6 +1,0 @@
-# segreti, dati prodotti dal servizio e librerie installate: in Git resta la bozza
-ambiente.env
-registro.db*
-.ambienti/
-versioni/
-attiva

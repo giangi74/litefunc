@@ -1,0 +1,117 @@
+"""Runs a function in a separate process, with limited time and memory.
+
+Engine and function talk through files in an exchange folder, in a format that does not
+depend on the language: a new language only needs an adapter.
+"""
+
+import asyncio
+import json
+import os
+import shutil
+import signal
+import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from openlambda.environments import prepare
+from openlambda.functions import Settings
+
+ADAPTER = Path(__file__).parent / "adapters/python/run.py"
+MAX_LOG = 256 * 1024
+
+
+@dataclass
+class FunctionRequest:
+    method: str
+    path: str
+    params: dict[str, str | list[str]]
+    headers: dict[str, str]
+    files: dict[str, dict | list[dict]]
+
+
+@dataclass
+class Outcome:
+    status: int
+    type: str | None
+    headers: dict[str, str]
+    body: bytes
+    error: str | None
+    log: str
+    duration_ms: int
+
+
+class Executor:
+    def __init__(self, environments: Path, concurrent: int = 4):
+        self.environments = environments
+        self.slots = asyncio.Semaphore(concurrent)
+
+    async def run(
+        self, folder: Path, settings: Settings, env: dict[str, str], request: FunctionRequest, exchange: Path
+    ) -> Outcome:
+        folder, exchange = folder.resolve(), exchange.resolve()
+        python = await prepare(self.environments, folder)
+        (exchange / "request.json").write_text(json.dumps(asdict(request) | {"env": env}), encoding="utf-8")
+        async with self.slots:
+            start = time.monotonic()
+            exit_code = await self._start(python, folder, settings, env, exchange)
+            duration = round((time.monotonic() - start) * 1000)
+
+        with (exchange / "log.txt").open("rb") as f:
+            log = f.read(MAX_LOG).decode(errors="replace")
+        if exit_code is None:
+            return Outcome(504, None, {}, b"", f"tempo massimo superato ({settings.timeout:g} s)", log, duration)
+        if (exchange / "error.json").exists():
+            error = json.loads((exchange / "error.json").read_bytes())
+            # JSON can contain lone surrogates, which neither SQLite nor HTTP accept
+            message = error["message"].encode(errors="replace").decode()
+            return Outcome(error["status"], None, {}, b"", message, log, duration)
+        if (exchange / "result.json").exists():
+            result = json.loads((exchange / "result.json").read_bytes())
+            body = (exchange / "result").read_bytes()
+            return Outcome(**result, body=body, error=None, log=log, duration_ms=duration)
+        error = f"il processo è terminato senza un risultato (codice {exit_code})"
+        return Outcome(500, None, {}, b"", error, log, duration)
+
+    async def _start(
+        self, python: Path, folder: Path, settings: Settings, env: dict[str, str], exchange: Path
+    ) -> int | None:
+        """Returns the exit code, or None if time ran out."""
+        command = [str(python), str(ADAPTER), str(exchange), str(folder)]
+        if shutil.which("prlimit"):  # Linux only
+            # --data and not --as: Saxon reserves far more space than it uses and does not start with --as
+            # shortcut: applies to each process, not to the sum of its children; that would need cgroups
+            command = ["prlimit", f"--data={settings.memory * 1024 * 1024}", *command]
+        temporary = exchange / "tmp"  # apart, so the function's files cannot touch the exchange files
+        temporary.mkdir()
+        process_env = {
+            "PATH": f"{python.parent}:{os.environ.get('PATH', os.defpath)}",
+            "LANG": "C.UTF-8",
+            "HOME": str(temporary),
+            "TMPDIR": str(temporary),
+            "PYTHONUNBUFFERED": "1",  # keep what was logged before a kill
+            "PYTHONDONTWRITEBYTECODE": "1",
+            # numpy reserves memory for each thread and exceeds the limit on many cores
+            "OPENBLAS_NUM_THREADS": "1",
+            "OMP_NUM_THREADS": "1",
+        } | env
+        # a file and not a pipe: a child process still running would keep the pipe open
+        with (exchange / "log.txt").open("wb") as log:
+            process = await asyncio.create_subprocess_exec(
+                *command,
+                cwd=folder,
+                env=process_env,
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=log,
+                stderr=log,
+                start_new_session=True,
+            )
+        try:
+            return await asyncio.wait_for(process.wait(), settings.timeout)
+        except TimeoutError:
+            return None
+        finally:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):  # macOS: PermissionError if only zombies are left
+                pass
+            await process.wait()

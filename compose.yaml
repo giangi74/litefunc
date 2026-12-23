@@ -2,23 +2,23 @@ services:
   openlambda:
     build:
       context: .
-      target: servizio
-    # solo da questo computer: chi raggiunge il servizio può eseguire le funzioni
+      target: service
+    # this computer only: whoever reaches the service can run the functions
     ports: ["127.0.0.1:8080:8080"]
     volumes:
-      - ./dati:/dati
-      - ambienti:/ambienti
-    # su Linux deve coincidere con il proprietario della cartella dati
+      - ./data:/data
+      - environments:/environments
+    # on Linux it must match the owner of the data folder
     user: "${OPENLAMBDA_UID:-1000}:${OPENLAMBDA_GID:-1000}"
     init: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
     healthcheck:
-      test: [CMD, python, -c, "import urllib.request as r; r.urlopen('http://localhost:8080/salute', timeout=3)"]
+      test: [CMD, python, -c, "import urllib.request as r; r.urlopen('http://localhost:8080/health', timeout=3)"]
       interval: 30s
       start_period: 20s
       start_interval: 1s
 
 volumes:
-  ambienti:
+  environments:

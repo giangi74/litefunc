@@ -4,31 +4,32 @@ import os
 from pathlib import Path
 
 
-def main(argomenti: list[str] | None = None) -> None:
+def main(arguments: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="openlambda", description="Piattaforma locale di funzioni")
-    comandi = parser.add_subparsers(dest="comando", required=True, metavar="{avvia,pubblica}")
-    comandi.add_parser("avvia", help="avvia il servizio sulla porta 8080")
-    comandi.add_parser("pubblica", help="pubblica la bozza di una funzione").add_argument("nome")
-    scelta = parser.parse_args(argomenti)
+    commands = parser.add_subparsers(dest="command", required=True, metavar="{serve,publish}")
+    commands.add_parser("serve", help="avvia il servizio sulla porta 8080")
+    commands.add_parser("publish", help="pubblica la bozza di una funzione").add_argument("name")
+    choice = parser.parse_args(arguments)
 
-    dati = Path(os.environ.get("OPENLAMBDA_DATI", "dati"))
-    ambienti = Path(os.environ.get("OPENLAMBDA_AMBIENTI", dati / ".ambienti"))
+    data = Path(os.environ.get("OPENLAMBDA_DATA", "data"))
+    environments = Path(os.environ.get("OPENLAMBDA_ENVIRONMENTS", data / ".environments"))
 
-    if scelta.comando == "avvia":
+    if choice.command == "serve":
         import uvicorn
 
-        from openlambda.server import crea_app
+        from openlambda.server import create_app
 
         host = os.environ.get("OPENLAMBDA_HOST", "127.0.0.1")
-        # access_log scriverebbe i parametri delle chiamate; esiti e durate sono già nel registro
-        uvicorn.run(crea_app(dati, ambienti), host=host, port=8080, access_log=False)
+        port = int(os.environ.get("OPENLAMBDA_PORT", "8080"))
+        # access_log would write the call params; outcomes and durations are already in the call log
+        uvicorn.run(create_app(data, environments), host=host, port=port, access_log=False)
         return
 
-    from openlambda.ambienti import prepara
-    from openlambda.funzioni import ErroreMotore, cartella_funzione, pubblica
+    from openlambda.environments import prepare
+    from openlambda.functions import EngineError, function_folder, publish
 
     try:
-        asyncio.run(prepara(ambienti, cartella_funzione(dati, scelta.nome) / "bozza"))
-        print(scelta.nome, pubblica(dati, scelta.nome))
-    except (ErroreMotore, ValueError) as e:
-        raise SystemExit(f"{scelta.nome} non pubblicata: {e}") from None
+        asyncio.run(prepare(environments, function_folder(data, choice.name) / "draft"))
+        print(choice.name, publish(data, choice.name))
+    except (EngineError, ValueError) as e:
+        raise SystemExit(f"{choice.name} non pubblicata: {e}") from None

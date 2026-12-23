@@ -1,0 +1,7 @@
+# secrets, data produced by the service and installed libraries: Git keeps the drafts
+variables.env
+calls.db*
+console.json
+.environments/
+versions/
+active

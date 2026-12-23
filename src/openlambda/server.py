@@ -1,4 +1,4 @@
-"""Servizio HTTP: controlla la richiesta, la passa alla funzione e restituisce il risultato."""
+"""HTTP service: checks the request, passes it to the function and returns the result."""
 
 import re
 import shutil
@@ -17,181 +17,181 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from openlambda.esecutore import Esecutore, Esito, Richiesta
-from openlambda.funzioni import ErroreMotore, leggi_ambiente, leggi_impostazioni, versione_attiva
-from openlambda.registro import Registro
+from openlambda.call_log import CallLog
+from openlambda.executor import Executor, FunctionRequest, Outcome
+from openlambda.functions import EngineError, active_version, function_folder, read_settings, read_variables
 
-HOST_LOCALI = {"localhost", "127.0.0.1", "::1"}
-# le gestisce il server: ripeterle produrrebbe una risposta HTTP non valida
-IGNORATE = {"content-length", "transfer-encoding", "connection"}
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+# handled by the server: repeating them would produce an invalid HTTP response
+IGNORED = {"content-length", "transfer-encoding", "connection"}
 
 
-def richiesta_esterna(intestazioni: Headers) -> bool:
-    """Vero se la richiesta parte da un'altra pagina web o usa un nome diverso da quelli locali.
+def is_external(headers: Headers) -> bool:
+    """True if the request comes from another web page or uses a non-local host name.
 
-    Il controllo su Host ferma il DNS rebinding: un sito il cui nome viene fatto puntare a 127.0.0.1.
+    The Host check stops DNS rebinding: a site whose name is made to point to 127.0.0.1.
     """
-    host = intestazioni.get("host", "")
+    host = headers.get("host", "")
     try:
-        if urlsplit(f"//{host}").hostname not in HOST_LOCALI:
+        if urlsplit(f"//{host}").hostname not in LOCAL_HOSTS:
             return True
     except ValueError:
         return True
-    if intestazioni.get("origin", f"http://{host}") != f"http://{host}":
+    if headers.get("origin", f"http://{host}") != f"http://{host}":
         return True
-    return intestazioni.get("sec-fetch-site", "none") not in ("none", "same-origin")
+    return headers.get("sec-fetch-site", "none") not in ("none", "same-origin")
 
 
-def aggiungi(valori: dict, chiave: str, valore) -> None:
-    """Un solo valore resta semplice, più valori con la stessa chiave diventano una lista."""
-    if chiave not in valori:
-        valori[chiave] = valore
-    elif isinstance(valori[chiave], list):
-        valori[chiave].append(valore)
+def add_value(values: dict, key: str, value) -> None:
+    """A single value stays plain, several values with the same key become a list."""
+    if key not in values:
+        values[key] = value
+    elif isinstance(values[key], list):
+        values[key].append(value)
     else:
-        valori[chiave] = [valori[chiave], valore]
+        values[key] = [values[key], value]
 
 
-async def salva_corpo(request: Request, file: Path, massimo_mb: int) -> None:
-    massimo = massimo_mb * 1024 * 1024
-    troppo = ErroreMotore(413, f"la richiesta supera {massimo_mb} MB")
-    if int(request.headers.get("content-length", 0)) > massimo:
-        raise troppo
-    ricevuti = 0
+async def save_body(request: Request, file: Path, max_mb: int) -> None:
+    limit = max_mb * 1024 * 1024
+    too_large = EngineError(413, f"la richiesta supera {max_mb} MB")
+    if int(request.headers.get("content-length", 0)) > limit:
+        raise too_large
+    received = 0
     with file.open("wb") as f:
-        async for blocco in request.stream():
-            ricevuti += len(blocco)
-            if ricevuti > massimo:
-                raise troppo
-            f.write(blocco)
+        async for chunk in request.stream():
+            received += len(chunk)
+            if received > limit:
+                raise too_large
+            f.write(chunk)
 
 
-async def leggi_modulo(request: Request, scambio: Path, parametri: dict, massimo_mb: int) -> dict:
-    """Aggiunge i campi del modulo ai parametri e restituisce i file, salvati su disco."""
-    tipo = request.headers.get("content-type", "").partition(";")[0].strip().lower()
-    file = {}
-    if tipo == "application/x-www-form-urlencoded":
-        testo = (scambio / "corpo").read_bytes().decode(errors="replace")
-        for chiave, valore in parse_qsl(testo, keep_blank_values=True):
-            aggiungi(parametri, chiave, valore)
-    elif tipo == "multipart/form-data":
-        with (scambio / "corpo").open("rb") as corpo:
+async def read_form(request: Request, exchange: Path, params: dict, max_mb: int) -> dict:
+    """Adds the form fields to the params and returns the files, saved on disk."""
+    content_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+    files = {}
+    if content_type == "application/x-www-form-urlencoded":
+        text = (exchange / "body").read_bytes().decode(errors="replace")
+        for key, value in parse_qsl(text, keep_blank_values=True):
+            add_value(params, key, value)
+    elif content_type == "multipart/form-data":
+        with (exchange / "body").open("rb") as body:
 
             async def receive():
-                blocco = corpo.read(64 * 1024)
-                return {"type": "http.request", "body": blocco, "more_body": bool(blocco)}
+                chunk = body.read(64 * 1024)
+                return {"type": "http.request", "body": chunk, "more_body": bool(chunk)}
 
             try:
-                async with Request(request.scope, receive).form(max_part_size=massimo_mb * 1024 * 1024) as modulo:
-                    (scambio / "file").mkdir()
-                    for numero, (chiave, valore) in enumerate(modulo.multi_items()):
-                        if not isinstance(valore, UploadFile):
-                            aggiungi(parametri, chiave, valore)
+                async with Request(request.scope, receive).form(max_part_size=max_mb * 1024 * 1024) as form:
+                    (exchange / "files").mkdir()
+                    for number, (key, value) in enumerate(form.multi_items()):
+                        if not isinstance(value, UploadFile):
+                            add_value(params, key, value)
                             continue
-                        # il nome originale arriva da fuori: non deve mai diventare un percorso
-                        percorso = scambio / "file" / str(numero)
-                        with percorso.open("wb") as f:
-                            shutil.copyfileobj(valore.file, f)
-                        aggiungi(
-                            file, chiave, {"percorso": str(percorso), "nome": valore.filename, "tipo": valore.content_type}
-                        )
+                        # the original name comes from outside: it must never become a path
+                        path = exchange / "files" / str(number)
+                        with path.open("wb") as f:
+                            shutil.copyfileobj(value.file, f)
+                        add_value(files, key, {"path": str(path), "name": value.filename, "type": value.content_type})
             except (HTTPException, MultiPartException) as e:
-                raise ErroreMotore(400, f"modulo malformato: {getattr(e, 'detail', e)}") from e
-    return file
+                raise EngineError(400, f"modulo malformato: {getattr(e, 'detail', e)}") from e
+    return files
 
 
-def rispondi(esito: Esito) -> Response:
-    """ValueError se la funzione ha indicato un'intestazione che HTTP non ammette."""
-    intestazioni = {"content-type": esito.tipo} if esito.tipo else {}
-    intestazioni |= {k.lower(): v.strip(" \t") for k, v in esito.intestazioni.items() if k.lower() not in IGNORATE}
-    for nome, valore in intestazioni.items():
-        if not re.fullmatch(r"[a-z0-9!#$%&'*+.^_`|~-]+", nome) or not re.fullmatch(r"[\t\x20-\x7e\xa0-\xff]*", valore):
-            raise ValueError(f"intestazione della risposta non valida: {nome}")
-    corpo = b"" if esito.stato in (204, 304) else esito.corpo
-    return Response(corpo, esito.stato, intestazioni)
+def to_response(outcome: Outcome) -> Response:
+    """ValueError if the function set a header that HTTP does not allow."""
+    headers = {"content-type": outcome.type} if outcome.type else {}
+    headers |= {k.lower(): v.strip(" \t") for k, v in outcome.headers.items() if k.lower() not in IGNORED}
+    for name, value in headers.items():
+        if not re.fullmatch(r"[a-z0-9!#$%&'*+.^_`|~-]+", name) or not re.fullmatch(r"[\t\x20-\x7e\xa0-\xff]*", value):
+            raise ValueError(f"intestazione della risposta non valida: {name}")
+    body = b"" if outcome.status in (204, 304) else outcome.body
+    return Response(body, outcome.status, headers)
 
 
-class Motore:
-    def __init__(self, dati: Path, ambienti: Path, contemporanee: int, attesa: int):
-        self.dati = dati.resolve()
-        self.esecutore = Esecutore(ambienti, contemporanee)
-        self.registro = Registro(dati / "registro.db")
-        self.posti = contemporanee + attesa
+def error_response(code: int, message: str, **details) -> Response:
+    return JSONResponse({"error": {"code": code, "message": message} | details}, code)
+
+
+class Engine:
+    def __init__(self, data: Path, environments: Path, concurrent: int, waiting: int):
+        self.data = data.resolve()
+        self.executor = Executor(environments, concurrent)
+        self.call_log = CallLog(data / "calls.db")
+        self.slots = concurrent + waiting
 
     async def __call__(self, scope, receive, send):
-        """Qualunque errore esce nello stesso formato JSON."""
-        request = Request(scope, receive)
+        name, slash, rest = scope["path"].removeprefix("/").partition("/")
+        response = await self.handle(Request(scope, receive), name, slash + rest)
+        await response(scope, receive, send)
+
+    async def handle(self, request: Request, name: str, path: str) -> Response:
+        """Every error comes out in the same JSON format."""
         id = uuid.uuid4().hex
-        nome, barra, resto = scope["path"].removeprefix("/").partition("/")
-        note = {"x-chiamata": id}  # intestazioni aggiunte a ogni risposta, anche di errore
+        extra = {"x-call-id": id}  # headers added to every response, errors included
         try:
-            risposta = await self.chiama(request, id, nome, barra + resto, note)
-        except ErroreMotore as e:
-            risposta = self.errore(e.codice, e.messaggio, nome, id)
+            response = await self._call(request, id, name, path, extra)
+        except EngineError as e:
+            response = error_response(e.code, e.message, function=name, call=id)
         except ClientDisconnect:
-            return
+            response = Response(status_code=400)  # nobody will read it
         except Exception:
             traceback.print_exc()
-            risposta = self.errore(500, "errore interno del motore: i dettagli sono nel suo log", nome, id)
-        risposta.headers.update(note)
-        await risposta(scope, receive, send)
+            response = error_response(500, "errore interno del motore: i dettagli sono nel suo log", function=name, call=id)
+        response.headers.update(extra)
+        return response
 
-    @staticmethod
-    def errore(codice: int, messaggio: str, funzione: str, id: str) -> Response:
-        contenuto = {"codice": codice, "messaggio": messaggio, "funzione": funzione, "chiamata": id}
-        return JSONResponse({"errore": contenuto}, codice)
-
-    async def chiama(self, request: Request, id: str, nome: str, percorso: str, note: dict) -> Response:
-        if richiesta_esterna(request.headers):
-            raise ErroreMotore(403, "richiesta rifiutata: parte da un'altra pagina web")
-        versione, cartella = versione_attiva(self.dati, nome)
-        note["x-versione"] = versione
+    async def _call(self, request: Request, id: str, name: str, path: str, extra: dict) -> Response:
+        if is_external(request.headers):
+            raise EngineError(403, "richiesta rifiutata: parte da un'altra pagina web")
+        version, folder = active_version(self.data, name)
+        extra["x-version"] = version
         try:
-            imp = leggi_impostazioni(cartella)
-            env = leggi_ambiente(self.dati / "funzioni" / nome / "ambiente.env")
+            settings = read_settings(folder)
+            env = read_variables(function_folder(self.data, name) / "variables.env")
         except ValueError as e:
-            raise ErroreMotore(500, str(e)) from e
-        if request.method not in imp.metodi:
-            note["allow"] = ", ".join(imp.metodi)
-            raise ErroreMotore(405, f"metodo {request.method} non ammesso, usare {note['allow']}")
-        if self.posti <= 0:
-            raise ErroreMotore(503, "troppe chiamate in attesa, riprovare tra poco")
+            raise EngineError(500, str(e)) from e
+        if request.method not in settings.methods:
+            extra["allow"] = ", ".join(settings.methods)
+            raise EngineError(405, f"metodo {request.method} non ammesso, usare {extra['allow']}")
+        if self.slots <= 0:
+            raise EngineError(503, "troppe chiamate in attesa, riprovare tra poco")
 
-        self.posti -= 1
+        self.slots -= 1
         try:
-            with tempfile.TemporaryDirectory(prefix="openlambda-", ignore_cleanup_errors=True) as temporanea:
-                scambio = Path(temporanea).resolve()
-                await salva_corpo(request, scambio / "corpo", imp.richiesta_max)
-                parametri = {}
-                for chiave, valore in request.query_params.multi_items():
-                    aggiungi(parametri, chiave, valore)
-                file = await leggi_modulo(request, scambio, parametri, imp.richiesta_max)
-                intestazioni = {k: ", ".join(request.headers.getlist(k)) for k in request.headers}
-                richiesta = Richiesta(request.method, percorso, parametri, intestazioni, file)
+            with tempfile.TemporaryDirectory(prefix="openlambda-", ignore_cleanup_errors=True) as temporary:
+                exchange = Path(temporary).resolve()
+                await save_body(request, exchange / "body", settings.max_request)
+                params = {}
+                for key, value in request.query_params.multi_items():
+                    add_value(params, key, value)
+                files = await read_form(request, exchange, params, settings.max_request)
+                headers = {k: ", ".join(request.headers.getlist(k)) for k in request.headers}
+                function_request = FunctionRequest(request.method, path, params, headers, files)
 
-                inizio = time.time()
+                start = time.time()
                 try:
-                    esito = await self.esecutore.esegui(cartella, imp, env, richiesta, scambio)
-                except ErroreMotore as e:  # per esempio una libreria che non si installa
-                    esito = Esito(e.codice, None, {}, b"", e.messaggio, "", 0)
+                    outcome = await self.executor.run(folder, settings, env, function_request, exchange)
+                except EngineError as e:  # for example a library that cannot be installed
+                    outcome = Outcome(e.code, None, {}, b"", e.message, "", 0)
         finally:
-            self.posti += 1
+            self.slots += 1
 
-        if esito.errore is None:
+        if outcome.error is None:
             try:
-                risposta = rispondi(esito)
+                response = to_response(outcome)
             except ValueError as e:
-                esito.stato, esito.errore = 500, str(e)
-        self.registro.aggiungi(id, nome, versione, inizio, esito)
-        if esito.errore is not None:
-            raise ErroreMotore(esito.stato, esito.errore)
-        return risposta
+                outcome.status, outcome.error = 500, str(e)
+        self.call_log.add(id, name, version, start, outcome)
+        if outcome.error is not None:
+            raise EngineError(outcome.status, outcome.error)
+        return response
 
 
-async def salute(request: Request) -> Response:
+async def health(request: Request) -> Response:
     return JSONResponse({"ok": True})
 
 
-def crea_app(dati: Path, ambienti: Path, contemporanee: int = 4, attesa: int = 20) -> Starlette:
-    motore = Motore(dati, ambienti, contemporanee, attesa)
-    return Starlette(routes=[Route("/salute", salute), Route("/{percorso:path}", motore)])
+def create_app(data: Path, environments: Path, concurrent: int = 4, waiting: int = 20) -> Starlette:
+    engine = Engine(data, environments, concurrent, waiting)
+    return Starlette(routes=[Route("/health", health), Route("/{path:path}", engine)])
