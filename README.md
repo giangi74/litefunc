@@ -108,6 +108,8 @@ curl -fsSL https://registry.npmjs.org/monaco-editor/-/monaco-editor-0.58.0.tgz |
 uv run openlambda serve
 ```
 
+Con l'editor e Google Chrome installati, `uv run pytest` prova la console anche in un browser vero; altrimenti salta quei test.
+
 ## English
 
 An AWS Lambda-style platform that runs on your own computer. Each function is a folder with Python code; the engine runs it in a separate process for every HTTP call. A web console lets you write, try and publish functions. The console and the error messages are in Italian.
@@ -213,3 +215,5 @@ mkdir -p src/openlambda/static/monaco
 curl -fsSL https://registry.npmjs.org/monaco-editor/-/monaco-editor-0.58.0.tgz | tar xz -C src/openlambda/static/monaco --strip-components=1 package/min package/LICENSE package/ThirdPartyNotices.txt
 uv run openlambda serve
 ```
+
+With the editor and Google Chrome installed, `uv run pytest` also tests the console in a real browser; otherwise it skips those tests.

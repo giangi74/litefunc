@@ -1,0 +1,276 @@
+"""The console page in a real browser: needs Google Chrome and the Monaco editor (see README)."""
+
+import json
+import re
+import socket
+import threading
+import time
+
+import pytest
+import uvicorn
+
+from openlambda.console import STATIC
+from openlambda.server import create_app
+
+sync_api = pytest.importorskip("playwright.sync_api")
+expect = sync_api.expect
+if not (STATIC / "monaco").exists():
+    pytest.skip("the Monaco editor is not installed", allow_module_level=True)
+
+PASSWORD = "una password lunga"
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with sync_api.sync_playwright() as p:
+        try:
+            chrome = p.chromium.launch(channel="chrome")
+        except sync_api.Error:
+            pytest.skip("Google Chrome is not installed")
+        yield chrome
+        chrome.close()
+
+
+@pytest.fixture
+def console(browser, data, environments, make):
+    """Opens the console, logged in, on a function called alfa."""
+    make("alfa", "def handler(event, context):\n    return 'ciao'\n", "timeout: 30\nmemory: 512\n", "# librerie\n")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(create_app(data, environments), port=port, log_level="error"))
+    thread = threading.Thread(target=server.run)
+    thread.start()
+    page = browser.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    # for example something forbidden by the content security policy
+    page.on("console", lambda m: errors.append(m.text) if "Content Security Policy" in m.text or "web worker" in m.text else None)
+    page.set_default_timeout(8000)
+    page.base = f"http://localhost:{port}"
+    try:
+        page.goto(f"{page.base}/console#/alfa/code")
+        page.fill("#password", PASSWORD)
+        page.click("#login-form button")
+        page.wait_for_selector(".view-line")
+        yield page
+        assert errors == []
+    finally:
+        page.close()
+        server.should_exit = True
+        thread.join()
+
+
+def section(page, name):
+    page.click(f"#tabs >> text={name}")
+
+
+def edit(page, path, text):
+    """Replaces the content of a file in the code editor and saves it."""
+    section(page, "Codice")
+    page.click(f"#files >> text={path}")
+    page.click("#editor .view-lines")
+    page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.press("Backspace")
+    page.keyboard.insert_text(text)
+    page.click("#save")
+    expect(page.locator("#toast")).to_have_text("Bozza salvata")
+    expect(page.locator("#files .unsaved")).to_have_count(0)
+
+
+def save_settings(page):
+    page.click("#settings-form button.primary")
+    expect(page.locator("#toast")).to_have_text("Impostazioni salvate")
+
+
+def draft(data, path, function="alfa"):
+    return (data / "functions" / function / "draft" / path)
+
+
+def test_run_publish_and_error_line(console, data):
+    console.click("#run")
+    expect(console.locator("#outcome")).to_contain_text("OK 200")
+    expect(console.locator("#result-body")).to_contain_text("ciao")
+    console.click("#publish")
+    expect(console.locator("#active")).to_have_text("versione in uso: 0001")
+    edit(console, "handler.py", "def handler(event, context): return 1 / 0")
+    console.keyboard.press("ControlOrMeta+Enter")
+    expect(console.locator("#outcome")).to_contain_text("Errore 500")
+    expect(console.locator("#result-body")).to_contain_text("Vai a handler.py, riga 1")
+
+
+def test_settings_keep_what_was_saved_in_the_code_tab(console, data):
+    edit(console, "requirements.txt", "six==1.17.0")
+    edit(console, "function.yaml", "timeout: 30\nmemory: 1024")
+    section(console, "Impostazioni")
+    expect(console.locator("#memory")).to_have_value("1024")
+    expect(console.locator("#requirements")).to_have_value("six==1.17.0")
+    console.fill("#timeout", "7")
+    save_settings(console)
+    assert draft(data, "requirements.txt").read_text() == "six==1.17.0"
+    assert draft(data, "function.yaml").read_text() == "timeout: 7\nmemory: 1024"
+
+
+@pytest.mark.parametrize("refocus", [True, False])
+def test_settings_keep_changes_made_by_another_editor(console, data, refocus):
+    section(console, "Impostazioni")
+    console.fill("#timeout", "7")
+    draft(data, "requirements.txt").write_text("six==1.17.0")
+    draft(data, "function.yaml").write_text("timeout: 30\nmemory: 1024\n")
+    if refocus:
+        console.evaluate("window.dispatchEvent(new Event('focus'))")
+        expect(console.locator("#memory")).to_have_value("1024")
+        expect(console.locator("#timeout")).to_have_value("7")
+    console.click("#run")
+    expect(console.locator("#outcome")).to_contain_text("OK 200")
+    assert draft(data, "requirements.txt").read_text() == "six==1.17.0"
+    assert draft(data, "function.yaml").read_text() == "timeout: 7\nmemory: 1024\n"
+
+
+@pytest.mark.parametrize("field, path, mine, theirs, kept", [
+    ("#timeout", "draft/function.yaml", "7", "timeout: 9\nmemory: 512\n", "timeout: 9\nmemory: 512\n"),
+    ("#requirements", "draft/requirements.txt", "six==1.16.0", "six==1.17.0", "six==1.17.0"),
+    ("#variables", "variables.env", "A=mia", "A=disco", "A=disco"),
+])  # fmt: skip
+@pytest.mark.parametrize("refocus", [True, False])
+def test_same_setting_changed_on_both_sides_asks(console, data, refocus, field, path, mine, theirs, kept):
+    section(console, "Impostazioni")
+    console.fill(field, mine)
+    file = data / "functions/alfa" / path
+    file.write_text(theirs)
+    if refocus:
+        with console.expect_response(re.compile("/api/functions/alfa$")):
+            console.evaluate("window.dispatchEvent(new Event('focus'))")
+    asked_on_focus = refocus and field == "#requirements"  # like every open file
+    if not asked_on_focus:
+        console.click("#settings-form button.primary")
+    expect(console.locator("#dialog-title")).to_have_text("Quale copia tenere?")
+    assert file.read_text() == theirs
+    console.click("text=Usa quella su disco")
+    if not asked_on_focus:
+        expect(console.locator("#toast")).to_have_text("Impostazioni salvate")
+    assert file.read_text() == kept
+    expect(console.locator(field)).to_have_value("9" if field == "#timeout" else theirs)
+
+
+def test_repaired_settings_are_not_undone(console, data):
+    edit(console, "function.yaml", "timeout: zero")
+    section(console, "Impostazioni")
+    expect(console.locator("#settings-error")).to_contain_text("timeout deve essere")
+    edit(console, "function.yaml", "timeout: 77")
+    section(console, "Impostazioni")
+    expect(console.locator("#settings-error")).to_have_text("")
+    console.fill("#variables", "A=1")
+    save_settings(console)
+    assert draft(data, "function.yaml").read_text() == "timeout: 77"
+    assert (data / "functions/alfa/variables.env").read_text() == "A=1"
+
+
+def test_settings_form_repairs_a_broken_file(console, data):
+    edit(console, "function.yaml", "timeout: zero")
+    section(console, "Impostazioni")
+    save_settings(console)
+    assert "timeout: 30" in draft(data, "function.yaml").read_text()
+
+
+def test_running_does_not_rewrite_a_broken_file(console, data):
+    section(console, "Impostazioni")
+    console.fill("#timeout", "7")
+    draft(data, "function.yaml").write_text("timeout: zero # da finire\n")
+    console.click("#run")
+    expect(console.locator("#toast")).to_contain_text("function.yaml contiene un errore")
+    assert draft(data, "function.yaml").read_text() == "timeout: zero # da finire\n"
+
+
+def test_deleted_requirements_stay_deleted(console, data):
+    section(console, "Codice")
+    console.click("#files >> text=requirements.txt")
+    console.click("#delete-file")
+    console.click("#dialog-buttons >> text=Elimina")
+    expect(console.locator("#files")).not_to_contain_text("requirements.txt")
+    section(console, "Impostazioni")
+    console.fill("#timeout", "7")
+    save_settings(console)
+    assert not draft(data, "requirements.txt").exists()
+
+
+def test_invalid_setting_is_explained(console):
+    section(console, "Impostazioni")
+    console.fill("#timeout", "0")
+    section(console, "Codice")
+    console.click("#run")
+    expect(console.locator("#tab-settings")).to_be_visible()
+    expect(console.locator("#timeout")).to_be_focused()
+
+
+def test_unreadable_variables_are_not_replaced(console, data, make):
+    make("beta")
+    (data / "functions/beta/variables.env").write_bytes(b"A=\xff")
+    console.reload()
+    console.click("#functions >> text=beta")
+    section(console, "Impostazioni")
+    expect(console.locator("#variables")).to_be_disabled()
+
+
+def test_result_stays_with_its_function(console, make):
+    make("beta", "def handler(event, context):\n    return 'beta'\n")
+    edit(console, "handler.py", "import time\ndef handler(event, context):\n    time.sleep(1.5)\n    return 1 / 0")
+    console.reload()
+    console.wait_for_selector(".view-line")
+    console.click("#run")
+    expect(console.locator("#outcome")).to_have_text("In corso…")
+    console.click("#functions >> text=beta")
+    expect(console.locator("#title")).to_have_text("beta")
+    expect(console.locator("#toast")).to_contain_text("alfa")
+    expect(console.locator("#outcome")).to_have_text("")
+    expect(console.locator("#result-body")).not_to_contain_text("ZeroDivisionError")
+    console.click("#run")
+    expect(console.locator("#result-body")).to_contain_text("beta")
+
+
+def test_cancel_while_saving_a_test_keeps_it(console, data, make):
+    make("beta")
+    tests = data / "functions/alfa/tests"
+    tests.mkdir()
+    (tests / "uno.json").write_text("{}")
+    (tests / "zeta.json").write_text("{}")
+    console.reload()
+    console.wait_for_selector(".view-line")
+    section(console, "Test")
+    console.fill("#test-name", "zeta")
+    console.fill("#test-path", "/mio")
+    console.click("#functions >> text=beta")
+    console.click("#dialog-buttons >> text=Salva")
+    expect(console.locator("#dialog-title")).to_have_text("Sostituire il test?")
+    console.click("#dialog-buttons >> text=Annulla")
+    time.sleep(0.3)
+    expect(console.locator("#title")).to_have_text("alfa")
+    expect(console.locator("#test-path")).to_have_value("/mio")
+
+
+@pytest.mark.parametrize("content", ['{"params": {"a": "1"}, "body": {"x": 1}, "type": "application/json"}', "null", "[1]", '{"params": 5}', "\ufffd{"])
+def test_handwritten_tests_do_not_block_the_function(console, data, content):
+    tests = data / "functions/alfa/tests"
+    tests.mkdir()
+    (tests / "uno.json").write_text(content)
+    console.reload()
+    console.wait_for_selector(".view-line")
+    section(console, "Test")
+    if '"a"' in content:
+        expect(console.locator("#test-params")).to_have_value("a=1")
+        assert json.loads(console.input_value("#test-body")) == {"x": 1}
+
+
+def test_file_changed_outside_asks_only_with_unsaved_edits(console, data):
+    draft(data, "handler.py").write_text("NUOVO = 1")
+    console.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(console.locator("#editor .view-lines")).to_contain_text("NUOVO = 1")
+    console.click("#editor .view-lines")
+    console.keyboard.insert_text("mia")
+    draft(data, "handler.py").write_text("ALTRO = 2")
+    console.click("#save")
+    expect(console.locator("#dialog-title")).to_have_text("Quale copia tenere?")
+    assert draft(data, "handler.py").read_text() == "ALTRO = 2"
+    console.click("text=Tieni la mia")
+    expect(console.locator("#toast")).to_have_text("Bozza salvata")
+    assert "mia" in draft(data, "handler.py").read_text()

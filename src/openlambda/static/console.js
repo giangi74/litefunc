@@ -7,7 +7,7 @@ const FORM = "multipart/form-data";
 let monaco, editor, diffEditor;
 let fn = null; // the open function: server detail plus the state of the page
 let tab = "code";
-let busy = false;
+const busy = new Map(); // function name -> "run" or "publish"
 
 /* ---------- helpers ---------- */
 
@@ -54,6 +54,8 @@ function toast(text) {
   toastTimer = setTimeout(() => ($("toast").textContent = ""), 5000);
 }
 
+const errorText = (e) => (e instanceof TypeError && /fetch|load/i.test(e.message) ? "Il servizio non risponde" : e.message);
+
 /** Runs an action started by the user and shows its errors. */
 function action(work) {
   return async (...args) => {
@@ -62,14 +64,28 @@ function action(work) {
       await work(...args);
     } catch (e) {
       if (!(e instanceof ApiError)) console.error(e);
-      if (e.status !== 401) toast(e instanceof TypeError && /fetch|load/i.test(e.message) ? "Il servizio non risponde" : e.message);
+      if (e.status !== 401) toast(errorText(e));
     }
   };
 }
 
+let turn = Promise.resolve();
+/**
+ * Runs one piece of work at a time, so that the open function cannot change halfway through.
+ * Work requested for a function that is no longer open is dropped. Never call it from inside other queued work.
+ */
+function inTurn(work, sameFunction = true) {
+  const owner = fn;
+  const result = turn.then(() => (sameFunction && owner !== fn ? undefined : work()));
+  turn = result.catch(() => {});
+  return result;
+}
+const queued = (work, sameFunction) => action((...args) => inTurn(() => work(...args), sameFunction));
+
 /** Shows a dialog and resolves to the value of the chosen button, or to "" if it is closed. */
 function ask(title, content, buttons) {
   const dialog = $("dialog");
+  if (dialog.open) return Promise.resolve("");
   $("dialog-title").textContent = title;
   $("dialog-content").replaceChildren(...[content].flat());
   $("dialog-buttons").replaceChildren(
@@ -145,7 +161,7 @@ async function start() {
   await loadFunctions();
   const [name, wanted] = location.hash.slice(2).split("/");
   if (wanted in TABS) tab = wanted;
-  if (name && [...$("functions").querySelectorAll("button")].some((b) => b.textContent === name)) await openFunction(name);
+  if (name && [...$("functions").querySelectorAll("button")].some((b) => b.textContent === name)) await inTurn(() => openFunction(name), false);
 }
 
 /* ---------- functions ---------- */
@@ -154,13 +170,13 @@ async function loadFunctions() {
   const functions = await api("GET", "/functions");
   $("functions").replaceChildren(
     ...functions.map(({ name }) =>
-      el("li", {}, el("button", { "aria-current": String(name === fn?.name), title: name, onclick: action(() => openFunction(name)) }, name)),
+      el("li", {}, el("button", { "aria-current": String(name === fn?.name), title: name, onclick: queued(() => openFunction(name), false) }, name)),
     ),
   );
 }
 
 const isDirty = (file) => file.model && file.model.getAlternativeVersionId() !== file.savedVersion;
-const hasUnsaved = () => Boolean(fn && (fn.settingsDirty || fn.testDirty || [...fn.files.values()].some(isDirty)));
+const hasUnsaved = () => Boolean(fn && (changedFields().length || fn.testDirty || [...fn.files.values()].some(isDirty)));
 
 async function openFunction(name) {
   if (name === fn?.name) return;
@@ -169,14 +185,14 @@ async function openFunction(name) {
       ["discard", "Scarta"],
       ["save", "Salva"],
     ]);
-    if (!answer || (answer === "save" && !(await saveAll()))) return;
-    if (answer === "save" && fn.testDirty) await saveTest();
+    if (!answer) return;
+    if (answer === "save" && !((await saveAll()) && (!fn.testDirty || (await saveTest())))) return;
   }
   const detail = await api("GET", `/functions/${name}`);
   for (const file of fn?.files.values() ?? []) file.model?.dispose();
   editor.setModel(null);
   closeDiff();
-  fn = { ...detail, files: new Map(), path: null, settingsDirty: false, testDirty: false, test: "", testFiles: [] };
+  fn = { ...detail, files: new Map(), path: null, form: {}, testDirty: false, test: "", testFiles: [] };
   for (const file of detail.files) fn.files.set(file.path, { ...file });
 
   $("empty").hidden = true;
@@ -186,8 +202,9 @@ async function openFunction(name) {
   fn.result = { shown: "result", result: [el("p", { class: "muted" }, "Premi Prova per eseguire la bozza.")], log: [], errors: [] };
   renderResult();
   renderHeader();
+  renderBusy();
   chooseTest(fn.tests[0]?.name ?? "");
-  await fillSettings();
+  await refreshForm();
   await openFile(fn.files.has("handler.py") ? "handler.py" : [...fn.files.keys()][0]);
   await showTab(tab);
   for (const button of $("functions").querySelectorAll("button")) button.setAttribute("aria-current", String(button.textContent === name));
@@ -219,9 +236,10 @@ async function newFunction() {
 async function showTab(key) {
   tab = key;
   history.replaceState(null, "", `#/${fn.name}/${tab}`);
-  renderTabs($("tabs"), Object.entries(TABS).map(([k, label]) => ({ key: k, label })), tab, action(showTab));
+  renderTabs($("tabs"), Object.entries(TABS).map(([k, label]) => ({ key: k, label })), tab, queued(showTab));
   for (const k of Object.keys(TABS)) $(`tab-${k}`).hidden = k !== tab;
   $("result").hidden = tab !== "code" && tab !== "test";
+  if (tab === "settings") await refreshForm();
   if (tab === "log") await loadCalls();
   if (tab === "versions") renderVersions();
 }
@@ -230,8 +248,13 @@ async function showTab(key) {
 
 function renderFiles() {
   const items = [...fn.files.entries()].sort(([a], [b]) => (a < b ? -1 : 1));
-  renderTabs($("files"), items.map(([path, file]) => ({ key: path, label: path, unsaved: isDirty(file) })), fn.path, action(openFile));
+  renderTabs($("files"), items.map(([path, file]) => ({ key: path, label: path, unsaved: isDirty(file) })), fn.path, queued(openFile));
   $("delete-file").disabled = !fn.path;
+}
+
+/** Replaces the text of an open file, keeping the undo history. */
+function replaceText({ model }, text) {
+  model.pushEditOperations([], [{ range: model.getFullModelRange(), text }], () => null);
 }
 
 /** Puts the content read from the server into the file, keeping the undo history if it is open. */
@@ -253,7 +276,7 @@ function setContent(file, { text, fingerprint }) {
     });
     checkSyntax(file);
   } else if (file.model.getValue(undefined, true) !== text) {
-    file.model.pushEditOperations([], [{ range: file.model.getFullModelRange(), text }], () => null);
+    replaceText(file, text);
   }
   file.savedVersion = file.model.getAlternativeVersionId();
 }
@@ -291,6 +314,16 @@ function forgetFile(path) {
   fn.files.delete(path);
 }
 
+/** Brings a file to the state found on disk: null if it is gone. */
+async function applyDisk(path, current) {
+  if (current) {
+    if (!fn.files.has(path)) fn.files.set(path, { path });
+    setContent(fn.files.get(path), current);
+  } else forgetFile(path);
+  if (fn.path === path) await openFile(current ? path : [...fn.files.keys()][0]);
+  renderFiles();
+}
+
 /** Asks which copy to keep. Resolves to the content to continue from, or null to stop. */
 async function resolveConflict(what, current, mine) {
   const text = current
@@ -316,6 +349,7 @@ async function saveFile(path) {
       file.fingerprint = saved.fingerprint;
       file.savedVersion = version;
       renderFiles();
+      if (path === "function.yaml") await refreshSettings();
       return true;
     } catch (e) {
       if (e.status !== 409) throw e;
@@ -326,28 +360,20 @@ async function saveFile(path) {
 }
 
 async function applyConflict(path, current, text) {
-  const file = fn.files.get(path);
   const choice = await resolveConflict(path, current, text);
   if (!choice) return false;
-  if (choice.mine) file.fingerprint = choice.fingerprint;
-  else if (current) setContent(file, current);
+  if (choice.mine) fn.files.get(path).fingerprint = choice.fingerprint;
   else {
-    forgetFile(path);
-    if (fn.path === path) await openFile([...fn.files.keys()][0]);
+    await applyDisk(path, current);
+    await (path === "function.yaml" ? refreshSettings() : refreshForm());
   }
-  if (fn.path === path) {
-    $("editor").hidden = !file.editable;
-    $("not-editable").hidden = file.editable;
-  }
-  renderFiles();
   return true;
 }
 
 /** Saves files and settings. False if something was not saved. */
 async function saveAll() {
-  if (fn.settingsDirty && !(await saveSettings())) return false;
   for (const [path, file] of [...fn.files]) if (isDirty(file) && !(await saveFile(path))) return false;
-  return true;
+  return await saveSettings();
 }
 
 async function newFile() {
@@ -368,20 +394,17 @@ async function deleteFile() {
   const file = fn.files.get(path);
   const text = `«${path}» sarà cancellato dalla bozza. Le versioni pubblicate non cambiano.`;
   if (!(await ask("Eliminare il file?", el("p", {}, text), [["ok", "Elimina"]]))) return;
-  await api("DELETE", functionPath(`/files/${encodePath(path)}`), { fingerprint: file.fingerprint });
-  forgetFile(path);
-  fn.path = null;
-  await openFile([...fn.files.keys()][0]);
+  if (file.fingerprint !== null) await api("DELETE", functionPath(`/files/${encodePath(path)}`), { fingerprint: file.fingerprint });
+  await applyDisk(path, null);
+  if (path === "function.yaml") await refreshSettings();
 }
 
 /** Looks for changes made with other editors: refreshes untouched files, asks about the others. */
 async function syncWithDisk() {
-  if (!fn || busy || $("app").hidden || $("dialog").open) return;
-  const owner = fn;
+  if (!fn || $("app").hidden) return;
   const detail = await api("GET", functionPath());
-  if (owner !== fn || busy || $("dialog").open) return;
   const onDisk = new Map(detail.files.map((f) => [f.path, f]));
-  Object.assign(fn, { active: detail.active, versions: detail.versions });
+  Object.assign(fn, { active: detail.active, versions: detail.versions, settings: detail.settings, variables: detail.variables });
   renderHeader();
   for (const [path, found] of onDisk) {
     const file = fn.files.get(path);
@@ -399,10 +422,7 @@ async function syncWithDisk() {
       if (file.fingerprint !== null) await applyConflict(path, null, file.model.getValue(undefined, true));
     } else forgetFile(path);
   }
-  if (!fn.settingsDirty) {
-    Object.assign(fn, { settings: detail.settings, variables: detail.variables });
-    await fillSettings();
-  }
+  await refreshForm();
   await openFile(fn.files.has(fn.path) ? fn.path : [...fn.files.keys()][0]);
 }
 
@@ -446,18 +466,37 @@ const parsePairs = (text) =>
     const at = line.indexOf("=");
     return at < 0 ? [line.trim(), ""] : [line.slice(0, at).trim(), line.slice(at + 1)];
   });
-const formatPairs = (pairs) => (pairs ?? []).map(([k, v]) => `${k}=${v}`).join("\n");
+const formatPairs = (pairs) => pairs.map(([k, v]) => `${k}=${v}`).join("\n");
 
 function defaultTest() {
   const method = fn.settings.values.methods.includes("POST") ? "POST" : fn.settings.values.methods[0];
-  return { method, type: method === "GET" ? "" : "application/json", body: method === "GET" ? "" : "{}" };
+  const empty = method === "GET";
+  return { method, path: "", params: [], type: empty ? "" : "application/json", body: empty ? "" : "{}", fields: [], files: [] };
+}
+
+/** Reads a saved test. Tests can be written by hand: params and fields may be objects, the body may be JSON. */
+function readTest(text) {
+  const test = JSON.parse(text);
+  const pairs = (value) => (Array.isArray(value) ? value : Object.entries(value ?? {})).map(([k, v]) => [String(k), String(v)]);
+  const files = test.files ?? [];
+  if (Array.isArray(test) || !files.every((f) => typeof f.base64 === "string")) throw new TypeError("not a test");
+  const body = test.body ?? "";
+  return {
+    method: String(test.method ?? "GET"),
+    path: String(test.path ?? ""),
+    params: pairs(test.params),
+    type: String(test.type ?? (body === "" ? "" : "application/json")),
+    body: typeof body === "string" ? body : JSON.stringify(body, null, 2),
+    fields: pairs(test.fields),
+    files,
+  };
 }
 
 function chooseTest(name) {
   const saved = fn.tests.find((t) => t.name === name);
   let test;
   try {
-    test = saved ? JSON.parse(saved.text) : defaultTest();
+    test = saved ? readTest(saved.text) : defaultTest();
   } catch {
     test = defaultTest();
     toast(`Il test «${name}» non è leggibile`);
@@ -470,14 +509,15 @@ function chooseTest(name) {
   );
   $("test-choice").value = fn.test;
   $("test-name").value = fn.test;
-  const methods = [...new Set([...METHODS, test.method ?? "GET"])];
+  const methods = [...new Set([...METHODS, test.method])];
   $("test-method").replaceChildren(...methods.map((m) => el("option", {}, m)));
-  $("test-method").value = test.method ?? "GET";
-  $("test-path").value = test.path ?? "";
+  $("test-method").value = test.method;
+  $("test-path").value = test.path;
   $("test-params").value = formatPairs(test.params);
-  $("test-type").value = test.type ?? "";
-  $("test-body").value = test.type === FORM ? formatPairs(test.fields) : (test.body ?? "");
-  fn.testFiles = test.files ?? [];
+  if ([...$("test-type").options].every((o) => o.value !== test.type)) $("test-type").append(el("option", { value: test.type }, test.type));
+  $("test-type").value = test.type;
+  $("test-body").value = test.type === FORM ? formatPairs(test.fields) : test.body;
+  fn.testFiles = test.files;
   $("delete-test").disabled = !saved;
   renderTestBody();
 }
@@ -522,12 +562,13 @@ async function addTestFile() {
   renderTestBody();
 }
 
+/** Saves the open test. False if the user stopped. */
 async function saveTest() {
   const name = $("test-name").value.trim() || "senza-nome";
   if (name.includes("/")) throw new Error("Il nome di un test non può contenere «/»");
   let fingerprint = fn.tests.find((t) => t.name === name)?.fingerprint ?? null;
   if (fingerprint && name !== fn.test) {
-    if (!(await ask("Sostituire il test?", el("p", {}, `Esiste già un test di nome «${name}».`), [["ok", "Sostituisci"]]))) return;
+    if (!(await ask("Sostituire il test?", el("p", {}, `Esiste già un test di nome «${name}».`), [["ok", "Sostituisci"]]))) return false;
   }
   let text = JSON.stringify(currentTest(), null, 2);
   for (;;) {
@@ -538,12 +579,13 @@ async function saveTest() {
     } catch (e) {
       if (e.status !== 409) throw e;
       const choice = await resolveConflict(`${name}.json`, e.current, text);
-      if (!choice || choice.text === null) return;
+      if (!choice || choice.text === null) return false;
       ({ text, fingerprint } = choice);
     }
   }
   chooseTest(name);
   toast(`Test «${name}» salvato`);
+  return true;
 }
 
 async function deleteTest() {
@@ -556,20 +598,27 @@ async function deleteTest() {
 
 /* ---------- run and publish ---------- */
 
-function setBusy(button, label) {
-  busy = Boolean(button);
-  for (const id of ["save", "run", "publish"]) $(id).disabled = busy;
-  $("run").textContent = button === "run" ? label : "Prova";
-  $("publish").textContent = button === "publish" ? label : "Pubblica";
+function renderBusy() {
+  const work = busy.get(fn.name);
+  for (const id of ["save", "run", "publish"]) $(id).disabled = Boolean(work);
+  $("run").textContent = work === "run" ? "In corso…" : "Prova";
+  $("publish").textContent = work === "publish" ? "In corso…" : "Pubblica";
 }
 
-async function withBusy(button, label, work) {
-  if (busy || !fn) return;
-  setBusy(button, label);
+/** Runs or publishes the open function. Meanwhile the user can open another one: messages then name the first. */
+async function withBusy(kind, work) {
+  const name = fn?.name;
+  if (!name || busy.has(name)) return;
+  busy.set(name, kind);
+  renderBusy();
   try {
-    await work();
+    await work(name);
+  } catch (e) {
+    if (fn.name === name || e.status === 401) throw e;
+    toast(`«${name}»: ${errorText(e)}`);
   } finally {
-    setBusy(null);
+    busy.delete(name);
+    renderBusy();
   }
 }
 
@@ -595,28 +644,29 @@ function buildRequest(test) {
 }
 
 const run = () =>
-  withBusy("run", "In corso…", async () => {
-    if (!(await saveAll())) return;
-    const request = buildRequest(currentTest());
-    $("outcome").textContent = "In corso…";
-    $("outcome").className = "muted";
-    for (const file of fn.files.values()) if (file.model) mark(file.model, "run", null);
-    if (tab !== "code" && tab !== "test") await showTab("code");
+  withBusy("run", async (name) => {
+    const request = await inTurn(async () => {
+      if (!(await saveAll())) return null;
+      const built = buildRequest(currentTest());
+      $("outcome").textContent = "In corso…";
+      $("outcome").className = "muted";
+      for (const file of fn.files.values()) if (file.model) mark(file.model, "run", null);
+      if (tab !== "code" && tab !== "test") await showTab("code");
+      return built;
+    });
+    if (!request) return;
     try {
-      await showResponse(await fetch(...request));
+      await showResponse(await fetch(...request), name);
     } catch (e) {
-      $("outcome").textContent = "";
+      if (fn.name === name) $("outcome").textContent = "";
       throw e;
     }
   });
 
-async function showResponse(response) {
-  if (response.type === "opaqueredirect") {
-    $("outcome").textContent = "Rinvio";
-    fn.result = { shown: "result", log: [], errors: [], result: [el("p", {}, "La funzione risponde con un rinvio a un altro indirizzo, che il browser non lascia leggere qui: provala con curl.")] };
-    return renderResult();
-  }
+async function showResponse(response, name) {
+  const redirect = response.type === "opaqueredirect";
   const id = response.headers.get("x-call-id");
+  if (response.status === 401 && !id) return showLogin(true);
   const type = response.headers.get("content-type") ?? "";
   const blob = await response.blob();
   const call = id && (await api("GET", `/calls/${id}`).catch(() => null)); // calls refused before starting are not logged
@@ -626,21 +676,26 @@ async function showResponse(response) {
     if (body?.error?.call && body.error.call === id) error = body.error; // an engine error, not a response of the function
     else if (!id) error = body?.error;
   }
-  if (response.status === 401 && !id) return showLogin(true);
-  const ok = response.ok;
-  $("outcome").textContent = `${ok ? "OK" : "Errore"} ${response.status}${call ? `, ${call.duration_ms} ms` : ""}`;
+  let result;
+  if (redirect) result = [el("p", {}, "La funzione risponde con un rinvio a un altro indirizzo, che il browser non lascia leggere qui: provala con curl.")];
+  else if (error) result = [el("p", { class: "muted" }, "Nessun risultato: vedi Errori.")];
+  else result = await renderBody(blob, type, name);
+
+  const ok = response.ok || redirect;
+  const outcome = redirect ? "Rinvio" : `${ok ? "OK" : "Errore"} ${response.status}${call ? `, ${call.duration_ms} ms` : ""}`;
+  if (fn.name !== name) return toast(`«${name}»: ${outcome}`); // the user has opened another function
+  $("outcome").textContent = outcome;
   $("outcome").className = ok ? "" : "error";
-  const log = call?.log ? [el("pre", {}, call.log)] : [el("p", { class: "muted" }, "Nessun messaggio.")];
   fn.result = {
     shown: error ? "errors" : "result",
-    result: error ? [el("p", { class: "muted" }, "Nessun risultato: vedi Errori.")] : await renderBody(blob, type),
-    log,
+    result,
+    log: call?.log ? [el("pre", {}, call.log)] : [el("p", { class: "muted" }, "Nessun messaggio.")],
     errors: error ? renderError(error) : [el("p", { class: "muted" }, "Nessun errore.")],
   };
   renderResult();
 }
 
-async function renderBody(blob, type) {
+async function renderBody(blob, type, name) {
   const kind = type.split(";")[0].trim();
   if (!blob.size) return [el("p", { class: "muted" }, "Risposta vuota.")];
   if (kind.startsWith("image/") && kind !== "image/svg+xml") return [el("img", { src: URL.createObjectURL(blob), alt: "Immagine restituita dalla funzione" })];
@@ -655,7 +710,7 @@ async function renderBody(blob, type) {
     return [el("p", { class: "muted" }, type), el("pre", {}, text)];
   }
   const size = `${blob.size.toLocaleString("it-IT")} byte`;
-  return [el("p", {}, `${kind || "contenuto senza tipo"}, ${size}`), el("a", { href: URL.createObjectURL(blob), download: `${fn.name}-risultato` }, "Scarica il risultato")];
+  return [el("p", {}, `${kind || "contenuto senza tipo"}, ${size}`), el("a", { href: URL.createObjectURL(blob), download: `${name}-risultato` }, "Scarica il risultato")];
 }
 
 function renderError(error) {
@@ -674,8 +729,8 @@ function renderError(error) {
     editor.setPosition({ lineNumber: Number(line), column: model.getLineFirstNonWhitespaceColumn(Number(line)) || 1 });
     editor.focus();
   };
-  action(() => show(false))();
-  return [...nodes, el("p", {}, el("button", { type: "button", onclick: action(() => show(true)) }, `Vai a ${path}, riga ${line}`))];
+  queued(() => show(false))();
+  return [...nodes, el("p", {}, el("button", { type: "button", onclick: queued(() => show(true)) }, `Vai a ${path}, riga ${line}`))];
 }
 
 function renderResult() {
@@ -688,107 +743,156 @@ function renderResult() {
 }
 
 const publish = () =>
-  withBusy("publish", "In corso…", async () => {
-    if (!(await saveAll())) return;
-    const { version } = await api("POST", functionPath("/publish"));
-    await refreshVersions();
-    toast(`Pubblicata la versione ${version}, già in uso`);
+  withBusy("publish", async (name) => {
+    if (!(await inTurn(saveAll))) return;
+    const { version } = await api("POST", functionPath("/publish", name));
+    toast(`«${name}»: pubblicata la versione ${version}, già in uso`);
+    if (fn.name === name) await inTurn(refreshVersions);
   });
 
 /* ---------- settings ---------- */
 
-async function fillSettings() {
-  const { values, error } = fn.settings;
-  $("settings-error").textContent = error ? `${error}. Salvando, il file sarà riscritto con i valori qui sotto.` : "";
-  for (const key of ["timeout", "memory", "max_request"]) $(key).value = values[key];
-  const methods = [...new Set([...METHODS, ...values.methods])];
-  $("methods").replaceChildren(
-    ...methods.map((m) => el("label", {}, el("input", { type: "checkbox", value: m, checked: values.methods.includes(m) }), m)),
-  );
-  $("requirements").value = fn.files.has("requirements.txt") ? ((await loadFile("requirements.txt")).model?.getValue() ?? "") : "";
-  $("variables").value = fn.variables.text ?? "";
-  fn.settingsDirty = false;
+const SETTINGS = ["timeout", "memory", "max_request", "methods"];
+
+/*
+ * fn.form holds, for each field, the value on disk when the field was last filled. A field that differs
+ * from it was changed by the user; a value on disk that differs from it was changed elsewhere.
+ * Libraries need none of this: the field edits the open requirements.txt directly.
+ */
+
+function formValues() {
+  const methods = [...$("methods").querySelectorAll(":checked")].map((c) => c.value);
+  return {
+    timeout: $("timeout").value,
+    memory: $("memory").value,
+    max_request: $("max_request").value,
+    methods: methods.sort().join(" "),
+    variables: $("variables").value,
+  };
 }
 
-/** Saves settings, libraries and variables, each only if changed. False if the user stopped at a conflict. */
-async function saveSettings() {
-  if (!$("settings-form").reportValidity()) {
-    await showTab("settings");
-    return false;
-  }
-  const yaml = fn.files.get("function.yaml");
-  if (yaml && isDirty(yaml) && !(await saveFile("function.yaml"))) return false;
-
-  const values = {
-    timeout: Number($("timeout").value),
-    memory: Number($("memory").value),
-    max_request: Number($("max_request").value),
-    methods: [...$("methods").querySelectorAll(":checked")].map((c) => c.value),
+/** The same values as last read from disk. null: not readable as text. */
+function diskValues() {
+  const { timeout, memory, max_request, methods } = fn.settings.values;
+  return {
+    timeout: String(timeout),
+    memory: String(memory),
+    max_request: String(max_request),
+    methods: [...methods].sort().join(" "),
+    variables: fn.variables.text?.replace(/\r\n?/g, "\n") ?? null,
   };
-  const changed = fn.settings.error || Object.entries(values).some(([k, v]) => String(v) !== String(fn.settings.values[k]));
-  if (changed) {
-    let fingerprint = yaml ? yaml.fingerprint : null;
-    for (;;) {
-      try {
-        const saved = await api("PUT", functionPath("/settings"), { values, fingerprint });
-        const file = yaml ?? { path: "function.yaml" };
-        fn.files.set("function.yaml", file);
-        if (file.editable === undefined) file.fingerprint = saved.fingerprint;
-        else setContent(file, saved);
-        fn.settings = { values: { ...fn.settings.values, ...values }, error: null };
-        break;
-      } catch (e) {
-        if (e.status !== 409) throw e;
-        const choice = await resolveConflict("function.yaml", e.current, "");
-        if (!choice) return false;
-        if (!choice.mine) return await reloadSettings();
-        ({ fingerprint } = choice);
-      }
-    }
-  }
+}
 
-  const requirements = $("requirements").value;
-  let file = fn.files.get("requirements.txt");
-  if (file || requirements) {
-    if (!file) {
-      const saved = await api("PUT", functionPath("/files/requirements.txt"), { text: "", fingerprint: null });
-      file = { path: "requirements.txt" };
-      fn.files.set(file.path, file);
-      setContent(file, saved);
-    }
-    const { model } = await loadFile("requirements.txt");
-    if (model && model.getValue(monaco.editor.EndOfLinePreference.LF) !== requirements) model.setValue(requirements);
-    if (!(await saveFile("requirements.txt"))) return false;
-  }
+function changedFields() {
+  const now = formValues();
+  return Object.keys(now).filter((key) => fn.form[key] !== undefined && now[key] !== fn.form[key]);
+}
 
-  let text = $("variables").value;
-  let { fingerprint } = fn.variables;
-  while (text !== (fn.variables.text ?? "")) {
-    try {
-      fn.variables = await api("PUT", functionPath("/variables"), { text, fingerprint });
-    } catch (e) {
-      if (e.status !== 409) throw e;
-      const choice = await resolveConflict("variables.env", e.current, text);
-      if (!choice) return false;
-      ({ fingerprint } = choice);
-      if (!choice.mine) {
-        fn.variables = { text: choice.text ?? "", fingerprint };
-        text = $("variables").value = fn.variables.text;
-      }
-    }
+function showField(key, value) {
+  if (key === "variables") $(key).disabled = value === null;
+  if (fn.form[key] === (value ?? "") && !changedFields().includes(key)) return;
+  fn.form[key] = value ?? "";
+  if (key !== "methods") {
+    $(key).value = value ?? "";
+    return;
   }
-  $("settings-error").textContent = "";
-  fn.settingsDirty = false;
-  renderFiles();
+  const chosen = value.split(" ").filter(Boolean);
+  $("methods").replaceChildren(
+    ...[...new Set([...METHODS, ...chosen])].map((m) => el("label", {}, el("input", { type: "checkbox", value: m, checked: chosen.includes(m) }), m)),
+  );
+}
+
+/** Shows what is on disk, except in the fields changed by the user. */
+async function refreshForm() {
+  const requirements = fn.files.has("requirements.txt") ? await loadFile("requirements.txt") : null;
+  const text = requirements?.model?.getValue(monaco.editor.EndOfLinePreference.LF) ?? "";
+  if ($("requirements").value !== text) $("requirements").value = text;
+  $("requirements").disabled = Boolean(requirements && !requirements.model);
+
+  const { error } = fn.settings;
+  $("settings-error").textContent = error ? `${error}. Salvando, il file sarà riscritto con i valori qui sotto.` : "";
+  const now = formValues();
+  const changed = changedFields();
+  for (const [key, value] of Object.entries(diskValues())) if (!changed.includes(key) || now[key] === value) showField(key, value);
+}
+
+async function refreshSettings() {
+  const { settings, variables } = await api("GET", functionPath());
+  Object.assign(fn, { settings, variables });
+  await refreshForm();
+}
+
+function editRequirements() {
+  const path = "requirements.txt";
+  if (!fn.files.has(path)) {
+    fn.files.set(path, { path });
+    setContent(fn.files.get(path), { text: "", fingerprint: null });
+  }
+  const file = fn.files.get(path);
+  if (file.model) replaceText(file, $("requirements").value);
+}
+
+/** Asks about the fields changed both here and on disk. False if the user stopped. */
+async function settle(what, keys) {
+  const now = formValues();
+  const disk = diskValues();
+  const both = changedFields().filter((k) => keys.includes(k) && disk[k] !== fn.form[k] && disk[k] !== now[k]);
+  if (!both.length) return true;
+  const choice = await resolveConflict(what, {}, "");
+  if (!choice) return false;
+  for (const key of both) {
+    if (choice.mine) fn.form[key] = disk[key];
+    else showField(key, disk[key]);
+  }
   return true;
 }
 
-async function reloadSettings() {
-  const detail = await api("GET", functionPath());
-  Object.assign(fn, { settings: detail.settings, variables: detail.variables });
-  const file = fn.files.get("function.yaml");
-  if (file) setContent(file, await api("GET", functionPath("/files/function.yaml")));
-  await fillSettings();
+/** Saves the fields changed by the user. `repair` rewrites an unreadable function.yaml. False if the user stopped. */
+async function saveSettings(repair = false) {
+  repair &&= Boolean(fn.settings.error);
+  if (!repair && !changedFields().length) return true;
+  if (!$("settings-form").checkValidity()) {
+    await showTab("settings"); // the explanation shows only on a visible field
+    $("settings-form").reportValidity();
+    return false;
+  }
+
+  while (repair || changedFields().some((k) => k !== "variables")) {
+    if (fn.settings.error && !repair) throw new Error("function.yaml contiene un errore: correggilo, oppure riscrivilo dalla sezione Impostazioni");
+    if (!(await settle("function.yaml", SETTINGS))) return false;
+    const now = formValues();
+    const keys = SETTINGS.filter((k) => repair || now[k] !== fn.form[k]);
+    if (!keys.length) break;
+    const values = Object.fromEntries(keys.map((k) => [k, k === "methods" ? now[k].split(" ").filter(Boolean) : Number(now[k])]));
+    const fingerprint = fn.files.get("function.yaml")?.fingerprint ?? null;
+    let current;
+    let conflict = false;
+    try {
+      current = await api("PUT", functionPath("/settings"), { values, fingerprint });
+      for (const key of keys) fn.form[key] = now[key];
+    } catch (e) {
+      if (e.status !== 409) throw e;
+      conflict = true;
+      ({ current } = e);
+    }
+    await applyDisk("function.yaml", current);
+    await refreshSettings();
+    if (conflict && repair) throw new Error("function.yaml è cambiato nel frattempo: controlla i valori e salva di nuovo");
+    repair = false;
+  }
+
+  while (changedFields().includes("variables")) {
+    if (!(await settle("variables.env", ["variables"]))) return false;
+    const text = $("variables").value;
+    if (text === fn.form.variables) break;
+    try {
+      fn.variables = await api("PUT", functionPath("/variables"), { text, fingerprint: fn.variables.fingerprint });
+      fn.form.variables = text;
+    } catch (e) {
+      if (e.status !== 409) throw e;
+      fn.variables = e.current ?? { text: "", fingerprint: null };
+    }
+  }
   return true;
 }
 
@@ -835,8 +939,8 @@ function renderVersions() {
         el("td", {}, version, active ? el("strong", {}, " in uso") : ""),
         el("td", {}, formatDate(date)),
         el("td", {}, el("div", { class: "row" },
-          el("button", { onclick: action(() => showDiff(version)) }, "Confronta"),
-          active ? "" : el("button", { onclick: action(() => restore(version)) }, "Ripristina"))),
+          el("button", { onclick: queued(() => showDiff(version)) }, "Confronta"),
+          active ? "" : el("button", { onclick: queued(() => restore(version)) }, "Ripristina"))),
       ),
     ),
   );
@@ -899,33 +1003,33 @@ function loadMonaco() {
 }
 
 const save = action(async () => {
-  if (!fn || busy) return;
-  if (await saveAll()) toast("Bozza salvata");
+  if (!fn || busy.has(fn.name)) return;
+  if (await inTurn(saveAll)) toast("Bozza salvata");
 });
 
 function connect() {
   $("save").onclick = save;
   $("run").onclick = action(run);
   $("publish").onclick = action(publish);
-  $("new-function").onclick = action(newFunction);
-  $("new-file").onclick = action(newFile);
-  $("delete-file").onclick = action(deleteFile);
-  $("refresh-log").onclick = action(loadCalls);
-  $("logout").onclick = action(async () => {
+  $("new-function").onclick = queued(newFunction);
+  $("new-file").onclick = queued(newFile);
+  $("delete-file").onclick = queued(deleteFile);
+  $("refresh-log").onclick = queued(loadCalls);
+  $("logout").onclick = queued(async () => {
     if (hasUnsaved() && !(await ask("Uscire senza salvare?", el("p", {}, "Le modifiche non salvate andranno perse."), [["ok", "Esci"]]))) return;
     await api("POST", "/logout");
     fn = null;
     location.reload();
   });
 
-  $("test-form").onsubmit = action(saveTest);
-  $("delete-test").onclick = action(deleteTest);
+  $("test-form").onsubmit = queued(saveTest);
+  $("delete-test").onclick = queued(deleteTest);
   $("test-form").oninput = (e) => {
     if (e.target.id !== "test-file" && e.target.id !== "test-file-field") fn.testDirty = true;
   };
   $("test-type").onchange = renderTestBody;
-  $("test-file").onchange = action(addTestFile);
-  $("test-choice").onchange = action(async () => {
+  $("test-file").onchange = queued(addTestFile);
+  $("test-choice").onchange = queued(async () => {
     const name = $("test-choice").value;
     if (fn.testDirty && !(await ask("Cambiare test?", el("p", {}, "Le modifiche al test aperto non sono salvate e andranno perse."), [["ok", "Cambia"]]))) {
       $("test-choice").value = fn.test;
@@ -935,12 +1039,14 @@ function connect() {
     if (!name) await showTab("test");
   });
 
-  $("settings-form").oninput = () => (fn.settingsDirty = true);
-  $("settings-form").onsubmit = action(async () => {
-    if (await saveSettings()) toast("Impostazioni salvate");
+  $("requirements").oninput = editRequirements;
+  $("settings-form").onsubmit = queued(async () => {
+    const repair = Boolean(fn.settings.error); // the form was showing the warning
+    for (const path of ["function.yaml", "requirements.txt"]) if (fn.files.has(path) && !(await saveFile(path))) return;
+    if (await saveSettings(repair)) toast("Impostazioni salvate");
   });
 
-  window.addEventListener("focus", action(syncWithDisk));
+  window.addEventListener("focus", queued(syncWithDisk));
   window.addEventListener("beforeunload", (e) => hasUnsaved() && e.preventDefault());
   window.addEventListener(
     "keydown",

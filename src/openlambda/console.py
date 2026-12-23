@@ -13,7 +13,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from starlette.requests import ClientDisconnect, Request
-from starlette.responses import FileResponse, JSONResponse, Response
+from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
@@ -39,6 +39,9 @@ PAGE_POLICY = (
     "img-src 'self' data: blob:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 )
 
+# no-cache: after an update the browser must not use old files
+PAGE_HEADERS = {"content-security-policy": PAGE_POLICY, "cache-control": "no-cache"}
+
 
 class Access:
     """One password, stored as a hash in data/console.json, and sessions kept in memory."""
@@ -55,7 +58,8 @@ class Access:
         return self.file.exists()
 
     def logged_in(self, request: Request) -> bool:
-        return request.cookies.get(COOKIE) in self.sessions
+        # deleting the file is how a forgotten password is reset: it must also close the sessions
+        return self.configured() and request.cookies.get(COOKIE) in self.sessions
 
     def choose(self, password: str) -> None:
         if len(password) < MIN_PASSWORD:
@@ -69,6 +73,7 @@ class Access:
             raise EngineError(409, "la password è già stata scelta") from None
         with os.fdopen(descriptor, "w") as f:
             f.write(content)
+        self.sessions.clear()
 
     def check(self, password: str) -> None:
         stored = json.loads(self.file.read_text()) if self.configured() else None
@@ -147,7 +152,7 @@ def syntax_error(text: str) -> dict | None:
 class ConsoleFiles(StaticFiles):
     def file_response(self, *args, **kwargs) -> Response:
         response = super().file_response(*args, **kwargs)
-        response.headers["cache-control"] = "no-cache"  # after an update the browser must not use old files
+        response.headers.update(PAGE_HEADERS)
         return response
 
 
@@ -205,7 +210,12 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
             settings, error = Settings(), None
         except ValueError as e:
             settings, error = Settings(), str(e)
-        variables = folder / "variables.env"
+        variables = {"text": "", "fingerprint": None}
+        if (folder / "variables.env").exists():
+            try:
+                variables = drafts.read(folder, "variables.env")
+            except EngineError:  # a link to the outside: the function can use it, the console cannot edit it
+                variables = {"text": None, "fingerprint": None}
         tests = drafts.list_files(folder / "tests")
         return {
             "name": name,
@@ -216,7 +226,7 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
                 "error": error,
                 "fingerprint": next((f["fingerprint"] for f in files if f["path"] == "function.yaml"), None),
             },
-            "variables": drafts.read(folder, "variables.env") if variables.exists() else {"text": "", "fingerprint": None},
+            "variables": variables,
             "tests": [
                 {"name": t["path"].removesuffix(".json"), "text": state["text"], "fingerprint": state["fingerprint"]}
                 for t in tests
@@ -305,8 +315,11 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
         return {"error": syntax_error(text)}
 
     async def page(request):
-        headers = {"content-security-policy": PAGE_POLICY, "cache-control": "no-cache"}
-        return FileResponse(STATIC / "index.html", headers=headers)
+        return FileResponse(STATIC / "index.html", headers=PAGE_HEADERS)
 
-    routes += [Route("/console", page), Mount("/console", ConsoleFiles(directory=STATIC, check_dir=False))]
+    async def to_page(request):
+        return RedirectResponse("/console")
+
+    routes += [Route("/console", page), Route("/console/", to_page), Route("/", to_page)]
+    routes += [Mount("/console", ConsoleFiles(directory=STATIC, check_dir=False))]
     return routes

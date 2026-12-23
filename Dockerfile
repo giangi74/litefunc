@@ -22,7 +22,8 @@ RUN uv sync --no-cache --locked
 COPY tests tests
 COPY data data
 USER 1000:1000
-CMD ["pytest", "-q", "-p", "no:cacheprovider"]
+# the browser tests need Google Chrome: they run on the computer
+CMD ["pytest", "-q", "-p", "no:cacheprovider", "--ignore=tests/test_browser.py"]
 
 FROM base AS service
 ENV OPENLAMBDA_DATA=/data OPENLAMBDA_ENVIRONMENTS=/environments OPENLAMBDA_HOST=0.0.0.0

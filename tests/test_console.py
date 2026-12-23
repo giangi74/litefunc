@@ -270,3 +270,26 @@ def test_console_page(anonymous):
         if "/monaco/" not in asset:  # downloaded when the image is built
             assert anonymous.get(asset).status_code == 200, asset
     assert not re.search(r'(?:src|href)="(?:https?:)?//', r.text)
+
+
+def test_console_addresses(anonymous):
+    for url in ("/", "/console/"):
+        assert anonymous.get(url).url.path == "/console", url
+    assert anonymous.get("/console/index.html").headers["content-security-policy"] == (
+        anonymous.get("/console").headers["content-security-policy"]
+    )
+
+
+def test_deleting_the_password_closes_the_sessions(client, data):
+    (data / "console.json").unlink()
+    assert client.get("/api/status").json() == {"configured": False, "logged_in": False}
+    error(client.get("/api/functions"), 401)
+    assert TestClient(client.app, base_url=BASE).post("/api/password", json={"password": "nuova password"}).status_code == 204
+    error(client.get("/api/functions"), 401)
+
+
+def test_variables_linked_outside_do_not_block_the_function(client, make, data, tmp_path):
+    make("f")
+    (tmp_path / "shared.env").write_text("A=1")
+    (data / "functions/f/variables.env").symlink_to(tmp_path / "shared.env")
+    assert client.get("/api/functions/f").json()["variables"]["text"] is None

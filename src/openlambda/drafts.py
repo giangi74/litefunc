@@ -133,10 +133,10 @@ def update_settings(draft: Path, values: dict, fingerprint: str | None) -> dict:
     try:
         current = parse_settings(text)
     except ValueError:
-        text, current = "", settings_from({})
+        text, current = None, settings_from({})
     wanted = settings_from(_plain(current) | values)
 
-    new = text
+    new = text or ""
     for key, value in _plain(wanted).items():
         if value == _plain(current)[key]:
             continue
@@ -145,10 +145,10 @@ def update_settings(draft: Path, values: dict, fingerprint: str | None) -> dict:
         if not replaced:
             new += ("\n" if new and not new.endswith("\n") else "") + line + "\n"
     try:
-        correct = parse_settings(new) == wanted
+        correct = text is not None and parse_settings(new) == wanted
     except ValueError:
         correct = False
-    if not correct:  # for example a list written on several lines: rewrite everything
+    if not correct:  # unreadable, or for example a list written on several lines: rewrite everything
         new = yaml.safe_dump(_plain(wanted), sort_keys=False)
     return write(draft, "function.yaml", new, fingerprint)
 
