@@ -10,11 +10,6 @@ from openlambda.esecutore import Esecutore, Richiesta
 from openlambda.funzioni import ErroreMotore, leggi_impostazioni
 
 
-@pytest.fixture(scope="session")
-def ambienti(tmp_path_factory):
-    return tmp_path_factory.mktemp("ambienti")
-
-
 @pytest.fixture
 def esegui(crea, ambienti, tmp_path):
     def _esegui(codice, corpo=b"", yaml="", requisiti="", env=None, **campi):
@@ -67,6 +62,22 @@ def test_risposta_con_valori_predefiniti(esegui):
         def handler(event, context): return Risposta({"a": 1}, stato=404)
     """)
     assert (e.stato, e.tipo, e.corpo) == (404, "application/json", b'{"a": 1}')
+
+
+def test_testo_con_tipo_dichiara_la_codifica(esegui):
+    e = esegui("""
+        from openlambda import Risposta
+        def handler(event, context): return Risposta("è", "text/html")
+    """)
+    assert e.tipo == "text/html; charset=utf-8"
+
+
+def test_byte_con_tipo_restano_come_dichiarati(esegui):
+    e = esegui("""
+        from openlambda import Risposta
+        def handler(event, context): return Risposta(b"x", "text/html")
+    """)
+    assert e.tipo == "text/html"
 
 
 @pytest.mark.parametrize("stato", ["'200'", "99", "1000", "True"])

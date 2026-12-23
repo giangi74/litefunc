@@ -27,6 +27,8 @@ def converti(valore) -> tuple[dict, bytes]:
             tipo, corpo = "application/json", json.dumps(r.corpo, ensure_ascii=False, allow_nan=False).encode()
         except (TypeError, ValueError) as e:
             raise TypeError(f"il risultato non si può convertire in JSON: {e}") from e
+    if isinstance(r.corpo, str) and r.tipo and r.tipo.startswith("text/") and "charset" not in r.tipo:
+        r.tipo += "; charset=utf-8"
     intestazioni = {str(k): str(v) for k, v in (r.intestazioni or {}).items()}
     return {"stato": r.stato, "tipo": r.tipo or tipo, "intestazioni": intestazioni}, corpo
 

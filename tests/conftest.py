@@ -21,3 +21,9 @@ def crea(dati):
         return bozza
 
     return _crea
+
+
+@pytest.fixture(scope="session")
+def ambienti(tmp_path_factory):
+    """Condivisi tra i test: installare le librerie è la parte lenta."""
+    return tmp_path_factory.mktemp("ambienti")
