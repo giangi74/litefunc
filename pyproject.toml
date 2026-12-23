@@ -1,7 +1,7 @@
 [project]
 name = "openlambda"
 version = "0.1.0"
-description = "Add your description here"
+description = "Piattaforma locale di funzioni in stile AWS Lambda"
 readme = "README.md"
 authors = [
     { name = "Gian Andrea Casavecchia" }
@@ -23,6 +23,6 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "httpx>=0.29.0",
+    "httpx2>=2.18.2",
     "pytest>=9.2.0",
 ]

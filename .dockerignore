@@ -1,0 +1,13 @@
+.git
+.venv
+.idea
+.claude
+.superpowers
+.pytest_cache
+docs
+**/__pycache__
+**/ambiente.env
+dati/registro.db*
+dati/.ambienti
+dati/funzioni/*/versioni
+dati/funzioni/*/attiva

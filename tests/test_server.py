@@ -3,7 +3,7 @@ import sqlite3
 import tempfile
 import time
 
-import httpx
+import httpx2
 import pytest
 from starlette.testclient import TestClient
 
@@ -232,7 +232,7 @@ def insieme(app, *percorsi):
 
     async def tutte():
         arrivi = []
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url=BASE) as c:
+        async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app), base_url=BASE) as c:
 
             async def una(p):
                 r = await c.get(p)
