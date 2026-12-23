@@ -236,6 +236,71 @@ def test_figlio_rimasto_attivo(esegui):
     pytest.fail("il processo figlio è ancora attivo")
 
 
+@pytest.mark.parametrize(
+    "avvio",
+    [
+        "threading.Thread(target=time.sleep, args=(60,)).start()",
+        "multiprocessing.get_context('fork').Process(target=time.sleep, args=(60,)).start()",
+        "multiprocessing.get_context('spawn').Process(target=time.sleep, args=(60,)).start()",
+    ],
+)
+def test_lavoro_rimasto_in_sospeso_non_trattiene_la_risposta(esegui, avvio):
+    e = esegui(
+        f"""
+        import multiprocessing, threading, time
+        def handler(event, context):
+            {avvio}
+            print("ultima riga", end="")
+            return 1
+        """,
+        yaml="timeout: 5",
+    )
+    assert (e.stato, e.corpo) == (200, b"1"), e.errore
+    assert e.durata_ms < 4000 and "ultima riga" in e.log
+
+
+def test_multiprocessing_spawn_non_riesegue_la_funzione(esegui):
+    e = esegui("""
+        import multiprocessing
+        from concurrent.futures import ProcessPoolExecutor
+        def handler(event, context):
+            print("eseguita")
+            with ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn")) as p:
+                return p.submit(abs, -7).result()
+    """)
+    assert e.corpo == b"7", e.log
+    assert e.log.count("eseguita") == 1
+
+
+def test_file_temporanei_non_si_confondono_con_lo_scambio(esegui):
+    e = esegui("""
+        import os, tempfile
+        def handler(event, context):
+            for cartella in (tempfile.gettempdir(), os.path.expanduser("~")):
+                for nome in ("errore.json", "risultato", "corpo", "log.txt"):
+                    with open(os.path.join(cartella, nome), "w") as f:
+                        f.write("mio")
+            return event.testo
+    """, b"originale")
+    assert (e.stato, e.corpo) == (200, b"originale"), e.errore
+
+
+def test_messaggio_con_caratteri_non_codificabili(esegui):
+    e = esegui("""
+        from openlambda import DatiNonValidi
+        def handler(event, context): raise DatiNonValidi("nome " + event.json())
+    """, b'"\\ud83d"')
+    assert (e.stato, e.errore) == (422, "nome ?")
+
+
+def test_risposta_con_tipo_errato(esegui):
+    e = esegui("""
+        from openlambda import Risposta
+        def handler(event, context): return Risposta(b"x", 200)
+    """)
+    assert e.stato == 500 and "tipo" in e.errore
+
+
 def test_log_enorme_viene_tagliato(esegui):
     e = esegui("def handler(event, context): print('x' * 2_000_000); return 1")
     assert e.corpo == b"1" and len(e.log) < 300_000

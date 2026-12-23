@@ -14,7 +14,8 @@ def handler(event, context):
         raise DatiNonValidi("la larghezza deve essere tra 1 e 10000")
     try:
         immagine = Image.open(file)
-        formato = immagine.format
+        # MPO è un JPEG con più immagini, usato da alcuni telefoni: si tiene la prima
+        formato = "JPEG" if immagine.format == "MPO" else immagine.format
         # le foto dei telefoni sono spesso girate solo nei metadati, che qui si perdono
         immagine = ImageOps.exif_transpose(immagine)
     except (UnidentifiedImageError, OSError) as e:

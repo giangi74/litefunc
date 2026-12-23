@@ -103,7 +103,7 @@ async def leggi_modulo(request: Request, scambio: Path, parametri: dict, massimo
 def rispondi(esito: Esito) -> Response:
     """ValueError se la funzione ha indicato un'intestazione che HTTP non ammette."""
     intestazioni = {"content-type": esito.tipo} if esito.tipo else {}
-    intestazioni |= {k.lower(): v for k, v in esito.intestazioni.items() if k.lower() not in IGNORATE}
+    intestazioni |= {k.lower(): v.strip(" \t") for k, v in esito.intestazioni.items() if k.lower() not in IGNORATE}
     for nome, valore in intestazioni.items():
         if not re.fullmatch(r"[a-z0-9!#$%&'*+.^_`|~-]+", nome) or not re.fullmatch(r"[\t\x20-\x7e\xa0-\xff]*", valore):
             raise ValueError(f"intestazione della risposta non valida: {nome}")

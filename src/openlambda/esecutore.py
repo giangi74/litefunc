@@ -62,7 +62,9 @@ class Esecutore:
             return Esito(504, None, {}, b"", f"tempo massimo superato ({imp.timeout:g} s)", log, durata)
         if (scambio / "errore.json").exists():
             errore = json.loads((scambio / "errore.json").read_bytes())
-            return Esito(errore["stato"], None, {}, b"", errore["messaggio"], log, durata)
+            # JSON può contenere mezzi caratteri (surrogati) che né SQLite né HTTP accettano
+            messaggio = errore["messaggio"].encode(errors="replace").decode()
+            return Esito(errore["stato"], None, {}, b"", messaggio, log, durata)
         if (scambio / "risultato.json").exists():
             risultato = json.loads((scambio / "risultato.json").read_bytes())
             corpo = (scambio / "risultato").read_bytes()
@@ -79,11 +81,13 @@ class Esecutore:
             # --data e non --as: Saxon riserva molto più spazio di quanto ne usa e con --as non parte
             # shortcut: vale per ogni processo, non per la somma dei figli; per quella servono i cgroup
             comando = ["prlimit", f"--data={imp.memoria * 1024 * 1024}", *comando]
+        temporanea = scambio / "tmp"  # a parte, così i file della funzione non toccano quelli di scambio
+        temporanea.mkdir()
         ambiente = {
             "PATH": f"{python.parent}:{os.environ.get('PATH', os.defpath)}",
             "LANG": "C.UTF-8",
-            "HOME": str(scambio),
-            "TMPDIR": str(scambio),
+            "HOME": str(temporanea),
+            "TMPDIR": str(temporanea),
             "PYTHONUNBUFFERED": "1",  # il log scritto prima di uno stop non va perso
             "PYTHONDONTWRITEBYTECODE": "1",
             # numpy riserva memoria per ogni thread e con molti processori supera il limite

@@ -5,6 +5,7 @@ Gira nell'ambiente della funzione: usa solo la libreria standard.
 
 import json
 import logging
+import os
 import sys
 import traceback
 from pathlib import Path
@@ -16,6 +17,8 @@ def converti(valore) -> tuple[dict, bytes]:
     r = valore if isinstance(valore, Risposta) else Risposta(valore, stato=204 if valore is None else 200)
     if type(r.stato) is not int or not 200 <= r.stato <= 599:
         raise ValueError(f"stato della risposta non valido: {r.stato!r}")
+    if not isinstance(r.tipo, str | None):
+        raise TypeError(f"il tipo della risposta deve essere un testo, non {r.tipo!r}")
     if r.corpo is None:
         tipo, corpo = None, b""
     elif isinstance(r.corpo, str):
@@ -69,4 +72,12 @@ def main() -> None:
         (scambio / "errore.json").write_text(json.dumps(errore), encoding="utf-8")
 
 
-main()
+if __name__ == "__main__":  # multiprocessing può importare di nuovo questo file nei processi figli
+    try:
+        main()
+        logging.shutdown()
+        sys.stdout.flush()
+        sys.stderr.flush()
+    finally:
+        # l'uscita normale aspetterebbe thread e processi figli ancora attivi, a risposta già pronta
+        os._exit(0)

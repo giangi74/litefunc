@@ -31,7 +31,7 @@ def test_somma(pubblica_esempio, capsys):
     client = pubblica_esempio("somma")
     assert capsys.readouterr().out == "somma 0001\n"
     assert client.post("/somma", json={"a": 2, "b": 3}).text == "5"
-    for dati in ({"a": 2}, [1], {"a": 2, "b": "x"}):
+    for dati in ({"a": 2}, [1], {"a": 2, "b": "x"}, {"a": "2", "b": "3"}):
         assert client.post("/somma", json=dati).status_code == 422
 
 
@@ -58,10 +58,22 @@ def test_ridimensiona(pubblica_esempio, ambienti, tmp_path, estensione, formato,
         assert r.status_code == 422, r.text
 
 
+def test_ridimensiona_foto_mpo(pubblica_esempio, ambienti, tmp_path):
+    """Alcuni telefoni salvano in MPO, un JPEG con più immagini, file che si chiamano .jpg."""
+    client = pubblica_esempio("ridimensiona")
+    python = next(p.parents[3] / "bin/python" for p in ambienti.glob("*/lib/python*/site-packages/PIL"))
+    foto = tmp_path / "foto.jpg"
+    codice = "import sys; from PIL import Image as I; a, b = I.new('RGB', (80, 40)), I.new('RGB', (80, 40)); "
+    codice += "a.save(sys.argv[1], 'MPO', save_all=True, append_images=[b])"
+    subprocess.run([python, "-c", codice, foto], check=True)
+    r = client.post("/ridimensiona", files={"file": foto.read_bytes()}, data={"larghezza": "8"})
+    assert (r.status_code, r.headers["content-type"]) == (200, "image/jpeg")
+
+
 def test_titolo_pagina(pubblica_esempio):
     class Pagina(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
-            self.send_response(200 if self.path == "/" else 404)
+            self.send_response(200 if self.path in ("/", "/citt%C3%A0?q=%C3%A8%20b") else 404)
             self.end_headers()
             self.wfile.write("<html><head><title> Prova &egrave; </title></head></html>".encode())
 
@@ -73,10 +85,12 @@ def test_titolo_pagina(pubblica_esempio):
         threading.Thread(target=sito.serve_forever, daemon=True).start()
         base = f"http://127.0.0.1:{sito.server_port}"
         assert client.get("/titolo-pagina", params={"url": base}).json() == {"titolo": "Prova è"}
+        assert client.get("/titolo-pagina", params={"url": base + "/città?q=è%20b"}).json() == {"titolo": "Prova è"}
         r = client.get("/titolo-pagina", params={"url": base + "/manca"})
         assert r.status_code == 502, r.text
         sito.shutdown()
-    assert client.get("/titolo-pagina", params={"url": "file:///etc/passwd"}).status_code == 422
+    for url in ("file:///etc/passwd", "http://a b", "http://[", "http://localhost:x"):
+        assert client.get("/titolo-pagina", params={"url": url}).status_code == 422, url
     assert client.get("/titolo-pagina").status_code == 422
 
 

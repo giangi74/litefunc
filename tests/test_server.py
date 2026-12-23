@@ -183,6 +183,15 @@ def test_intestazione_non_valida(client, servi, valore):
     assert "X-A".lower() in errore(client.get("/f"), 500)["messaggio"].lower()
 
 
+def test_spazi_attorno_a_una_intestazione(client, servi):
+    # un server vero chiuderebbe la connessione senza rispondere
+    servi("f", """
+        from openlambda import Risposta
+        def handler(event, context): return Risposta("a", intestazioni={"X-A": " b "})
+    """)
+    assert client.get("/f").headers.raw.count((b"x-a", b"b")) == 1
+
+
 def test_204_senza_corpo(client, servi):
     servi("f", "from openlambda import Risposta\ndef handler(event, context): return Risposta('x', stato=204)")
     r = client.get("/f")

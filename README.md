@@ -45,6 +45,8 @@ def handler(event, context):
 | `corpo`, `testo`, `json()` | Byte, testo, JSON; se illeggibile, 422 |
 | `file["campo"]` | `.percorso` su disco, `.nome` originale, `.tipo` |
 
+I file temporanei (`tempfile`) vengono cancellati a fine chiamata. Thread e processi ancora attivi quando `handler` restituisce il risultato vengono chiusi: se il loro lavoro serve, va atteso prima.
+
 `context` contiene `cartella`, `env` e `log`. Una funzione può restituire testo, byte, `None` (204), qualsiasi valore convertibile in JSON oppure una `Risposta`.
 
 Impostazioni di `funzione.yaml`, con i valori iniziali:
