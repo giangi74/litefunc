@@ -25,6 +25,7 @@ L'icona **Guida** (?), in basso a sinistra, spiega le basi passo per passo, comp
 - **Prova** salva ed esegue la bozza: la versione in uso non cambia.
 - **Pubblica** crea una versione numerata di codice, file e impostazioni, attiva dalla chiamata successiva.
 - **Ripristina**, nella scheda Versioni, riattiva una versione precedente senza cancellare le altre.
+- **Porta in bozza**, nella stessa scheda, copia una versione nella bozza senza pubblicare nulla. La bozza di prima finisce **Da parte**, da dove si può riprendere; si può metterne da parte una copia anche a mano.
 - **Duplica** copia una funzione (bozza, test e variabili, senza versioni) o una catena con un altro nome.
 - **Elimina** cancella per sempre la funzione o la catena aperta. Una funzione usata da una catena non si può eliminare. Le chiamate già registrate restano fino a 30 giorni, anche se crei un'altra funzione con lo stesso nome.
 - I **tag**, facoltativi, si scrivono nella scheda Impostazioni e filtrano la lista delle funzioni. Valgono appena salvati, senza pubblicare.
@@ -47,6 +48,7 @@ data/functions/<nome>/
     requirements.txt   librerie
   tests/               richieste di esempio salvate dalla console
   versions/            copie pubblicate
+  stash/               bozze messe da parte
   variables.env        variabili e segreti, una riga NOME=valore ciascuno
 ```
 
@@ -189,6 +191,7 @@ The **Guide** icon (?), at the bottom left, explains the basics step by step, th
 - **Run** saves and runs the draft: the version in use does not change.
 - **Publish** creates a numbered version of code, files and settings, active from the next call.
 - **Restore**, in the Versions tab, reactivates an earlier version without deleting the others.
+- **Bring into draft**, in the same tab, copies a version into the draft without publishing anything. The earlier draft goes to **Set aside**, where you can take it back; you can also set a copy aside yourself.
 - **Duplicate** copies a function (draft, tests and variables, without versions) or a chain under another name.
 - **Delete** removes the open function or chain for good. A function used by a chain cannot be deleted. Calls already logged stay for up to 30 days, even if you create another function with the same name.
 - **Tags**, optional, are written in the Settings tab and filter the list of functions. They apply as soon as you save, without publishing.
@@ -211,6 +214,7 @@ data/functions/<name>/
     requirements.txt   libraries
   tests/               sample requests saved by the console
   versions/            published copies
+  stash/               drafts set aside
   variables.env        variables and secrets, one NAME=value per line
 ```
 

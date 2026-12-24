@@ -1,4 +1,6 @@
+import shutil
 import time
+from pathlib import Path
 
 import pytest
 
@@ -193,6 +195,51 @@ def test_compare_lines(tmp_path, before, after, hunks):
     assert difference["hunks"] == hunks
 
 
+def test_version_into_draft_and_back(make, data):
+    draft = make("f", "one")
+    (draft / "old").mkdir()
+    (draft / "old/a.txt").write_text("a")
+    publish(data, "f")
+    shutil.rmtree(draft / "old")
+    (draft / "old").write_text("now a file")
+    (draft / "outside").symlink_to("/etc/hosts")
+    (draft / "handler.py").write_text("two")
+    (draft / ".git").mkdir()
+    (draft / ".git/config").write_text("mine")
+    publish_date = drafts.list_versions(data, "f")
+
+    assert drafts.load_draft(data, "f", "0001") == {"changed": True, "stashed": True}
+    assert (draft / "handler.py").read_text() == "one" and (draft / "old/a.txt").read_text() == "a"
+    assert not (draft / "outside").is_symlink() and (draft / ".git/config").read_text() == "mine"
+    (draft / "handler.py").write_text("one")  # not read-only like the version
+    assert drafts.list_versions(data, "f") == publish_date  # the version in use has not changed
+    [kept] = drafts.list_stash(data, "f")
+    assert (kept["name"], kept["version"]) == ("", "0001")
+    assert drafts.load_draft(data, "f", "0001") == {"changed": False, "stashed": False}
+
+    # taken back: it leaves the list, and the draft equal to a version is not kept
+    assert drafts.load_draft(data, "f", kept["id"]) == {"changed": True, "stashed": False}
+    assert (draft / "handler.py").read_text() == "two" and (draft / "old").read_text() == "now a file"
+    assert (draft / "outside").readlink() == Path("/etc/hosts") and (draft / ".git/config").read_text() == "mine"
+    assert drafts.list_stash(data, "f") == []
+
+
+def test_stash(make, data):
+    draft = make("f", "one")
+    first = drafts.stash_draft(data, "f", " prova\ud800 ")
+    (draft / "handler.py").write_text("two")
+    second = drafts.stash_draft(data, "f")
+    assert [(s["id"], s["name"]) for s in drafts.list_stash(data, "f")] == [(second, ""), (first, "prova?")]
+    assert (draft / "handler.py").read_text() == "two"
+    assert drafts.load_draft(data, "f", first) == {"changed": True, "stashed": False}  # the second one is already a copy
+    drafts.delete_stash(data, "f", second)
+    assert drafts.list_stash(data, "f") == []
+    for id in (second, "stash-", "stash-/../../draft", "../draft", "0001"):
+        with pytest.raises(EngineError) as e:
+            drafts.load_draft(data, "f", id)
+        assert e.value.code == 404
+
+
 def test_restore(make, data):
     make("f")
     for _ in range(3):
@@ -237,6 +284,8 @@ def test_duplicate_function(make, data):
     (draft.parent / "tests/uno.json").write_text("{}")
     (draft.parent / "variables.env").write_text("KEY=secret")
     (draft.parent / "variables.env").chmod(0o600)
+
+    drafts.stash_draft(data, "f")
 
     drafts.duplicate_function(data, "f", "g")
     copy = data / "functions/g"

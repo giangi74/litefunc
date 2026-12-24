@@ -886,7 +886,7 @@ async function syncWithDisk() {
   if (!fn || $("app").hidden) return;
   const detail = await api("GET", functionPath());
   const onDisk = new Map(detail.files.map((f) => [f.path, f]));
-  Object.assign(fn, { active: detail.active, versions: detail.versions, settings: detail.settings, variables: detail.variables });
+  Object.assign(fn, { active: detail.active, versions: detail.versions, stash: detail.stash, settings: detail.settings, variables: detail.variables });
   renderHeader();
   for (const [path, found] of onDisk) {
     const file = fn.files.get(path);
@@ -1084,6 +1084,7 @@ async function deleteTest() {
 function renderBusy() {
   const work = busy.get(fn.id);
   for (const id of ["save", "run", "publish", "delete"]) $(id).disabled = Boolean(work);
+  for (const button of document.querySelectorAll("#versions-box .load")) button.disabled = Boolean(work);
   $("run").lastElementChild.textContent = work === "run" ? t("action.busy") : t("action.run");
   $("publish").lastElementChild.textContent = work === "publish" ? t("action.publishing") : t("action.publish");
 }
@@ -1438,11 +1439,19 @@ async function loadCalls() {
 /* ---------- versions ---------- */
 
 async function refreshVersions() {
-  const { active, versions } = await api("GET", functionPath());
-  Object.assign(fn, { active, versions });
+  const { active, versions, stash } = await api("GET", functionPath());
+  Object.assign(fn, { active, versions, stash });
   renderHeader();
   if (tab === "versions") renderVersions();
 }
+
+/** The buttons of a version, or of a draft kept aside. */
+const sideButtons = (side, ...others) =>
+  el("div", { class: "row" },
+    el("button", { class: "square", "data-tip": "versions.compare", "aria-label": t("versions.compare"), onclick: queued(() => showDiff(side, "draft")) }, icon("compare")),
+    el("button", { class: "load", disabled: busy.has(fn.id), onclick: queued(() => loadDraft(side)) }, icon("edit"), t("stash.load")),
+    ...others,
+  );
 
 function renderVersions() {
   $("versions").replaceChildren(
@@ -1450,24 +1459,70 @@ function renderVersions() {
       el("tr", {},
         el("td", {}, version, active ? el("strong", {}, ` ${t("versions.active")}`) : ""),
         el("td", {}, formatDate(date)),
-        el("td", {}, el("div", { class: "row" },
-          el("button", { class: "square", "data-tip": "versions.compare", "aria-label": t("versions.compare"), onclick: queued(() => showDiff(version, "draft")) }, icon("compare")),
+        el("td", {}, sideButtons(version,
           active ? "" : el("button", { onclick: queued(() => restore(version)) }, icon("restore"), t("versions.restore")))),
       ),
     ),
   );
   if (!fn.versions.length) $("versions").replaceChildren(el("tr", {}, el("td", { colSpan: 3, class: "muted" }, t("versions.never"))));
 
-  $("diff-bar").hidden = $("diff").hidden = !fn.versions.length;
-  const sides = ["draft", ...fn.versions.map((v) => v.version)];
-  for (const [id, initial] of [["diff-from", fn.active], ["diff-to", "draft"]]) {
+  $("stash-title").hidden = !fn.stash.length;
+  $("stashes").replaceChildren(
+    ...fn.stash.map((stash) =>
+      el("tr", {},
+        el("td", {}, stashName(stash)),
+        el("td", {}, formatDate(stash.date)),
+        el("td", {}, sideButtons(stash.id, el("button", { onclick: queued(() => deleteStash(stash)) }, icon("delete"), t("action.delete")))),
+      ),
+    ),
+  );
+
+  const sides = ["draft", ...fn.versions.map((v) => v.version), ...fn.stash.map((s) => s.id)];
+  $("diff-bar").hidden = $("diff").hidden = sides.length < 2;
+  for (const [id, initial] of [["diff-from", fn.active ?? sides[1]], ["diff-to", "draft"]]) {
     const chosen = $(id).value;
     $(id).replaceChildren(...sides.map((side) => el("option", { value: side }, sideName(side))));
     $(id).value = sides.includes(chosen) ? chosen : initial;
   }
 }
 
-const sideName = (side) => (side === "draft" ? t("log.draft") : side === fn.active ? `${side} (${t("versions.active")})` : side);
+const stashName = ({ name, version }) => name || (version ? t("stash.before", { version }) : t("stash.unnamed"));
+
+function sideName(side) {
+  if (side === "draft") return t("log.draft");
+  const stash = fn.stash.find((s) => s.id === side);
+  if (stash) return `${stashName(stash)}, ${formatDate(stash.date)}`;
+  return side === fn.active ? `${side} (${t("versions.active")})` : side;
+}
+
+async function stashDraft() {
+  if (!(await savedFirst())) return;
+  const name = el("input", { maxlength: 60, autocomplete: "off" });
+  const content = [el("p", {}, t("stash.text")), el("label", {}, t("stash.name"), name)];
+  if (!(await ask(t("stash.action"), content, [["ok", t("stash.save"), icon("stash")]]))) return;
+  await api("POST", functionPath("/stash"), { label: name.value });
+  await refreshVersions();
+  toast(t("stash.done"));
+}
+
+/** Puts a version, or a draft kept aside, in the draft. No question: the service keeps the current draft aside. */
+async function loadDraft(side) {
+  if (!(await savedFirst())) return;
+  const name = fn.stash.some((s) => s.id === side) ? stashName(fn.stash.find((s) => s.id === side)) : side;
+  const { changed, stashed } = await api("POST", functionPath("/load"), { side });
+  await syncWithDisk();
+  closeDiff(); // it may show the draft of before
+  renderVersions();
+  toast(changed ? t(stashed ? "stash.loaded_kept" : "stash.loaded", { name }) : t("stash.already", { name }));
+}
+
+async function deleteStash(stash) {
+  const text = t("stash.delete_text", { name: stashName(stash) });
+  if (!(await ask(t("stash.delete_title"), el("p", {}, text), [["ok", t("action.delete"), icon("delete")]]))) return;
+  await api("DELETE", functionPath(`/stash/${stash.id}`));
+  if (compared && [compared.before, compared.after].includes(stash.id)) closeDiff();
+  await refreshVersions();
+}
 
 async function restore(version) {
   const text = t("versions.restore_text", { version });
@@ -1609,6 +1664,7 @@ function connect() {
     if (!name) await showTab("test");
   });
 
+  $("stash").onclick = queued(stashDraft);
   for (const id of ["diff-from", "diff-to"]) $(id).onchange = queued(() => showDiff());
 
   $("requirements").oninput = editRequirements;

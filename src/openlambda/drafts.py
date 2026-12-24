@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import time
 import uuid
 from dataclasses import asdict
 from difflib import SequenceMatcher
@@ -250,6 +251,98 @@ def version_folder(data: Path, name: str, version: str) -> Path:
     if found is None:
         raise EngineError(404, t("version.not_found", version=version, name=name))
     return found
+
+
+def stash_draft(data: Path, name: str, label: str = "", version: str | None = None) -> str:
+    """Keeps a copy of the draft aside. `version` is the one about to replace it, if any."""
+    draft = draft_folder(data, name)
+    id = f"stash-{uuid.uuid4().hex[:12]}"
+    stash = draft.with_name("stash")
+    copy = stash / f".tmp-{uuid.uuid4().hex}"
+    label = label.strip().encode(errors="replace").decode()  # JSON can contain lone surrogates
+    try:
+        shutil.copytree(draft, copy / "draft", symlinks=True, ignore=shutil.ignore_patterns(*EXCLUDED))
+        (copy / "info.json").write_text(json.dumps({"name": label, "date": time.time(), "version": version}), encoding="utf-8")
+        copy.rename(stash / id)
+    finally:
+        shutil.rmtree(copy, ignore_errors=True)
+    return id
+
+
+def list_stash(data: Path, name: str) -> list[dict]:
+    """The drafts kept aside, the latest first."""
+    found = []
+    for folder in (function_folder(data, name) / "stash").glob("stash-*/draft"):
+        info = json.loads((folder.parent / "info.json").read_text(encoding="utf-8"))
+        found.append({"id": folder.parent.name, "name": info["name"], "date": info["date"], "version": info["version"]})
+    return sorted(found, key=lambda s: s["date"], reverse=True)
+
+
+def _stash_folder(data: Path, name: str, id: str) -> Path:
+    folder = function_folder(data, name) / "stash" / id
+    if not re.fullmatch("stash-[0-9a-f]+", id) or not folder.is_dir():
+        raise EngineError(404, t("stash.not_found"))
+    return folder
+
+
+def delete_stash(data: Path, name: str, id: str) -> None:
+    shutil.rmtree(_stash_folder(data, name, id))
+
+
+def side_folder(data: Path, name: str, side: str) -> Path:
+    """The files of the draft, for the side "draft", of a draft kept aside or of a version."""
+    if side == "draft":
+        return draft_folder(data, name)
+    return _stash_folder(data, name, side) / "draft" if side.startswith("stash-") else version_folder(data, name, side)
+
+
+def _entries(folder: Path) -> dict[str, Path]:
+    """Files and links, without what does not belong to the function. Links are not followed."""
+    paths = ((p, p.relative_to(folder)) for p in folder.rglob("*") if p.is_symlink() or p.is_file())
+    return {str(relative): p for p, relative in paths if not EXCLUDED.intersection(relative.parts)}
+
+
+def _snapshot(folder: Path) -> dict[str, str]:
+    return {k: f"-> {os.readlink(p)}" if p.is_symlink() else _fingerprint(p.read_bytes()) for k, p in _entries(folder).items()}
+
+
+def load_draft(data: Path, name: str, side: str) -> dict:
+    """Copies a version, or a draft kept aside, into the draft. The current draft is first kept aside, unless a copy exists."""
+    source, draft = side_folder(data, name, side), draft_folder(data, name)
+    is_stash = side.startswith("stash-")
+    current = _snapshot(draft)
+    changed, stashed = current != _snapshot(source), False
+    if changed:
+        others = [*_version_folders(draft.parent).values(), *draft.parent.glob("stash/stash-*/draft")]
+        if stashed := all(current != _snapshot(other) for other in others):
+            stash_draft(data, name, version=None if is_stash else side)
+        _copy_into(source, draft)
+    if is_stash:
+        delete_stash(data, name, side)
+    return {"changed": changed, "stashed": stashed}
+
+
+def _copy_into(source: Path, draft: Path) -> None:
+    """One file at a time, and not the whole folder, which may also hold a .git or a .venv."""
+    wanted = _entries(source)
+    for path, old in _entries(draft).items():
+        if path not in wanted:
+            old.unlink()
+            for parent in old.relative_to(draft).parents[:-1]:  # a file may take the place of a folder left empty
+                if any((draft / parent).iterdir()):
+                    break
+                (draft / parent).rmdir()
+    for path, new in wanted.items():
+        target = draft / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_name(f".tmp-{uuid.uuid4().hex}")
+        try:
+            shutil.copy2(new, temporary, follow_symlinks=False)
+            if not temporary.is_symlink():
+                temporary.chmod(temporary.stat().st_mode | 0o200)  # the files of a version are read-only
+            os.replace(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def restore(data: Path, name: str, version: str) -> None:

@@ -61,6 +61,7 @@ def function(client, make, data):
     (folder / "tests/uno.json").write_text("{}")
     (folder / "variables.env").write_text("# old key: segreto-1\nKEY=segreto-2\nURL='http://x'\n")
     assert client.get("/f").text == "segreto-2"
+    drafts.stash_draft(data, "f")  # never in a zip
     return folder
 
 
@@ -119,7 +120,7 @@ def test_round_trip_on_another_instance(client, function, tmp_path, environments
     assert c.post("/api/packages", content=content).json() == ["f"]
     assert c.get("/f").text == "segreto-2"
     copy = other / "functions/f"
-    expected = {k: v for k, v in tree(function).items() if "__pycache__" not in k and not k.startswith(("versions/0001", "versions/0003"))}
+    expected = {k: v for k, v in tree(function).items() if "__pycache__" not in k and not k.startswith(("versions/0001", "versions/0003", "stash/"))}
     assert tree(copy) == expected
     assert not (copy / "versions/0002/handler.py").stat().st_mode & 0o222
     assert publish(other, "f") == "0003"

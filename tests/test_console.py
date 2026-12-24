@@ -143,6 +143,14 @@ def test_full_cycle(client):
     assert client.post("/saluta", json=body).text == "nuova"
     assert client.get("/api/functions/saluta/diff/0001/0002").json() == diff
     assert client.get("/api/functions/saluta/diff/0002/draft").json() == []
+    id = client.post("/api/functions/saluta/stash", json={"label": "prova"}).json()["id"]
+    assert client.get(f"/api/functions/saluta/diff/0001/{id}").json() == diff
+    assert client.post("/api/functions/saluta/load", json={"side": "0001"}).json() == {"changed": True, "stashed": False}
+    assert client.post("/api/functions/saluta/run", json=body).json() == {"message": "Ciao Anna!"}
+    assert client.post("/saluta", json=body).text == "nuova"  # still the published version
+    assert [s["name"] for s in client.get("/api/functions/saluta").json()["stash"]] == ["prova"]
+    assert client.delete(f"/api/functions/saluta/stash/{id}").status_code == 204
+    error(client.delete(f"/api/functions/saluta/stash/{id}"), 404)
     error(client.get("/api/functions/saluta/diff/0001/0009"), 404)
 
     assert client.post("/api/functions/saluta/restore", json={"version": "0001"}).status_code == 204

@@ -768,7 +768,9 @@ def test_buttons_with_consequences_have_icon_and_text(console, data):
     section(console, "Impostazioni")
     check("#settings-form button", "Salva impostazioni")
     section(console, "Versioni")
-    check("#versions button:not(.square)", "Ripristina")
+    check("#versions button:has-text('Ripristina')", "Ripristina")
+    check("#versions tr:first-child .load", "Porta in bozza")
+    check("#stash", "Metti da parte la bozza")
 
 
 def test_every_action_has_an_icon(console, data):
@@ -870,3 +872,44 @@ def test_compare_versions(console, data, make):
 
     console.select_option("#diff-to", "0002")
     expect(console.locator("#diff")).to_have_text("Nessuna differenza tra 0002 (in uso) e 0002 (in uso).")
+
+
+def test_version_into_draft_and_draft_set_aside(console, data, make):
+    publish(data, "alfa")
+    make("alfa", "def handler(event, context):\n    return 'due'\n", "timeout: 7\n")
+    (data / "functions/alfa/draft/extra.txt").write_text("in più")
+    console.reload()
+    console.wait_for_selector(".view-line")
+    section(console, "Versioni")
+    expect(console.locator("#stash-title")).to_be_hidden()
+    console.click("#versions .load")
+    expect(console.locator("#toast")).to_contain_text("Quella di prima è in «Da parte»")
+    expect(console.locator("#stashes td").first).to_have_text("bozza prima della 0001")
+    expect(console.locator("#active")).to_have_text("versione in uso: 0001")
+    section(console, "Impostazioni")
+    expect(console.locator("#timeout")).to_have_value("30")
+    section(console, "Codice")
+    expect(console.locator("#editor .view-lines")).to_contain_text("ciao")
+    expect(console.locator("#files")).not_to_contain_text("extra.txt")
+
+    # unsaved work is saved first, so that it is kept aside too
+    console.click("#editor .view-lines")
+    console.keyboard.press("ControlOrMeta+a")
+    console.keyboard.insert_text("handler = lambda event, context: 'tre'")
+    section(console, "Versioni")
+    console.click("#stashes .load")
+    console.click("#dialog-buttons >> text=Salva")
+    expect(console.locator("#stashes td").first).to_have_text("bozza senza nome")
+    assert "'due'" in draft(data, "handler.py").read_text() and draft(data, "extra.txt").read_text() == "in più"
+
+    console.click("#stashes .square")
+    expect(console.locator("#diff details", has_text="handler.py").locator(".removed .line").first).to_contain_text("'tre'")
+    console.click("#stash")
+    console.fill("#dialog-content input", "la mia prova")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#stashes tr")).to_have_count(2)
+    expect(console.locator("#stashes td").first).to_have_text("la mia prova")
+    console.click("#stashes >> text=Elimina >> nth=1")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#stashes tr")).to_have_count(1)
+    expect(console.locator("#diff")).to_contain_text("Scegli qui sopra")  # what it was showing is gone

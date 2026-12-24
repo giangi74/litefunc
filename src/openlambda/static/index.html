@@ -265,8 +265,11 @@
 
       <section id="tab-versions" role="tabpanel" data-label="tab.versions" hidden>
         <div id="versions-box" class="scroll"><table>
-          <thead><tr><th data-text="versions.version"></th><th data-text="versions.date"></th><th></th></tr></thead>
-          <tbody id="versions"></tbody></table></div>
+          <thead><tr><th data-text="versions.version"></th><th data-text="versions.date"></th>
+            <th><button id="stash"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#stash"/></svg><span data-text="stash.action"></span></button></th></tr></thead>
+          <tbody id="versions"></tbody>
+          <tbody id="stash-title"><tr><th data-text="stash.title"></th><th data-text="log.when"></th><th></th></tr></tbody>
+          <tbody id="stashes"></tbody></table></div>
         <div id="diff-bar" class="bar">
           <label><span data-text="diff.from"></span> <select id="diff-from"></select></label>
           <label><span data-text="diff.to"></span> <select id="diff-to"></select></label>

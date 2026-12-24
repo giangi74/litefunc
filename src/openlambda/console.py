@@ -324,6 +324,7 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
             "variables": variables,
             "tests": saved_tests(folder / "tests"),
             "versions": drafts.list_versions(data, name),
+            "stash": drafts.list_stash(data, name),
         }
 
     @api("GET", "/functions/{name}/files/{path:path}")
@@ -383,12 +384,24 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
         [version] = await fields(request, version=str)
         drafts.restore(data, request.path_params["name"], version)
 
+    @api("POST", "/functions/{name}/load")
+    async def load_draft(request):
+        [side] = await fields(request, side=str)
+        return drafts.load_draft(data, request.path_params["name"], side)
+
+    @api("POST", "/functions/{name}/stash")
+    async def stash_draft(request):
+        [label] = await fields(request, label=str)
+        return JSONResponse({"id": drafts.stash_draft(data, request.path_params["name"], label)}, 201)
+
+    @api("DELETE", "/functions/{name}/stash/{id}")
+    async def delete_stash(request):
+        drafts.delete_stash(data, request.path_params["name"], request.path_params["id"])
+
     @api("GET", "/functions/{name}/diff/{before}/{after}")
     async def diff(request):
-        """Each side is the number of a version, or "draft"."""
-        name = request.path_params["name"]
-        sides = [request.path_params[side] for side in ("before", "after")]
-        folders = [draft_folder(data, name) if side == "draft" else drafts.version_folder(data, name, side) for side in sides]
+        """Each side is "draft", the number of a version or the id of a draft kept aside."""
+        folders = [drafts.side_folder(data, request.path_params["name"], request.path_params[side]) for side in ("before", "after")]
         return await run_in_threadpool(drafts.compare, *folders)
 
     @api("GET", "/functions/{name}/calls")

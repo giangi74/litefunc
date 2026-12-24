@@ -171,8 +171,11 @@ td .square { width: 28px; height: 28px; }
 td .row { align-items: center; flex-wrap: nowrap; }
 tr[aria-current=true] { background: var(--hover); }
 
-#versions-box { flex: none; max-height: 35%; }
-#versions td:last-child { width: 1%; }
+#versions-box { flex: none; max-height: 45%; }
+#versions-box td:last-child { width: 1%; }
+#versions-box th { vertical-align: middle; }
+#stash-title th { padding-top: 14px; }
+#stash { padding: 2px 8px; font-weight: 400; }
 #diff-bar { gap: 14px; min-height: 46px; border-top: 1px solid var(--line); margin-top: -1px; }
 #diff { flex: 1; min-height: 0; overflow: auto; padding: 14px; }
 #diff:focus-visible { outline-offset: -2px; }
