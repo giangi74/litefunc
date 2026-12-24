@@ -53,6 +53,7 @@ def handler(event, context):
   <li><code>event</code> è la richiesta: <code>event.json()</code>, <code>event.text</code>, <code>event.params["nome"]</code> per i parametri, <code>event.files["file"].path</code> per un file ricevuto.</li>
   <li>Puoi restituire testo, un dizionario, una lista oppure <code>Response(contenuto, tipo)</code>, per esempio per una pagina o un'immagine.</li>
 </ul>
+<p>Tutto ciò che offrono <code>event</code>, <code>context</code>, <code>Response</code> e <code>InvalidData</code> è in <a href="/console/guide/module-it.html">Il modulo openlambda</a>.</p>
 
 <h2 id="run">Provarla</h2>
 <ol>

@@ -13,3 +13,4 @@ pre { background: var(--side); border: 1px solid var(--line); border-radius: 8px
 pre code { padding: 0; }
 th { position: static; }
 td:first-child { min-width: 180px; }
+td code { overflow-wrap: anywhere; }

@@ -146,16 +146,17 @@ def test_files_are_readable_by_translators():
         assert text == json.dumps(json.loads(text), ensure_ascii=False, indent=2) + "\n", file.name
 
 
-def guide(code):
-    return (PACKAGE / "static/guide" / LANGUAGES[code]["guide.file"]).read_text(encoding="utf-8")
+def guide(code, prefix):
+    return (PACKAGE / "static/guide" / (prefix + LANGUAGES[code]["guide.file"])).read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("prefix", ["", "module-"])
 @pytest.mark.parametrize("code", LANGUAGES)
-def test_guide(code):
-    text = guide(code)
+def test_guide(code, prefix):
+    text = guide(code, prefix)
     owner = LANGUAGES[code]["guide.file"].removesuffix(".html")  # a new language can start with the English guide
     ids = re.findall(r'\bid="([^"]+)"', text)
-    assert ids == re.findall(r'\bid="([^"]+)"', guide("it")) and len(ids) == len(set(ids)) > 10
+    assert ids == re.findall(r'\bid="([^"]+)"', guide("it", prefix)) and len(ids) == len(set(ids)) > 5
     assert re.findall(r'href="#([^"]+)"', text) == ids  # the index lists every section, in order
     assert {html.unescape(b) for b in re.findall(r"<b>(.*?)</b>", text)} <= set(LANGUAGES[owner].values())  # labels of the console
     examples = re.findall(r'<code class="python">(.*?)</code>', text, re.DOTALL)
@@ -169,3 +170,5 @@ def test_guide_is_readable_before_login(data, environments):
     for texts in LANGUAGES.values():
         r = anonymous.get(f"/console/guide/{texts['guide.file']}")
         assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
+        module = f"/console/guide/module-{texts['guide.file']}"
+        assert f'href="{module}"' in r.text and anonymous.get(module).status_code == 200

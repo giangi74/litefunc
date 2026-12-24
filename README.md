@@ -69,7 +69,7 @@ def handler(event, context):
 | `body`, `text`, `json()` | Byte, testo, JSON; se illeggibile, 422 |
 | `files["campo"]` | `.path` su disco, `.name` originale, `.type` |
 
-`context` contiene `folder`, `env` e `log`. Una funzione può restituire testo, byte, `None` (204), qualsiasi valore convertibile in JSON oppure una `Response`.
+`context` contiene `folder`, `env` e `log`. Una funzione può restituire testo, byte, `None` (204), qualsiasi valore convertibile in JSON oppure una `Response`. La descrizione completa, con esempi, è nella console: **Guida**, poi **Il modulo openlambda**.
 
 Impostazioni di `function.yaml`, con i valori iniziali:
 
@@ -134,7 +134,7 @@ Uno zip contiene codice che verrà eseguito: carica solo quelli di cui ti fidi.
 
 ### Lingue
 
-I testi della console e i messaggi d'errore sono in `src/openlambda/static/locales/`, un file per lingua. Per aggiungerne una, copia `en.json` con il codice della nuova lingua in minuscolo (per esempio `fr.json` o `pt-br.json`), traduci i valori lasciando invariati i segnaposto come `{name}` e lancia `uv run pytest tests/test_i18n.py`, che segnala testi mancanti o errati. La guida resta in inglese finché non traduci anche `static/guide/en.html` in un nuovo file e lo indichi in `guide.file`. Con Docker, ricostruisci poi l'immagine con il comando di avvio.
+I testi della console e i messaggi d'errore sono in `src/openlambda/static/locales/`, un file per lingua. Per aggiungerne una, copia `en.json` con il codice della nuova lingua in minuscolo (per esempio `fr.json` o `pt-br.json`), traduci i valori lasciando invariati i segnaposto come `{name}` e lancia `uv run pytest tests/test_i18n.py`, che segnala testi mancanti o errati. La guida resta in inglese finché non traduci anche `static/guide/en.html` e `module-en.html` in due nuovi file (per esempio `fr.html` e `module-fr.html`) e indichi il primo in `guide.file`. Con Docker, ricostruisci poi l'immagine con il comando di avvio.
 
 Le chiamate dirette alle funzioni ricevono gli errori nella lingua indicata da `Accept-Language`; senza, in italiano. Il terminale segue `LANG`. I messaggi scritti dentro una funzione restano come sono.
 
@@ -222,7 +222,7 @@ def handler(event, context):
 | `body`, `text`, `json()` | Bytes, text, JSON; 422 if unreadable |
 | `files["field"]` | `.path` on disk, original `.name`, `.type` |
 
-`context` holds `folder`, `env` and `log`. A function can return text, bytes, `None` (204), any value that converts to JSON, or a `Response`.
+`context` holds `folder`, `env` and `log`. A function can return text, bytes, `None` (204), any value that converts to JSON, or a `Response`. The full description, with examples, is in the console: **Guide**, then **The openlambda module**.
 
 Settings in `function.yaml`, with their defaults:
 
@@ -287,7 +287,7 @@ A zip contains code that will run: upload only those you trust.
 
 ### Languages
 
-The texts of the console and the error messages are in `src/openlambda/static/locales/`, one file per language. To add one, copy `en.json` to the code of the new language in lowercase (for example `fr.json` or `pt-br.json`), translate the values leaving placeholders such as `{name}` unchanged, and run `uv run pytest tests/test_i18n.py`, which reports missing or wrong texts. The guide stays in English until you also translate `static/guide/en.html` into a new file and name it in `guide.file`. With Docker, then rebuild the image with the start command.
+The texts of the console and the error messages are in `src/openlambda/static/locales/`, one file per language. To add one, copy `en.json` to the code of the new language in lowercase (for example `fr.json` or `pt-br.json`), translate the values leaving placeholders such as `{name}` unchanged, and run `uv run pytest tests/test_i18n.py`, which reports missing or wrong texts. The guide stays in English until you also translate `static/guide/en.html` and `module-en.html` into two new files (for example `fr.html` and `module-fr.html`) and name the first in `guide.file`. With Docker, then rebuild the image with the start command.
 
 Direct calls to the functions get errors in the language given by `Accept-Language`; without it, in Italian. The terminal follows `LANG`: with Docker, `docker compose exec -e LANG=en openlambda openlambda publish <name>`. Messages written inside a function stay as they are.
 

@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Il modulo openlambda</title>
+  <link rel="icon" href="/console/icon.svg">
+  <link rel="stylesheet" href="/console/console.css">
+  <link rel="stylesheet" href="/console/guide/guide.css">
+</head>
+<!-- In <b> only labels of the console, exactly as in locales/: a test checks them -->
+<body>
+<p><a href="/console/guide/it.html">Guida di OpenLambda</a></p>
+<h1>Il modulo openlambda</h1>
+<p>Ogni funzione riceve due oggetti, <code>event</code> (la richiesta) e <code>context</code> (ciò che le serve per lavorare), e può importare <code>Response</code> e <code>InvalidData</code> per decidere la risposta. Questa pagina li descrive per intero.</p>
+
+<nav aria-label="Indice"><ol>
+  <li><a href="#import">Importare il modulo</a></li>
+  <li><a href="#event">event: la richiesta</a></li>
+  <li><a href="#files">event.files: i file ricevuti</a></li>
+  <li><a href="#context">context: cartella, variabili e log</a></li>
+  <li><a href="#return">Che cosa restituire</a></li>
+  <li><a href="#response">Response: scegliere la risposta</a></li>
+  <li><a href="#errors">InvalidData e gli altri errori</a></li>
+  <li><a href="#chains">Dentro una catena</a></li>
+</ol></nav>
+
+<h2 id="import">Importare il modulo</h2>
+<pre><code class="python">from openlambda import InvalidData, Response
+
+
+def handler(event, context):
+    if "name" not in event.params:
+        raise InvalidData("manca il parametro name")
+    return Response("&lt;h1&gt;Ciao&lt;/h1&gt;", "text/html")
+</code></pre>
+<p>Il modulo c'è sempre: non va scritto tra le librerie. Importa solo ciò che usi; <code>event</code> e <code>context</code> arrivano da soli e non si importano.</p>
+
+<h2 id="event">event: la richiesta</h2>
+<table>
+  <thead><tr><th>Che cosa</th><th>Contenuto</th></tr></thead>
+  <tbody>
+    <tr><td><code>event.method</code></td><td>Il metodo HTTP, per esempio <code>GET</code>.</td></tr>
+    <tr><td><code>event.path</code></td><td>La parte dell'indirizzo dopo il nome: <code>/a/b</code> per <code>/saluti/a/b</code>. Vuota se manca.</td></tr>
+    <tr><td><code>event.params</code></td><td>Un dizionario con i parametri dell'indirizzo e i campi del modulo. I valori sono sempre testo; se un nome si ripete, una lista di testi.</td></tr>
+    <tr><td><code>event.headers</code></td><td>Un dizionario con le intestazioni. I nomi sono in minuscolo: <code>event.headers.get("user-agent")</code>.</td></tr>
+    <tr><td><code>event.body</code></td><td>Il corpo così com'è arrivato, in byte.</td></tr>
+    <tr><td><code>event.text</code></td><td>Il corpo come testo. Se non è leggibile, chi chiama riceve un errore 422.</td></tr>
+    <tr><td><code>event.json()</code></td><td>Il corpo convertito da JSON. Se è vuoto o sbagliato, chi chiama riceve un errore 422. È un metodo: servono le parentesi.</td></tr>
+    <tr><td><code>event.files</code></td><td>I file ricevuti da un modulo, per nome del campo.</td></tr>
+  </tbody>
+</table>
+<p>I parametri sono testo anche quando sembrano numeri, quindi vanno convertiti:</p>
+<pre><code class="python">from openlambda import InvalidData
+
+
+def handler(event, context):
+    try:
+        quantity = int(event.params.get("quantity", "1"))
+    except (TypeError, ValueError):  # TypeError: il parametro è ripetuto
+        raise InvalidData("quantity deve essere un numero intero")
+    return {"double": quantity * 2}
+</code></pre>
+<p><code>event.json()</code> controlla solo che il JSON sia valido: può restituire anche una lista o un numero. Controlla tu che contenga ciò che ti serve.</p>
+
+<h2 id="files">event.files: i file ricevuti</h2>
+<p>Ogni file ha <code>path</code>, il percorso della copia su disco, <code>name</code>, il nome originale, e <code>type</code>, il tipo dichiarato da chi lo invia. Se lo stesso campo contiene più file, trovi una lista.</p>
+<pre><code class="python">from pathlib import Path
+
+from openlambda import InvalidData
+
+
+def handler(event, context):
+    file = event.files.get("file")
+    if file is None or isinstance(file, list):
+        raise InvalidData("serve un solo file, nel campo file")
+    return {"name": file.name, "bytes": len(Path(file.path).read_bytes())}
+</code></pre>
+<pre><code>curl -F file=@foto.jpg http://localhost:8080/misura</code></pre>
+<p>I file vengono cancellati a fine chiamata. Nome e tipo li decide chi invia: non usarli come percorso e non fidarti del tipo senza controllare il contenuto.</p>
+
+<h2 id="context">context: cartella, variabili e log</h2>
+<table>
+  <thead><tr><th>Che cosa</th><th>Contenuto</th></tr></thead>
+  <tbody>
+    <tr><td><code>context.folder</code></td><td>La cartella del codice in esecuzione, come <code>Path</code>. Serve per leggere i file che accompagnano <code>handler.py</code>; per scrivere usa <code>tempfile</code>.</td></tr>
+    <tr><td><code>context.env</code></td><td>Un dizionario con le variabili della scheda <b>Impostazioni</b>. I valori sono testo.</td></tr>
+    <tr><td><code>context.log</code></td><td>Scrive nel log della chiamata: <code>info</code>, <code>warning</code>, <code>error</code> ed <code>exception</code>. I messaggi <code>debug</code> non compaiono.</td></tr>
+  </tbody>
+</table>
+<pre><code class="python">def handler(event, context):
+    files = sorted(file.name for file in context.folder.iterdir())
+    if "API_KEY" not in context.env:
+        context.log.warning("API_KEY non è impostata")
+    context.log.info("%s file nella cartella", len(files))
+    return files
+</code></pre>
+<p>Del log di ogni chiamata si conservano i primi 256 KB. Non scriverci password: restano leggibili per 30 giorni.</p>
+
+<h2 id="return">Che cosa restituire</h2>
+<p>Spesso <code>Response</code> non serve: la risposta si ricava da ciò che restituisci.</p>
+<table>
+  <thead><tr><th>Restituisci</th><th>Chi chiama riceve</th></tr></thead>
+  <tbody>
+    <tr><td>Un testo</td><td>200, <code>text/plain; charset=utf-8</code></td></tr>
+    <tr><td>Byte</td><td>200, <code>application/octet-stream</code></td></tr>
+    <tr><td>Un dizionario, una lista, un numero, <code>True</code> o <code>False</code></td><td>200, <code>application/json</code></td></tr>
+    <tr><td><code>None</code>, o nessun <code>return</code></td><td>204, senza contenuto</td></tr>
+    <tr><td>Una <code>Response</code></td><td>Ciò che hai indicato</td></tr>
+  </tbody>
+</table>
+<p>Date, insiemi e oggetti tuoi non si convertono in JSON e danno un errore 500: trasformali prima, per esempio con <code>str(date)</code> o <code>list(names)</code>.</p>
+
+<h2 id="response">Response: scegliere la risposta</h2>
+<p><code>Response(body, type, status, headers)</code>: puoi omettere ogni valore o indicarlo per nome.</p>
+<table>
+  <thead><tr><th>Valore</th><th>Significato</th></tr></thead>
+  <tbody>
+    <tr><td><code>body</code></td><td>Il contenuto: testo, byte o qualsiasi valore convertibile in JSON. Se manca, la risposta è vuota.</td></tr>
+    <tr><td><code>type</code></td><td>Il tipo, per esempio <code>text/html</code> o <code>image/png</code>. Se manca, si ricava dal contenuto come nella tabella precedente.</td></tr>
+    <tr><td><code>status</code></td><td>Un numero intero da 200 a 599. Se manca, 200. Con 204 e 304 il contenuto non viene inviato.</td></tr>
+    <tr><td><code>headers</code></td><td>Un dizionario di altre intestazioni. <code>Content-Length</code>, <code>Transfer-Encoding</code> e <code>Connection</code> vengono ignorate: le decide il servizio.</td></tr>
+  </tbody>
+</table>
+<p>Un file da scaricare:</p>
+<pre><code class="python">from openlambda import Response
+
+
+def handler(event, context):
+    rows = "nome;quantità\nmele;3\n"
+    headers = {"Content-Disposition": 'attachment; filename="ordini.csv"'}
+    return Response(rows, "text/csv", headers=headers)
+</code></pre>
+<p>Un altro indirizzo a cui andare, oppure un errore con un contenuto scelto da te:</p>
+<pre><code class="python">from openlambda import Response
+
+
+def handler(event, context):
+    if event.path == "/vecchio":
+        return Response(status=302, headers={"Location": "https://example.com"})
+    return Response({"error": "pagina sconosciuta"}, status=404)
+</code></pre>
+<p>Le pagine HTML sono isolate dalla console: i loro script funzionano, ma non possono chiamare le funzioni.</p>
+
+<h2 id="errors">InvalidData e gli altri errori</h2>
+<p><code>raise InvalidData("motivo")</code> ferma la funzione e dice a chi chiama che i dati inviati non vanno bene. Usa un messaggio che aiuti a correggerli:</p>
+<pre><code>{"error": {"code": 422, "message": "manca il parametro name",
+           "function": "saluti", "call": "…"}}</code></pre>
+<table>
+  <thead><tr><th>Che cosa succede</th><th>Chi chiama riceve</th></tr></thead>
+  <tbody>
+    <tr><td><code>raise InvalidData("motivo")</code></td><td>422, con il tuo messaggio</td></tr>
+    <tr><td>Qualsiasi altro errore Python</td><td>500, con il messaggio dell'errore, il file e la riga</td></tr>
+    <tr><td><code>return Response(…, status=404)</code></td><td>404, con il tuo contenuto, senza il formato qui sopra</td></tr>
+  </tbody>
+</table>
+<p>Nei primi due casi il log contiene anche i dettagli completi dell'errore. Poiché il messaggio arriva a chi chiama, non metterci password.</p>
+
+<h2 id="chains">Dentro una catena</h2>
+<p>La funzione si scrive allo stesso modo, ma cambia ciò che riceve:</p>
+<ul>
+  <li>Il primo passo riceve la richiesta completa, file compresi. Gli altri trovano in <code>event.body</code>, <code>event.text</code> ed <code>event.json()</code> il risultato del passo precedente; <code>event.files</code> è vuoto e in <code>event.headers</code> c'è solo <code>content-type</code>.</li>
+  <li><code>event.params</code> contiene i parametri scritti nella catena, sempre come testo. Nel primo passo si aggiungono a quelli della richiesta e, a parità di nome, prevalgono.</li>
+  <li><code>event.path</code> è vuoto.</li>
+  <li>Un errore, o una <code>Response</code> con uno stato diverso da 200-299, ferma la catena.</li>
+</ul>
+</body>
+</html>
