@@ -1,11 +1,14 @@
 import json
 import re
 import stat
+import time
 
 import pytest
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
+from openlambda.call_log import CallLog
+from openlambda.executor import Outcome
 from openlambda.functions import publish
 from openlambda.server import create_app
 
@@ -356,3 +359,46 @@ def test_chain_run_tests_and_calls(client, chain, make, data):
     assert [t["name"] for t in client.get(chain).json()["tests"]] == ["uno"]
     error(client.put("/api/chains/x/tests/uno", json={"text": "{}", "fingerprint": None}), 404)
     assert client.request("DELETE", f"{chain}/tests/uno", json={"fingerprint": r.json()["fingerprint"]}).status_code == 204
+
+
+def test_dashboard(client, make, data):
+    base = int(time.time()) - 10_000  # older calls are deleted
+    make("f")
+    make("g")
+    (data / "chains").mkdir()
+    (data / "chains/c.yaml").write_text("steps: [{function: f}]")
+    calls = [("f", "0001", 100, 10, 200), ("f", "0001", 150, 30, 500), ("f", "0002", 250, 20, 404), ("f", "draft", 260, 9999, 500),
+             ("g", "0001", 299, 40, 200), ("g", "0001", 5000, 40, 200), ("g", "0001", 99, 7, 200),
+             ("chains/c", "0001", 120, 500, 200), ("deleted", "0001", 120, 1, 500), ("chains/old", "0001", 120, 1, 500)]  # fmt: skip
+    log = CallLog(data / "calls.db")
+    for number, (name, version, start, duration, status) in enumerate(calls):
+        log.add(str(number), name, version, base + start, Outcome(status, None, {}, b"", None, "", duration))
+
+    r = client.get(f"/api/dashboard?edge={base + 100}&edge={base + 200}&edge={base + 300}").json()
+    assert r["functions"] == [
+        {"name": "f", "calls": 3, "errors": 2, "typical": 20, "slow": 30, "last": base + 250},
+        {"name": "g", "calls": 2, "errors": 0, "typical": 40, "slow": 40, "last": base + 5000},
+    ]
+    assert r["chains"] == [{"name": "chains/c", "calls": 1, "errors": 0, "typical": 500, "slow": 500, "last": base + 120}]
+    assert r["totals"] == {"calls": 5, "errors": 2, "typical": 30}
+    assert r["timeline"] == [{"calls": 2, "errors": 1}, {"calls": 2, "errors": 1}, {"calls": 1, "errors": 0}]
+
+    r = client.get(f"/api/dashboard?edge={base + 100}&edge={base + 200}&tests=1").json()
+    assert (r["totals"]["calls"], r["functions"][0]["slow"]) == (6, 9999)
+    assert client.get(f"/api/dashboard?edge={base + 9999}").json() == {
+        "totals": {"calls": 0, "errors": 0, "typical": None}, "functions": [], "chains": [], "timeline": [{"calls": 0, "errors": 0}],
+    }  # fmt: skip
+
+
+@pytest.mark.parametrize("query", ["", "?edge=x", "?edge=2&edge=1", "?edge=nan", "?" + "&".join(f"edge={n}" for n in range(101))])
+def test_dashboard_with_wrong_edges(client, query):
+    assert "edge" in error(client.get(f"/api/dashboard{query}"), 400)["message"]
+
+
+def test_slow_calls_ignore_the_rare_ones(client, make, data):
+    make("f")
+    log = CallLog(data / "calls.db")
+    for number in range(100):
+        log.add(str(number), "f", "0001", time.time(), Outcome(200, None, {}, b"", None, "", number + 1))
+    [f] = client.get("/api/dashboard?edge=1").json()["functions"]
+    assert (f["typical"], f["slow"]) == (50, 95)

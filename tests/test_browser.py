@@ -473,3 +473,67 @@ def test_template_and_wrong_file(console, tmp_path):
     console.set_input_files("#dialog-content input", tmp_path / "x.zip")
     console.click("#dialog-buttons .primary")
     expect(console.locator("#toast")).to_contain_text("non è uno zip valido")
+
+
+def test_dashboard(console, data, make):
+    make("dashboard")
+    for name in ("alfa", "dashboard"):
+        publish(data, name)
+    calls = console.context.request
+    for path in ("/alfa", "/alfa", "/dashboard"):
+        assert calls.get(console.base + path).status == 200
+    console.click("#run")
+    expect(console.locator("#outcome")).to_contain_text("200")
+    section(console, "Impostazioni")
+    console.fill("#timeout", "12")
+
+    console.click("#open-dashboard")
+    expect(console.locator("#work")).to_be_hidden()
+    expect(console.locator("#total-calls")).to_have_text("3")
+    expect(console.locator("#stats-functions tr").first).to_contain_text("alfa")
+    expect(console.locator("#chart .band")).to_have_count(24)
+    console.keyboard.press("ControlOrMeta+s")  # nothing to save here
+    console.check("#with-tests")
+    expect(console.locator("#total-calls")).to_have_text("4")
+    console.select_option("#period", "30")
+    expect(console.locator("#chart .band")).to_have_count(30)
+    console.locator("#chart .band").last.hover()
+    expect(console.locator("#chart-detail")).to_contain_text("Chiamate 4")
+
+    console.click("#functions >> text=alfa")  # the unsaved work is still there
+    assert console.input_value("#timeout") == "12"
+    assert "timeout: 30" in draft(data, "function.yaml").read_text()
+    console.click("#open-dashboard")
+    console.click("#stats-functions tr:has-text('dashboard') td:last-child")
+    console.click("#dialog-buttons >> text=Annulla")
+    expect(console.locator("#dashboard")).to_be_visible()
+    console.click("#stats-functions tr:has-text('dashboard') button")
+    console.click("#dialog-buttons >> text=Scarta")
+    expect(console.locator("#title")).to_have_text("dashboard")
+    expect(console.locator("#calls tr")).to_have_count(1)
+    assert console.url.endswith("#/dashboard/log")
+    console.click("#open-dashboard")
+    expect(console.locator("#dashboard")).to_be_visible()
+    console.reload()
+    expect(console.locator("#total-calls")).to_have_text("3")
+
+
+def test_empty_dashboard(console):
+    console.click("#open-dashboard")
+    expect(console.locator("#total-calls")).to_have_text("0")
+    expect(console.locator("#stats-functions")).to_contain_text("Nessuna chiamata")
+    expect(console.locator("#chain-stats")).to_be_hidden()
+
+
+@pytest.mark.parametrize("console, title", [("it-IT", "Guida"), ("en-GB", "Guide")], indirect=["console"])
+def test_guide_opens_in_the_chosen_language(console, title):
+    with console.expect_popup() as opened:
+        console.click("#sidebar .guide")
+    guide = opened.value
+    expect(guide.locator("h1")).to_contain_text(title)
+    problems = []
+    guide.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
+    guide.reload()
+    guide.click("nav a >> nth=3")
+    assert problems == [] and "#" in guide.url
+    guide.close()

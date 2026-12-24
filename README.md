@@ -20,9 +20,12 @@ Su Linux, se il proprio utente non ha numero 1000, avviare con `OPENLAMBDA_UID=$
 
 ### Console
 
+Il link **Guida**, in basso a sinistra, spiega le basi passo per passo.
+
 - **Prova** salva ed esegue la bozza: la versione in uso non cambia.
 - **Pubblica** crea una versione numerata di codice, file e impostazioni, attiva dalla chiamata successiva.
 - **Ripristina**, nella scheda Versioni, riattiva una versione precedente senza cancellare le altre.
+- **Dashboard** mostra chiamate, errori e durate delle ultime 24 ore o degli ultimi 7 o 30 giorni, per ogni funzione e catena che esiste ancora. Non contiene le chiamate rifiutate prima di partire, per esempio per un metodo non ammesso.
 - Le bozze sono file normali: si possono modificare anche con un altro editor. Se un file cambia mentre è aperto nella console con modifiche non salvate, un avviso chiede quale copia tenere.
 - `Ctrl`/`Cmd`+`S` salva, `Ctrl`/`Cmd`+`Invio` prova.
 - La lingua è quella del browser, se è italiano o inglese; si cambia dal menu in basso a sinistra.
@@ -127,7 +130,7 @@ Uno zip contiene codice che verrà eseguito: carica solo quelli di cui ti fidi.
 
 ### Lingue
 
-I testi della console e i messaggi d'errore sono in `src/openlambda/static/locales/`, un file per lingua. Per aggiungerne una, copia `en.json` con il codice della nuova lingua in minuscolo (per esempio `fr.json` o `pt-br.json`), traduci i valori lasciando invariati i segnaposto come `{name}` e lancia `uv run pytest tests/test_i18n.py`, che segnala testi mancanti o errati. Con Docker, ricostruisci poi l'immagine con il comando di avvio.
+I testi della console e i messaggi d'errore sono in `src/openlambda/static/locales/`, un file per lingua. Per aggiungerne una, copia `en.json` con il codice della nuova lingua in minuscolo (per esempio `fr.json` o `pt-br.json`), traduci i valori lasciando invariati i segnaposto come `{name}` e lancia `uv run pytest tests/test_i18n.py`, che segnala testi mancanti o errati. La guida resta in inglese finché non traduci anche `static/guide/en.html` in un nuovo file e lo indichi in `guide.file`. Con Docker, ricostruisci poi l'immagine con il comando di avvio.
 
 Le chiamate dirette alle funzioni ricevono gli errori nella lingua indicata da `Accept-Language`; senza, in italiano. Il terminale segue `LANG`. I messaggi scritti dentro una funzione restano come sono.
 
@@ -166,9 +169,12 @@ On Linux, if your user is not number 1000, start it with `OPENLAMBDA_UID=$(id -u
 
 ### Console
 
+The **Guide** link, at the bottom left, explains the basics step by step.
+
 - **Run** saves and runs the draft: the version in use does not change.
 - **Publish** creates a numbered version of code, files and settings, active from the next call.
 - **Restore**, in the Versions tab, reactivates an earlier version without deleting the others.
+- **Dashboard** shows calls, errors and durations of the last 24 hours, 7 or 30 days, for each function and chain that still exists. It does not include calls rejected before starting, for example because of a method that is not allowed.
 - Drafts are ordinary files: you can edit them with another editor too. If a file changes while it is open in the console with unsaved edits, a dialog asks which copy to keep.
 - `Ctrl`/`Cmd`+`S` saves, `Ctrl`/`Cmd`+`Enter` runs.
 - The language is the one of the browser, if it is Italian or English; change it from the menu at the bottom left.
@@ -273,7 +279,7 @@ A zip contains code that will run: upload only those you trust.
 
 ### Languages
 
-The texts of the console and the error messages are in `src/openlambda/static/locales/`, one file per language. To add one, copy `en.json` to the code of the new language in lowercase (for example `fr.json` or `pt-br.json`), translate the values leaving placeholders such as `{name}` unchanged, and run `uv run pytest tests/test_i18n.py`, which reports missing or wrong texts. With Docker, then rebuild the image with the start command.
+The texts of the console and the error messages are in `src/openlambda/static/locales/`, one file per language. To add one, copy `en.json` to the code of the new language in lowercase (for example `fr.json` or `pt-br.json`), translate the values leaving placeholders such as `{name}` unchanged, and run `uv run pytest tests/test_i18n.py`, which reports missing or wrong texts. The guide stays in English until you also translate `static/guide/en.html` into a new file and name it in `guide.file`. With Docker, then rebuild the image with the start command.
 
 Direct calls to the functions get errors in the language given by `Accept-Language`; without it, in Italian. The terminal follows `LANG`: with Docker, `docker compose exec -e LANG=en openlambda openlambda publish <name>`. Messages written inside a function stay as they are.
 

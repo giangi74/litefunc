@@ -37,6 +37,7 @@ async function loadLanguage() {
   for (const [data, attribute] of [["title", "title"], ["placeholder", "placeholder"], ["label", "aria-label"]]) {
     for (const node of document.querySelectorAll(`[data-${data}]`)) node.setAttribute(attribute, t(node.dataset[data]));
   }
+  for (const link of document.querySelectorAll("a.guide")) link.href = `/console/guide/${t("guide.file")}`;
   for (const select of document.querySelectorAll("select.language")) {
     select.replaceChildren(...Object.entries(available).map(([code, name]) => el("option", { value: code, lang: code }, name)));
     select.value = language;
@@ -221,6 +222,7 @@ async function start() {
   $("app").hidden = false;
   if (fn) return; // the session had expired: unsaved work is still open
   await loadFunctions();
+  if (location.hash === "#dashboard") return await showDashboard();
   const [, id, wanted] = /^#\/((?:chains\/)?[^/]+)\/?(.*)$/.exec(location.hash) ?? [];
   if (wanted in TABS) tab = wanted;
   if (sidebarButtons().some((b) => b.dataset.id === id)) await inTurn(() => openFunction(id), false);
@@ -233,16 +235,32 @@ const sidebarButtons = () => [...$("sidebar").querySelectorAll("li button")];
 async function loadFunctions() {
   const [functions, chains] = await Promise.all([api("GET", "/functions"), api("GET", "/chains")]);
   const item = (id) =>
-    el("li", {}, el("button", { "data-id": id, "aria-current": String(id === fn?.id), title: nameOf(id), onclick: queued(() => openFunction(id), false) }, nameOf(id)));
+    el("li", {}, el("button", { "data-id": id, title: nameOf(id), onclick: queued(() => openFunction(id), false) }, nameOf(id)));
   $("functions").replaceChildren(...functions.map(({ name }) => item(name)));
   $("chains").replaceChildren(...chains.map(({ name }) => item(`chains/${name}`)));
+  markCurrent();
+}
+
+function markCurrent() {
+  const dashboard = !$("dashboard").hidden;
+  $("open-dashboard").setAttribute("aria-current", String(dashboard));
+  for (const button of sidebarButtons()) button.setAttribute("aria-current", String(!dashboard && button.dataset.id === fn?.id));
+}
+
+/** Shows "work" or "dashboard". The open function stays open behind the dashboard, with its unsaved edits. */
+function showPage(page) {
+  for (const id of ["empty", "work", "dashboard"]) $(id).hidden = id !== page;
+  markCurrent();
 }
 
 const isDirty = (file) => file.model && file.model.getAlternativeVersionId() !== file.savedVersion;
 const hasUnsaved = () => Boolean(fn && (changedFields().length || fn.testDirty || [...fn.files.values()].some(isDirty)));
 
-async function openFunction(id) {
-  if (id === fn?.id) return;
+async function openFunction(id, wanted = tab) {
+  if (id === fn?.id) {
+    showPage("work");
+    return await showTab(wanted);
+  }
   if (hasUnsaved()) {
     const answer = await ask(t("unsaved.title"), t("unsaved.text", { name: fn.name }), [
       ["discard", t("unsaved.discard")],
@@ -258,11 +276,10 @@ async function openFunction(id) {
   fn = { ...detail, id, files: new Map(), path: null, form: {}, testDirty: false, test: "", testFiles: [] };
   for (const file of detail.files) fn.files.set(file.path, { ...file });
 
-  $("empty").hidden = true;
-  $("work").hidden = false;
+  showPage("work");
   $("title").textContent = fn.name;
   for (const control of ["publish", "download", "new-file", "delete-file", "test-path-label"]) $(control).hidden = isChain(id);
-  if (!(tab in tabs())) tab = "code";
+  tab = wanted in tabs() ? wanted : "code";
   clearResult();
   renderHeader();
   renderBusy();
@@ -270,7 +287,6 @@ async function openFunction(id) {
   await refreshForm();
   await openFile(fn.files.has("handler.py") ? "handler.py" : [...fn.files.keys()][0]);
   await showTab(tab);
-  for (const button of sidebarButtons()) button.setAttribute("aria-current", String(button.dataset.id === id));
 }
 
 function renderHeader() {
@@ -368,13 +384,97 @@ function tabs() {
 
 async function showTab(key) {
   tab = key;
-  history.replaceState(null, "", `#/${fn.id}/${tab}`);
+  if (!$("work").hidden) history.replaceState(null, "", `#/${fn.id}/${tab}`);
   renderTabs($("tabs"), Object.entries(tabs()).map(([k, label]) => ({ key: k, label: t(label) })), tab, queued(showTab));
   for (const k of Object.keys(TABS)) $(`tab-${k}`).hidden = k !== tab;
   $("result").hidden = tab !== "code" && tab !== "test";
   if (tab === "settings") await refreshForm();
   if (tab === "log") await loadCalls();
   if (tab === "versions") renderVersions();
+}
+
+/* ---------- dashboard ---------- */
+
+const formatNumber = (number, options) => number.toLocaleString(language, options);
+
+/** When each column of the chart starts, in local time: the last 24 hours, or the last days, today included. */
+function chartEdges(days) {
+  const now = new Date();
+  if (days > 1) return Array.from({ length: days }, (_, i) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1 + i));
+  const hour = now.setMinutes(0, 0, 0);
+  return Array.from({ length: 24 }, (_, i) => new Date(hour - (23 - i) * 3_600_000));
+}
+
+async function showDashboard() {
+  const days = Number($("period").value);
+  const edges = chartEdges(days);
+  const query = new URLSearchParams(edges.map((edge) => ["edge", edge / 1000]));
+  if ($("with-tests").checked) query.set("tests", "1");
+  const { totals, functions, chains, timeline } = await api("GET", `/dashboard?${query}`);
+
+  showPage("dashboard");
+  history.replaceState(null, "", "#dashboard");
+  $("total-calls").textContent = formatNumber(totals.calls);
+  $("total-errors").textContent = formatErrors(totals);
+  $("total-typical").textContent = totals.calls ? formatDuration(totals.typical) : "–";
+  $("stats-functions").replaceChildren(...functions.map(statsRow));
+  if (!functions.length) $("stats-functions").append(el("tr", {}, el("td", { colSpan: 6, class: "muted" }, t("dashboard.empty"))));
+  $("stats-chains").replaceChildren(...chains.map(statsRow));
+  $("chain-stats").hidden = !chains.length;
+  renderChart(edges, timeline, days);
+}
+
+const formatDuration = (ms) => `${formatNumber(ms)} ms`;
+const formatErrors = ({ calls, errors }) =>
+  errors ? `${formatNumber(errors)} (${formatNumber(errors / calls, { style: "percent", maximumFractionDigits: 1 })})` : "0";
+
+function statsRow(stats) {
+  const open = queued(() => openFunction(stats.name, "log"), false);
+  return el("tr", { onclick: open }, // the click on the button arrives here too
+    el("td", {}, el("button", { class: "quiet", title: t("dashboard.open_log") }, nameOf(stats.name))),
+    el("td", {}, formatNumber(stats.calls)),
+    el("td", { class: stats.errors ? "error" : "" }, formatErrors(stats)),
+    el("td", {}, formatDuration(stats.typical)),
+    el("td", {}, formatDuration(stats.slow)),
+    el("td", {}, formatDate(stats.last)),
+  );
+}
+
+function renderChart(edges, timeline, days) {
+  const format = days > 1 ? { day: "numeric", month: "short" } : { hour: "2-digit", minute: "2-digit" };
+  const names = edges.map((edge) => edge.toLocaleString(language, format));
+  const highest = Math.max(...timeline.map(({ calls }) => calls));
+  let top = 2; // 2, 4, 10, 20, 40, 100…: the half is always a round number too
+  while (top < highest) top *= String(top).startsWith("4") ? 2.5 : 2;
+
+  const part = (kind, count) => {
+    const node = el("div", { class: kind });
+    node.style.height = `${(count / top) * 100}%`;
+    return node;
+  };
+  const lines = [0, top / 2, top].map((value) => {
+    const line = el("div", { class: "grid" }, el("span", {}, formatNumber(value)));
+    line.style.bottom = `${(value / top) * 100}%`;
+    return line;
+  });
+  const every = { 1: 4, 7: 1, 30: 5 }[days];
+  const bands = timeline.map(({ calls, errors }, i) =>
+    el("div",
+      {
+        class: "band",
+        onmouseenter: () => ($("chart-detail").textContent = t("dashboard.detail", { when: names[i], calls: formatNumber(calls), errors: formatNumber(errors) })),
+        onmouseleave: () => ($("chart-detail").textContent = ""),
+      },
+      ...(errors ? [part("errors", errors)] : []),
+      ...(calls > errors ? [part("calls", calls - errors)] : []),
+      ...((timeline.length - 1 - i) % every ? [] : [el("span", {}, names[i])]),
+    ),
+  );
+  $("chart-detail").textContent = "";
+  $("chart").replaceChildren(...lines, ...bands);
+  $("chart-data").replaceChildren(
+    ...timeline.map(({ calls, errors }, i) => el("tr", {}, el("td", {}, names[i]), el("td", {}, formatNumber(calls)), el("td", {}, formatNumber(errors)))),
+  );
 }
 
 /* ---------- files ---------- */
@@ -1170,6 +1270,8 @@ function connect() {
   $("save").onclick = save;
   $("run").onclick = action(run);
   $("publish").onclick = action(publish);
+  for (const id of ["open-dashboard", "refresh-dashboard"]) $(id).onclick = queued(showDashboard, false);
+  for (const id of ["period", "with-tests"]) $(id).onchange = queued(showDashboard, false);
   $("new-function").onclick = queued(newFunction);
   $("upload").onclick = queued(uploadPackage);
   $("download").onclick = queued(downloadFunction);
@@ -1213,7 +1315,7 @@ function connect() {
   window.addEventListener(
     "keydown",
     (e) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || $("app").hidden || $("dialog").open) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || $("app").hidden || $("work").hidden || $("dialog").open) return;
       const command = { s: save, Enter: action(run) }[e.key];
       if (!command) return;
       e.preventDefault();

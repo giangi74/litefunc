@@ -17,12 +17,14 @@
       <input id="password" type="password" required>
       <button class="primary" data-text="login.enter"></button>
       <p id="login-error" class="error" role="alert"></p>
+      <a class="guide" target="_blank" data-text="guide.link"></a>
       <select class="language" data-label="language.label"></select>
     </form>
   </main>
 
   <div id="app" hidden>
     <nav id="sidebar" data-label="sidebar.label">
+      <button id="open-dashboard" data-text="dashboard.title"></button>
       <h1 data-text="sidebar.functions"></h1>
       <ul id="functions"></ul>
       <button id="new-function" data-text="action.new" data-label="new_function.title"></button>
@@ -31,12 +33,66 @@
       <ul id="chains"></ul>
       <button id="new-chain" data-text="action.new" data-label="new_chain.title"></button>
       <span class="spacer"></span>
+      <a class="guide" target="_blank" data-text="guide.link"></a>
       <select class="language" data-label="language.label"></select>
       <button id="logout" class="quiet" data-text="logout.button"></button>
     </nav>
 
     <main id="empty">
       <p data-text="sidebar.empty"></p>
+    </main>
+
+    <main id="dashboard" hidden>
+      <header><h2 data-text="dashboard.title"></h2></header>
+      <div class="bar">
+        <label><span data-text="dashboard.period"></span> <select id="period">
+          <option value="1" data-text="dashboard.day"></option>
+          <option value="7" data-text="dashboard.week"></option>
+          <option value="30" data-text="dashboard.month"></option>
+        </select></label>
+        <label><input id="with-tests" type="checkbox"> <span data-text="dashboard.tests"></span></label>
+        <span class="spacer"></span>
+        <button id="refresh-dashboard" data-text="log.refresh"></button>
+      </div>
+      <div class="content">
+        <dl>
+          <div><dt data-text="dashboard.calls"></dt><dd id="total-calls"></dd></div>
+          <div><dt data-text="dashboard.errors"></dt><dd id="total-errors"></dd></div>
+          <div><dt data-text="dashboard.typical_total"></dt><dd id="total-typical"></dd></div>
+        </dl>
+        <figure>
+          <figcaption>
+            <h3 data-text="dashboard.chart"></h3>
+            <span class="key calls" data-text="dashboard.succeeded"></span>
+            <span class="key errors" data-text="dashboard.errors"></span>
+            <span class="spacer"></span>
+            <span id="chart-detail" class="muted"></span>
+          </figcaption>
+          <div id="chart" role="img" data-label="dashboard.chart_label"></div>
+          <details>
+            <summary data-text="dashboard.data"></summary>
+            <table>
+              <thead><tr><th data-text="log.when"></th><th data-text="dashboard.calls"></th><th data-text="dashboard.errors"></th></tr></thead>
+              <tbody id="chart-data"></tbody>
+            </table>
+          </details>
+        </figure>
+        <table>
+          <thead><tr>
+            <th data-text="dashboard.function"></th><th data-text="dashboard.calls"></th><th data-text="dashboard.errors"></th>
+            <th data-text="dashboard.typical"></th><th data-text="dashboard.slow"></th><th data-text="dashboard.last"></th>
+          </tr></thead>
+          <tbody id="stats-functions"></tbody>
+        </table>
+        <table id="chain-stats">
+          <thead><tr>
+            <th data-text="dashboard.chain"></th><th data-text="dashboard.calls"></th><th data-text="dashboard.errors"></th>
+            <th data-text="dashboard.typical"></th><th data-text="dashboard.slow"></th><th data-text="dashboard.last"></th>
+          </tr></thead>
+          <tbody id="stats-chains"></tbody>
+        </table>
+        <p class="muted" data-text="dashboard.note"></p>
+      </div>
     </main>
 
     <main id="work" hidden>

@@ -4,6 +4,7 @@ import ast
 import hashlib
 import hmac
 import json
+import math
 import os
 import secrets
 import tempfile
@@ -379,6 +380,18 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
         [name] = await fields(request, name=str)
         create_chain(data, name)
         return JSONResponse({"name": name}, 201)
+
+    @api("GET", "/dashboard")
+    async def dashboard(request):
+        """The page chooses where each column of the chart starts, because only it knows the local time."""
+        try:
+            edges = [float(edge) for edge in request.query_params.getlist("edge")]
+        except ValueError:
+            edges = []
+        if not 1 <= len(edges) <= 100 or not all(math.isfinite(e) for e in edges) or edges != sorted(edges):
+            raise EngineError(400, t("request.field", name="edge"))
+        names = {f["name"] for f in drafts.list_functions(data)} | {f"chains/{c['name']}" for c in list_chains(data)}
+        return engine.call_log.stats(names, edges, "tests" in request.query_params)
 
     # The page treats a chain like a function with one file, without draft and versions
 

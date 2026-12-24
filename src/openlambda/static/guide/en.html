@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenLambda Guide</title>
+  <link rel="icon" href="/console/icon.svg">
+  <link rel="stylesheet" href="/console/console.css">
+  <link rel="stylesheet" href="/console/guide/guide.css">
+</head>
+<!-- In <b> only labels of the console, exactly as in locales/: a test checks them -->
+<body>
+<h1>OpenLambda Guide</h1>
+<p>A function is a small Python program that answers at an address. You write it in the console, try it and, when it works, publish it.</p>
+
+<nav aria-label="Contents"><ol>
+  <li><a href="#create">Create a function</a></li>
+  <li><a href="#run">Run it</a></li>
+  <li><a href="#test">Save a test</a></li>
+  <li><a href="#publish">Publish it</a></li>
+  <li><a href="#restore">Go back to an earlier version</a></li>
+  <li><a href="#call">Call it from a program</a></li>
+  <li><a href="#settings">Settings</a></li>
+  <li><a href="#libraries">Libraries</a></li>
+  <li><a href="#variables">Variables and passwords</a></li>
+  <li><a href="#log">Log</a></li>
+  <li><a href="#chains">Chains</a></li>
+  <li><a href="#zip">Download and upload zips</a></li>
+  <li><a href="#dashboard">Dashboard</a></li>
+  <li><a href="#problems">When something goes wrong</a></li>
+</ol></nav>
+
+<h2 id="create">Create a function</h2>
+<ol>
+  <li>On the left, under <b>Functions</b>, press <b>+ New</b>.</li>
+  <li>Type the name, for example <code>greetings</code>. Lowercase letters, digits and hyphens are allowed.</li>
+  <li>Choose the template <b>Receives and returns JSON</b> and press <b>Create</b>.</li>
+</ol>
+<p>The code is in the file <code>handler.py</code>. Every call runs <code>handler</code>:</p>
+<pre><code class="python">from openlambda import InvalidData
+
+
+def handler(event, context):
+    data = event.json()                            # what has arrived
+    if "name" not in data:
+        raise InvalidData("the name is missing")   # answers with a 422 error
+    context.log.info("greeting %s", data["name"])  # goes to the log
+    return {"message": f"Hello {data['name']}!"}   # the response
+</code></pre>
+<ul>
+  <li><code>event</code> is the request: <code>event.json()</code>, <code>event.text</code>, <code>event.params["name"]</code> for the parameters, <code>event.files["file"].path</code> for a received file.</li>
+  <li>You can return text, a dictionary, a list or <code>Response(content, type)</code>, for example for a page or an image.</li>
+</ul>
+
+<h2 id="run">Run it</h2>
+<ol>
+  <li>Open the <b>Test</b> tab. Under <b>Content</b> choose JSON and in <b>Body</b> type <code>{"name": "Anna"}</code>.</li>
+  <li>Press <b>Run</b>, or <code>Ctrl</code> or <code>Cmd</code> + <code>Enter</code>.</li>
+  <li>At the bottom you find <b>Result</b>, <b>Log</b> and <b>Errors</b>.</li>
+</ol>
+<p>This saves the draft and runs it: whoever already uses the published function notices nothing.</p>
+
+<h2 id="test">Save a test</h2>
+<p>In the <b>Test</b> tab type a name and press <b>Save test</b>. You find it in the <b>Test:</b> menu at the bottom. Files attached to the test are saved too.</p>
+
+<h2 id="publish">Publish it</h2>
+<p>Press <b>Publish</b>. The console creates a numbered version, which answers from the very next call. The changes you make later stay in the draft until you publish again.</p>
+
+<h2 id="restore">Go back to an earlier version</h2>
+<p>In the <b>Versions</b> tab, <b>Compare</b> shows the differences between a version and the draft, and <b>Restore</b> puts that version back in use. The draft and the other versions do not change.</p>
+
+<h2 id="call">Call it from a program</h2>
+<p>A published function answers at the address of the console followed by its name:</p>
+<pre><code>curl -d '{"name": "Anna"}' http://localhost:8080/greetings</code></pre>
+<pre><code class="python">import json
+import urllib.request
+
+data = json.dumps({"name": "Anna"}).encode()
+with urllib.request.urlopen("http://localhost:8080/greetings", data) as response:
+    print(json.load(response))
+</code></pre>
+<p>The addresses work only from this computer.</p>
+
+<h2 id="settings">Settings</h2>
+<p>In the <b>Settings</b> tab you choose timeout, memory, request size and HTTP methods. They apply to the draft: to really use them, publish.</p>
+
+<h2 id="libraries">Libraries</h2>
+<p>In <b>Libraries, one per line</b> type for example <code>requests==2.32.5</code>. They are installed at the first run or when you publish: this needs the Internet and can take a while. To really use them, publish.</p>
+
+<h2 id="variables">Variables and passwords</h2>
+<p>Passwords and keys do not belong in the code. Type them in the <b>Settings</b> tab, among the variables, one <code>NAME=value</code> per line, and read them like this:</p>
+<pre><code class="python">def handler(event, context):
+    key = context.env["API_KEY"]
+    return {"length": len(key)}
+</code></pre>
+<p>Careful: variables are not part of the versions. As soon as you save them, they apply to the published function too.</p>
+
+<h2 id="log">Log</h2>
+<p>The <b>Log</b> tab lists the latest 100 calls, test runs included. Choose one to read the messages written with <code>context.log</code> or <code>print</code>. Calls stay in the log for 30 days; the content of requests and responses is not kept.</p>
+
+<h2 id="chains">Chains</h2>
+<p>A chain runs several published functions in a row: the result of one becomes the request of the next. Under <b>Chains</b> press <b>+ New</b> and list the steps:</p>
+<pre><code>steps:
+  - { function: read-orders, params: { customer: 42 } }
+  - { function: send-email }</code></pre>
+<pre><code>curl -X POST http://localhost:8080/chains/orders</code></pre>
+<p>If a step fails, the chain stops and the error says which one. A chain has no draft: what you save applies at once.</p>
+
+<h2 id="zip">Download and upload zips</h2>
+<ul>
+  <li><b>Download zip</b>, in the open function, saves draft, tests and published version. You can add the values of the variables, the logs and the version history. With the values, whoever opens the zip can read the passwords.</li>
+  <li><b>Upload zip</b>, on the left, creates the functions contained in the zip, for example on another computer. First it shows you what will happen. A function that already exists is not touched; logs and earlier versions are not uploaded.</li>
+  <li>To prepare a zip by hand, press <b>Upload zip</b> and then <b>Download the template</b>.</li>
+</ul>
+<p>A zip contains code that will run: upload only those you trust.</p>
+
+<h2 id="dashboard">Dashboard</h2>
+<p><b>Dashboard</b>, at the top left, shows calls, errors and durations of the last 24 hours, 7 or 30 days. A click on a row opens the log of that function. Test runs are not counted, unless you choose <b>Include test runs</b>.</p>
+
+<h2 id="problems">When something goes wrong</h2>
+<table>
+  <thead><tr><th>What you see</th><th>What to do</th></tr></thead>
+  <tbody>
+    <tr><td>404, the function is not published</td><td>Press <b>Publish</b>.</td></tr>
+    <tr><td>405, method not allowed</td><td>Add the method in the <b>Settings</b> tab and publish.</td></tr>
+    <tr><td>413, request too large</td><td>Increase <b>Maximum request size (MB)</b> and publish.</td></tr>
+    <tr><td>422, invalid data</td><td>The request is not the one the function expects: read the message.</td></tr>
+    <tr><td>500, error in the code</td><td>Run it with the same data: <b>Errors</b> gives the file and the line.</td></tr>
+    <tr><td>504, time is up</td><td>Increase <b>Timeout (seconds)</b> and publish, or make the function faster.</td></tr>
+    <tr><td>Forgotten password</td><td>Delete the file <code>data/console.json</code> and reload the page: you can choose a new one. The functions do not change.</td></tr>
+  </tbody>
+</table>
+</body>
+</html>

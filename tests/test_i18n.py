@@ -1,4 +1,5 @@
 import asyncio
+import html
 import json
 import re
 from pathlib import Path
@@ -49,7 +50,7 @@ def test_texts_used_by_the_code():
 
 def test_no_italian_left_in_the_code():
     for file in PACKAGE.rglob("*"):
-        if file.suffix in (".py", ".js", ".html") and "monaco" not in file.parts:
+        if file.suffix in (".py", ".js", ".html") and not {"monaco", "guide"} & set(file.parts):
             assert not re.search(r"[àèéìòù]|\b(della|sono|deve|serve un|errore|funzione|catena)\b", file.read_text()), file
 
 
@@ -143,3 +144,27 @@ def test_files_are_readable_by_translators():
     for file in (PACKAGE / "static/locales").glob("*.json"):
         text = file.read_text(encoding="utf-8")
         assert text == json.dumps(json.loads(text), ensure_ascii=False, indent=2) + "\n", file.name
+
+
+def guide(code):
+    return (PACKAGE / "static/guide" / LANGUAGES[code]["guide.file"]).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("code", LANGUAGES)
+def test_guide(code):
+    text = guide(code)
+    ids = re.findall(r'\bid="([^"]+)"', text)
+    assert ids == re.findall(r'\bid="([^"]+)"', guide("it")) and len(ids) == len(set(ids)) > 10
+    assert re.findall(r'href="#([^"]+)"', text) == ids  # the index lists every section, in order
+    assert {html.unescape(b) for b in re.findall(r"<b>(.*?)</b>", text)} <= set(LANGUAGES[code].values())  # labels of the console
+    examples = re.findall(r'<code class="python">(.*?)</code>', text, re.DOTALL)
+    assert examples
+    for example in examples:
+        compile(html.unescape(example), "guide", "exec")
+
+
+def test_guide_is_readable_before_login(data, environments):
+    anonymous = TestClient(create_app(data, environments), base_url=BASE)
+    for texts in LANGUAGES.values():
+        r = anonymous.get(f"/console/guide/{texts['guide.file']}")
+        assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")

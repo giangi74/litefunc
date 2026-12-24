@@ -3,12 +3,19 @@
 import sqlite3
 import sys
 import time
+from bisect import bisect_right
+from collections import defaultdict
 from pathlib import Path
 
 from openlambda.executor import Outcome
 from openlambda.i18n import t
 
 SUMMARY = "id, function, version, start, duration_ms, status, error"
+
+
+def _percentile(durations: list[int], percent: int) -> int | None:
+    """The duration that `percent` calls out of 100 do not exceed. The durations are sorted."""
+    return durations[-(-len(durations) * percent // 100) - 1] if durations else None
 
 
 class CallLog:
@@ -47,6 +54,49 @@ class CallLog:
     def all(self, function: str) -> list[dict]:
         """Every call kept in the log, oldest first, with its messages."""
         return [dict(r) for r in self.db.execute("SELECT * FROM calls WHERE function = ? ORDER BY start", (function,))]
+
+    def stats(self, names: set[str], edges: list[float], tests: bool) -> dict:
+        """
+        How the given functions and chains are doing from the first edge on; the timeline counts the calls from each
+        edge to the next. Chains are not in the totals nor in the timeline: each of their steps is already a call.
+        """
+        durations, errors, last = defaultdict(list), defaultdict(int), {}
+        timeline = [{"calls": 0, "errors": 0} for _ in edges]
+        # shortcut: reads every call of the period, fine up to some 100,000; beyond that, let SQL group them
+        rows = self.db.execute(
+            "SELECT function, start, duration_ms, status FROM calls WHERE start >= ? AND (? OR version != 'draft') ORDER BY start",
+            (edges[0], tests),
+        )
+        for name, start, duration, status in rows:
+            if name not in names:
+                continue
+            durations[name].append(duration)
+            errors[name] += status >= 400
+            last[name] = start
+            if not name.startswith("chains/"):
+                column = timeline[bisect_right(edges, start) - 1]
+                column["calls"] += 1
+                column["errors"] += status >= 400
+
+        found = [
+            {
+                "name": name,
+                "calls": len(times),
+                "errors": errors[name],
+                "typical": _percentile(sorted(times), 50),
+                "slow": _percentile(sorted(times), 95),
+                "last": last[name],
+            }
+            for name, times in sorted(durations.items(), key=lambda item: (-len(item[1]), item[0]))
+        ]
+        functions = [f for f in found if not f["name"].startswith("chains/")]
+        typical = _percentile(sorted(d for f in functions for d in durations[f["name"]]), 50)
+        return {
+            "totals": {"calls": sum(f["calls"] for f in functions), "errors": sum(f["errors"] for f in functions), "typical": typical},
+            "functions": functions,
+            "chains": [f for f in found if f["name"].startswith("chains/")],
+            "timeline": timeline,
+        }
 
     def get(self, id: str) -> dict | None:
         row = self.db.execute("SELECT * FROM calls WHERE id = ?", (id,)).fetchone()
