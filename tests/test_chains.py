@@ -6,6 +6,7 @@ from starlette.testclient import TestClient
 
 from openlambda.call_log import CallLog
 from openlambda.chains import Step, check_chain, create_chain, list_chains, parse_chain, read_chain
+from openlambda.executor import Executor
 from openlambda.functions import EngineError, publish
 from openlambda.server import create_app
 
@@ -42,6 +43,7 @@ steps:
     ("steps: [{function: a, params: {x: {y: 1}}}]", "passo 1"),
     ("steps: [{function: a, params: {x: [[1]]}}]", "passo 1"),
     ("steps: [{function: a, params: {[1]: x}}]", "YAML"),
+    ("[" * 3000, "YAML"),
 ])  # fmt: skip
 def test_parse_errors(text, expected):
     with pytest.raises(ValueError, match=expected):
@@ -181,7 +183,8 @@ def test_error_names_the_step(client, deploy, data, tmp_path, code, yaml, status
     assert message in e["message"]
     assert not (tmp_path / "ran").exists()
     [row] = CallLog(data / "calls.db").recent("chains/c")
-    assert (row["status"], row["id"]) == (status, e["call"]) and message in row["error"]
+    assert (row["status"], row["id"]) == (status, e["call"]) and row["error"]
+    assert "gone" not in row["error"]  # the log never holds the content of responses
 
 
 @pytest.mark.parametrize("prepare, status", [("unpublished", 404), ("missing", 404), ("broken", 500)])
@@ -207,6 +210,33 @@ def test_functions_without_post(client, deploy, data):
     deploy("both", code)
     write_chain(data, "c", "get", "both", "get")
     assert client.post("/chains/c", content="-").text == "-GETPOSTGET"
+
+
+def test_missing_version_stops_the_chain_before_it_starts(client, deploy, data, tmp_path):
+    deploy("first", f"def handler(e, c): open({str(tmp_path / 'ran')!r}, 'w')")
+    deploy("second", "def handler(e, c): return 1")
+    (data / "functions/second/active").write_text("0009")
+    write_chain(data, "c", "first", "second")
+    error(client.post("/chains/c"), 404, function="second", step=2)
+    assert not (tmp_path / "ran").exists()
+
+
+def test_unexpected_error_halfway_is_logged(client, deploy, data, monkeypatch):
+    deploy("first", "def handler(e, c): print('sent')")
+    deploy("second", "def handler(e, c): return 1")
+    write_chain(data, "c", "first", "second")
+    run = Executor.run
+
+    async def failing(self, folder, *others):
+        if "second" in str(folder):
+            raise OSError("disk full")
+        return await run(self, folder, *others)
+
+    monkeypatch.setattr(Executor, "run", failing)
+    e = error(client.post("/chains/c"), 500, function="second", step=2)
+    assert "disk full" not in e["message"]
+    [row] = CallLog(data / "calls.db").recent("chains/c")
+    assert row["id"] == e["call"] and "sent" in CallLog(data / "calls.db").get(row["id"])["log"]
 
 
 def test_size_limit_of_each_function(client, deploy, data):

@@ -54,7 +54,7 @@ def parse_settings(text: str) -> Settings:
     """Parses the content of function.yaml; ValueError explains what is wrong."""
     try:
         data = yaml.safe_load(text)
-    except yaml.YAMLError as e:
+    except (yaml.YAMLError, RecursionError) as e:
         raise ValueError(t("settings.yaml", reason=e)) from e
     data = {} if data is None else data
     if not isinstance(data, dict):
@@ -117,6 +117,8 @@ def active_version(data: Path, name: str) -> tuple[str, Path]:
         version = (folder / "active").read_text().strip()
     except FileNotFoundError:
         raise EngineError(404, t("function.never_published", name=name)) from None
+    if not (folder / "versions" / version).is_dir():
+        raise EngineError(404, t("version.not_found", version=version, name=name))
     return version, folder / "versions" / version
 
 

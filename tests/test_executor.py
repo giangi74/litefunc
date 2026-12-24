@@ -1,12 +1,15 @@
 import asyncio
+import json
 import os
 import shutil
+import subprocess
+import sys
 import time
 
 import pytest
 
 from openlambda.environments import prepare
-from openlambda.executor import Executor, FunctionRequest
+from openlambda.executor import ADAPTER, Executor, FunctionRequest
 from openlambda.functions import EngineError, read_settings
 
 
@@ -330,3 +333,10 @@ def test_missing_requirement(make, environments):
 def test_memory(run):
     e = run("def handler(event, context): return len(bytearray(300 << 20))", yaml="memory: 128")
     assert e.status == 500 and "MemoryError" in e.error
+
+
+def test_unreadable_request_is_reported(tmp_path):
+    """It can happen when memory runs out while reading a large form."""
+    (tmp_path / "request.json").write_text("{")
+    subprocess.run([sys.executable, str(ADAPTER), str(tmp_path), str(tmp_path)], check=False, capture_output=True)
+    assert "JSONDecodeError" in json.loads((tmp_path / "error.json").read_text())["message"]

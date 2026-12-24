@@ -55,9 +55,10 @@ def main() -> None:
     log = logging.getLogger("function")
     log.setLevel(logging.INFO)
     sys.path.insert(0, str(folder))
-    request = json.loads((exchange / "request.json").read_bytes())
-    messages = request["messages"]
+    messages = {}
     try:
+        request = json.loads((exchange / "request.json").read_bytes())
+        messages = request["messages"]
         import handler
 
         if not callable(getattr(handler, "handler", None)):

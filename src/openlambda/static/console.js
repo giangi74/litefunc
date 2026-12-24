@@ -249,9 +249,7 @@ async function openFunction(id) {
   $("title").textContent = fn.name;
   for (const control of ["publish", "new-file", "delete-file", "test-path-label"]) $(control).hidden = isChain(id);
   if (!(tab in tabs())) tab = "code";
-  $("outcome").textContent = "";
-  fn.result = { shown: "result", result: [el("p", { class: "muted" }, t("result.hint"))], log: [], errors: [] };
-  renderResult();
+  clearResult();
   renderHeader();
   renderBusy();
   chooseTest(fn.tests[0]?.name ?? "");
@@ -668,7 +666,7 @@ function renderBusy() {
   const work = busy.get(fn.id);
   for (const id of ["save", "run", "publish"]) $(id).disabled = Boolean(work);
   $("run").textContent = work === "run" ? t("action.busy") : t("action.run");
-  $("publish").textContent = work === "publish" ? t("action.busy") : t("action.publish");
+  $("publish").textContent = work === "publish" ? t("action.publishing") : t("action.publish");
 }
 
 /** Runs or publishes the open function. Meanwhile the user can open another one: messages then name the first. */
@@ -709,11 +707,28 @@ function buildRequest(test) {
   return [url, options];
 }
 
+function clearResult() {
+  $("outcome").textContent = "";
+  fn.result = { shown: "result", result: [el("p", { class: "muted" }, t("result.hint"))], log: [], errors: [] };
+  renderResult();
+}
+
 const run = () =>
   withBusy("run", async (id) => {
     const request = await inTurn(async () => {
-      if (!(await saveAll())) return null;
-      const built = buildRequest(currentTest());
+      clearResult(); // the previous result must not pass for the one of this run
+      let built;
+      try {
+        if (!(await saveAll())) return null;
+        built = buildRequest(currentTest());
+      } catch (e) {
+        if (e.status === 401) throw e;
+        $("outcome").textContent = t("result.failed");
+        $("outcome").className = "error";
+        Object.assign(fn.result, { shown: "errors", result: [el("p", { class: "muted" }, t("result.see_errors"))], errors: [el("pre", { class: "error" }, errorText(e))] });
+        renderResult();
+        throw e;
+      }
       $("outcome").textContent = t("action.busy");
       $("outcome").className = "muted";
       for (const file of fn.files.values()) if (file.model) mark(file.model, "run", null);

@@ -334,6 +334,18 @@ def test_wrong_chain_is_not_saved(chain, data):
     expect(chain.locator("#files .unsaved")).to_have_count(1)
 
 
+def test_rejected_run_replaces_the_previous_result(chain):
+    edit_chain(chain, "steps:\n- function: alfa")
+    chain.click("#run")
+    expect(chain.locator("#outcome")).to_contain_text("OK 200")
+    edit_chain(chain, "steps:\n- function: gamma")
+    chain.click("#run")
+    expect(chain.locator("#outcome")).to_have_text("Errore")
+    expect(chain.locator("#result-body")).to_contain_text("passo 1: la funzione «gamma» non esiste")
+    chain.click("#result-tabs >> text=Risultato")
+    expect(chain.locator("#result-body")).not_to_contain_text("ciao")
+
+
 def test_from_chain_to_function_and_back(chain, data):
     section(chain, "Test")
     chain.fill("#test-body", "mio")

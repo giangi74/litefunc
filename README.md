@@ -116,9 +116,9 @@ curl -X POST localhost:8080/chains/<nome>
 
 ### Lingue
 
-I testi della console e i messaggi d'errore sono in `src/openlambda/static/locales/`, un file per lingua. Per aggiungerne una, copia `en.json` con il codice della nuova lingua (per esempio `fr.json`), traduci i valori lasciando invariati i segnaposto come `{name}` e lancia `uv run pytest tests/test_i18n.py`, che segnala testi mancanti o errati.
+I testi della console e i messaggi d'errore sono in `src/openlambda/static/locales/`, un file per lingua. Per aggiungerne una, copia `en.json` con il codice della nuova lingua in minuscolo (per esempio `fr.json` o `pt-br.json`), traduci i valori lasciando invariati i segnaposto come `{name}` e lancia `uv run pytest tests/test_i18n.py`, che segnala testi mancanti o errati. Con Docker, ricostruisci poi l'immagine con il comando di avvio.
 
-Le chiamate dirette alle funzioni ricevono gli errori nella lingua indicata da `Accept-Language`; senza, in italiano. I messaggi scritti dentro una funzione restano come sono.
+Le chiamate dirette alle funzioni ricevono gli errori nella lingua indicata da `Accept-Language`; senza, in italiano. Il terminale segue `LANG`. I messaggi scritti dentro una funzione restano come sono.
 
 ### Sviluppo
 
@@ -251,9 +251,9 @@ curl -X POST localhost:8080/chains/<name>
 
 ### Languages
 
-The texts of the console and the error messages are in `src/openlambda/static/locales/`, one file per language. To add one, copy `en.json` to the code of the new language (for example `fr.json`), translate the values leaving placeholders such as `{name}` unchanged, and run `uv run pytest tests/test_i18n.py`, which reports missing or wrong texts.
+The texts of the console and the error messages are in `src/openlambda/static/locales/`, one file per language. To add one, copy `en.json` to the code of the new language in lowercase (for example `fr.json` or `pt-br.json`), translate the values leaving placeholders such as `{name}` unchanged, and run `uv run pytest tests/test_i18n.py`, which reports missing or wrong texts. With Docker, then rebuild the image with the start command.
 
-Direct calls to the functions get errors in the language given by `Accept-Language`; without it, in Italian. Messages written inside a function stay as they are.
+Direct calls to the functions get errors in the language given by `Accept-Language`; without it, in Italian. The terminal follows `LANG`: with Docker, `docker compose exec -e LANG=en openlambda openlambda publish <name>`. Messages written inside a function stay as they are.
 
 ### Development
 

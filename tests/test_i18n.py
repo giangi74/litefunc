@@ -54,11 +54,21 @@ def test_no_italian_left_in_the_code():
 
 
 @pytest.mark.parametrize("accepted, expected", [
-    ("", "it"), ("en", "en"), ("en-US,en;q=0.9", "en"), ("fr-FR, en;q=0.5", "en"), ("fr", "it"), ("*", "it"),
+    ("", "it"), ("en", "en"), ("en-US,en;q=0.9", "en"), ("xx-XX, en;q=0.5", "en"), ("xx", "it"), ("*", "it"),
     ("IT-it", "it"), ("it_IT.UTF-8", "it"), ("en_US.UTF-8", "en"), ("C.UTF-8", "it"),
 ])  # fmt: skip
 def test_choose_language(accepted, expected):
     assert choose_language(accepted) == expected
+
+
+def test_regional_language(monkeypatch):
+    monkeypatch.setitem(LANGUAGES, "xx-yy", {})
+    assert choose_language("xx-YY,xx;q=0.9") == "xx-yy"
+
+
+def test_file_names_are_lowercase():
+    """The browser asks for pt-br.json, and names are case-sensitive on Linux."""
+    assert [code for code in LANGUAGES if code != code.lower()] == []
 
 
 def test_user_text_is_not_a_template():
@@ -78,7 +88,7 @@ def message(response):
 
 def test_languages_are_listed_before_login(data, environments):
     anonymous = TestClient(create_app(data, environments), base_url=BASE)
-    assert anonymous.get("/api/languages").json() == {"en": "English", "it": "Italiano"}
+    assert anonymous.get("/api/languages").json().items() >= {"en": "English", "it": "Italiano"}.items()
     assert anonymous.get("/console/locales/en.json").json()["language.name"] == "English"
 
 

@@ -343,6 +343,8 @@ def test_chain_run_tests_and_calls(client, chain, make, data):
     [call] = client.get(f"{chain}/calls").json()
     assert call["id"] == r.headers["x-call-id"] and "riga" in client.get(f"/api/calls/{call['id']}").json()["log"]
     error(client.get("/api/chains/x/calls"), 404)
+    (data / "chains/c-b.yaml").write_text("steps: [{function: upper}]")
+    error(client.post(f"{chain}/run-b"), 404)
 
     make("cookie", "def handler(event, context): return event.headers.get('cookie', 'none')")
     publish(data, "cookie")

@@ -246,6 +246,7 @@ class Engine:
 
         start, clock = time.time(), time.monotonic()
         log, failure, response = [], None, None
+        logged = None  # the message for the call log, when it must differ from the one for the caller
         with self._exchange() as exchange:
             try:
                 for number, (step, target) in enumerate(zip(steps, targets, strict=True), 1):
@@ -265,11 +266,17 @@ class Engine:
                         if response is None:
                             raise EngineError(outcome.status, outcome.error)
                         if response.status_code >= 300:
+                            logged = t("chain.refused", status=response.status_code)  # without the content
                             raise refused(response)
             except EngineError as e:
                 failure = e
+            except ClientDisconnect:
+                raise
+            except Exception:  # earlier steps have already run: the caller and the log must say where it stopped
+                traceback.print_exc()
+                failure = EngineError(500, t("service.failed"), function=step.function, step=number)
         duration = round((time.monotonic() - clock) * 1000)
-        status, message = (failure.code, failure.message) if failure else (response.status_code, None)
+        status, message = (failure.code, logged or failure.message) if failure else (response.status_code, None)
         outcome = Outcome(status, None, {}, b"", message, "\n".join(log), duration)
         self.call_log.add(id, f"chains/{chain}", versions, start, outcome)
         if failure:

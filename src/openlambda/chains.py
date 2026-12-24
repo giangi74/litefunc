@@ -27,7 +27,7 @@ def parse_chain(text: str) -> list[Step]:
     try:
         # BaseLoader keeps every value as text, like the parameters of an address
         data = yaml.load(text, Loader=yaml.BaseLoader)
-    except yaml.YAMLError as e:
+    except (yaml.YAMLError, RecursionError) as e:
         raise ValueError(t("chain.yaml", reason=e)) from e
     if not isinstance(data, dict) or not isinstance(data.get("steps"), list) or not data["steps"]:
         raise ValueError(t("chain.empty"))

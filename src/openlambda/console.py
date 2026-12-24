@@ -363,7 +363,10 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
 
     @api(None, "/chains/{name}/run{path:path}")
     async def run_chain(request):
-        return await engine.handle(request, "chains", f"/{request.path_params['name']}{request.path_params['path']}", draft=True)
+        name, path = request.path_params["name"], request.path_params["path"]
+        if path and not path.startswith("/"):
+            raise EngineError(404, t("address.not_found"))
+        return await engine.handle(request, "chains", f"/{name}{path}", draft=True)
 
     @api("GET", "/chains/{name}/calls")
     async def chain_calls(request):
