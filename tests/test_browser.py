@@ -768,7 +768,58 @@ def test_buttons_with_consequences_have_icon_and_text(console, data):
     section(console, "Impostazioni")
     check("#settings-form button", "Salva impostazioni")
     section(console, "Versioni")
-    check("#versions button:has(.icon)", "Ripristina")
+    check("#versions button:not(.square)", "Ripristina")
+
+
+def test_every_action_has_an_icon(console, data):
+    """Without an icon only what is chosen by name: tabs, functions, tags and rows of a table."""
+    named = "[role=tab], li > [data-id], #tag-filter button, #calls button, #stats-functions button, #stats-chains button"
+    plain = f"b => b.checkVisibility() && !b.matches('{named}') && !b.querySelector('.icon')"
+
+    def check(where):
+        found = console.evaluate(f"[...document.querySelectorAll('button, a')].filter({plain}).map(b => b.id || b.textContent)")
+        assert found == [], where
+
+    publish(data, "alfa"), publish(data, "alfa")
+    console.reload()
+    console.wait_for_selector(".view-line")
+    edit(console, "handler.py", "def handler(event, context):\n    return 1 / 0\n")
+    console.click("#run")
+    expect(console.locator("#result-body")).to_contain_text("Vai a")
+    check("error")
+    edit(console, "handler.py", "def handler(event, context):\n    return b'x'\n")
+    console.click("#run")
+    expect(console.locator("#result-body")).to_contain_text("Scarica il risultato")
+    check("result")
+    section(console, "Test")
+    console.select_option("#test-type", "multipart/form-data")
+    console.set_input_files("#test-file", {"name": "a.txt", "mimeType": "text/plain", "buffer": b"x"})
+    expect(console.locator("#test-files")).to_contain_text("a.txt")
+    check("test")
+    for name in ("Impostazioni", "Log", "Versioni"):
+        section(console, name)
+        expect(console.locator({"Impostazioni": "#timeout", "Log": "#calls tr", "Versioni": "#versions .square"}[name]).first).to_be_visible()
+        check(name)
+    for button in ("#new-function", "#new-chain", "#upload", "#delete", "#versions button:has-text('Ripristina') >> nth=0"):
+        console.click(button)
+        check(button)
+        console.click("#dialog-buttons >> text=Annulla")
+        expect(console.locator("#dialog")).to_be_hidden()
+    for page in ("dashboard", "monitor"):
+        console.click(f"#open-{page}")
+        expect(console.locator(f"#{page}")).to_be_visible()
+        check(page)
+    console.click("#logout")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#login")).to_be_visible()
+    check("login")
+
+
+def test_dialog_buttons_have_an_icon():
+    """Some dialogs are rare, for example a conflict: check them in the code."""
+    code = (STATIC / "console.js").read_text(encoding="utf-8")
+    buttons = re.findall(r'\["\w+", (?:t\(|current ).*', code)
+    assert len(buttons) > 15 and [b for b in buttons if 'icon("' not in b] == []
 
 
 def test_icons_exist():
@@ -776,3 +827,46 @@ def test_icons_exist():
     in_code = set(re.findall(r'\bicon\("([^"]+)"\)', (STATIC / "console.js").read_text(encoding="utf-8")))
     pages = [STATIC / "index.html", *(STATIC / "guide").glob("*.html")]
     assert {name for page in pages for name in re.findall(r"icons\.svg#([^\"]+)", page.read_text(encoding="utf-8"))} | in_code == known
+
+
+def test_compare_versions(console, data, make):
+    publish(data, "alfa")
+    make("alfa", "def handler(event, context):\n    return '<img src=x onerror=alert(1)>'\n")
+    publish(data, "alfa")
+    make("alfa", "def handler(event, context):\n    return 'bozza'\n")
+    console.reload()
+    console.wait_for_selector(".view-line")
+    section(console, "Versioni")
+    expect(console.locator("#diff")).to_contain_text("Scegli qui sopra")
+
+    console.click("#versions tr:has-text('0001') .square")  # with the draft
+    handler = console.locator("#diff details", has_text="handler.py")
+    expect(handler.locator(".removed .line")).to_have_text("    return 'ciao'")
+    expect(handler.locator(".added .line")).to_have_text("    return 'bozza'")
+
+    console.select_option("#diff-to", "0002")  # with another version
+    expect(handler.locator(".added .line")).to_have_text("    return '<img src=x onerror=alert(1)>'")  # as text
+    expect(console.locator("#diff img")).to_have_count(0)
+    assert handler.locator("tr:not(.hunk)").all_inner_texts()[0].split("\t")[:2] == ["1", "1"]
+    expect(console.locator("#diff-summary")).to_contain_text("+1")
+    assert console.locator("#diff").bounding_box()["y"] > console.locator("#versions").bounding_box()["y"]
+
+    keyword = handler.locator(".added .line span span", has_text="return")
+    colour = "e => getComputedStyle(e).color"
+    light = keyword.evaluate(colour)
+    console.emulate_media(color_scheme="dark")
+    console.wait_for_function("light => getComputedStyle(document.querySelector('#diff .added .line span span:nth-child(2)')).color !== light", arg=light)
+    section(console, "Codice")
+    in_editor = console.locator("#editor .view-line span span", has_text="return").evaluate(colour)
+    section(console, "Versioni")
+    assert keyword.evaluate(colour) == in_editor
+
+    # a second choice before the answer to the first one
+    console.evaluate("() => { const f = fetch; window.fetch = async (...a) => { await new Promise((r) => setTimeout(r, 300)); return f(...a); }; }")
+    console.select_option("#diff-from", "0002")
+    console.select_option("#diff-to", "0001")
+    expect(handler.locator(".added .line")).to_have_text("    return 'ciao'")
+    expect(console.locator("#diff-to")).to_have_value("0001")
+
+    console.select_option("#diff-to", "0002")
+    expect(console.locator("#diff")).to_have_text("Nessuna differenza tra 0002 (in uso) e 0002 (in uso).")

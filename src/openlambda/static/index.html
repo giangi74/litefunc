@@ -15,9 +15,9 @@
       <p id="login-text"></p>
       <label for="password" data-text="login.password"></label>
       <input id="password" type="password" required>
-      <button class="primary" data-text="login.enter"></button>
+      <button class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#go"/></svg><span data-text="login.enter"></span></button>
       <p id="login-error" class="error" role="alert"></p>
-      <a class="guide" target="_blank" data-text="guide.link"></a>
+      <a class="guide" target="_blank"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#guide"/></svg> <span data-text="guide.link"></span></a>
       <select class="language" data-label="language.label"></select>
     </form>
   </main>
@@ -264,16 +264,16 @@
       </section>
 
       <section id="tab-versions" role="tabpanel" data-label="tab.versions" hidden>
-        <div class="split">
-          <div class="scroll"><table>
-            <thead><tr><th data-text="versions.version"></th><th data-text="versions.date"></th><th></th></tr></thead>
-            <tbody id="versions"></tbody></table></div>
-          <div id="diff-box">
-            <div class="bar"><span id="diff-title" class="muted" data-text="diff.choose"></span>
-              <select id="diff-files" data-label="diff.files" hidden></select></div>
-            <div id="diff"></div>
-          </div>
+        <div id="versions-box" class="scroll"><table>
+          <thead><tr><th data-text="versions.version"></th><th data-text="versions.date"></th><th></th></tr></thead>
+          <tbody id="versions"></tbody></table></div>
+        <div id="diff-bar" class="bar">
+          <label><span data-text="diff.from"></span> <select id="diff-from"></select></label>
+          <label><span data-text="diff.to"></span> <select id="diff-to"></select></label>
+          <span class="spacer"></span>
+          <span id="diff-summary" class="muted" role="status"></span>
         </div>
+        <div id="diff" role="region" tabindex="0" data-label="diff.label"></div>
       </section>
 
       <section id="result" data-label="result.label">

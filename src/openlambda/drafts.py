@@ -11,6 +11,7 @@ import re
 import shutil
 import uuid
 from dataclasses import asdict
+from difflib import SequenceMatcher
 from pathlib import Path
 
 import yaml
@@ -203,18 +204,32 @@ def _plain(settings) -> dict:
     return asdict(settings) | {"methods": list(settings.methods), "tags": list(settings.tags)}
 
 
+def _hunks(before: str, after: str) -> list[list[tuple]]:
+    """Groups of (tag, i1, i2, j1, j2), see difflib, with three equal lines around. Empty if only line endings change."""
+    # the page splits the lines in the same way
+    a, b = (re.split(r"\r\n|\r|\n", text) for text in (before, after))
+    for lines in (a, b):
+        if not lines[-1]:  # what follows the last line ending is not a line
+            lines.pop()
+    return list(SequenceMatcher(None, a, b).get_grouped_opcodes(3)) if a != b else []
+
+
 def compare(before: Path, after: Path) -> list[dict]:
+    """The files that differ. `hunks` is None if a file is not text."""
     a = {f["path"]: f["fingerprint"] for f in list_files(before)}
     b = {f["path"]: f["fingerprint"] for f in list_files(after)}
     differences = []
     for path in sorted(a | b):
         if a.get(path) == b.get(path):
             continue
+        old = read(before, path)["text"] if path in a else ""
+        new = read(after, path)["text"] if path in b else ""
         differences.append({
             "path": path,
             "state": "added" if path not in a else "removed" if path not in b else "changed",
-            "before": read(before, path)["text"] if path in a else None,
-            "after": read(after, path)["text"] if path in b else None,
+            "before": old,
+            "after": new,
+            "hunks": None if old is None or new is None else _hunks(old, new),
         })  # fmt: skip
     return differences
 

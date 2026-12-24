@@ -5,7 +5,7 @@ const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 const FORM = "multipart/form-data";
 const NAME = "[a-z0-9][a-z0-9\\-]{0,62}";
 
-let monaco, editor, diffEditor;
+let monaco, editor;
 /*
  * The open function or chain: server detail plus the state of the page. `id` is the name of a function,
  * or "chains/<name>". A chain is like a function with one file, without settings, draft and versions.
@@ -47,7 +47,7 @@ async function loadLanguage() {
 
 /** The page starts again, because the editor cannot change language while it is open. */
 async function changeLanguage(select) {
-  if (hasUnsaved() && !(await ask(t("language.change_title"), el("p", {}, t("unsaved.lost")), [["ok", t("language.change")]]))) {
+  if (hasUnsaved() && !(await ask(t("language.change_title"), el("p", {}, t("unsaved.lost")), [["ok", t("language.change"), icon("confirm")]]))) {
     select.value = language;
     return;
   }
@@ -155,15 +155,15 @@ function inTurn(work, sameFunction = true) {
 }
 const queued = (work, sameFunction) => action((...args) => inTurn(() => work(...args), sameFunction));
 
-/** Shows a dialog and resolves to the value of the chosen button, or to "" if it is closed. */
+/** Shows a dialog with buttons [value, label, icon]. Resolves to the value of the chosen one, or to "" if it is closed. */
 function ask(title, content, buttons) {
   const dialog = $("dialog");
   if (dialog.open) return Promise.resolve("");
   $("dialog-title").textContent = title;
   $("dialog-content").replaceChildren(...[content].flat());
   $("dialog-buttons").replaceChildren(
-    el("button", { value: "", formnovalidate: "" }, t("action.cancel")),
-    ...buttons.map(([value, label], i) => el("button", { value, class: i === buttons.length - 1 ? "primary" : "" }, label)),
+    el("button", { value: "", formnovalidate: "" }, icon("cancel"), t("action.cancel")),
+    ...buttons.map(([value, label, image], i) => el("button", { value, class: i === buttons.length - 1 ? "primary" : "" }, image, label)),
   );
   // Enter in a field must confirm, not press the first button, which is Cancel
   dialog.onkeydown = (e) => {
@@ -352,8 +352,8 @@ async function openFunction(id, wanted = tab) {
   if (id === fn?.id) return await showTab(wanted);
   if (hasUnsaved()) {
     const answer = await ask(t("unsaved.title"), t("unsaved.text", { name: fn.name }), [
-      ["discard", t("unsaved.discard")],
-      ["save", t("action.save")],
+      ["discard", t("unsaved.discard"), icon("delete")],
+      ["save", t("action.save"), icon("save")],
     ]);
     if (!answer) return;
     if (answer === "save" && !(await saveEverything())) return;
@@ -399,7 +399,7 @@ async function newFunction() {
     el("option", { value: "site" }, t("new_function.site")),
   );
   const content = [el("label", {}, t("name.label"), name), el("label", {}, t("new_function.template"), template)];
-  if (!(await ask(t("new_function.title"), content, [["ok", t("action.create")]]))) return;
+  if (!(await ask(t("new_function.title"), content, [["ok", t("action.create"), icon("add")]]))) return;
   await api("POST", "/functions", { name: name.value, template: template.value });
   await loadFunctions();
   tab = "code";
@@ -411,17 +411,17 @@ async function uploadPackage() {
   const getTemplate = action(() => download("/packages/template", `${t("package.example")}.zip`));
   const content = [
     el("p", {}, t("package.upload_text")),
-    el("button", { type: "button", onclick: getTemplate }, t("package.get_template")),
+    el("button", { type: "button", onclick: getTemplate }, icon("download"), t("package.get_template")),
     el("label", {}, t("package.file"), input),
   ];
-  if (!(await ask(t("package.upload"), content, [["ok", t("package.continue")]]))) return;
+  if (!(await ask(t("package.upload"), content, [["ok", t("package.continue"), icon("go")]]))) return;
 
   const file = input.files[0];
   const found = await api("POST", "/packages/inspect", file);
   const count = found.filter((f) => f.state === "new").length;
   const list = el("ul", {}, ...found.map((f) => el("li", {}, el("strong", {}, f.name), ...describePackage(f).map((text) => el("p", { class: "muted" }, text)))));
   const notes = found.some((f) => f.extra) ? [el("p", {}, t("package.extra"))] : [];
-  if (!(await ask(file.name, [list, ...notes], count ? [["ok", t("package.confirm", { count })]] : []))) return;
+  if (!(await ask(file.name, [list, ...notes], count ? [["ok", t("package.confirm", { count }), icon("upload")]] : []))) return;
 
   const created = await api("POST", "/packages", file);
   await loadFunctions();
@@ -441,7 +441,7 @@ function describePackage({ state, files, version, variables }) {
 /** For work done on the copy on disk: offers to save first. False if the user stopped. */
 async function savedFirst() {
   if (!hasUnsaved()) return true;
-  if (!(await ask(t("unsaved.title"), t("unsaved.text", { name: fn.name }), [["save", t("action.save")]]))) return false;
+  if (!(await ask(t("unsaved.title"), t("unsaved.text", { name: fn.name }), [["save", t("action.save"), icon("save")]]))) return false;
   return await saveEverything();
 }
 
@@ -458,7 +458,7 @@ async function downloadFunction() {
   const content = [el("p", {}, fn.active ? t("package.contains_version", { version: fn.active }) : t("package.contains_draft"))];
   if (fn.variables.text !== "") content.push(el("fieldset", {}, el("legend", {}, t("package.variables")), names, withValues));
   content.push(withLogs, withHistory);
-  if (!(await ask(t("package.download"), content, [["ok", t("package.get")]]))) return;
+  if (!(await ask(t("package.download"), content, [["ok", t("package.get"), icon("download")]]))) return;
 
   const query = new URLSearchParams(Object.entries({ values, logs, history }).filter(([, input]) => input.checked).map(([key]) => [key, "1"]));
   await download(`${functionPath("/package")}?${query}`, `${fn.name}.zip`);
@@ -466,7 +466,7 @@ async function downloadFunction() {
 
 async function newChain() {
   const name = nameInput();
-  if (!(await ask(t("new_chain.title"), el("label", {}, t("name.label"), name), [["ok", t("action.create")]]))) return;
+  if (!(await ask(t("new_chain.title"), el("label", {}, t("name.label"), name), [["ok", t("action.create"), icon("add")]]))) return;
   await api("POST", "/chains", { name: name.value });
   await loadFunctions();
   tab = "code";
@@ -478,7 +478,7 @@ async function duplicate() {
   const name = nameInput();
   const text = t(isChain(fn.id) ? "duplicate.chain" : "duplicate.function");
   const content = [el("p", {}, text), el("label", {}, t("name.label"), name)];
-  if (!(await ask(t("duplicate.title", { name: fn.name }), content, [["ok", t("action.duplicate")]]))) return;
+  if (!(await ask(t("duplicate.title", { name: fn.name }), content, [["ok", t("action.duplicate"), icon("duplicate")]]))) return;
   await api("POST", functionPath("/duplicate"), { name: name.value });
   await loadFunctions();
   await openFunction(isChain(fn.id) ? `chains/${name.value}` : name.value);
@@ -488,8 +488,8 @@ async function duplicate() {
 async function deleteOpen() {
   const { id, name } = fn;
   const text = t(isChain(id) ? "delete.chain" : "delete.function", { name });
-  const zip = isChain(id) ? [] : [["zip", t("package.download")]];
-  const answer = await ask(t("delete.title"), el("p", {}, text), [...zip, ["ok", t("action.delete")]]);
+  const zip = isChain(id) ? [] : [["zip", t("package.download"), icon("download")]];
+  const answer = await ask(t("delete.title"), el("p", {}, text), [...zip, ["ok", t("action.delete"), icon("delete")]]);
   if (answer === "zip") return await downloadFunction();
   if (!answer) return;
   await api("DELETE", functionPath());
@@ -809,8 +809,8 @@ async function applyDisk(path, current) {
 async function resolveConflict(what, current, mine) {
   const text = current ? t("conflict.changed", { name: what }) : t("conflict.deleted", { name: what });
   const answer = await ask(t("conflict.title"), el("p", {}, text), [
-    ["disk", current ? t("conflict.disk") : t("conflict.accept")],
-    ["mine", t("conflict.mine")],
+    ["disk", current ? t("conflict.disk") : t("conflict.accept"), icon("restore")],
+    ["mine", t("conflict.mine"), icon("save")],
   ]);
   if (!answer) return null;
   return { text: answer === "mine" ? mine : (current?.text ?? null), fingerprint: current?.fingerprint ?? null, mine: answer === "mine" };
@@ -860,7 +860,7 @@ const saveEverything = async () => (await saveAll()) && (!fn.testDirty || (await
 
 async function newFile() {
   const name = el("input", { required: true, autocomplete: "off", placeholder: t("files.example") });
-  if (!(await ask(t("files.new"), el("label", {}, t("files.name"), name), [["ok", t("action.create")]]))) return;
+  if (!(await ask(t("files.new"), el("label", {}, t("files.name"), name), [["ok", t("action.create"), icon("add")]]))) return;
   const path = name.value.trim();
   if (fn.files.has(path)) return openFile(path);
   const saved = await api("PUT", functionPath(`/files/${encodePath(path)}`), { text: "", fingerprint: null });
@@ -875,7 +875,7 @@ async function deleteFile() {
   const path = fn.path;
   const file = fn.files.get(path);
   const text = t("files.delete_text", { path });
-  if (!(await ask(t("files.delete_title"), el("p", {}, text), [["ok", t("action.delete")]]))) return;
+  if (!(await ask(t("files.delete_title"), el("p", {}, text), [["ok", t("action.delete"), icon("delete")]]))) return;
   if (file.fingerprint !== null) await api("DELETE", functionPath(`/files/${encodePath(path)}`), { fingerprint: file.fingerprint });
   await applyDisk(path, null);
   if (path === "function.yaml") await refreshSettings();
@@ -1017,7 +1017,7 @@ function renderTestBody() {
           fn.testFiles = fn.testFiles.filter((_, j) => j !== i);
           fn.testDirty = true;
           renderTestBody();
-        } }, t("test.remove"))),
+        } }, icon("delete"), t("test.remove"))),
     ),
   );
 }
@@ -1051,7 +1051,7 @@ async function saveTest() {
   if (name.includes("/")) throw new Error(t("test.slash"));
   let fingerprint = fn.tests.find((t) => t.name === name)?.fingerprint ?? null;
   if (fingerprint && name !== fn.test) {
-    if (!(await ask(t("test.replace_title"), el("p", {}, t("test.replace_text", { name })), [["ok", t("test.replace")]]))) return false;
+    if (!(await ask(t("test.replace_title"), el("p", {}, t("test.replace_text", { name })), [["ok", t("test.replace"), icon("save")]]))) return false;
   }
   let text = JSON.stringify(currentTest(), null, 2);
   for (;;) {
@@ -1073,7 +1073,7 @@ async function saveTest() {
 
 async function deleteTest() {
   const test = fn.tests.find((t) => t.name === fn.test);
-  if (!(await ask(t("test.delete_title"), el("p", {}, t("test.delete_text", { name: test.name })), [["ok", t("action.delete")]]))) return;
+  if (!(await ask(t("test.delete_title"), el("p", {}, t("test.delete_text", { name: test.name })), [["ok", t("action.delete"), icon("delete")]]))) return;
   await api("DELETE", functionPath(`/tests/${encodeURIComponent(test.name)}`), { fingerprint: test.fingerprint });
   fn.tests = fn.tests.filter((t) => t !== test);
   chooseTest(fn.tests[0]?.name ?? "");
@@ -1210,7 +1210,7 @@ async function renderBody(blob, type, name) {
     return [el("p", { class: "muted" }, type), el("pre", {}, text)];
   }
   const text = t("result.size", { type: kind || t("result.no_type"), size: blob.size.toLocaleString(language) });
-  return [el("p", {}, text), el("a", { href: URL.createObjectURL(blob), download: t("result.file_name", { name }) }, t("result.download"))];
+  return [el("p", {}, text), el("a", { href: URL.createObjectURL(blob), download: t("result.file_name", { name }) }, icon("download"), " ", t("result.download"))];
 }
 
 function renderError(error) {
@@ -1230,7 +1230,7 @@ function renderError(error) {
     editor.focus();
   };
   queued(() => show(false))();
-  return [...nodes, el("p", {}, el("button", { type: "button", onclick: queued(() => show(true)) }, t("result.go_to", { path, line })))];
+  return [...nodes, el("p", {}, el("button", { type: "button", onclick: queued(() => show(true)) }, icon("go"), t("result.go_to", { path, line })))];
 }
 
 function renderResult() {
@@ -1451,57 +1451,97 @@ function renderVersions() {
         el("td", {}, version, active ? el("strong", {}, ` ${t("versions.active")}`) : ""),
         el("td", {}, formatDate(date)),
         el("td", {}, el("div", { class: "row" },
-          el("button", { onclick: queued(() => showDiff(version)) }, t("versions.compare")),
+          el("button", { class: "square", "data-tip": "versions.compare", "aria-label": t("versions.compare"), onclick: queued(() => showDiff(version, "draft")) }, icon("compare")),
           active ? "" : el("button", { onclick: queued(() => restore(version)) }, icon("restore"), t("versions.restore")))),
       ),
     ),
   );
   if (!fn.versions.length) $("versions").replaceChildren(el("tr", {}, el("td", { colSpan: 3, class: "muted" }, t("versions.never"))));
+
+  $("diff-bar").hidden = $("diff").hidden = !fn.versions.length;
+  const sides = ["draft", ...fn.versions.map((v) => v.version)];
+  for (const [id, initial] of [["diff-from", fn.active], ["diff-to", "draft"]]) {
+    const chosen = $(id).value;
+    $(id).replaceChildren(...sides.map((side) => el("option", { value: side }, sideName(side))));
+    $(id).value = sides.includes(chosen) ? chosen : initial;
+  }
 }
+
+const sideName = (side) => (side === "draft" ? t("log.draft") : side === fn.active ? `${side} (${t("versions.active")})` : side);
 
 async function restore(version) {
   const text = t("versions.restore_text", { version });
-  if (!(await ask(t("versions.restore_title", { version }), el("p", {}, text), [["ok", t("versions.restore")]]))) return;
+  if (!(await ask(t("versions.restore_title", { version }), el("p", {}, text), [["ok", t("versions.restore"), icon("restore")]]))) return;
   await api("POST", functionPath("/restore"), { version });
   await refreshVersions();
   toast(t("versions.restored", { version }));
 }
 
+let compared = null; // the comparison on the page: { before, after, found }
+
 function closeDiff() {
-  const old = diffEditor?.getModel();
-  diffEditor?.setModel(null);
-  old?.original.dispose();
-  old?.modified.dispose();
-  $("diff-files").hidden = true;
-  $("diff-title").textContent = t("diff.choose");
+  for (const id of ["diff-from", "diff-to"]) $(id).replaceChildren();
+  compared = null;
+  $("diff-summary").textContent = "";
+  $("diff").replaceChildren(el("p", { class: "muted" }, t("diff.choose")));
 }
 
-async function showDiff(version) {
-  if (!(await saveAll())) return;
-  const differences = await api("GET", functionPath(`/diff/${version}`));
-  closeDiff();
-  $("diff-title").textContent = differences.length
-    ? t("diff.sides", { version })
-    : t("diff.same", { version });
-  if (!differences.length) return;
-  diffEditor ??= monaco.editor.createDiffEditor($("diff"), { readOnly: true, automaticLayout: true, minimap: { enabled: false } });
+/** Compares two versions, or a version and the draft. */
+async function showDiff(before = $("diff-from").value, after = $("diff-to").value) {
+  // before any waiting: the user may choose again in the meantime
+  $("diff-from").value = before;
+  $("diff-to").value = after;
+  if ([before, after].includes("draft") && !(await saveAll())) return;
+  compared = { before, after, found: await api("GET", functionPath(`/diff/${before}/${after}`)) };
+  await renderDiff();
+  $("diff").scrollTop = 0;
+}
+
+/** One file under the other, over the whole width. */
+async function renderDiff() {
+  if (!compared) return;
+  const { before, after, found } = compared;
+  const files = await Promise.all(found.map(diffFile));
+  const count = (kind) => files.reduce((sum, file) => sum + file.querySelectorAll(`tr.${kind}`).length, 0);
+  $("diff-summary").textContent = files.length ? t("diff.summary", { files: files.length, added: count("added"), removed: count("removed") }) : "";
+  const same = el("p", { class: "muted" }, t("diff.same", { before: sideName(before), after: sideName(after) }));
+  $("diff").replaceChildren(...(files.length ? files : [same]));
+}
+
+/** The lines of a file as HTML, with the colours of the editor. */
+async function colouredLines(text, path) {
+  const language = monaco.languages.getLanguages().find((l) => l.extensions?.some((x) => path.endsWith(x)))?.id;
+  return (await monaco.editor.colorize(text, language ?? "plaintext", { tabSize: 4 })).split("<br/>");
+}
+
+async function diffFile({ path, state, before, after, hunks }) {
   const states = { added: t("diff.added"), removed: t("diff.removed"), changed: t("diff.changed") };
-  const choice = $("diff-files");
-  choice.replaceChildren(...differences.map((d, i) => el("option", { value: String(i) }, `${d.path} (${states[d.state]})`)));
-  choice.hidden = false;
-  choice.onchange = () => {
-    const { path, before, after, state } = differences[choice.value];
-    const old = diffEditor.getModel();
-    const language = monaco.languages.getLanguages().find((l) => l.extensions?.some((x) => path.endsWith(x)))?.id;
-    const unreadable = t("diff.not_text");
-    diffEditor.setModel({
-      original: monaco.editor.createModel(before ?? (state === "added" ? "" : unreadable), language),
-      modified: monaco.editor.createModel(after ?? (state === "removed" ? "" : unreadable), language),
-    });
-    old?.original.dispose();
-    old?.modified.dispose();
+  const title = el("summary", {}, el("strong", {}, path), el("span", { class: "muted" }, states[state]));
+  if (!hunks?.length) {
+    const why = hunks === null ? t("diff.not_text") : state === "changed" ? t("diff.endings") : t("diff.empty");
+    return el("details", { open: true }, title, el("p", { class: "notice" }, why));
+  }
+  const [old, now] = await Promise.all([colouredLines(before, path), colouredLines(after, path)]);
+  const row = (kind, sign, oldNumber, newNumber, html) => {
+    const line = el("td", { class: "line" });
+    line.innerHTML = html; // the only HTML written by the page: the editor made it, and it escapes the text of the file
+    return el("tr", { class: kind }, el("td", { class: "number" }, oldNumber), el("td", { class: "number" }, newNumber), el("td", { class: "sign" }, sign), line);
   };
-  choice.onchange();
+  const range = (from, to) => `${to > from ? from + 1 : from},${to - from}`;
+  const rows = [];
+  for (const hunk of hunks) {
+    const [[, i1, , j1], [, , i2, , j2]] = [hunk[0], hunk.at(-1)]; // the tag, then i1, i2, j1, j2
+    rows.push(el("tr", { class: "hunk" }, el("td", { colSpan: 4 }, `@@ -${range(i1, i2)} +${range(j1, j2)} @@`)));
+    for (const [tag, fromOld, toOld, fromNew, toNew] of hunk) {
+      if (tag === "equal") {
+        for (let i = 0; i < toOld - fromOld; i++) rows.push(row("", "", fromOld + i + 1, fromNew + i + 1, now[fromNew + i]));
+        continue;
+      }
+      for (let i = fromOld; i < toOld; i++) rows.push(row("removed", "−", i + 1, "", old[i]));
+      for (let i = fromNew; i < toNew; i++) rows.push(row("added", "+", "", i + 1, now[i]));
+    }
+  }
+  return el("details", { open: true }, title, el("table", {}, el("tbody", {}, ...rows)));
 }
 
 /* ---------- startup ---------- */
@@ -1546,7 +1586,7 @@ function connect() {
   $("delete-file").onclick = queued(deleteFile);
   $("refresh-log").onclick = queued(loadCalls);
   $("logout").onclick = queued(async () => {
-    if (hasUnsaved() && !(await ask(t("logout.title"), el("p", {}, t("unsaved.lost")), [["ok", t("logout.button")]]))) return;
+    if (hasUnsaved() && !(await ask(t("logout.title"), el("p", {}, t("unsaved.lost")), [["ok", t("logout.button"), icon("logout")]]))) return;
     await api("POST", "/logout");
     fn = null;
     location.reload();
@@ -1561,13 +1601,15 @@ function connect() {
   $("test-file").onchange = queued(addTestFile);
   $("test-choice").onchange = queued(async () => {
     const name = $("test-choice").value;
-    if (fn.testDirty && !(await ask(t("test.change_title"), el("p", {}, t("test.change_text")), [["ok", t("test.change")]]))) {
+    if (fn.testDirty && !(await ask(t("test.change_title"), el("p", {}, t("test.change_text")), [["ok", t("test.change"), icon("confirm")]]))) {
       $("test-choice").value = fn.test;
       return;
     }
     chooseTest(name);
     if (!name) await showTab("test");
   });
+
+  for (const id of ["diff-from", "diff-to"]) $(id).onchange = queued(() => showDiff());
 
   $("requirements").oninput = editRequirements;
   $("settings-form").onsubmit = queued(async () => {
@@ -1603,6 +1645,7 @@ async function boot() {
   }
   const setTheme = () => monaco.editor.setTheme(dark.matches ? "vs-dark" : "vs");
   dark.addEventListener("change", setTheme);
+  dark.addEventListener("change", queued(renderDiff)); // its colours are those of the theme it was made with
   setTheme();
   editor = monaco.editor.create($("editor"), { model: null, automaticLayout: true, minimap: { enabled: false }, scrollBeyondLastLine: false, fontSize: 13 });
   connect();

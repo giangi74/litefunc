@@ -383,10 +383,13 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
         [version] = await fields(request, version=str)
         drafts.restore(data, request.path_params["name"], version)
 
-    @api("GET", "/functions/{name}/diff/{version}")
+    @api("GET", "/functions/{name}/diff/{before}/{after}")
     async def diff(request):
+        """Each side is the number of a version, or "draft"."""
         name = request.path_params["name"]
-        return drafts.compare(drafts.version_folder(data, name, request.path_params["version"]), draft_folder(data, name))
+        sides = [request.path_params[side] for side in ("before", "after")]
+        folders = [draft_folder(data, name) if side == "draft" else drafts.version_folder(data, name, side) for side in sides]
+        return await run_in_threadpool(drafts.compare, *folders)
 
     @api("GET", "/functions/{name}/calls")
     async def calls(request):

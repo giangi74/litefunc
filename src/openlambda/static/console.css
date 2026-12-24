@@ -11,6 +11,8 @@
   --error: light-dark(#b3261e, #ff8a80);
   --hover: light-dark(#e3e6e2, #2a2c30);
   --chains: light-dark(#6a4fb3, #b9a3f5);
+  --added: light-dark(#dcf5e3, #17351f);
+  --removed: light-dark(#fde5e3, #44201f);
   /* checked for colour blindness, next to each other, on both backgrounds */
   --chart-calls: light-dark(#00907b, #1fa892);
   --chart-errors: light-dark(#c0281f, #e8483f);
@@ -160,14 +162,32 @@ textarea { width: 100%; resize: vertical; }
 #tab-log .split { grid-template-columns: minmax(300px, 3fr) 2fr; }
 #tab-log td:not(:last-child) { white-space: nowrap; }
 #call-log { margin: 0; padding: 10px 14px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-#diff-box { display: flex; flex-direction: column; }
-#diff { flex: 1; min-height: 0; }
 table { border-collapse: collapse; width: 100%; }
 th { text-align: left; font-weight: 600; position: sticky; top: 0; background: var(--bg); }
 th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
 td { font-variant-numeric: tabular-nums; }
 td button { padding: 2px 8px; }
+td .square { width: 28px; height: 28px; }
+td .row { align-items: center; flex-wrap: nowrap; }
 tr[aria-current=true] { background: var(--hover); }
+
+#versions-box { flex: none; max-height: 35%; }
+#versions td:last-child { width: 1%; }
+#diff-bar { gap: 14px; min-height: 46px; border-top: 1px solid var(--line); margin-top: -1px; }
+#diff { flex: 1; min-height: 0; overflow: auto; padding: 14px; }
+#diff:focus-visible { outline-offset: -2px; }
+#diff details { border: 1px solid var(--line); border-radius: 6px; }
+#diff details + details { margin-top: 14px; }
+#diff summary { position: sticky; top: -14px; padding: 8px 12px; border-radius: 6px; background: var(--side); cursor: pointer; }
+#diff details[open] summary { border-bottom: 1px solid var(--line); border-radius: 6px 6px 0 0; }
+#diff summary strong { margin-right: 8px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
+#diff td { padding: 0 10px; border: 0; font: 13px/1.6 ui-monospace, Menlo, Consolas, monospace; }
+#diff .number, #diff .sign { width: 1%; color: var(--muted); text-align: right; user-select: none; }
+#diff .sign { padding: 0; }
+#diff .line { white-space: pre-wrap; overflow-wrap: anywhere; }
+#diff .hunk { background: var(--side); color: var(--muted); }
+#diff .added { background: var(--added); }
+#diff .removed { background: var(--removed); }
 
 dialog { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); width: min(460px, 90vw); padding: 20px; }
 dialog::backdrop { background: rgb(0 0 0 / .4); }

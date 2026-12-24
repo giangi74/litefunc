@@ -135,12 +135,15 @@ def test_full_cycle(client):
     save(client, "saluta", "handler.py", "def handler(event, context): return 'nuova'")
     assert client.post("/api/functions/saluta/run", json=body).text == "nuova"
     assert client.post("/saluta", json=body).json() == {"message": "Ciao Anna!"}
-    diff = client.get("/api/functions/saluta/diff/0001").json()
+    diff = client.get("/api/functions/saluta/diff/0001/draft").json()
     assert [(d["path"], d["state"], d["after"]) for d in diff] == [
         ("handler.py", "changed", "def handler(event, context): return 'nuova'")
     ]
     assert client.post("/api/functions/saluta/publish").json() == {"version": "0002"}
     assert client.post("/saluta", json=body).text == "nuova"
+    assert client.get("/api/functions/saluta/diff/0001/0002").json() == diff
+    assert client.get("/api/functions/saluta/diff/0002/draft").json() == []
+    error(client.get("/api/functions/saluta/diff/0001/0009"), 404)
 
     assert client.post("/api/functions/saluta/restore", json={"version": "0001"}).status_code == 204
     assert client.post("/saluta", json=body).json() == {"message": "Ciao Anna!"}

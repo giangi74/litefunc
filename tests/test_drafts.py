@@ -172,10 +172,25 @@ def test_compare(make, data):
     (draft / "new.txt").write_text("n")
     (draft / "requirements.txt").unlink()
     assert drafts.compare(version, draft) == [
-        {"path": "handler.py", "state": "changed", "before": "one", "after": "two"},
-        {"path": "new.txt", "state": "added", "before": None, "after": "n"},
-        {"path": "requirements.txt", "state": "removed", "before": "", "after": None},
+        {"path": "handler.py", "state": "changed", "before": "one", "after": "two", "hunks": [[("replace", 0, 1, 0, 1)]]},
+        {"path": "new.txt", "state": "added", "before": "", "after": "n", "hunks": [[("insert", 0, 0, 0, 1)]]},
+        {"path": "requirements.txt", "state": "removed", "before": "", "after": "", "hunks": []},
     ]
+
+
+@pytest.mark.parametrize("before, after, hunks", [
+    (b"a\nb\n", b"a\r\nb", []),  # only the line endings
+    (b"a\n", b"\xff", None),
+    (b"".join(b"%d\n" % i for i in range(30)), b"".join(b"%d\n" % i for i in range(30) if i not in (5, 25)),
+     [[("equal", 2, 5, 2, 5), ("delete", 5, 6, 5, 5), ("equal", 6, 9, 5, 8)],
+      [("equal", 22, 25, 21, 24), ("delete", 25, 26, 24, 24), ("equal", 26, 29, 24, 27)]]),
+])  # fmt: skip
+def test_compare_lines(tmp_path, before, after, hunks):
+    for name, content in (("a", before), ("b", after)):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "x").write_bytes(content)
+    [difference] = drafts.compare(tmp_path / "a", tmp_path / "b")
+    assert difference["hunks"] == hunks
 
 
 def test_restore(make, data):
