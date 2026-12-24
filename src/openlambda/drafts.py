@@ -5,6 +5,7 @@ fingerprint, and whoever saves or deletes must state the one of the content they
 """
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -21,6 +22,7 @@ from openlambda.functions import (
     function_folder,
     is_valid_name,
     parse_settings,
+    read_settings,
     settings_from,
 )
 from openlambda.i18n import t
@@ -43,7 +45,11 @@ def list_functions(data: Path) -> list[dict]:
     for draft in sorted((data / "functions").glob("*/draft")):
         if is_valid_name(draft.parent.name):
             file = draft.parent / "active"
-            found.append({"name": draft.parent.name, "active": file.read_text().strip() if file.exists() else None})
+            try:
+                tags = read_settings(draft).tags
+            except (ValueError, OSError):  # the open function shows what is wrong
+                tags = ()
+            found.append({"name": draft.parent.name, "active": file.read_text().strip() if file.exists() else None, "tags": tags})
     return found
 
 
@@ -178,6 +184,8 @@ def update_settings(draft: Path, values: dict, fingerprint: str | None) -> dict:
     for key, value in _plain(wanted).items():
         if value == _plain(current)[key]:
             continue
+        if key == "tags":
+            value = json.dumps(value, ensure_ascii=False)  # in quotes: YAML would read some words as numbers or booleans
         line = f"{key}: [{', '.join(value)}]" if isinstance(value, list) else f"{key}: {value}"
         new, replaced = re.subn(rf"(?m)^{key}\s*:[^#\n]*?(\s+#.*)?$", lambda m: line + (m[1] or ""), new)
         if not replaced:
@@ -187,12 +195,12 @@ def update_settings(draft: Path, values: dict, fingerprint: str | None) -> dict:
     except ValueError:
         correct = False
     if not correct:  # unreadable, or for example a list written on several lines: rewrite everything
-        new = yaml.safe_dump(_plain(wanted), sort_keys=False)
+        new = yaml.safe_dump(_plain(wanted), sort_keys=False, allow_unicode=True)
     return write(draft, "function.yaml", new, fingerprint)
 
 
 def _plain(settings) -> dict:
-    return asdict(settings) | {"methods": list(settings.methods)}
+    return asdict(settings) | {"methods": list(settings.methods), "tags": list(settings.tags)}
 
 
 def compare(before: Path, after: Path) -> list[dict]:

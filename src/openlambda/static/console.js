@@ -34,7 +34,7 @@ async function loadLanguage() {
 
   document.documentElement.lang = language;
   for (const node of document.querySelectorAll("[data-text]")) node.textContent = t(node.dataset.text);
-  for (const [data, attribute] of [["title", "title"], ["placeholder", "placeholder"], ["label", "aria-label"]]) {
+  for (const [data, attribute] of [["placeholder", "placeholder"], ["label", "aria-label"], ["tip", "aria-label"]]) {
     for (const node of document.querySelectorAll(`[data-${data}]`)) node.setAttribute(attribute, t(node.dataset[data]));
   }
   for (const link of document.querySelectorAll("a.guide")) link.href = `/console/guide/${t("guide.file")}`;
@@ -68,6 +68,16 @@ function el(tag, props = {}, ...children) {
   }
   node.append(...children);
   return node;
+}
+
+/** One of the icons in icons.svg. */
+function icon(name) {
+  const [svg, use] = ["svg", "use"].map((tag) => document.createElementNS("http://www.w3.org/2000/svg", tag));
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("aria-hidden", "true");
+  use.setAttribute("href", `/console/icons.svg#${name}`);
+  svg.append(use);
+  return svg;
 }
 
 class ApiError extends Error {
@@ -167,6 +177,30 @@ function ask(title, content, buttons) {
   return new Promise((resolve) => dialog.addEventListener("close", () => resolve(dialog.returnValue), { once: true }));
 }
 
+/** Shows the name of the icons, and the keys of the commands that have them, on hover and on keyboard focus. */
+function connectTooltips() {
+  const tooltip = $("tooltip");
+  const hide = () => (tooltip.hidden = true);
+  const show = (e) => {
+    const target = e.target.closest("[data-tip], [data-keys]");
+    if (!target || (e.type === "focusin" && !target.matches(":focus-visible"))) return hide();
+    const { tip, keys } = target.dataset;
+    const text = [tip && !target.innerText.trim() && t(tip), keys && t(keys)].filter(Boolean).join(" · ");
+    if (!text) return hide();
+    tooltip.textContent = text;
+    tooltip.hidden = false;
+    const box = target.getBoundingClientRect();
+    const { offsetWidth: width, offsetHeight: height } = tooltip;
+    const below = box.bottom + 6;
+    tooltip.style.left = `${Math.max(6, Math.min(box.left + (box.width - width) / 2, innerWidth - width - 6))}px`;
+    tooltip.style.top = `${below + height > innerHeight ? box.top - height - 6 : below}px`;
+  };
+  document.addEventListener("pointerover", show);
+  document.addEventListener("focusin", show);
+  for (const event of ["focusout", "pointerdown", "scroll"]) document.addEventListener(event, hide, true);
+  document.addEventListener("keydown", hide, true);
+}
+
 /** Builds accessible tabs: arrows move, only the selected one is reached with Tab. */
 function renderTabs(container, items, selected, choose) {
   const hadFocus = container.contains(document.activeElement);
@@ -232,14 +266,72 @@ async function start() {
 /* ---------- functions ---------- */
 
 const sidebarButtons = () => [...$("sidebar").querySelectorAll("li button")];
+let functions = []; // all of them, as last read from the service
+let chosenTag = null;
+
+const sidebarItem = (id) =>
+  el("li", {}, el("button", { "data-id": id, title: nameOf(id), onclick: queued(() => openFunction(id), false) }, nameOf(id)));
 
 async function loadFunctions() {
-  const [functions, chains] = await Promise.all([api("GET", "/functions"), api("GET", "/chains")]);
-  const item = (id) =>
-    el("li", {}, el("button", { "data-id": id, title: nameOf(id), onclick: queued(() => openFunction(id), false) }, nameOf(id)));
-  $("functions").replaceChildren(...functions.map(({ name }) => item(name)));
-  $("chains").replaceChildren(...chains.map(({ name }) => item(`chains/${name}`)));
+  const [found, chains] = await Promise.all([api("GET", "/functions"), api("GET", "/chains")]);
+  functions = found;
+  $("chains").replaceChildren(...chains.map(({ name }) => sidebarItem(`chains/${name}`)));
+  $("chains-count").textContent = chains.length;
+  renderFunctions();
+}
+
+/** The list of the functions, with the tags in use above it. */
+function renderFunctions() {
+  const tags = [...new Set(functions.flatMap((f) => f.tags))].sort((a, b) => a.localeCompare(b, language));
+  if (!tags.includes(chosenTag)) chosenTag = null;
+  const choose = (tag) => {
+    chosenTag = tag === chosenTag ? null : tag;
+    renderFunctions();
+    $("tag-filter").children[tags.indexOf(tag)].focus();
+  };
+  $("tag-filter").replaceChildren(
+    ...tags.map((tag) => el("button", { "aria-pressed": String(tag === chosenTag), title: tag, onclick: () => choose(tag) }, tag)),
+  );
+  const shown = functions.filter((f) => !chosenTag || f.tags.includes(chosenTag));
+  $("functions").replaceChildren(...shown.map(({ name }) => sidebarItem(name)));
+  $("functions-count").textContent = chosenTag ? `${shown.length}/${functions.length}` : functions.length;
   markCurrent();
+}
+
+const NARROW_KEY = "openlambda-narrow-sidebar";
+
+/** Reduces the sidebar to its icons, or opens it again; the browser remembers it. */
+function showSidebar(open) {
+  $("app").classList.toggle("narrow-sidebar", !open);
+  const button = $("toggle-sidebar");
+  button.dataset.tip = open ? "sidebar.close" : "sidebar.open";
+  button.setAttribute("aria-label", t(button.dataset.tip));
+  button.setAttribute("aria-expanded", String(open));
+  if (open) localStorage.removeItem(NARROW_KEY);
+  else localStorage.setItem(NARROW_KEY, "1");
+}
+
+/** The sections of the sidebar open and close; the browser remembers it. */
+function connectGroup(group) {
+  const key = `openlambda-closed-${group}`;
+  const toggle = $(`${group}-toggle`);
+  const show = (open) => {
+    toggle.setAttribute("aria-expanded", String(open));
+    $(`${group}-body`).hidden = !open;
+  };
+  const choose = (open) => {
+    show(open);
+    if (open) localStorage.removeItem(key);
+    else localStorage.setItem(key, "1");
+  };
+  show(!localStorage.getItem(key));
+  toggle.onclick = () => choose(toggle.getAttribute("aria-expanded") !== "true");
+  $(`${group}-shortcut`).onclick = () => {
+    showSidebar(true);
+    choose(true);
+    toggle.focus(); // the icon that had the focus is gone
+    toggle.scrollIntoView({ block: "nearest" });
+  };
 }
 
 function markCurrent() {
@@ -273,6 +365,10 @@ async function openFunction(id, wanted = tab) {
   fn = { ...detail, id, files: new Map(), path: null, form: {}, testDirty: false, test: "", testFiles: [] };
   for (const file of detail.files) fn.files.set(file.path, { ...file });
 
+  if (!sidebarButtons().some((b) => b.dataset.id === id)) {
+    chosenTag = null; // the filter was hiding it
+    renderFunctions();
+  }
   showPage("work");
   $("title").textContent = fn.name;
   for (const control of ["publish", "download", "new-file", "delete-file", "test-path-label"]) $(control).hidden = isChain(id);
@@ -988,8 +1084,8 @@ async function deleteTest() {
 function renderBusy() {
   const work = busy.get(fn.id);
   for (const id of ["save", "run", "publish", "delete"]) $(id).disabled = Boolean(work);
-  $("run").textContent = work === "run" ? t("action.busy") : t("action.run");
-  $("publish").textContent = work === "publish" ? t("action.publishing") : t("action.publish");
+  $("run").lastElementChild.textContent = work === "run" ? t("action.busy") : t("action.run");
+  $("publish").lastElementChild.textContent = work === "publish" ? t("action.publishing") : t("action.publish");
 }
 
 /** Runs or publishes the open function. Meanwhile the user can open another one: messages then name the first. */
@@ -1156,7 +1252,7 @@ const publish = () =>
 
 /* ---------- settings ---------- */
 
-const SETTINGS = ["timeout", "memory", "max_request", "methods"];
+const SETTINGS = ["timeout", "memory", "max_request", "methods", "tags"];
 
 /*
  * fn.form holds, for each field, the value on disk when the field was last filled. A field that differs
@@ -1171,18 +1267,20 @@ function formValues() {
     memory: $("memory").value,
     max_request: $("max_request").value,
     methods: methods.sort().join(" "),
+    tags: $("tags").value,
     variables: $("variables").value,
   };
 }
 
 /** The same values as last read from disk. null: not readable as text. */
 function diskValues() {
-  const { timeout, memory, max_request, methods } = fn.settings.values;
+  const { timeout, memory, max_request, methods, tags } = fn.settings.values;
   return {
     timeout: String(timeout),
     memory: String(memory),
     max_request: String(max_request),
     methods: [...methods].sort().join(" "),
+    tags: tags.join(", "),
     variables: fn.variables.text?.replace(/\r\n?/g, "\n") ?? null,
   };
 }
@@ -1209,6 +1307,11 @@ function showField(key, value) {
 /** Shows what is on disk, except in the fields changed by the user. */
 async function refreshForm() {
   if (isChain(fn.id)) return;
+  const listed = functions.find((f) => f.name === fn.id);
+  if (listed && String(listed.tags) !== String(fn.settings.values.tags)) {
+    listed.tags = fn.settings.values.tags;
+    renderFunctions();
+  }
   const requirements = fn.files.has("requirements.txt") ? await loadFile("requirements.txt") : null;
   const text = requirements?.model?.getValue(monaco.editor.EndOfLinePreference.LF) ?? "";
   if ($("requirements").value !== text) $("requirements").value = text;
@@ -1268,7 +1371,9 @@ async function saveSettings(repair = false) {
     const now = formValues();
     const keys = SETTINGS.filter((k) => repair || now[k] !== fn.form[k]);
     if (!keys.length) break;
-    const values = Object.fromEntries(keys.map((k) => [k, k === "methods" ? now[k].split(" ").filter(Boolean) : Number(now[k])]));
+    const separators = { methods: " ", tags: "," };
+    const list = (k) => now[k].split(separators[k]).map((v) => v.trim()).filter(Boolean);
+    const values = Object.fromEntries(keys.map((k) => [k, k in separators ? list(k) : Number(now[k])]));
     const fingerprint = fn.files.get("function.yaml")?.fingerprint ?? null;
     let current;
     let conflict = false;
@@ -1347,7 +1452,7 @@ function renderVersions() {
         el("td", {}, formatDate(date)),
         el("td", {}, el("div", { class: "row" },
           el("button", { onclick: queued(() => showDiff(version)) }, t("versions.compare")),
-          active ? "" : el("button", { onclick: queued(() => restore(version)) }, t("versions.restore")))),
+          active ? "" : el("button", { onclick: queued(() => restore(version)) }, icon("restore"), t("versions.restore")))),
       ),
     ),
   );
@@ -1427,6 +1532,10 @@ function connect() {
   for (const id of ["open-dashboard", "refresh-dashboard"]) $(id).onclick = queued(showDashboard, false);
   for (const id of ["open-monitor", "refresh-monitor"]) $(id).onclick = queued(showMonitor, false);
   for (const id of ["period", "with-tests"]) $(id).onchange = queued(showDashboard, false);
+  connectTooltips();
+  showSidebar(!localStorage.getItem(NARROW_KEY));
+  $("toggle-sidebar").onclick = () => showSidebar($("app").classList.contains("narrow-sidebar"));
+  for (const group of ["functions", "chains"]) connectGroup(group);
   $("new-function").onclick = queued(newFunction);
   $("upload").onclick = queued(uploadPackage);
   $("download").onclick = queued(downloadFunction);
@@ -1498,6 +1607,7 @@ async function boot() {
   editor = monaco.editor.create($("editor"), { model: null, automaticLayout: true, minimap: { enabled: false }, scrollBeyondLastLine: false, fontSize: 13 });
   connect();
   const status = await api("GET", "/status");
+  $("version").textContent = `v${status.version}`;
   if (status.logged_in) await start();
   else await showLogin(status.configured);
 }

@@ -666,3 +666,113 @@ def test_save_from_the_dashboard_shows_what_is_wrong(console, make):
     expect(console.locator("#timeout")).to_be_focused()
     expect(console.locator("#title")).to_have_text("alfa")
     assert console.url.endswith("#/alfa/settings")
+
+
+def test_tags_filter_the_functions(console, data, make):
+    make("beta", yaml="tags: [report]")
+    make("gamma")
+    console.reload()
+    console.wait_for_selector(".view-line")
+    section(console, "Impostazioni")
+    console.fill("#tags", "Email, report,")
+    console.click("#settings-form button.primary")
+    expect(console.locator("#tag-filter button")).to_have_text(["email", "report"])  # without reloading
+    expect(console.locator("#tags")).to_have_value("email, report")
+    assert 'tags: ["email", "report"]' in draft(data, "function.yaml").read_text()
+
+    console.click("#tag-filter >> text=report")
+    expect(console.locator("#functions li")).to_have_text(["alfa", "beta"])
+    expect(console.locator("#functions-count")).to_have_text("2/3")
+    expect(console.locator("#tag-filter >> text=report")).to_be_focused()
+    console.click("#tag-filter >> text=email")
+    expect(console.locator("#functions li")).to_have_text(["alfa"])
+    console.click("#tag-filter >> text=email")
+    expect(console.locator("#functions li")).to_have_text(["alfa", "beta", "gamma"])
+
+
+def test_new_function_is_not_hidden_by_the_filter(console, make):
+    make("beta", yaml="tags: [report]")
+    console.reload()
+    console.wait_for_selector(".view-line")
+    console.click("#tag-filter >> text=report")
+    console.click("#new-function")
+    console.fill("#dialog-content input", "gamma")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#title")).to_have_text("gamma")
+    expect(console.locator("#functions [aria-current=true]")).to_have_text("gamma")
+    expect(console.locator("#tag-filter [aria-pressed=true]")).to_have_count(0)
+
+
+def test_closed_section_is_remembered(console):
+    console.click("#functions-toggle")
+    expect(console.locator("#functions")).to_be_hidden()
+    console.reload()
+    console.wait_for_selector(".view-line")
+    expect(console.locator("#functions")).to_be_hidden()
+    expect(console.locator("#chains")).to_be_attached()
+    console.click("#functions-toggle")
+    expect(console.locator("#functions >> text=alfa")).to_be_visible()
+
+
+def test_sidebar_is_reduced_to_icons(console):
+    expect(console.locator("#version")).to_have_text(re.compile(r"v\d+\.\d+\.\d+"))
+    console.click("#toggle-sidebar")
+    expect(console.locator("#groups")).to_be_hidden()
+    console.reload()
+    console.wait_for_selector(".view-line")
+    expect(console.locator("#groups")).to_be_hidden()
+    console.click("#open-monitor")
+    expect(console.locator("#monitor")).to_be_visible()
+    console.click("#chains-shortcut")
+    expect(console.locator("#functions >> text=alfa")).to_be_visible()
+    expect(console.locator("#chains-toggle")).to_be_focused()
+
+
+def test_icons_have_a_name(console):
+    """Every button without a text says what it does, to the eye and to a screen reader."""
+    console.click("#toggle-sidebar")
+    nameless = "[...document.querySelectorAll('#app button, #app a')].filter(b => b.checkVisibility() && !b.innerText.trim() && !b.ariaLabel)"
+    assert console.evaluate(f"{nameless}.map(b => b.id)") == []
+    tooltip = console.locator("#tooltip")
+    console.hover("#download")
+    expect(tooltip).to_have_text("Scarica zip")
+    console.hover("#save")
+    expect(tooltip).to_have_text("Ctrl o Cmd + S")  # its name is already visible
+    console.hover("#run")
+    expect(tooltip).to_have_text("Ctrl o Cmd + Invio")
+    console.hover("#publish")
+    expect(tooltip).to_be_hidden()
+    console.focus("#duplicate")
+    console.keyboard.press("Tab")
+    expect(tooltip).to_have_text("Scarica zip")
+    console.keyboard.press("Escape")
+    expect(tooltip).to_be_hidden()
+
+
+def test_buttons_with_consequences_have_icon_and_text(console, data):
+    publish(data, "alfa"), publish(data, "alfa")
+    console.reload()
+    console.wait_for_selector(".view-line")
+
+    def check(selector, text):
+        expect(console.locator(selector)).to_have_text(text)
+        expect(console.locator(f"{selector} .icon")).to_be_visible()
+
+    for selector, text in {
+        "#delete": "Elimina", "#save": "Salva", "#run": "Prova", "#publish": "Pubblica", "#delete-file": "Elimina file",
+    }.items():  # fmt: skip
+        check(selector, text)
+    section(console, "Test")
+    check("#save-test", "Salva test")
+    check("#delete-test", "Elimina test")
+    section(console, "Impostazioni")
+    check("#settings-form button", "Salva impostazioni")
+    section(console, "Versioni")
+    check("#versions button:has(.icon)", "Ripristina")
+
+
+def test_icons_exist():
+    known = set(re.findall(r'<symbol id="([^"]+)"', (STATIC / "icons.svg").read_text()))
+    in_code = set(re.findall(r'\bicon\("([^"]+)"\)', (STATIC / "console.js").read_text(encoding="utf-8")))
+    pages = [STATIC / "index.html", *(STATIC / "guide").glob("*.html")]
+    assert {name for page in pages for name in re.findall(r"icons\.svg#([^\"]+)", page.read_text(encoding="utf-8"))} | in_code == known

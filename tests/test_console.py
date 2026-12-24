@@ -2,6 +2,8 @@ import json
 import re
 import stat
 import time
+import tomllib
+from pathlib import Path
 
 import pytest
 from starlette.routing import Route
@@ -12,6 +14,7 @@ from openlambda.executor import Outcome
 from openlambda.functions import publish
 from openlambda.server import create_app
 
+VERSION = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text())["project"]["version"]
 BASE = "http://localhost:8080"
 PASSWORD = "una password lunga"
 ECHO = """
@@ -67,7 +70,7 @@ def test_everything_requires_login(app, anonymous, make):
             assert anonymous.request(method, url).status_code == 401, (method, url)
             checked += 1
     assert checked >= 15
-    assert anonymous.get("/api/status").json() == {"configured": False, "logged_in": False}
+    assert anonymous.get("/api/status").json() == {"configured": False, "logged_in": False, "version": VERSION}
 
 
 def test_password(app, anonymous, data):
@@ -77,7 +80,7 @@ def test_password(app, anonymous, data):
     r = anonymous.post("/api/password", json={"password": PASSWORD})
     cookie = r.headers["set-cookie"].lower()
     assert r.status_code == 204 and "httponly" in cookie and "samesite=strict" in cookie and "path=/api;" in cookie + ";"
-    assert anonymous.get("/api/status").json() == {"configured": True, "logged_in": True}
+    assert anonymous.get("/api/status").json() == {"configured": True, "logged_in": True, "version": VERSION}
     file = data / "console.json"
     assert stat.S_IMODE(file.stat().st_mode) == 0o600 and PASSWORD not in file.read_text()
 
@@ -94,7 +97,7 @@ def test_password(app, anonymous, data):
 
 def test_restart_keeps_password_but_not_sessions(client, data, environments):
     restarted = TestClient(create_app(data, environments), base_url=BASE, cookies=client.cookies)
-    assert restarted.get("/api/status").json() == {"configured": True, "logged_in": False}
+    assert restarted.get("/api/status").json() == {"configured": True, "logged_in": False, "version": VERSION}
     assert restarted.post("/api/login", json={"password": PASSWORD}).status_code == 204
 
 
@@ -120,7 +123,7 @@ def test_function_pages_are_sandboxed(client, make):
 
 def test_full_cycle(client):
     assert client.post("/api/functions", json={"name": "saluta", "template": "json"}).status_code == 201
-    assert client.get("/api/functions").json() == [{"name": "saluta", "active": None}]
+    assert client.get("/api/functions").json() == [{"name": "saluta", "active": None, "tags": []}]
     body = {"name": "Anna"}
     r = client.post("/api/functions/saluta/run", json=body)
     assert (r.json(), r.headers["x-version"]) == ({"message": "Ciao Anna!"}, "draft")
@@ -286,7 +289,7 @@ def test_console_addresses(anonymous):
 
 def test_deleting_the_password_closes_the_sessions(client, data):
     (data / "console.json").unlink()
-    assert client.get("/api/status").json() == {"configured": False, "logged_in": False}
+    assert client.get("/api/status").json() == {"configured": False, "logged_in": False, "version": VERSION}
     error(client.get("/api/functions"), 401)
     assert TestClient(client.app, base_url=BASE).post("/api/password", json={"password": "nuova password"}).status_code == 204
     error(client.get("/api/functions"), 401)

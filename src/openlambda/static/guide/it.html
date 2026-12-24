@@ -11,9 +11,11 @@
 <!-- In <b> only labels of the console, exactly as in locales/: a test checks them -->
 <body>
 <h1>Guida di OpenLambda</h1>
+<p>Sai già come si crea una funzione? Vai a <a href="/console/guide/module-it.html">Il modulo openlambda</a>: tutto su <code>event</code>, <code>context</code>, <code>Response</code> e <code>InvalidData</code>.</p>
 <p>Una funzione è un piccolo programma Python che risponde a un indirizzo. La scrivi nella console, la provi e, quando va bene, la pubblichi.</p>
 
 <nav aria-label="Indice"><ol>
+  <li><a href="#menu">Il menu e le icone</a></li>
   <li><a href="#create">Creare una funzione</a></li>
   <li><a href="#run">Provarla</a></li>
   <li><a href="#test">Salvare un test</a></li>
@@ -32,9 +34,14 @@
   <li><a href="#problems">Se qualcosa non va</a></li>
 </ol></nav>
 
+<h2 id="menu">Il menu e le icone</h2>
+<p>Il menu è a sinistra. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#menu"/></svg> lo riduce a una colonna di icone, per lasciare più spazio all'editor, e lo riapre. Da ridotto, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg> e <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#chains"/></svg> lo riaprono sulle funzioni o sulle catene. Il browser ricorda come l'hai lasciato.</p>
+<p>Passa il mouse su un'icona, o raggiungila con il tasto <code>Tab</code>, per leggerne il nome. In questa guida ogni comando ha accanto la sua icona. I pulsanti che salvano, eseguono, pubblicano, ripristinano o cancellano hanno anche il testo.</p>
+<p>In fondo al menu trovi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#guide"/></svg> <b>Guida</b>, la lingua, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#logout"/></svg> <b>Esci</b> e la versione di OpenLambda.</p>
+
 <h2 id="create">Creare una funzione</h2>
 <ol>
-  <li>A sinistra, sotto <b>Funzioni</b>, premi <b>+ Nuova</b>.</li>
+  <li>A sinistra, accanto a <b>Funzioni</b>, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova funzione</b>.</li>
   <li>Scrivi il nome, per esempio <code>saluti</code>. Sono ammesse lettere minuscole, cifre e trattini.</li>
   <li>Scegli il modello <b>Riceve e restituisce JSON</b> e premi <b>Crea</b>.</li>
 </ol>
@@ -58,19 +65,19 @@ def handler(event, context):
 <h2 id="run">Provarla</h2>
 <ol>
   <li>Apri la scheda <b>Test</b>. Alla voce <b>Contenuto</b> scegli JSON e in <b>Corpo</b> scrivi <code>{"name": "Anna"}</code>.</li>
-  <li>Premi <b>Prova</b>, oppure <code>Ctrl</code> o <code>Cmd</code> + <code>Invio</code>.</li>
+  <li>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b>, oppure <code>Ctrl</code> o <code>Cmd</code> + <code>Invio</code>.</li>
   <li>In basso trovi <b>Risultato</b>, <b>Log</b> ed <b>Errori</b>.</li>
 </ol>
 <p>La prova salva la bozza ed esegue quella: chi usa già la funzione pubblicata non se ne accorge.</p>
 
 <h2 id="test">Salvare un test</h2>
-<p>Nella scheda <b>Test</b> scrivi un nome e premi <b>Salva test</b>. Lo ritrovi nel menu <b>Test:</b>, in basso. Anche i file allegati al test vengono salvati.</p>
+<p>Nella scheda <b>Test</b> scrivi un nome e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva test</b>. Lo ritrovi nel menu <b>Test:</b>, in basso. Anche i file allegati al test vengono salvati.</p>
 
 <h2 id="publish">Pubblicarla</h2>
-<p>Premi <b>Pubblica</b>. La console crea una versione numerata, che risponde già dalla chiamata successiva. Le modifiche che fai dopo restano nella bozza finché non pubblichi di nuovo.</p>
+<p>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Pubblica</b>. La console crea una versione numerata, che risponde già dalla chiamata successiva. Le modifiche che fai dopo restano nella bozza finché non pubblichi di nuovo.</p>
 
 <h2 id="restore">Tornare a una versione precedente</h2>
-<p>Nella scheda <b>Versioni</b>, <b>Confronta</b> mostra le differenze tra una versione e la bozza, e <b>Ripristina</b> rimette in uso quella versione. La bozza e le altre versioni non cambiano.</p>
+<p>Nella scheda <b>Versioni</b>, <b>Confronta</b> mostra le differenze tra una versione e la bozza, e <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#restore"/></svg> <b>Ripristina</b> rimette in uso quella versione. La bozza e le altre versioni non cambiano.</p>
 
 <h2 id="call">Chiamarla da un programma</h2>
 <p>Una funzione pubblicata risponde all'indirizzo della console seguito dal suo nome:</p>
@@ -86,6 +93,7 @@ with urllib.request.urlopen("http://localhost:8080/saluti", data) as response:
 
 <h2 id="settings">Impostazioni</h2>
 <p>Nella scheda <b>Impostazioni</b> scegli tempo massimo, memoria, dimensione delle richieste e metodi HTTP. Valgono per la bozza: per usarli davvero, pubblica.</p>
+<p>In <b>Tag, separati da virgole</b> puoi scrivere delle etichette, per esempio <code>email, clienti</code>. Compaiono sopra la lista delle funzioni: un clic mostra solo quelle con quel tag, un altro clic le mostra di nuovo tutte. Valgono appena salvi, senza pubblicare.</p>
 
 <h2 id="libraries">Librerie</h2>
 <p>In <b>Librerie, una per riga</b> scrivi per esempio <code>requests==2.32.5</code>. Vengono installate alla prima prova o alla pubblicazione: serve Internet e può volerci un po'. Per usarle davvero, pubblica.</p>
@@ -103,7 +111,7 @@ with urllib.request.urlopen("http://localhost:8080/saluti", data) as response:
 <p>Per ogni chiamata vedi anche il tempo di <b>CPU</b> e il picco di <b>Memoria</b>. Una durata lunga con poca CPU vuol dire che la funzione ha aspettato, per esempio un sito. Se scegli il limite di memoria guardando il picco, lascia un buon margine: il limite conta la memoria prenotata, che può essere più di quella usata. Un trattino indica un valore sconosciuto.</p>
 
 <h2 id="chains">Catene</h2>
-<p>Una catena esegue più funzioni pubblicate in fila: il risultato di una diventa la richiesta della successiva. Sotto <b>Catene</b> premi <b>+ Nuova</b> ed elenca i passi:</p>
+<p>Una catena esegue più funzioni pubblicate in fila: il risultato di una diventa la richiesta della successiva. Accanto a <b>Catene</b> premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova catena</b> ed elenca i passi:</p>
 <pre><code>steps:
   - { function: read-orders, params: { customer: 42 } }
   - { function: send-email }</code></pre>
@@ -112,30 +120,30 @@ with urllib.request.urlopen("http://localhost:8080/saluti", data) as response:
 
 <h2 id="manage">Duplicare ed eliminare</h2>
 <ul>
-  <li><b>Duplica</b> crea una copia con un altro nome, per partire da qualcosa che funziona già. Di una funzione copia bozza, test e variabili con i loro valori; la copia non è pubblicata. Una catena duplicata vale subito.</li>
-  <li><b>Elimina</b> cancella per sempre la funzione aperta, con versioni, test e variabili. Per conservarla, premi prima <b>Scarica zip</b>: scegli anche i valori delle variabili e lo storico delle versioni, se ti servono. Una funzione usata da una catena non si può eliminare: prima toglila dalla catena.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#duplicate"/></svg> <b>Duplica</b> crea una copia con un altro nome, per partire da qualcosa che funziona già. Di una funzione copia bozza, test e variabili con i loro valori; la copia non è pubblicata. Una catena duplicata vale subito.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Elimina</b> cancella per sempre la funzione aperta, con versioni, test e variabili. Per conservarla, premi prima <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Scarica zip</b>: scegli anche i valori delle variabili e lo storico delle versioni, se ti servono. Una funzione usata da una catena non si può eliminare: prima toglila dalla catena.</li>
   <li>Se elimini una catena, le sue funzioni restano. Il log delle chiamate già fatte si cancella da solo dopo 30 giorni.</li>
 </ul>
 
 <h2 id="zip">Scaricare e caricare zip</h2>
 <ul>
-  <li><b>Scarica zip</b>, nella funzione aperta, salva bozza, test e versione pubblicata. Puoi aggiungere i valori delle variabili, i log e lo storico delle versioni. Con i valori, chi apre lo zip può leggere le password.</li>
-  <li><b>Carica zip</b>, a sinistra, crea le funzioni contenute nello zip, per esempio su un altro computer. Prima ti mostra che cosa succederà. Una funzione che esiste già non viene toccata; log e versioni precedenti non si caricano. Le librerie non sono nello zip: si installano alla prima chiamata, e lì serve Internet.</li>
-  <li>Per preparare uno zip a mano, premi <b>Carica zip</b> e poi <b>Scarica il modello</b>.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Scarica zip</b>, nella funzione aperta, salva bozza, test e versione pubblicata. Puoi aggiungere i valori delle variabili, i log e lo storico delle versioni. Con i valori, chi apre lo zip può leggere le password.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg> <b>Carica zip</b>, a sinistra, crea le funzioni contenute nello zip, per esempio su un altro computer. Prima ti mostra che cosa succederà. Una funzione che esiste già non viene toccata; log e versioni precedenti non si caricano. Le librerie non sono nello zip: si installano alla prima chiamata, e lì serve Internet.</li>
+  <li>Per preparare uno zip a mano, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg> <b>Carica zip</b> e poi <b>Scarica il modello</b>.</li>
 </ul>
 <p>Uno zip contiene codice che verrà eseguito: carica solo quelli di cui ti fidi.</p>
 
 <h2 id="dashboard">Dashboard</h2>
-<p><b>Dashboard</b>, in alto a sinistra, mostra chiamate, errori e durate delle ultime 24 ore o degli ultimi 7 o 30 giorni. Un clic su una riga apre il log di quella funzione. Le prove non sono contate, a meno di scegliere <b>Includi le prove</b>.</p>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg> <b>Dashboard</b>, in alto a sinistra, mostra chiamate, errori e durate delle ultime 24 ore o degli ultimi 7 o 30 giorni. Un clic su una riga apre il log di quella funzione. Le prove non sono contate, a meno di scegliere <b>Includi le prove</b>.</p>
 
 <h2 id="monitor">Monitor</h2>
-<p><b>Monitor</b>, sotto <b>Dashboard</b>, mostra la CPU e la memoria usate da OpenLambda nell'ultima ora, funzioni comprese, e lo spazio su disco di funzioni, registro e librerie. Si aggiorna da solo; per ricalcolare lo spazio premi <b>Aggiorna</b>. I grafici ripartono da zero a ogni riavvio.</p>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>, sotto <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg> <b>Dashboard</b>, mostra la CPU e la memoria usate da OpenLambda nell'ultima ora, funzioni comprese, e lo spazio su disco di funzioni, registro e librerie. Si aggiorna da solo; per ricalcolare lo spazio premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg> <b>Aggiorna</b>. I grafici ripartono da zero a ogni riavvio.</p>
 
 <h2 id="problems">Se qualcosa non va</h2>
 <table>
   <thead><tr><th>Che cosa vedi</th><th>Che cosa fare</th></tr></thead>
   <tbody>
-    <tr><td>404, la funzione non è pubblicata</td><td>Premi <b>Pubblica</b>.</td></tr>
+    <tr><td>404, la funzione non è pubblicata</td><td>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Pubblica</b>.</td></tr>
     <tr><td>405, metodo non ammesso</td><td>Aggiungi il metodo nella scheda <b>Impostazioni</b> e pubblica.</td></tr>
     <tr><td>413, richiesta troppo grande</td><td>Aumenta <b>Richiesta massima (MB)</b> e pubblica.</td></tr>
     <tr><td>422, dati non validi</td><td>La richiesta non è quella che la funzione si aspetta: leggi il messaggio.</td></tr>

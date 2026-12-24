@@ -26,6 +26,10 @@ def test_settings_are_read(make):
     assert read_settings(draft) == Settings("python", 1.5, 64, 1, ("PUT",))
 
 
+def test_tags_are_lowercase_and_unique(make):
+    assert read_settings(make("f", yaml="tags: [Email, ' caffè lungo ', email]")).tags == ("email", "caffè lungo")
+
+
 def test_unknown_key(make):
     with pytest.raises(ValueError, match="timout"):
         read_settings(make("f", yaml="timout: 5"))
@@ -46,6 +50,11 @@ def test_unknown_key(make):
         "methods: []",
         "methods: GET",
         "methods: [1]",
+        "tags: email",
+        "tags: [2026]",
+        "tags: ['']",
+        "tags: ['a, b']",
+        f"tags: [{'a' * 31}]",
         "- a",
         "a: [",
     ],

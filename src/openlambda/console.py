@@ -12,6 +12,7 @@ import traceback
 import warnings
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict
+from importlib import metadata
 from pathlib import Path
 
 from starlette.concurrency import run_in_threadpool
@@ -229,7 +230,7 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
 
     @api("GET", "/status", public=True)
     async def status(request):
-        return {"configured": access.configured(), "logged_in": access.logged_in(request)}
+        return {"configured": access.configured(), "logged_in": access.logged_in(request), "version": metadata.version("openlambda")}
 
     @api("GET", "/languages", public=True)
     async def languages(request):

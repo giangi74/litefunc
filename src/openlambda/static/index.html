@@ -24,19 +24,46 @@
 
   <div id="app" hidden>
     <nav id="sidebar" data-label="sidebar.label">
-      <button id="open-dashboard" data-text="dashboard.title"></button>
-      <button id="open-monitor" data-text="monitor.title"></button>
-      <h1 data-text="sidebar.functions"></h1>
-      <ul id="functions"></ul>
-      <button id="new-function" data-text="action.new" data-label="new_function.title"></button>
-      <button id="upload" data-text="package.upload"></button>
-      <h1 data-text="sidebar.chains"></h1>
-      <ul id="chains"></ul>
-      <button id="new-chain" data-text="action.new" data-label="new_chain.title"></button>
-      <span class="spacer"></span>
-      <a class="guide" target="_blank" data-text="guide.link"></a>
-      <select class="language" data-label="language.label"></select>
-      <button id="logout" class="quiet" data-text="logout.button"></button>
+      <div class="brand">
+        <img src="/console/logo.svg" width="28" height="28" alt=""><span class="wide">OpenLambda</span>
+        <button id="toggle-sidebar" class="quiet square"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#menu"/></svg></button>
+      </div>
+      <button id="open-dashboard" class="page" data-tip="dashboard.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg><span class="wide" data-text="dashboard.title"></span></button>
+      <button id="open-monitor" class="page" data-tip="monitor.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg><span class="wide" data-text="monitor.title"></span></button>
+      <button id="functions-shortcut" class="page narrow" data-tip="sidebar.functions"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg></button>
+      <button id="chains-shortcut" class="page narrow" data-tip="sidebar.chains"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#chains"/></svg></button>
+      <div id="groups" class="wide">
+        <section class="group functions">
+          <header>
+            <h1><button id="functions-toggle" aria-controls="functions-body">
+              <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg>
+              <span data-text="sidebar.functions"></span> <span id="functions-count" class="count"></span>
+            </button></h1>
+            <button id="upload" class="quiet square" data-tip="package.upload"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg></button>
+            <button id="new-function" class="quiet square" data-tip="new_function.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg></button>
+          </header>
+          <div id="functions-body">
+            <div id="tag-filter" role="group" data-label="sidebar.filter"></div>
+            <ul id="functions"></ul>
+          </div>
+        </section>
+        <section class="group chains">
+          <header>
+            <h1><button id="chains-toggle" aria-controls="chains-body">
+              <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#chains"/></svg>
+              <span data-text="sidebar.chains"></span> <span id="chains-count" class="count"></span>
+            </button></h1>
+            <button id="new-chain" class="quiet square" data-tip="new_chain.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg></button>
+          </header>
+          <div id="chains-body"><ul id="chains"></ul></div>
+        </section>
+      </div>
+      <footer>
+        <a class="guide square" target="_blank" data-tip="guide.link"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#guide"/></svg></a>
+        <select class="language wide" data-label="language.label"></select>
+        <button id="logout" class="quiet square" data-tip="logout.button"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#logout"/></svg></button>
+      </footer>
+      <small id="version" class="muted"></small>
     </nav>
 
     <main id="empty">
@@ -53,7 +80,7 @@
         </select></label>
         <label><input id="with-tests" type="checkbox"> <span data-text="dashboard.tests"></span></label>
         <span class="spacer"></span>
-        <button id="refresh-dashboard" data-text="log.refresh"></button>
+        <button id="refresh-dashboard" class="quiet square" data-tip="log.refresh"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg></button>
       </div>
       <div class="content">
         <dl>
@@ -101,7 +128,7 @@
       <div class="bar">
         <span class="muted" data-text="monitor.caption"></span>
         <span class="spacer"></span>
-        <button id="refresh-monitor" data-text="log.refresh"></button>
+        <button id="refresh-monitor" class="quiet square" data-tip="log.refresh"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg></button>
       </div>
       <div class="content">
         <p id="monitor-unavailable" class="muted" data-text="monitor.unavailable" hidden></p>
@@ -148,12 +175,12 @@
         <h2 id="title"></h2>
         <span id="active" class="muted"></span>
         <span class="spacer"></span>
-        <button id="delete" class="quiet" data-text="action.delete"></button>
-        <button id="duplicate" class="quiet" data-text="action.duplicate"></button>
-        <button id="download" class="quiet" data-text="package.download"></button>
-        <button id="save" data-text="action.save" data-title="action.save_keys"></button>
-        <button id="run" data-text="action.run" data-title="action.run_keys"></button>
-        <button id="publish" class="primary" data-text="action.publish"></button>
+        <button id="delete" class="quiet"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
+        <button id="duplicate" class="quiet square" data-tip="action.duplicate"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#duplicate"/></svg></button>
+        <button id="download" class="quiet square" data-tip="package.download"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg></button>
+        <button id="save" data-keys="action.save_keys"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="action.save"></span></button>
+        <button id="run" data-keys="action.run_keys"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg><span></span></button>
+        <button id="publish" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg><span></span></button>
       </header>
 
       <div id="tabs" role="tablist" data-label="tab.label"></div>
@@ -161,9 +188,9 @@
       <section id="tab-code" role="tabpanel" data-label="tab.code">
         <div class="bar">
           <div id="files" role="tablist" data-label="files.label"></div>
-          <button id="new-file" class="quiet" data-label="files.new" data-title="files.new">+</button>
+          <button id="new-file" class="quiet square" data-tip="files.new"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg></button>
           <span class="spacer"></span>
-          <button id="delete-file" class="quiet" data-text="files.delete"></button>
+          <button id="delete-file" class="quiet"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="files.delete"></span></button>
         </div>
         <div id="editor"></div>
         <p id="not-editable" class="notice" data-text="files.not_editable" hidden></p>
@@ -197,8 +224,8 @@
             </div>
           </fieldset>
           <div class="row">
-            <button id="save-test" data-text="test.save"></button>
-            <button id="delete-test" type="button" class="quiet" data-text="test.delete"></button>
+            <button id="save-test"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="test.save"></span></button>
+            <button id="delete-test" type="button" class="quiet"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="test.delete"></span></button>
           </div>
         </form>
       </section>
@@ -212,17 +239,18 @@
             <label><span data-text="form.max_request"></span> <input id="max_request" type="number" min="1" step="1" required></label>
           </div>
           <fieldset><legend data-text="form.methods"></legend><div id="methods" class="row"></div></fieldset>
+          <label><span data-text="form.tags"></span> <input id="tags" autocomplete="off"></label>
           <label><span data-text="form.requirements"></span>
             <textarea id="requirements" rows="6" spellcheck="false" placeholder="requests==2.32.5"></textarea></label>
           <label><span data-text="form.variables"></span>
             <textarea id="variables" rows="6" spellcheck="false" autocomplete="off"></textarea></label>
-          <button class="primary" data-text="form.save"></button>
+          <button class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="form.save"></span></button>
         </form>
       </section>
 
       <section id="tab-log" role="tabpanel" data-label="tab.log" hidden>
         <div class="bar"><span class="muted" data-text="log.caption"></span><span class="spacer"></span>
-          <button id="refresh-log" data-text="log.refresh"></button></div>
+          <button id="refresh-log" class="quiet square" data-tip="log.refresh"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg></button></div>
         <div class="split">
           <div class="scroll"><table>
             <thead><tr>
@@ -266,6 +294,7 @@
     <div id="dialog-buttons" class="row"></div>
   </form></dialog>
   <p id="toast" role="status"></p>
+  <div id="tooltip" aria-hidden="true" hidden></div>
 
   <script src="/console/console.js" type="module"></script>
 </body>

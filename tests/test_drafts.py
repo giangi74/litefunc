@@ -13,7 +13,7 @@ def test_create_from_template(data, template):
     draft = data / "functions/f/draft"
     read_settings(draft)
     compile((draft / "handler.py").read_text(), "handler.py", "exec")
-    assert drafts.list_functions(data) == [{"name": "f", "active": None}]
+    assert drafts.list_functions(data) == [{"name": "f", "active": None, "tags": ()}]
     with pytest.raises(EngineError) as e:
         drafts.create(data, "f", template)
     assert e.value.code == 409
@@ -28,11 +28,11 @@ def test_create_rejects(data, name, template):
 
 
 def test_list_functions(make, data):
-    make("b"), make("a")
+    make("b", yaml="timeout: ["), make("a", yaml="tags: [email]")  # an unreadable file must not hide the others
     publish(data, "a")
     (data / "functions/Non Valida/draft").mkdir(parents=True)
     (data / "functions/senza-draft").mkdir()
-    assert drafts.list_functions(data) == [{"name": "a", "active": "0001"}, {"name": "b", "active": None}]
+    assert drafts.list_functions(data) == [{"name": "a", "active": "0001", "tags": ("email",)}, {"name": "b", "active": None, "tags": ()}]
 
 
 def test_read_and_write(make):
@@ -132,6 +132,14 @@ def test_update_settings_keeps_comments(make):
     assert text == "# important\ntimeout: 5  # seconds\nmemory: 64 # low\nmethods: [GET]\n"
 
 
+def test_update_tags_keeps_comments(make):
+    draft = make("f", yaml="timeout: 10  # seconds\n")
+    drafts.update_settings(draft, {"tags": ["2026", "Caffè"]}, yaml_fingerprint(draft))  # 2026 alone would be a number
+    assert (draft / "function.yaml").read_text(encoding="utf-8") == 'timeout: 10  # seconds\ntags: ["2026", "caffè"]\n'
+    drafts.update_settings(draft, {"tags": []}, yaml_fingerprint(draft))
+    assert read_settings(draft).tags == ()
+
+
 def test_update_settings_list_on_several_lines(make):
     draft = make("f", yaml="timeout: 10\nmethods:\n  - GET\n  - POST")
     drafts.update_settings(draft, {"methods": ["PUT"]}, yaml_fingerprint(draft))
@@ -221,7 +229,7 @@ def test_duplicate_function(make, data):
     assert drafts.compare(draft, copy / "draft") == [] and not (copy / "draft/__pycache__").exists()
     assert (copy / "tests/uno.json").read_text() == "{}"
     assert (copy / "variables.env").read_text() == "KEY=secret" and (copy / "variables.env").stat().st_mode & 0o777 == 0o600
-    assert drafts.list_functions(data) == [{"name": "f", "active": "0001"}, {"name": "g", "active": None}]
+    assert drafts.list_functions(data) == [{"name": "f", "active": "0001", "tags": ()}, {"name": "g", "active": None, "tags": ()}]
 
 
 def test_duplicate_function_rejects(make, data):

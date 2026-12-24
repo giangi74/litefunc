@@ -31,6 +31,7 @@ class Settings:
     memory: int = 512  # MB
     max_request: int = 20  # MB
     methods: tuple[str, ...] = ("GET", "POST")
+    tags: tuple[str, ...] = ()  # only for the list in the console
 
     def __post_init__(self):
         if not isinstance(self.language, str) or self.language not in LANGUAGES:
@@ -43,6 +44,8 @@ class Settings:
                 raise ValueError(t("settings.number", name=name, value=repr(value)))
         if not self.methods or not all(isinstance(m, str) and re.fullmatch("[A-Z]+", m) for m in self.methods):
             raise ValueError(t("settings.methods"))
+        if not isinstance(self.tags, tuple) or not all(isinstance(g, str) and re.fullmatch(r"\w[\w -]{0,29}", g) for g in self.tags):
+            raise ValueError(t("settings.tags"))
 
 
 def read_settings(folder: Path) -> Settings:
@@ -69,6 +72,9 @@ def settings_from(data: dict) -> Settings:
     if "methods" in data:
         methods = data["methods"] if isinstance(data["methods"], list) else []
         data = data | {"methods": tuple(m.upper() if isinstance(m, str) else m for m in methods)}
+    if isinstance(data.get("tags"), list):
+        tags = [g.strip().lower() if isinstance(g, str) else g for g in data["tags"]]
+        data = data | {"tags": tuple(g for i, g in enumerate(tags) if g not in tags[:i])}
     return Settings(**data)
 
 

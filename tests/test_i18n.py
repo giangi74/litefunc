@@ -42,7 +42,7 @@ def test_texts_used_by_the_code():
     source = "\n".join(f.read_text() for f in files)
     known = set(LANGUAGES["it"])
     used = set(re.findall(r"""\bt\(\s*["']([^"']+)["']""", source))
-    used |= set(re.findall(r'data-(?:text|title|placeholder|label)="([^"]+)"', source))
+    used |= set(re.findall(r'data-(?:text|placeholder|label|tip|keys)="([^"]+)"', source))
     used |= set(re.findall(r"@@([\w.]+)@@", source))
     assert used - known == set()
     assert {k for k in known if not re.search(rf"""["'@]{re.escape(k)}["'@]""", source)} == set()
