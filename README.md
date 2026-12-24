@@ -101,7 +101,7 @@ steps:
 curl -X POST localhost:8080/chains/<nome>
 ```
 
-- Ogni funzione deve essere pubblicata e ammettere `POST`. La catena invece non ha bozza: ciò che salvi vale subito.
+- Ogni funzione deve essere pubblicata; `methods` non conta, perché riguarda solo le chiamate dirette. La catena invece non ha bozza: ciò che salvi vale subito.
 - La prima funzione riceve la richiesta completa, allegati compresi; le altre solo il risultato precedente, con il suo tipo, e i propri `params`, che arrivano come testo.
 - Se una funzione fallisce, o risponde con un codice diverso da 200-299, la catena si ferma. L'errore indica il passo: `{"error": {"code": 422, "message": "…", "chain": "…", "function": "create-report", "step": 2, "call": "…"}}`.
 - Tempo massimo, memoria e dimensione della richiesta valgono per ogni passo, secondo le impostazioni della sua funzione.
@@ -236,7 +236,7 @@ steps:
 curl -X POST localhost:8080/chains/<name>
 ```
 
-- Every function must be published and allow `POST`. The chain itself has no draft: what you save applies at once.
+- Every function must be published; `methods` does not matter, because it concerns direct calls only. The chain itself has no draft: what you save applies at once.
 - The first function receives the whole request, attachments included; the others only the previous result, with its type, and their own `params`, which arrive as text.
 - If a function fails, or answers with a code outside 200-299, the chain stops. The error names the step: `{"error": {"code": 422, "message": "…", "chain": "…", "function": "create-report", "step": 2, "call": "…"}}`.
 - Timeout, memory and request size apply to each step, with the settings of its function.

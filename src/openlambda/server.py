@@ -241,8 +241,6 @@ class Engine:
             with in_step(number, step):
                 version, folder = active_version(self.data, step.function)
                 settings, env = self._configuration(step.function, folder)
-                if "POST" not in settings.methods:
-                    raise EngineError(405, t("chain.post_only"))
                 targets.append((step.function, version, folder, settings, env))
         versions = extra["x-version"] = ", ".join(t[1] for t in targets)
 
@@ -260,6 +258,8 @@ class Engine:
                         else:
                             function_request = next_request(response, folder, settings.max_request)
                         function_request.params |= step.params
+                        # the methods filter HTTP calls, and this is not one: use a method that the function expects
+                        function_request.method = "POST" if "POST" in settings.methods else settings.methods[0]
                         outcome, response = await self._run(uuid.uuid4().hex, target, function_request, folder)
                         log.append(f"[{number}] {function} {version}: {outcome.status}, {outcome.duration_ms} ms\n{outcome.log}")
                         if response is None:

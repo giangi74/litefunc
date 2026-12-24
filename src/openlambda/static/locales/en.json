@@ -43,7 +43,6 @@
   "chain.exists": "the chain “{name}” already exists",
   "chain.no_functions": "create at least one function first: a chain runs them in a row",
   "chain.single_file": "a chain has a single file",
-  "chain.post_only": "the function does not allow the POST method, which a chain needs",
   "chain.refused": "the function answered {status}",
   "password.short": "the password must have at least {count} characters",
   "password.chosen": "the password has already been chosen",

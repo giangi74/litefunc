@@ -184,13 +184,11 @@ def test_error_names_the_step(client, deploy, data, tmp_path, code, yaml, status
     assert (row["status"], row["id"]) == (status, e["call"]) and message in row["error"]
 
 
-@pytest.mark.parametrize("prepare, status", [("unpublished", 404), ("get-only", 405), ("missing", 404), ("broken", 500)])
+@pytest.mark.parametrize("prepare, status", [("unpublished", 404), ("missing", 404), ("broken", 500)])
 def test_nothing_runs_if_a_later_step_cannot(client, deploy, make, data, tmp_path, prepare, status):
     deploy("first", f"def handler(e, c): open({str(tmp_path / 'ran')!r}, 'w')")
     if prepare == "unpublished":
         make(prepare)
-    if prepare == "get-only":
-        deploy(prepare, "def handler(e, c): return 1", "methods: [GET]")
     if prepare == "broken":
         deploy(prepare, "def handler(e, c): return 1")
         file = data / "functions/broken/versions/0001/function.yaml"
@@ -200,6 +198,15 @@ def test_nothing_runs_if_a_later_step_cannot(client, deploy, make, data, tmp_pat
     r = client.post("/chains/c")
     error(r, status, function=prepare, step=2)
     assert not (tmp_path / "ran").exists() and "allow" not in r.headers
+
+
+def test_functions_without_post(client, deploy, data):
+    """The methods of a function filter HTTP calls: inside a chain it receives one that it allows."""
+    code = "def handler(e, c): return e.text + e.method"
+    deploy("get", code, "methods: [GET]")
+    deploy("both", code)
+    write_chain(data, "c", "get", "both", "get")
+    assert client.post("/chains/c", content="-").text == "-GETPOSTGET"
 
 
 def test_size_limit_of_each_function(client, deploy, data):

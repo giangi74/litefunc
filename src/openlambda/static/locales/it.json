@@ -43,7 +43,6 @@
   "chain.exists": "la catena «{name}» esiste già",
   "chain.no_functions": "prima crea almeno una funzione: una catena le esegue in fila",
   "chain.single_file": "una catena ha un solo file",
-  "chain.post_only": "la funzione non ammette il metodo POST, che serve in una catena",
   "chain.refused": "la funzione ha risposto {status}",
   "password.short": "la password deve avere almeno {count} caratteri",
   "password.chosen": "la password è già stata scelta",
