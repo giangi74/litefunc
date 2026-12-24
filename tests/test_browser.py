@@ -5,6 +5,7 @@ import re
 import socket
 import threading
 import time
+import zipfile
 
 import pytest
 import uvicorn
@@ -216,14 +217,14 @@ def test_unreadable_variables_are_not_replaced(console, data, make):
 
 def test_result_stays_with_its_function(console, make):
     make("beta", "def handler(event, context):\n    return 'beta'\n")
-    edit(console, "handler.py", "import time\ndef handler(event, context):\n    time.sleep(1.5)\n    return 1 / 0")
+    make("alfa", "import time\ndef handler(event, context):\n    time.sleep(1.5)\n    return 1 / 0\n")
     console.reload()
     console.wait_for_selector(".view-line")
     console.click("#run")
     expect(console.locator("#outcome")).to_have_text("In corso…")
     console.click("#functions >> text=beta")
     expect(console.locator("#title")).to_have_text("beta")
-    expect(console.locator("#toast")).to_contain_text("alfa")
+    expect(console.locator("#toast")).to_contain_text("«alfa»: Errore 500, 1")  # it really waited
     expect(console.locator("#outcome")).to_have_text("")
     expect(console.locator("#result-body")).not_to_contain_text("ZeroDivisionError")
     console.click("#run")
@@ -410,3 +411,65 @@ def test_language_is_changed_and_remembered(console):
     expect(console.locator("#login-error")).to_have_text("wrong password")
     console.select_option("#login select.language", "it")
     expect(console.locator("#login-form button")).to_have_text("Entra")
+
+
+def get_zip(page, *options):
+    page.click("#download")
+    for option in options:
+        page.check(f"#dialog-content label:has-text('{option}') input")
+    with page.expect_download() as found:
+        page.click("#dialog-buttons .primary")
+    assert found.value.suggested_filename == "alfa.zip"
+    return zipfile.ZipFile(found.value.path())
+
+
+def test_function_is_downloaded_with_the_chosen_parts(console, data):
+    console.click("#publish")
+    expect(console.locator("#active")).to_have_text("versione in uso: 0001")
+    assert "alfa/variables.env" not in get_zip(console).namelist()
+    section(console, "Impostazioni")
+    console.fill("#variables", "KEY=segreto")
+    console.click("#download")
+    expect(console.locator("#dialog-title")).to_have_text("Modifiche non salvate")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#dialog-title")).to_have_text("Scarica zip")
+    console.click("#dialog-buttons >> text=Annulla")
+    z = get_zip(console)
+    assert z.read("alfa/variables.env") == b"KEY=\n" and "alfa/versions/0001/handler.py" in z.namelist()
+    z = get_zip(console, "Anche i valori", "Log di esecuzione", "Storico")
+    assert z.read("alfa/variables.env") == b"KEY=segreto" and "alfa/logs/calls.csv" in z.namelist()
+
+
+def test_zip_is_uploaded_after_a_preview(console, data, tmp_path):
+    file = tmp_path / "pacchetto.zip"
+    with zipfile.ZipFile(file, "w") as z:
+        for path, text in {
+            "alfa/draft/handler.py": "altro", "nuova/draft/handler.py": "def handler(e, c): return 'dallo zip'",
+            "nuova/variables.env": "KEY=\n", "nuova/versions/0001/handler.py": "", "Errata!/draft/handler.py": "",
+        }.items():  # fmt: skip
+            z.writestr(path, text)
+    before = draft(data, "handler.py").read_text()
+    console.click("#upload")
+    console.set_input_files("#dialog-content input", file)
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#dialog-title")).to_have_text("pacchetto.zip")
+    preview = console.locator("#dialog-content")
+    for text in ("Esiste già: non viene toccata", "Variabili da completare: KEY", "Nome non valido", "versioni precedenti"):
+        expect(preview).to_contain_text(text)
+    assert not (data / "functions/nuova").exists()
+    console.click("#dialog-buttons >> text=Carica (1)")
+    expect(console.locator("#title")).to_have_text("nuova")
+    console.click("#run")
+    expect(console.locator("#result-body")).to_contain_text("dallo zip")
+    assert draft(data, "handler.py").read_text() == before
+
+
+def test_template_and_wrong_file(console, tmp_path):
+    console.click("#upload")
+    with console.expect_download() as found:
+        console.click("#dialog-content >> text=Scarica il modello")
+    assert "LEGGIMI.txt" in zipfile.ZipFile(found.value.path()).namelist()
+    (tmp_path / "x.zip").write_text("no")
+    console.set_input_files("#dialog-content input", tmp_path / "x.zip")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#toast")).to_contain_text("non è uno zip valido")

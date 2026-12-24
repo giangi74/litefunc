@@ -98,6 +98,10 @@ dialog::backdrop { background: rgb(0 0 0 / .4); }
 dialog form { display: grid; gap: 14px; }
 #dialog-content { display: grid; gap: 10px; }
 #dialog-content label { display: grid; gap: 4px; }
+#dialog-content label:has([type=checkbox], [type=radio]) { display: flex; align-items: baseline; gap: 8px; }
+#dialog-content fieldset { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 5px; margin: 0; }
+#dialog-content li + li { margin-top: 10px; }
+#dialog-content button { justify-self: start; }
 #dialog-buttons { justify-content: end; }
 #toast { position: fixed; bottom: 16px; left: 50%; translate: -50%; padding: 8px 16px; border-radius: 6px; background: var(--text); color: var(--bg); max-width: 80vw; z-index: 10; }
 #toast:empty { display: none; }

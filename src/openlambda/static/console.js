@@ -77,16 +77,30 @@ class ApiError extends Error {
   }
 }
 
-async function api(method, path, body) {
+/** Calls the service. The body is a file, sent as it is, or a value, sent as JSON. */
+async function request(method, path, body) {
+  const json = body && !(body instanceof Blob);
   const response = await fetch(`/api${path}`, {
     method,
-    headers: { "Accept-Language": language, ...(body && { "Content-Type": "application/json" }) },
-    body: body && JSON.stringify(body),
+    headers: { "Accept-Language": language, ...(json && { "Content-Type": "application/json" }) },
+    body: json ? JSON.stringify(body) : body,
   });
-  const data = response.status === 204 ? null : await response.json().catch(() => null);
-  if (response.ok) return data;
+  if (response.ok) return response;
+  const data = await response.json().catch(() => null);
   if (response.status === 401 && path !== "/login") showLogin(true);
   throw new ApiError(response.status, data?.error);
+}
+
+async function api(method, path, body) {
+  const response = await request(method, path, body);
+  return response.status === 204 ? null : await response.json().catch(() => null);
+}
+
+/** Saves a file produced by the service on the user's computer. */
+async function download(path, name) {
+  const href = URL.createObjectURL(await (await request("GET", path)).blob());
+  el("a", { href, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(href), 60_000);
 }
 
 const encodePath = (path) => path.split("/").map(encodeURIComponent).join("/");
@@ -235,7 +249,7 @@ async function openFunction(id) {
       ["save", t("action.save")],
     ]);
     if (!answer) return;
-    if (answer === "save" && !((await saveAll()) && (!fn.testDirty || (await saveTest())))) return;
+    if (answer === "save" && !(await saveEverything())) return;
   }
   const detail = await api("GET", functionPath("", id));
   for (const file of fn?.files.values() ?? []) file.model?.dispose();
@@ -247,7 +261,7 @@ async function openFunction(id) {
   $("empty").hidden = true;
   $("work").hidden = false;
   $("title").textContent = fn.name;
-  for (const control of ["publish", "new-file", "delete-file", "test-path-label"]) $(control).hidden = isChain(id);
+  for (const control of ["publish", "download", "new-file", "delete-file", "test-path-label"]) $(control).hidden = isChain(id);
   if (!(tab in tabs())) tab = "code";
   clearResult();
   renderHeader();
@@ -279,6 +293,60 @@ async function newFunction() {
   await loadFunctions();
   tab = "code";
   await openFunction(name.value);
+}
+
+async function uploadPackage() {
+  const input = el("input", { type: "file", accept: ".zip,application/zip", required: true });
+  const getTemplate = action(() => download("/packages/template", `${t("package.example")}.zip`));
+  const content = [
+    el("p", {}, t("package.upload_text")),
+    el("button", { type: "button", onclick: getTemplate }, t("package.get_template")),
+    el("label", {}, t("package.file"), input),
+  ];
+  if (!(await ask(t("package.upload"), content, [["ok", t("package.continue")]]))) return;
+
+  const file = input.files[0];
+  const found = await api("POST", "/packages/inspect", file);
+  const count = found.filter((f) => f.state === "new").length;
+  const list = el("ul", {}, ...found.map((f) => el("li", {}, el("strong", {}, f.name), ...describePackage(f).map((text) => el("p", { class: "muted" }, text)))));
+  const notes = found.some((f) => f.extra) ? [el("p", {}, t("package.extra"))] : [];
+  if (!(await ask(file.name, [list, ...notes], count ? [["ok", t("package.confirm", { count })]] : []))) return;
+
+  const created = await api("POST", "/packages", file);
+  await loadFunctions();
+  toast(t("package.done", { names: created.join(", ") || "0" }));
+  if (created.length) await openFunction(created[0]);
+}
+
+function describePackage({ state, files, version, variables }) {
+  if (state === "exists") return [t("package.exists")];
+  if (state === "invalid") return [t("package.invalid")];
+  if (state === "empty") return [t("package.empty")];
+  const texts = [version ? t("package.new_published", { files, version }) : t("package.new_draft", { files })];
+  if (variables.length) texts.push(t("package.fill_in", { names: variables.join(", ") }));
+  return texts;
+}
+
+async function downloadFunction() {
+  if (hasUnsaved()) {
+    if (!(await ask(t("unsaved.title"), t("unsaved.text", { name: fn.name }), [["save", t("action.save")]]))) return;
+    if (!(await saveEverything())) return;
+  }
+  const option = (type, label, props = {}) => {
+    const input = el("input", { type, name: "option", ...props });
+    return [input, el("label", {}, input, el("span", {}, label))];
+  };
+  const [, names] = option("radio", t("package.names_only"), { checked: true });
+  const [values, withValues] = option("radio", t("package.with_values"));
+  const [logs, withLogs] = option("checkbox", t("package.logs"));
+  const [history, withHistory] = option("checkbox", t("package.history"));
+  const content = [el("p", {}, fn.active ? t("package.contains_version", { version: fn.active }) : t("package.contains_draft"))];
+  if (fn.variables.text !== "") content.push(el("fieldset", {}, el("legend", {}, t("package.variables")), names, withValues));
+  content.push(withLogs, withHistory);
+  if (!(await ask(t("package.download"), content, [["ok", t("package.get")]]))) return;
+
+  const query = new URLSearchParams(Object.entries({ values, logs, history }).filter(([, input]) => input.checked).map(([key]) => [key, "1"]));
+  await download(`${functionPath("/package")}?${query}`, `${fn.name}.zip`);
 }
 
 async function newChain() {
@@ -438,6 +506,9 @@ async function saveAll() {
   for (const [path, file] of [...fn.files]) if (isDirty(file) && !(await saveFile(path))) return false;
   return await saveSettings();
 }
+
+/** The open test too, which running and publishing do not need. */
+const saveEverything = async () => (await saveAll()) && (!fn.testDirty || (await saveTest()));
 
 async function newFile() {
   const name = el("input", { required: true, autocomplete: "off", placeholder: t("files.example") });
@@ -1100,6 +1171,8 @@ function connect() {
   $("run").onclick = action(run);
   $("publish").onclick = action(publish);
   $("new-function").onclick = queued(newFunction);
+  $("upload").onclick = queued(uploadPackage);
+  $("download").onclick = queued(downloadFunction);
   $("new-chain").onclick = queued(newChain);
   $("new-file").onclick = queued(newFile);
   $("delete-file").onclick = queued(deleteFile);

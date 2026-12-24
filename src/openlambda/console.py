@@ -6,18 +6,20 @@ import hmac
 import json
 import os
 import secrets
+import tempfile
 import traceback
 import warnings
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 from pathlib import Path
 
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect, Request
-from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from openlambda import drafts
+from openlambda import drafts, packages
 from openlambda.chains import chain_file, check_chain, create_chain, list_chains
 from openlambda.environments import prepare
 from openlambda.functions import (
@@ -30,7 +32,7 @@ from openlambda.functions import (
     publish,
 )
 from openlambda.i18n import LANGUAGES, choose_language, language, t
-from openlambda.server import Engine, error_response, is_external
+from openlambda.server import Engine, error_response, is_external, save_body
 
 STATIC = Path(__file__).parent / "static"
 COOKIE = "openlambda_session"
@@ -168,6 +170,35 @@ class ConsoleFiles(StaticFiles):
         return response
 
 
+async def zip_response(name: str, write: Callable) -> Response:
+    """Sends the zip that `write(file)` produces."""
+    file = tempfile.TemporaryFile()  # closed at the end of the response
+    try:
+        await run_in_threadpool(write, file)
+        size = file.tell()
+        file.seek(0)
+    except BaseException:
+        file.close()
+        raise
+
+    def chunks():
+        with file:
+            while chunk := file.read(256 * 1024):
+                yield chunk
+
+    headers = {"content-disposition": f'attachment; filename="{name}.zip"', "content-length": str(size)}
+    return StreamingResponse(chunks(), media_type="application/zip", headers=headers)
+
+
+async def read_package(request: Request, read: Callable) -> object:
+    """Passes the zip in the body of the request to `read(file)`."""
+    with tempfile.TemporaryDirectory(prefix="openlambda-") as folder:
+        path = Path(folder) / "package.zip"
+        await save_body(request, path, packages.MAX_ZIP_MB)
+        with path.open("rb") as file:
+            return await run_in_threadpool(read, file)
+
+
 def console_routes(engine: Engine) -> list[Route | Mount]:
     data = engine.data
     access = Access(data / "console.json")
@@ -220,6 +251,26 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
         name, template = await fields(request, name=str, template=str)
         drafts.create(data, name, template)
         return JSONResponse({"name": name}, 201)
+
+    @api("GET", "/functions/{name}/package")
+    async def download_function(request):
+        name, options = request.path_params["name"], request.query_params
+        function_folder(data, name)
+        calls = engine.call_log.all(name) if "logs" in options else None
+        history, values = "history" in options, "values" in options
+        return await zip_response(name, lambda file: packages.export_function(data, name, file, calls, history, values))
+
+    @api("GET", "/packages/template")
+    async def download_template(request):
+        return await zip_response(t("package.example"), packages.export_template)
+
+    @api("POST", "/packages/inspect")
+    async def inspect_package(request):
+        return await read_package(request, lambda file: packages.inspect_package(data, file))
+
+    @api("POST", "/packages")
+    async def import_package(request):
+        return await read_package(request, lambda file: packages.import_package(data, file))
 
     @api("GET", "/functions/{name}")
     async def detail(request):

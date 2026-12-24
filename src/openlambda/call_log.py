@@ -44,6 +44,10 @@ class CallLog:
         )
         return [dict(r) for r in rows]
 
+    def all(self, function: str) -> list[dict]:
+        """Every call kept in the log, oldest first, with its messages."""
+        return [dict(r) for r in self.db.execute("SELECT * FROM calls WHERE function = ? ORDER BY start", (function,))]
+
     def get(self, id: str) -> dict | None:
         row = self.db.execute("SELECT * FROM calls WHERE id = ?", (id,)).fetchone()
         return dict(row) if row else None

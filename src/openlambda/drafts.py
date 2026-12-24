@@ -46,6 +46,11 @@ def list_functions(data: Path) -> list[dict]:
     return found
 
 
+def translate(template: str) -> str:
+    """Replaces the keys of a template, written between double at signs, with the texts of the current language."""
+    return re.sub(r"@@([\w.]+)@@", lambda m: t(m[1]), template)
+
+
 def create(data: Path, name: str, template: str) -> None:
     if not is_valid_name(name):
         raise EngineError(422, t("name.invalid"))
@@ -58,8 +63,7 @@ def create(data: Path, name: str, template: str) -> None:
         raise EngineError(409, t("function.exists", name=name)) from None
     shutil.copytree(TEMPLATES / template, folder / "draft", ignore=shutil.ignore_patterns(*EXCLUDED))
     handler = folder / "draft/handler.py"
-    text = re.sub(r"@@([\w.]+)@@", lambda m: t(m[1]), handler.read_text(encoding="utf-8"))
-    handler.write_text(text, encoding="utf-8")
+    handler.write_text(translate(handler.read_text(encoding="utf-8")), encoding="utf-8")
 
 
 def _inside(base: Path, path: str) -> Path:

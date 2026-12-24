@@ -106,6 +106,17 @@ curl -X POST localhost:8080/chains/<nome>
 - Se una funzione fallisce, o risponde con un codice diverso da 200-299, la catena si ferma. L'errore indica il passo: `{"error": {"code": 422, "message": "…", "chain": "…", "function": "create-report", "step": 2, "call": "…"}}`.
 - Tempo massimo, memoria e dimensione della richiesta valgono per ogni passo, secondo le impostazioni della sua funzione.
 
+### Zip
+
+Per spostare una funzione su un'altra istanza, aprila e premi **Scarica zip**; nell'altra console premi **Carica zip**. Lo zip contiene la bozza salvata, i test e la versione pubblicata, che dopo il caricamento risponde subito. Allo scarico si può scegliere di aggiungere:
+
+- i valori delle variabili d'ambiente: senza, lo zip contiene solo i nomi, da completare; con, chi lo apre può leggere le password;
+- i log di esecuzione, in `logs/calls.csv`, e lo storico delle versioni: servono per l'analisi e non vengono mai ricaricati.
+
+Per preparare uno zip a mano, parti da **Scarica il modello** nella finestra di caricamento: serve una cartella per funzione, disposta come in `data/functions/`. Prima di caricare, la console mostra che cosa succederà. Una funzione che esiste già non viene toccata. Limiti: 50 MB, 200 MB e 5000 file una volta estratto.
+
+Uno zip contiene codice che verrà eseguito: carica solo quelli di cui ti fidi.
+
 ### Limiti da conoscere
 
 - Le funzioni non sono protette l'una dall'altra: eseguire solo codice proprio.
@@ -240,6 +251,17 @@ curl -X POST localhost:8080/chains/<name>
 - The first function receives the whole request, attachments included; the others only the previous result, with its type, and their own `params`, which arrive as text.
 - If a function fails, or answers with a code outside 200-299, the chain stops. The error names the step: `{"error": {"code": 422, "message": "…", "chain": "…", "function": "create-report", "step": 2, "call": "…"}}`.
 - Timeout, memory and request size apply to each step, with the settings of its function.
+
+### Zip files
+
+To move a function to another instance, open it and press **Download zip**; in the other console press **Upload zip**. The zip contains the saved draft, the tests and the published version, which answers right after the upload. When downloading you can choose to add:
+
+- the values of the environment variables: without them the zip contains only the names, to fill in; with them, whoever opens it can read the passwords;
+- the execution logs, in `logs/calls.csv`, and the version history: they are there for analysis and are never uploaded back.
+
+To prepare a zip by hand, start from **Download the template** in the upload dialog: it needs one folder per function, laid out as in `data/functions/`. Before uploading, the console shows what will happen. A function that already exists is not touched. Limits: 50 MB, 200 MB and 5000 files once extracted.
+
+A zip contains code that will run: upload only those you trust.
 
 ### Known limits
 
