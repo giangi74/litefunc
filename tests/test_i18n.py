@@ -153,10 +153,11 @@ def guide(code):
 @pytest.mark.parametrize("code", LANGUAGES)
 def test_guide(code):
     text = guide(code)
+    owner = LANGUAGES[code]["guide.file"].removesuffix(".html")  # a new language can start with the English guide
     ids = re.findall(r'\bid="([^"]+)"', text)
     assert ids == re.findall(r'\bid="([^"]+)"', guide("it")) and len(ids) == len(set(ids)) > 10
     assert re.findall(r'href="#([^"]+)"', text) == ids  # the index lists every section, in order
-    assert {html.unescape(b) for b in re.findall(r"<b>(.*?)</b>", text)} <= set(LANGUAGES[code].values())  # labels of the console
+    assert {html.unescape(b) for b in re.findall(r"<b>(.*?)</b>", text)} <= set(LANGUAGES[owner].values())  # labels of the console
     examples = re.findall(r'<code class="python">(.*?)</code>', text, re.DOTALL)
     assert examples
     for example in examples:

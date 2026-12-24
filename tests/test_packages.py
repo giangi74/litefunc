@@ -2,12 +2,16 @@ import csv
 import io
 import json
 import stat
+import time
+import tracemalloc
 import zipfile
 
 import pytest
 from starlette.testclient import TestClient
 
 from openlambda import drafts, packages
+from openlambda.call_log import CallLog
+from openlambda.executor import Outcome
 from openlambda.functions import is_valid_name, publish
 from openlambda.i18n import LANGUAGES, language
 from openlambda.server import create_app
@@ -225,3 +229,59 @@ def test_impossible_names_leave_nothing(client, data, files):
     r = client.post("/api/packages", content=pack(files).read())
     assert r.status_code == 422, r.text
     assert list((data / "functions").iterdir()) == []
+
+
+def test_accented_names_zipped_by_macos(data):
+    """macOS writes the names in UTF-8 without saying so."""
+    content = pack({"a/draft/perch\u00e9.txt": "1", "a/draft/handler.py": "2"}).read()
+    name = "a/draft/perch\u00e9.txt".encode()
+    content = bytearray(content)
+    for signature, offset, header in ((b"PK\x03\x04", 6, 30), (b"PK\x01\x02", 8, 46)):
+        at = content.index(signature)
+        assert content[at + header : at + header + len(name)] == name
+        content[at + offset + 1] &= ~0x08  # the flag that declares UTF-8
+    packages.import_package(data, io.BytesIO(content))
+    assert set(tree(data / "functions")) == {"a/draft/perch\u00e9.txt", "a/draft/handler.py"}
+
+
+def test_names_that_are_not_utf8(data):
+    file = pack({"a/draft/handler.py": "", "a/draft/perchX.txt": "1"})
+    packages.import_package(data, io.BytesIO(file.read().replace(b"perchX", b"perch\x82")))  # é in cp437
+    assert "a/draft/perch\u00e9.txt" in tree(data / "functions")
+
+
+def test_what_stays_in_the_zip_does_not_count_in_the_limits(data, monkeypatch):
+    monkeypatch.setattr(packages, "MAX_UNPACKED", 100)
+    monkeypatch.setattr(packages, "MAX_FILES", 3)
+    old = {f"a/versions/000{n}/handler.py": "x" * 90 for n in range(1, 6)}
+    file = pack({"a/draft/handler.py": "1", "a/logs/calls.csv": "x" * 500, "a/active": "0005", **old})
+    assert packages.import_package(data, file) == ["a"]
+    with pytest.raises(ValueError):
+        packages.import_package(data, pack({f"b/draft/{n}": "" for n in range(4)}))
+
+
+@pytest.mark.parametrize("compression", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+def test_damaged_file_with_other_compressions(client, data, compression):
+    file = io.BytesIO()
+    with zipfile.ZipFile(file, "w", compression) as z:
+        z.writestr("a/draft/handler.py", bytes(range(256)) * 40)
+    content = bytearray(file.getvalue())
+    content[60:200] = b"\xff" * 140
+    r = client.post("/api/packages", content=bytes(content))
+    assert r.status_code == 422 and "zip" in r.json()["error"]["message"], r.text
+
+
+def test_large_logs_are_exported_a_little_at_a_time(data, make):
+    make("f")
+    log = CallLog(data / "calls.db")
+    for number in range(300):
+        log.add(str(number), "f", "0001", time.time(), Outcome(200, None, {}, b"", None, "x" * 100_000, 1))
+    file = io.BytesIO()
+    tracemalloc.start()
+    try:
+        packages.export_function(data, "f", file, log.all("f"), history=False, values=False)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert zipfile.ZipFile(file).getinfo("f/logs/calls.csv").file_size > 30_000_000
+    assert peak < 5_000_000

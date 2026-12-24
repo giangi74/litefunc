@@ -257,10 +257,7 @@ const isDirty = (file) => file.model && file.model.getAlternativeVersionId() !==
 const hasUnsaved = () => Boolean(fn && (changedFields().length || fn.testDirty || [...fn.files.values()].some(isDirty)));
 
 async function openFunction(id, wanted = tab) {
-  if (id === fn?.id) {
-    showPage("work");
-    return await showTab(wanted);
-  }
+  if (id === fn?.id) return await showTab(wanted);
   if (hasUnsaved()) {
     const answer = await ask(t("unsaved.title"), t("unsaved.text", { name: fn.name }), [
       ["discard", t("unsaved.discard")],
@@ -383,8 +380,9 @@ function tabs() {
 }
 
 async function showTab(key) {
+  showPage("work");
   tab = key;
-  if (!$("work").hidden) history.replaceState(null, "", `#/${fn.id}/${tab}`);
+  history.replaceState(null, "", `#/${fn.id}/${tab}`);
   renderTabs($("tabs"), Object.entries(tabs()).map(([k, label]) => ({ key: k, label: t(label) })), tab, queued(showTab));
   for (const k of Object.keys(TABS)) $(`tab-${k}`).hidden = k !== tab;
   $("result").hidden = tab !== "code" && tab !== "test";

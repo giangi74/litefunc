@@ -5,6 +5,7 @@ import sys
 import time
 from bisect import bisect_right
 from collections import defaultdict
+from collections.abc import Iterator
 from pathlib import Path
 
 from openlambda.executor import Outcome
@@ -51,9 +52,11 @@ class CallLog:
         )
         return [dict(r) for r in rows]
 
-    def all(self, function: str) -> list[dict]:
-        """Every call kept in the log, oldest first, with its messages."""
-        return [dict(r) for r in self.db.execute("SELECT * FROM calls WHERE function = ? ORDER BY start", (function,))]
+    def all(self, function: str) -> Iterator[dict]:
+        """Every call kept in the log, oldest first, with its messages. One at a time: together they may not fit in memory."""
+        for (id,) in self.db.execute("SELECT id FROM calls WHERE function = ? ORDER BY start", (function,)).fetchall():
+            if call := self.get(id):  # it may have expired in the meantime
+                yield call
 
     def stats(self, names: set[str], edges: list[float], tests: bool) -> dict:
         """

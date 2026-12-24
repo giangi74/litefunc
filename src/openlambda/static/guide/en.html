@@ -109,7 +109,7 @@ with urllib.request.urlopen("http://localhost:8080/greetings", data) as response
 <h2 id="zip">Download and upload zips</h2>
 <ul>
   <li><b>Download zip</b>, in the open function, saves draft, tests and published version. You can add the values of the variables, the logs and the version history. With the values, whoever opens the zip can read the passwords.</li>
-  <li><b>Upload zip</b>, on the left, creates the functions contained in the zip, for example on another computer. First it shows you what will happen. A function that already exists is not touched; logs and earlier versions are not uploaded.</li>
+  <li><b>Upload zip</b>, on the left, creates the functions contained in the zip, for example on another computer. First it shows you what will happen. A function that already exists is not touched; logs and earlier versions are not uploaded. Libraries are not in the zip: they are installed at the first call, which needs the Internet.</li>
   <li>To prepare a zip by hand, press <b>Upload zip</b> and then <b>Download the template</b>.</li>
 </ul>
 <p>A zip contains code that will run: upload only those you trust.</p>

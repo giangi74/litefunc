@@ -537,3 +537,18 @@ def test_guide_opens_in_the_chosen_language(console, title):
     guide.click("nav a >> nth=3")
     assert problems == [] and "#" in guide.url
     guide.close()
+
+
+def test_save_from_the_dashboard_shows_what_is_wrong(console, make):
+    make("beta")
+    console.reload()
+    console.wait_for_selector(".view-line")
+    section(console, "Impostazioni")
+    console.fill("#timeout", "")
+    console.click("#open-dashboard")
+    expect(console.locator("#dashboard")).to_be_visible()
+    console.click("#functions >> text=beta")
+    console.click("#dialog-buttons >> text=Salva")
+    expect(console.locator("#timeout")).to_be_focused()
+    expect(console.locator("#title")).to_have_text("alfa")
+    assert console.url.endswith("#/alfa/settings")

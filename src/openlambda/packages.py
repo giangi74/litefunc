@@ -3,6 +3,7 @@
 import csv
 import errno
 import io
+import lzma
 import os
 import re
 import shutil
@@ -11,7 +12,7 @@ import uuid
 import zipfile
 import zlib
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -36,7 +37,7 @@ def _new_zip(file: BinaryIO) -> zipfile.ZipFile:
     return zipfile.ZipFile(file, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False)
 
 
-def export_function(data: Path, name: str, file: BinaryIO, calls: list[dict] | None, history: bool, values: bool) -> None:
+def export_function(data: Path, name: str, file: BinaryIO, calls: Iterable[dict] | None, history: bool, values: bool) -> None:
     """The draft, the tests and the published version; the rest only if requested."""
     folder = function_folder(data, name)
     active = (folder / "active").read_text().strip() if (folder / "active").exists() else None
@@ -53,19 +54,20 @@ def export_function(data: Path, name: str, file: BinaryIO, calls: list[dict] | N
                 text = "".join(f"{key}=\n" for key in parse_variables(text))
             z.writestr(f"{name}/variables.env", text)
         if calls is not None:
-            z.writestr(f"{name}/logs/calls.csv", _to_csv(calls))
+            with z.open(f"{name}/logs/calls.csv", "w", force_zip64=True) as output:
+                _write_csv(output, calls)
 
 
-def _to_csv(calls: list[dict]) -> bytes:
-    output = io.StringIO(newline="")
-    table = csv.writer(output, delimiter=t("package.csv_delimiter"))
+def _write_csv(output: BinaryIO, calls: Iterable[dict]) -> None:
+    text = io.TextIOWrapper(output, encoding="utf-8-sig", newline="")  # without the mark, Excel misreads the accents
+    table = csv.writer(text, delimiter=t("package.csv_delimiter"))
     table.writerow(COLUMNS)
     for call in calls:
         date = datetime.fromtimestamp(call["start"], UTC).strftime("%Y-%m-%d %H:%M:%S")
         # shortcut: spreadsheets show at most 32,767 characters per cell; the file has them all
         row = [call["id"], date, call["version"], call["status"], call["duration_ms"], call["error"] or "", call["log"] or ""]
         table.writerow([_harmless(value) if isinstance(value, str) else value for value in row])
-    return output.getvalue().encode("utf-8-sig")  # without the mark, Excel misreads the accents
+    text.detach()  # writes what is left; closing is up to the caller
 
 
 def _harmless(text: str) -> str:
@@ -92,13 +94,9 @@ def _open(file: BinaryIO) -> Iterator[tuple[zipfile.ZipFile, dict[str, dict[str,
     """The files of each function: {function: {path: entry}}. ValueError if the zip cannot be accepted."""
     try:
         with zipfile.ZipFile(file) as z:
-            entries = z.infolist()
-            # the declared sizes can be trusted as a limit: zipfile never reads beyond them
-            if len(entries) > MAX_FILES or sum(e.file_size for e in entries) > MAX_UNPACKED:
-                raise ValueError(t("package.too_large", files=MAX_FILES, max=MAX_UNPACKED // 1024 // 1024))
             functions = defaultdict(dict)
-            for entry in entries:
-                path = entry.filename.replace("\\", "/")  # old Windows tools
+            for entry in z.infolist():
+                path = _name(entry).replace("\\", "/")  # old Windows tools
                 parts = path.removesuffix("/").split("/")
                 if any(p in ("", ".", "..") for p in parts) or stat.S_ISLNK(entry.external_attr >> 16):
                     raise ValueError(t("path.forbidden", path=repr(entry.filename)))
@@ -108,9 +106,27 @@ def _open(file: BinaryIO) -> Iterator[tuple[zipfile.ZipFile, dict[str, dict[str,
                     functions[parts[0]]["/".join(parts[1:])] = entry
             if not functions:
                 raise ValueError(t("package.no_functions"))
+            # the declared sizes can be trusted as a limit: zipfile never reads beyond them
+            wanted = [entry for files in functions.values() for entry in _wanted(files, _active(z, files)).values()]
+            if len(wanted) > MAX_FILES or sum(e.file_size for e in wanted) > MAX_UNPACKED:
+                raise ValueError(t("package.too_large", files=MAX_FILES, max=MAX_UNPACKED // 1024 // 1024))
             yield z, dict(sorted(functions.items()))
-    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError) as e:
+    except (zipfile.BadZipFile, zlib.error, lzma.LZMAError, EOFError, NotImplementedError) as e:
         raise ValueError(t("package.not_zip", reason=e)) from e
+    except OSError as e:
+        if e.errno:  # a real problem of the disk
+            raise
+        raise ValueError(t("package.not_zip", reason=e)) from e  # damaged bz2 data
+
+
+def _name(entry: zipfile.ZipInfo) -> str:
+    """macOS writes the names in UTF-8 without declaring it, and zipfile reads them as cp437."""
+    if entry.flag_bits & 0x800:
+        return entry.filename
+    try:
+        return entry.filename.encode("cp437").decode("utf-8")
+    except UnicodeError:
+        return entry.filename
 
 
 def _active(z: zipfile.ZipFile, files: dict[str, zipfile.ZipInfo]) -> str | None:
