@@ -85,6 +85,26 @@ Vanno pubblicate una volta, dalla console o dal terminale.
 | `resize` | `curl -F file=@foto.jpg -F width=800 localhost:8080/resize -o piccola.jpg` |
 | `page-title` | `curl "localhost:8080/page-title?url=https://example.com"` |
 
+### Catene
+
+Una catena esegue più funzioni in fila con una sola chiamata: ciò che restituisce una diventa la richiesta della successiva, qualunque sia il contenuto. È un file `data/chains/<nome>.yaml`, che si crea e si prova anche dalla console:
+
+```yaml
+steps:
+  - { function: read-orders, params: { customer: 42 } }
+  - { function: create-report, params: { format: html } }
+  - { function: send-email }
+```
+
+```bash
+curl -X POST localhost:8080/chains/<nome>
+```
+
+- Ogni funzione deve essere pubblicata e ammettere `POST`. La catena invece non ha bozza: ciò che salvi vale subito.
+- La prima funzione riceve la richiesta completa, allegati compresi; le altre solo il risultato precedente, con il suo tipo, e i propri `params`, che arrivano come testo.
+- Se una funzione fallisce, o risponde con un codice diverso da 200-299, la catena si ferma. L'errore indica il passo: `{"error": {"code": 422, "message": "…", "chain": "…", "function": "create-report", "step": 2, "call": "…"}}`.
+- Tempo massimo, memoria e dimensione della richiesta valgono per ogni passo, secondo le impostazioni della sua funzione.
+
 ### Limiti da conoscere
 
 - Le funzioni non sono protette l'una dall'altra: eseguire solo codice proprio.
@@ -192,6 +212,26 @@ Publish them once, from the console or the terminal.
 | `sum` | `curl -d '{"a": 2, "b": 3}' localhost:8080/sum` |
 | `resize` | `curl -F file=@photo.jpg -F width=800 localhost:8080/resize -o small.jpg` |
 | `page-title` | `curl "localhost:8080/page-title?url=https://example.com"` |
+
+### Chains
+
+A chain runs several functions in a row with a single call: what one returns becomes the request of the next, whatever the content. It is a `data/chains/<name>.yaml` file, which you can also create and try from the console:
+
+```yaml
+steps:
+  - { function: read-orders, params: { customer: 42 } }
+  - { function: create-report, params: { format: html } }
+  - { function: send-email }
+```
+
+```bash
+curl -X POST localhost:8080/chains/<name>
+```
+
+- Every function must be published and allow `POST`. The chain itself has no draft: what you save applies at once.
+- The first function receives the whole request, attachments included; the others only the previous result, with its type, and their own `params`, which arrive as text.
+- If a function fails, or answers with a code outside 200-299, the chain stops. The error names the step: `{"error": {"code": 422, "message": "…", "chain": "…", "function": "create-report", "step": 2, "call": "…"}}`.
+- Timeout, memory and request size apply to each step, with the settings of its function.
 
 ### Known limits
 

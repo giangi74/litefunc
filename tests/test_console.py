@@ -6,6 +6,7 @@ import pytest
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
+from openlambda.functions import publish
 from openlambda.server import create_app
 
 BASE = "http://localhost:8080"
@@ -293,3 +294,63 @@ def test_variables_linked_outside_do_not_block_the_function(client, make, data, 
     (tmp_path / "shared.env").write_text("A=1")
     (data / "functions/f/variables.env").symlink_to(tmp_path / "shared.env")
     assert client.get("/api/functions/f").json()["variables"]["text"] is None
+
+
+# ---------- chains ----------
+
+
+@pytest.fixture
+def chain(client, make, data):
+    """A chain called c, made of one published function."""
+    make("upper", "def handler(event, context):\n    print('riga')\n    return event.text.upper()")
+    publish(data, "upper")
+    assert client.post("/api/chains", json={"name": "c"}).status_code == 201
+    return "/api/chains/c"
+
+
+def test_chain_detail_and_file(client, chain, data):
+    assert client.get("/api/chains").json() == [{"name": "c"}]
+    error(client.post("/api/chains", json={"name": "c"}), 409)
+    detail = client.get(chain).json()
+    [file] = detail["files"]
+    assert file["path"] == "c.yaml" and detail["tests"] == [] and "upper" in client.get(f"{chain}/files/c.yaml").json()["text"]
+    for wrong in ("/api/chains/x", f"{chain}/files/other.yaml", f"{chain}/files/tests/c/a.json"):
+        error(client.get(wrong), 404)
+    (data / "chains/other.yaml").write_text("steps: []")
+    error(client.put(f"{chain}/files/other.yaml", json={"text": "steps: [{function: upper}]", "fingerprint": None}), 404)
+
+
+def test_saving_a_chain_checks_it(client, chain, data):
+    url = f"{chain}/files/c.yaml"
+    before = client.get(url).json()
+    for wrong, expected in (("steps: [", "YAML"), ("steps: [{function: upper}, {function: x}]", "passo 2")):
+        assert expected in error(client.put(url, json={"text": wrong, "fingerprint": before["fingerprint"]}), 422)["message"]
+    assert client.get(url).json() == before
+    text = "steps: [{function: upper}, {function: upper}]"
+    assert client.put(url, json={"text": text, "fingerprint": before["fingerprint"]}).json()["text"] == text
+    assert error(client.put(url, json={"text": text, "fingerprint": before["fingerprint"]}), 409)["current"]["text"] == text
+
+
+def test_broken_chain_can_be_opened(client, chain, data):
+    (data / "chains/c.yaml").write_text("steps: [")
+    assert client.get(chain).status_code == 200
+    assert client.get(f"{chain}/files/c.yaml").json()["text"] == "steps: ["
+
+
+def test_chain_run_tests_and_calls(client, chain, make, data):
+    r = client.post(f"{chain}/run", content="ciao")
+    assert (r.status_code, r.text) == (200, "CIAO")
+    [call] = client.get(f"{chain}/calls").json()
+    assert call["id"] == r.headers["x-call-id"] and "riga" in client.get(f"/api/calls/{call['id']}").json()["log"]
+    error(client.get("/api/chains/x/calls"), 404)
+
+    make("cookie", "def handler(event, context): return event.headers.get('cookie', 'none')")
+    publish(data, "cookie")
+    (data / "chains/c.yaml").write_text("steps: [{function: cookie}]")
+    assert client.post(f"{chain}/run").text == "none"
+
+    r = client.put(f"{chain}/tests/uno", json={"text": "{}", "fingerprint": None})
+    assert (data / "chains/tests/c/uno.json").read_text() == "{}"
+    assert [t["name"] for t in client.get(chain).json()["tests"]] == ["uno"]
+    error(client.put("/api/chains/x/tests/uno", json={"text": "{}", "fingerprint": None}), 404)
+    assert client.request("DELETE", f"{chain}/tests/uno", json={"fingerprint": r.json()["fingerprint"]}).status_code == 204

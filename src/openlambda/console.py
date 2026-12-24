@@ -18,6 +18,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from openlambda import drafts
+from openlambda.chains import chain_file, check_chain, create_chain, list_chains
 from openlambda.environments import prepare
 from openlambda.functions import (
     EngineError,
@@ -149,6 +150,15 @@ def syntax_error(text: str) -> dict | None:
     return None
 
 
+def saved_tests(folder: Path) -> list[dict]:
+    found = []
+    for file in drafts.list_files(folder):
+        if file["path"].endswith(".json"):
+            state = drafts.read(folder, file["path"])
+            found.append({"name": file["path"].removesuffix(".json"), "text": state["text"], "fingerprint": state["fingerprint"]})
+    return found
+
+
 class ConsoleFiles(StaticFiles):
     def file_response(self, *args, **kwargs) -> Response:
         response = super().file_response(*args, **kwargs)
@@ -168,6 +178,12 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
             return handler
 
         return register
+
+    def tests_folder(request: Request) -> Path:
+        name = request.path_params["name"]
+        if request.url.path.startswith("/api/chains/"):
+            return chain_file(data, name).parent / "tests" / name
+        return function_folder(data, name) / "tests"
 
     @api("GET", "/status", public=True)
     async def status(request):
@@ -216,7 +232,6 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
                 variables = drafts.read(folder, "variables.env")
             except EngineError:  # a link to the outside: the function can use it, the console cannot edit it
                 variables = {"text": None, "fingerprint": None}
-        tests = drafts.list_files(folder / "tests")
         return {
             "name": name,
             "active": next((v["version"] for v in drafts.list_versions(data, name) if v["active"]), None),
@@ -227,11 +242,7 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
                 "fingerprint": next((f["fingerprint"] for f in files if f["path"] == "function.yaml"), None),
             },
             "variables": variables,
-            "tests": [
-                {"name": t["path"].removesuffix(".json"), "text": state["text"], "fingerprint": state["fingerprint"]}
-                for t in tests
-                if t["path"].endswith(".json") and (state := drafts.read(folder / "tests", t["path"]))
-            ],
+            "tests": saved_tests(folder / "tests"),
             "versions": drafts.list_versions(data, name),
         }
 
@@ -262,17 +273,17 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
         return drafts.write(function_folder(data, request.path_params["name"]), "variables.env", text, fingerprint)
 
     @api("PUT", "/functions/{name}/tests/{test}")
+    @api("PUT", "/chains/{name}/tests/{test}")
     async def write_test(request):
         text, fingerprint = await fields(request, text=str, fingerprint=str | None)
         json.loads(text)
-        folder = function_folder(data, request.path_params["name"]) / "tests"
-        return drafts.write(folder, f"{request.path_params['test']}.json", text, fingerprint)
+        return drafts.write(tests_folder(request), f"{request.path_params['test']}.json", text, fingerprint)
 
     @api("DELETE", "/functions/{name}/tests/{test}")
+    @api("DELETE", "/chains/{name}/tests/{test}")
     async def delete_test(request):
         [fingerprint] = await fields(request, fingerprint=str)
-        folder = function_folder(data, request.path_params["name"]) / "tests"
-        drafts.delete(folder, f"{request.path_params['test']}.json", fingerprint)
+        drafts.delete(tests_folder(request), f"{request.path_params['test']}.json", fingerprint)
 
     @api(None, "/functions/{name}/run{path:path}")
     async def run(request):
@@ -301,6 +312,57 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
     async def calls(request):
         function_folder(data, request.path_params["name"])
         return engine.call_log.recent(request.path_params["name"])
+
+    @api("GET", "/chains")
+    async def chains(request):
+        return list_chains(data)
+
+    @api("POST", "/chains")
+    async def new_chain(request):
+        [name] = await fields(request, name=str)
+        create_chain(data, name)
+        return JSONResponse({"name": name}, 201)
+
+    # The page treats a chain like a function with one file, without draft and versions
+
+    @api("GET", "/chains/{name}")
+    async def chain_detail(request):
+        file = chain_file(data, request.path_params["name"])
+        state = drafts.read(file.parent, file.name)
+        return {
+            "name": file.stem,
+            "active": None,
+            "files": [{"path": file.name, "fingerprint": state["fingerprint"]}],
+            "tests": saved_tests(tests_folder(request)),
+            "versions": [],
+        }
+
+    def requested_chain_file(request) -> Path:
+        file = chain_file(data, request.path_params["name"])
+        if request.path_params["path"] != file.name:
+            raise EngineError(404, "una catena ha un solo file")
+        return file
+
+    @api("GET", "/chains/{name}/files/{path:path}")
+    async def read_chain_file(request):
+        file = requested_chain_file(request)
+        return drafts.read(file.parent, file.name)
+
+    @api("PUT", "/chains/{name}/files/{path:path}")
+    async def write_chain_file(request):
+        text, fingerprint = await fields(request, text=str, fingerprint=str | None)
+        file = requested_chain_file(request)
+        check_chain(data, text)
+        return drafts.write(file.parent, file.name, text, fingerprint)
+
+    @api(None, "/chains/{name}/run{path:path}")
+    async def run_chain(request):
+        return await engine.handle(request, "chains", f"/{request.path_params['name']}{request.path_params['path']}", draft=True)
+
+    @api("GET", "/chains/{name}/calls")
+    async def chain_calls(request):
+        file = chain_file(data, request.path_params["name"])
+        return engine.call_log.recent(f"chains/{file.stem}")
 
     @api("GET", "/calls/{id}")
     async def call(request):

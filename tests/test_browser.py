@@ -9,7 +9,9 @@ import time
 import pytest
 import uvicorn
 
+from openlambda.chains import Step, read_chain
 from openlambda.console import STATIC
+from openlambda.functions import publish
 from openlambda.server import create_app
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -274,3 +276,78 @@ def test_file_changed_outside_asks_only_with_unsaved_edits(console, data):
     console.click("text=Tieni la mia")
     expect(console.locator("#toast")).to_have_text("Bozza salvata")
     assert "mia" in draft(data, "handler.py").read_text()
+
+
+@pytest.fixture
+def chain(console, data, make):
+    """Opens a chain with two steps, the first of which is alfa."""
+    make("beta", "def handler(event, context):\n    return event.text + '!'\n")
+    publish(data, "alfa")
+    publish(data, "beta")
+    console.reload()
+    console.wait_for_selector(".view-line")
+    console.click("#new-chain")
+    console.fill("#dialog-content input", "festa")
+    console.click("#dialog-buttons >> text=Crea")
+    expect(console.locator("#title")).to_have_text("festa")
+    return console
+
+
+def edit_chain(page, text):
+    page.click("#editor .view-lines")
+    page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.press("Backspace")
+    page.keyboard.insert_text(text)
+
+
+def test_chain_is_created_run_and_saved(chain, data):
+    for hidden in ("#publish", "#new-file", "#delete-file"):
+        expect(chain.locator(hidden)).to_be_hidden()
+    expect(chain.locator("#tabs")).to_have_text("CodiceTestLog")
+    edit_chain(chain, "steps:\n- function: alfa\n- function: beta")
+    chain.click("#run")
+    expect(chain.locator("#outcome")).to_contain_text("OK 200")
+    expect(chain.locator("#result-body")).to_contain_text("ciao!")
+    assert read_chain(data, "festa") == [Step("alfa"), Step("beta")]
+    section(chain, "Log")
+    expect(chain.locator("#calls")).to_contain_text("0001, 0001")
+    chain.reload()  # the address keeps the chain open
+    expect(chain.locator("#title")).to_have_text("festa")
+    expect(chain.locator("#tab-log")).to_be_visible()
+
+
+def test_chain_error_names_the_step(chain, data, make):
+    make("beta", "def handler(event, context):\n    return 1 / 0\n")
+    publish(data, "beta")
+    edit_chain(chain, "steps:\n- function: alfa\n- function: beta")
+    chain.click("#run")
+    expect(chain.locator("#outcome")).to_contain_text("Errore 500")
+    expect(chain.locator("#result-body")).to_contain_text("Passo 2, «beta»: ZeroDivisionError")
+
+
+def test_wrong_chain_is_not_saved(chain, data):
+    before = (data / "chains/festa.yaml").read_text()
+    edit_chain(chain, "steps:\n- function: gamma")
+    chain.click("#save")
+    expect(chain.locator("#toast")).to_contain_text("passo 1: la funzione «gamma» non esiste")
+    assert (data / "chains/festa.yaml").read_text() == before
+    expect(chain.locator("#files .unsaved")).to_have_count(1)
+
+
+def test_from_chain_to_function_and_back(chain, data):
+    section(chain, "Test")
+    chain.fill("#test-body", "mio")
+    chain.fill("#test-name", "uno")
+    chain.click("#save-test")
+    expect(chain.locator("#toast")).to_contain_text("salvato")
+    chain.click("#functions >> text=alfa")
+    expect(chain.locator("#title")).to_have_text("alfa")
+    expect(chain.locator("#publish")).to_be_visible()
+    section(chain, "Impostazioni")
+    expect(chain.locator("#timeout")).to_have_value("30")
+    chain.click("#chains >> text=festa")
+    expect(chain.locator("#title")).to_have_text("festa")
+    expect(chain.locator("#tab-code")).to_be_visible()  # a chain has no settings
+    section(chain, "Test")
+    expect(chain.locator("#test-body")).to_have_value("mio")
+    expect(chain.locator("#test-path")).to_be_hidden()

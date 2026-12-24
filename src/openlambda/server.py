@@ -6,6 +6,8 @@ import tempfile
 import time
 import traceback
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
@@ -18,9 +20,11 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from openlambda.call_log import CallLog
+from openlambda.chains import Step, read_chain
 from openlambda.executor import Executor, FunctionRequest, Outcome
 from openlambda.functions import (
     EngineError,
+    Settings,
     active_version,
     draft_folder,
     function_folder,
@@ -34,6 +38,9 @@ LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 SANDBOX = "sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads"
 # handled by the server: repeating them would produce an invalid HTTP response
 IGNORED = {"content-length", "transfer-encoding", "connection"}
+MAX_QUOTE = 500  # characters of a function's response repeated in an error
+
+type Target = tuple[str, str, Path, Settings, dict[str, str]]  # name, version, folder, settings, variables
 
 
 def is_external(headers: Headers) -> bool:
@@ -108,6 +115,48 @@ async def read_form(request: Request, exchange: Path, params: dict, max_mb: int)
     return files
 
 
+async def read_request(request: Request, path: str, exchange: Path, max_mb: int, console: bool) -> FunctionRequest:
+    await save_body(request, exchange / "body", max_mb)
+    params = {}
+    for key, value in request.query_params.multi_items():
+        add_value(params, key, value)
+    files = await read_form(request, exchange, params, max_mb)
+    headers = {k: ", ".join(request.headers.getlist(k)) for k in request.headers}
+    if console:
+        headers.pop("cookie", None)  # it holds the console session
+    return FunctionRequest(request.method, path, params, headers, files)
+
+
+def next_request(response: Response, exchange: Path, max_mb: int) -> FunctionRequest:
+    """The output of a step of a chain becomes the request of the next one."""
+    if len(response.body) > max_mb * 1024 * 1024:
+        raise EngineError(413, f"la richiesta supera {max_mb} MB")
+    (exchange / "body").write_bytes(response.body)
+    headers = {k: v for k, v in response.headers.items() if k == "content-type"}
+    return FunctionRequest("POST", "", {}, headers, {})
+
+
+def refused(response: Response) -> EngineError:
+    """The error for a step that answered with something other than a success."""
+    message = f"la funzione ha risposto {response.status_code}"
+    try:
+        if text := response.body.decode().strip():
+            message += f": {text[:MAX_QUOTE]}"
+    except UnicodeDecodeError:
+        pass
+    return EngineError(response.status_code if response.status_code >= 400 else 500, message)
+
+
+@contextmanager
+def in_step(number: int, step: Step) -> Iterator[None]:
+    """Adds the step to the errors raised inside."""
+    try:
+        yield
+    except EngineError as e:
+        e.details |= {"function": step.function, "step": number}
+        raise
+
+
 def to_response(outcome: Outcome) -> Response:
     """ValueError if the function set a header that HTTP does not allow."""
     headers = {"content-security-policy": SANDBOX}
@@ -138,71 +187,129 @@ class Engine:
         await response(scope, receive, send)
 
     async def handle(self, request: Request, name: str, path: str, draft: bool = False) -> Response:
-        """Runs the active version, or the draft. Every error comes out in the same JSON format."""
+        """Runs a function or, with the reserved name "chains", a chain. Every error comes out in the same JSON format.
+
+        `draft` marks the calls made from the console: functions run their draft, chains have none.
+        """
         id = uuid.uuid4().hex
         extra = {"x-call-id": id}  # headers added to every response, errors included
+        subject = {"chain": path.removeprefix("/")} if name == "chains" else {"function": name}
         try:
-            response = await self._call(request, id, name, path, draft, extra)
+            if is_external(request.headers):
+                raise EngineError(403, "richiesta rifiutata: parte da un'altra pagina web")
+            if name == "chains":
+                response = await self._call_chain(request, id, subject["chain"], draft, extra)
+            else:
+                response = await self._call(request, id, name, path, draft, extra)
         except EngineError as e:
-            response = error_response(e.code, e.message, function=name, call=id)
+            response = error_response(e.code, e.message, **subject, **e.details, call=id)
         except ClientDisconnect:
             response = Response(status_code=400)  # nobody will read it
         except Exception:
             traceback.print_exc()
-            response = error_response(500, "errore interno del motore: i dettagli sono nel suo log", function=name, call=id)
+            response = error_response(500, "errore interno del motore: i dettagli sono nel suo log", **subject, call=id)
         response.headers.update(extra)
         return response
 
     async def _call(self, request: Request, id: str, name: str, path: str, draft: bool, extra: dict) -> Response:
-        if is_external(request.headers):
-            raise EngineError(403, "richiesta rifiutata: parte da un'altra pagina web")
-        if draft:
-            version, folder = "draft", draft_folder(self.data, name)
-        else:
-            version, folder = active_version(self.data, name)
+        version, folder = ("draft", draft_folder(self.data, name)) if draft else active_version(self.data, name)
         extra["x-version"] = version
-        try:
-            settings = read_settings(folder)
-            env = read_variables(function_folder(self.data, name) / "variables.env")
-        except ValueError as e:
-            raise EngineError(500, str(e)) from e
+        settings, env = self._configuration(name, folder)
         if request.method not in settings.methods:
             extra["allow"] = ", ".join(settings.methods)
             raise EngineError(405, f"metodo {request.method} non ammesso, usare {extra['allow']}")
+        with self._exchange() as exchange:
+            function_request = await read_request(request, path, exchange, settings.max_request, draft)
+            target = (name, version, folder, settings, env)
+            outcome, response = await self._run(id, target, function_request, exchange)
+        if response is None:
+            raise EngineError(outcome.status, outcome.error)
+        return response
+
+    async def _call_chain(self, request: Request, id: str, chain: str, draft: bool, extra: dict) -> Response:
+        steps = read_chain(self.data, chain)
+        if request.method != "POST":
+            extra["allow"] = "POST"
+            raise EngineError(405, f"metodo {request.method} non ammesso, usare POST")
+
+        # everything that can be checked first, so that the chain does not stop halfway for a known reason;
+        # it also fixes the versions for the whole call
+        targets = []
+        for number, step in enumerate(steps, 1):
+            with in_step(number, step):
+                version, folder = active_version(self.data, step.function)
+                settings, env = self._configuration(step.function, folder)
+                if "POST" not in settings.methods:
+                    raise EngineError(405, "la funzione non ammette il metodo POST, che serve in una catena")
+                targets.append((step.function, version, folder, settings, env))
+        versions = extra["x-version"] = ", ".join(t[1] for t in targets)
+
+        start, clock = time.time(), time.monotonic()
+        log, failure, response = [], None, None
+        with self._exchange() as exchange:
+            try:
+                for number, (step, target) in enumerate(zip(steps, targets, strict=True), 1):
+                    with in_step(number, step):
+                        function, version, _, settings, _ = target
+                        folder = exchange / str(number)
+                        folder.mkdir()
+                        if response is None:
+                            function_request = await read_request(request, "", folder, settings.max_request, draft)
+                        else:
+                            function_request = next_request(response, folder, settings.max_request)
+                        function_request.params |= step.params
+                        outcome, response = await self._run(uuid.uuid4().hex, target, function_request, folder)
+                        log.append(f"[{number}] {function} {version}: {outcome.status}, {outcome.duration_ms} ms\n{outcome.log}")
+                        if response is None:
+                            raise EngineError(outcome.status, outcome.error)
+                        if response.status_code >= 300:
+                            raise refused(response)
+            except EngineError as e:
+                failure = e
+        duration = round((time.monotonic() - clock) * 1000)
+        status, message = (failure.code, failure.message) if failure else (response.status_code, None)
+        outcome = Outcome(status, None, {}, b"", message, "\n".join(log), duration)
+        self.call_log.add(id, f"chains/{chain}", versions, start, outcome)
+        if failure:
+            raise failure
+        return response
+
+    def _configuration(self, name: str, folder: Path) -> tuple[Settings, dict[str, str]]:
+        try:
+            return read_settings(folder), read_variables(function_folder(self.data, name) / "variables.env")
+        except ValueError as e:
+            raise EngineError(500, str(e)) from e
+
+    @contextmanager
+    def _exchange(self) -> Iterator[Path]:
+        """Takes one of the places available for the calls and gives it a temporary folder."""
         if self.slots <= 0:
             raise EngineError(503, "troppe chiamate in attesa, riprovare tra poco")
-
         self.slots -= 1
         try:
             with tempfile.TemporaryDirectory(prefix="openlambda-", ignore_cleanup_errors=True) as temporary:
-                exchange = Path(temporary).resolve()
-                await save_body(request, exchange / "body", settings.max_request)
-                params = {}
-                for key, value in request.query_params.multi_items():
-                    add_value(params, key, value)
-                files = await read_form(request, exchange, params, settings.max_request)
-                headers = {k: ", ".join(request.headers.getlist(k)) for k in request.headers}
-                if draft:
-                    headers.pop("cookie", None)  # it holds the console session
-                function_request = FunctionRequest(request.method, path, params, headers, files)
-
-                start = time.time()
-                try:
-                    outcome = await self.executor.run(folder, settings, env, function_request, exchange)
-                except EngineError as e:  # for example a library that cannot be installed
-                    outcome = Outcome(e.code, None, {}, b"", e.message, "", 0)
+                yield Path(temporary).resolve()
         finally:
             self.slots += 1
 
+    async def _run(
+        self, id: str, target: Target, request: FunctionRequest, exchange: Path
+    ) -> tuple[Outcome, Response | None]:
+        """Runs a function and logs the call. No response if it failed: the outcome says why."""
+        name, version, folder, settings, env = target
+        start = time.time()
+        try:
+            outcome = await self.executor.run(folder, settings, env, request, exchange)
+        except EngineError as e:  # for example a library that cannot be installed
+            outcome = Outcome(e.code, None, {}, b"", e.message, "", 0)
+        response = None
         if outcome.error is None:
             try:
                 response = to_response(outcome)
             except ValueError as e:
                 outcome.status, outcome.error = 500, str(e)
         self.call_log.add(id, name, version, start, outcome)
-        if outcome.error is not None:
-            raise EngineError(outcome.status, outcome.error)
-        return response
+        return outcome, response
 
 
 async def health(request: Request) -> Response:

@@ -20,15 +20,18 @@
   </main>
 
   <div id="app" hidden>
-    <nav id="sidebar" aria-label="Funzioni">
+    <nav id="sidebar" aria-label="Funzioni e catene">
       <h1>Funzioni</h1>
       <ul id="functions"></ul>
       <button id="new-function">+ Nuova</button>
+      <h1>Catene</h1>
+      <ul id="chains"></ul>
+      <button id="new-chain" aria-label="Nuova catena">+ Nuova</button>
       <button id="logout" class="quiet">Esci</button>
     </nav>
 
     <main id="empty">
-      <p>Scegli una funzione a sinistra, oppure creane una nuova.</p>
+      <p>Scegli una funzione o una catena a sinistra, oppure creane una nuova.</p>
     </main>
 
     <main id="work" hidden>
@@ -59,7 +62,7 @@
           <div class="row">
             <label>Nome <input id="test-name" maxlength="60" placeholder="per esempio: due-numeri"></label>
             <label>Metodo <select id="test-method"></select></label>
-            <label>Percorso dopo il nome <input id="test-path" placeholder="vuoto, oppure /a/b"></label>
+            <label id="test-path-label">Percorso dopo il nome <input id="test-path" placeholder="vuoto, oppure /a/b"></label>
           </div>
           <label>Parametri dell'indirizzo, uno per riga (nome=valore)
             <textarea id="test-params" rows="3" spellcheck="false"></textarea></label>

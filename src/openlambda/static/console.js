@@ -3,11 +3,16 @@ const TABS = { code: "Codice", test: "Test", settings: "Impostazioni", log: "Log
 const RESULT_TABS = { result: "Risultato", log: "Log", errors: "Errori" };
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 const FORM = "multipart/form-data";
+const NAME = "[a-z0-9][a-z0-9\\-]{0,62}";
 
 let monaco, editor, diffEditor;
-let fn = null; // the open function: server detail plus the state of the page
+/*
+ * The open function or chain: server detail plus the state of the page. `id` is the name of a function,
+ * or "chains/<name>". A chain is like a function with one file, without settings, draft and versions.
+ */
+let fn = null;
 let tab = "code";
-const busy = new Map(); // function name -> "run" or "publish"
+const busy = new Map(); // id -> "run" or "publish"
 
 /* ---------- helpers ---------- */
 
@@ -44,7 +49,9 @@ async function api(method, path, body) {
 }
 
 const encodePath = (path) => path.split("/").map(encodeURIComponent).join("/");
-const functionPath = (rest = "", name = fn.name) => `/functions/${name}${rest}`;
+const isChain = (id) => id.startsWith("chains/");
+const nameOf = (id) => id.replace("chains/", "");
+const functionPath = (rest = "", id = fn.id) => `/${isChain(id) ? id : `functions/${id}`}${rest}`;
 const formatDate = (seconds) => new Date(seconds * 1000).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "medium" });
 
 let toastTimer;
@@ -159,27 +166,28 @@ async function start() {
   $("app").hidden = false;
   if (fn) return; // the session had expired: unsaved work is still open
   await loadFunctions();
-  const [name, wanted] = location.hash.slice(2).split("/");
+  const [, id, wanted] = /^#\/((?:chains\/)?[^/]+)\/?(.*)$/.exec(location.hash) ?? [];
   if (wanted in TABS) tab = wanted;
-  if (name && [...$("functions").querySelectorAll("button")].some((b) => b.textContent === name)) await inTurn(() => openFunction(name), false);
+  if (sidebarButtons().some((b) => b.dataset.id === id)) await inTurn(() => openFunction(id), false);
 }
 
 /* ---------- functions ---------- */
 
+const sidebarButtons = () => [...$("sidebar").querySelectorAll("li button")];
+
 async function loadFunctions() {
-  const functions = await api("GET", "/functions");
-  $("functions").replaceChildren(
-    ...functions.map(({ name }) =>
-      el("li", {}, el("button", { "aria-current": String(name === fn?.name), title: name, onclick: queued(() => openFunction(name), false) }, name)),
-    ),
-  );
+  const [functions, chains] = await Promise.all([api("GET", "/functions"), api("GET", "/chains")]);
+  const item = (id) =>
+    el("li", {}, el("button", { "data-id": id, "aria-current": String(id === fn?.id), title: nameOf(id), onclick: queued(() => openFunction(id), false) }, nameOf(id)));
+  $("functions").replaceChildren(...functions.map(({ name }) => item(name)));
+  $("chains").replaceChildren(...chains.map(({ name }) => item(`chains/${name}`)));
 }
 
 const isDirty = (file) => file.model && file.model.getAlternativeVersionId() !== file.savedVersion;
 const hasUnsaved = () => Boolean(fn && (changedFields().length || fn.testDirty || [...fn.files.values()].some(isDirty)));
 
-async function openFunction(name) {
-  if (name === fn?.name) return;
+async function openFunction(id) {
+  if (id === fn?.id) return;
   if (hasUnsaved()) {
     const answer = await ask("Modifiche non salvate", `«${fn.name}» ha modifiche non salvate.`, [
       ["discard", "Scarta"],
@@ -188,16 +196,18 @@ async function openFunction(name) {
     if (!answer) return;
     if (answer === "save" && !((await saveAll()) && (!fn.testDirty || (await saveTest())))) return;
   }
-  const detail = await api("GET", `/functions/${name}`);
+  const detail = await api("GET", functionPath("", id));
   for (const file of fn?.files.values() ?? []) file.model?.dispose();
   editor.setModel(null);
   closeDiff();
-  fn = { ...detail, files: new Map(), path: null, form: {}, testDirty: false, test: "", testFiles: [] };
+  fn = { ...detail, id, files: new Map(), path: null, form: {}, testDirty: false, test: "", testFiles: [] };
   for (const file of detail.files) fn.files.set(file.path, { ...file });
 
   $("empty").hidden = true;
   $("work").hidden = false;
-  $("title").textContent = name;
+  $("title").textContent = fn.name;
+  for (const control of ["publish", "new-file", "delete-file", "test-path-label"]) $(control).hidden = isChain(id);
+  if (!(tab in tabs())) tab = "code";
   $("outcome").textContent = "";
   fn.result = { shown: "result", result: [el("p", { class: "muted" }, "Premi Prova per eseguire la bozza.")], log: [], errors: [] };
   renderResult();
@@ -207,15 +217,16 @@ async function openFunction(name) {
   await refreshForm();
   await openFile(fn.files.has("handler.py") ? "handler.py" : [...fn.files.keys()][0]);
   await showTab(tab);
-  for (const button of $("functions").querySelectorAll("button")) button.setAttribute("aria-current", String(button.textContent === name));
+  for (const button of sidebarButtons()) button.setAttribute("aria-current", String(button.dataset.id === id));
 }
 
 function renderHeader() {
-  $("active").textContent = fn.active ? `versione in uso: ${fn.active}` : "mai pubblicata";
+  if (isChain(fn.id)) $("active").textContent = "catena: ciò che salvi vale subito";
+  else $("active").textContent = fn.active ? `versione in uso: ${fn.active}` : "mai pubblicata";
 }
 
 async function newFunction() {
-  const name = el("input", { required: true, pattern: "[a-z0-9][a-z0-9\\-]{0,62}", autocomplete: "off", title: "lettere minuscole, cifre e trattini" });
+  const name = el("input", { required: true, pattern: NAME, autocomplete: "off", title: "lettere minuscole, cifre e trattini" });
   const template = el(
     "select",
     {},
@@ -231,12 +242,27 @@ async function newFunction() {
   await openFunction(name.value);
 }
 
+async function newChain() {
+  const name = el("input", { required: true, pattern: NAME, autocomplete: "off", title: "lettere minuscole, cifre e trattini" });
+  if (!(await ask("Nuova catena", el("label", {}, "Nome", name), [["ok", "Crea"]]))) return;
+  await api("POST", "/chains", { name: name.value });
+  await loadFunctions();
+  tab = "code";
+  await openFunction(`chains/${name.value}`);
+}
+
 /* ---------- tabs ---------- */
+
+function tabs() {
+  if (!isChain(fn.id)) return TABS;
+  const { code, test, log } = TABS;
+  return { code, test, log };
+}
 
 async function showTab(key) {
   tab = key;
-  history.replaceState(null, "", `#/${fn.name}/${tab}`);
-  renderTabs($("tabs"), Object.entries(TABS).map(([k, label]) => ({ key: k, label })), tab, queued(showTab));
+  history.replaceState(null, "", `#/${fn.id}/${tab}`);
+  renderTabs($("tabs"), Object.entries(tabs()).map(([k, label]) => ({ key: k, label })), tab, queued(showTab));
   for (const k of Object.keys(TABS)) $(`tab-${k}`).hidden = k !== tab;
   $("result").hidden = tab !== "code" && tab !== "test";
   if (tab === "settings") await refreshForm();
@@ -268,7 +294,7 @@ function setContent(file, { text, fingerprint }) {
   }
   file.editable = true;
   if (!file.model) {
-    const uri = monaco.Uri.from({ scheme: "draft", path: `/${fn.name}/${file.path}` });
+    const uri = monaco.Uri.from({ scheme: "draft", path: `/${fn.id}/${file.path}` });
     file.model = monaco.editor.createModel(text, undefined, uri);
     file.model.onDidChangeContent(() => {
       renderFiles();
@@ -469,7 +495,8 @@ const parsePairs = (text) =>
 const formatPairs = (pairs) => pairs.map(([k, v]) => `${k}=${v}`).join("\n");
 
 function defaultTest() {
-  const method = fn.settings.values.methods.includes("POST") ? "POST" : fn.settings.values.methods[0];
+  const methods = isChain(fn.id) ? ["POST"] : fn.settings.values.methods;
+  const method = methods.includes("POST") ? "POST" : methods[0];
   const empty = method === "GET";
   return { method, path: "", params: [], type: empty ? "" : "application/json", body: empty ? "" : "{}", fields: [], files: [] };
 }
@@ -509,7 +536,7 @@ function chooseTest(name) {
   );
   $("test-choice").value = fn.test;
   $("test-name").value = fn.test;
-  const methods = [...new Set([...METHODS, test.method])];
+  const methods = [...new Set([...(isChain(fn.id) ? ["POST"] : METHODS), test.method])];
   $("test-method").replaceChildren(...methods.map((m) => el("option", {}, m)));
   $("test-method").value = test.method;
   $("test-path").value = test.path;
@@ -599,7 +626,7 @@ async function deleteTest() {
 /* ---------- run and publish ---------- */
 
 function renderBusy() {
-  const work = busy.get(fn.name);
+  const work = busy.get(fn.id);
   for (const id of ["save", "run", "publish"]) $(id).disabled = Boolean(work);
   $("run").textContent = work === "run" ? "In corso…" : "Prova";
   $("publish").textContent = work === "publish" ? "In corso…" : "Pubblica";
@@ -607,17 +634,17 @@ function renderBusy() {
 
 /** Runs or publishes the open function. Meanwhile the user can open another one: messages then name the first. */
 async function withBusy(kind, work) {
-  const name = fn?.name;
-  if (!name || busy.has(name)) return;
-  busy.set(name, kind);
+  const id = fn?.id;
+  if (!id || busy.has(id)) return;
+  busy.set(id, kind);
   renderBusy();
   try {
-    await work(name);
+    await work(id);
   } catch (e) {
-    if (fn.name === name || e.status === 401) throw e;
-    toast(`«${name}»: ${errorText(e)}`);
+    if (fn.id === id || e.status === 401) throw e;
+    toast(`«${nameOf(id)}»: ${errorText(e)}`);
   } finally {
-    busy.delete(name);
+    busy.delete(id);
     renderBusy();
   }
 }
@@ -644,7 +671,7 @@ function buildRequest(test) {
 }
 
 const run = () =>
-  withBusy("run", async (name) => {
+  withBusy("run", async (id) => {
     const request = await inTurn(async () => {
       if (!(await saveAll())) return null;
       const built = buildRequest(currentTest());
@@ -656,34 +683,34 @@ const run = () =>
     });
     if (!request) return;
     try {
-      await showResponse(await fetch(...request), name);
+      await showResponse(await fetch(...request), id);
     } catch (e) {
-      if (fn.name === name) $("outcome").textContent = "";
+      if (fn.id === id) $("outcome").textContent = "";
       throw e;
     }
   });
 
-async function showResponse(response, name) {
+async function showResponse(response, id) {
   const redirect = response.type === "opaqueredirect";
-  const id = response.headers.get("x-call-id");
-  if (response.status === 401 && !id) return showLogin(true);
+  const callId = response.headers.get("x-call-id");
+  if (response.status === 401 && !callId) return showLogin(true);
   const type = response.headers.get("content-type") ?? "";
   const blob = await response.blob();
-  const call = id && (await api("GET", `/calls/${id}`).catch(() => null)); // calls refused before starting are not logged
+  const call = callId && (await api("GET", `/calls/${callId}`).catch(() => null)); // calls refused before starting are not logged
   let error = null;
   if (!response.ok && type.startsWith("application/json")) {
     const body = await blob.text().then(JSON.parse).catch(() => null);
-    if (body?.error?.call && body.error.call === id) error = body.error; // an engine error, not a response of the function
-    else if (!id) error = body?.error;
+    if (body?.error?.call && body.error.call === callId) error = body.error; // an engine error, not a response of the function
+    else if (!callId) error = body?.error;
   }
   let result;
   if (redirect) result = [el("p", {}, "La funzione risponde con un rinvio a un altro indirizzo, che il browser non lascia leggere qui: provala con curl.")];
   else if (error) result = [el("p", { class: "muted" }, "Nessun risultato: vedi Errori.")];
-  else result = await renderBody(blob, type, name);
+  else result = await renderBody(blob, type, nameOf(id));
 
   const ok = response.ok || redirect;
   const outcome = redirect ? "Rinvio" : `${ok ? "OK" : "Errore"} ${response.status}${call ? `, ${call.duration_ms} ms` : ""}`;
-  if (fn.name !== name) return toast(`«${name}»: ${outcome}`); // the user has opened another function
+  if (fn.id !== id) return toast(`«${nameOf(id)}»: ${outcome}`); // the user has opened another function
   $("outcome").textContent = outcome;
   $("outcome").className = ok ? "" : "error";
   fn.result = {
@@ -714,7 +741,8 @@ async function renderBody(blob, type, name) {
 }
 
 function renderError(error) {
-  const nodes = [el("pre", { class: "error" }, error.message)];
+  const step = error.step ? `Passo ${error.step}, «${error.function}»: ` : "";
+  const nodes = [el("pre", { class: "error" }, step + error.message)];
   const [, path, line] = /\(([^()]+), riga (\d+)\)$/.exec(error.message) ?? [];
   const file = fn.files.get(path);
   if (!file) return nodes;
@@ -743,11 +771,11 @@ function renderResult() {
 }
 
 const publish = () =>
-  withBusy("publish", async (name) => {
+  withBusy("publish", async (id) => {
     if (!(await inTurn(saveAll))) return;
-    const { version } = await api("POST", functionPath("/publish", name));
-    toast(`«${name}»: pubblicata la versione ${version}, già in uso`);
-    if (fn.name === name) await inTurn(refreshVersions);
+    const { version } = await api("POST", functionPath("/publish", id));
+    toast(`«${id}»: pubblicata la versione ${version}, già in uso`);
+    if (fn.id === id) await inTurn(refreshVersions);
   });
 
 /* ---------- settings ---------- */
@@ -804,6 +832,7 @@ function showField(key, value) {
 
 /** Shows what is on disk, except in the fields changed by the user. */
 async function refreshForm() {
+  if (isChain(fn.id)) return;
   const requirements = fn.files.has("requirements.txt") ? await loadFile("requirements.txt") : null;
   const text = requirements?.model?.getValue(monaco.editor.EndOfLinePreference.LF) ?? "";
   if ($("requirements").value !== text) $("requirements").value = text;
@@ -1003,8 +1032,8 @@ function loadMonaco() {
 }
 
 const save = action(async () => {
-  if (!fn || busy.has(fn.name)) return;
-  if (await inTurn(saveAll)) toast("Bozza salvata");
+  if (!fn || busy.has(fn.id)) return;
+  if (await inTurn(saveAll)) toast(isChain(fn.id) ? "Catena salvata" : "Bozza salvata");
 });
 
 function connect() {
@@ -1012,6 +1041,7 @@ function connect() {
   $("run").onclick = action(run);
   $("publish").onclick = action(publish);
   $("new-function").onclick = queued(newFunction);
+  $("new-chain").onclick = queued(newChain);
   $("new-file").onclick = queued(newFile);
   $("delete-file").onclick = queued(deleteFile);
   $("refresh-log").onclick = queued(loadCalls);

@@ -15,10 +15,11 @@ LANGUAGES = {"python"}
 
 
 class EngineError(Exception):
-    def __init__(self, code: int, message: str):
+    def __init__(self, code: int, message: str, **details):
         super().__init__(message)
         self.code = code
         self.message = message
+        self.details = details  # for example the step of a chain
 
 
 @dataclass(frozen=True)

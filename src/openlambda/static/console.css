@@ -45,10 +45,11 @@ textarea { width: 100%; resize: vertical; }
 #app { display: grid; grid-template-columns: 200px minmax(0, 1fr); height: 100%; }
 #sidebar { display: flex; flex-direction: column; gap: 8px; padding: 14px 10px; background: var(--side); border-right: 1px solid var(--line); min-height: 0; }
 #sidebar h1 { font-size: 14px; padding: 0 8px; }
-#functions { overflow: auto; flex: 0 1 auto; }
-#functions button { width: 100%; text-align: left; border-color: transparent; background: none; overflow: hidden; text-overflow: ellipsis; }
-#functions button:hover { background: var(--hover); }
-#functions button[aria-current=true] { background: var(--hover); font-weight: 600; }
+#sidebar h1:not(:first-child) { margin-top: 12px; }
+#sidebar ul { overflow: auto; flex: 0 1 auto; min-height: 32px; }
+#sidebar ul button { width: 100%; text-align: left; border-color: transparent; background: none; overflow: hidden; text-overflow: ellipsis; }
+#sidebar ul button:hover { background: var(--hover); }
+#sidebar ul button[aria-current=true] { background: var(--hover); font-weight: 600; }
 #logout { margin-top: auto; text-align: left; }
 #empty { display: grid; place-items: center; color: var(--muted); }
 
