@@ -1,4 +1,5 @@
 import http.server
+import re
 import shutil
 import subprocess
 import sys
@@ -107,3 +108,10 @@ def test_publish_broken_draft(make, data, environments, monkeypatch, capsys):
 def test_command_without_arguments():
     r = subprocess.run([sys.executable, "-c", "from openlambda import main; main()"], capture_output=True, text=True)
     assert r.returncode == 2 and "serve" in r.stderr and "Traceback" not in r.stderr
+
+
+def test_messages_are_in_english():
+    """Examples are read and copied by anyone: their texts do not follow the language of the console."""
+    for name in ("sum", "resize", "page-title"):
+        code = (EXAMPLES / name / "draft/handler.py").read_text()
+        assert not re.search(r"[àèéìòù«»]|\b(serve|servono|deve|non|errato|sito|da)\b", code), name

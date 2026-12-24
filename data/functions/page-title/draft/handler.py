@@ -25,7 +25,7 @@ def encode_url(url):
     parts = urlsplit(url)
     parts.port  # ValueError if the port is not a number
     if not parts.hostname or " " in parts.netloc:
-        raise ValueError("nome del sito mancante o errato")
+        raise ValueError("missing or wrong site name")
     safe = "%/:=&?~+!$,;'@()*[]"
     return parts._replace(
         netloc=parts.netloc.encode("idna").decode(),
@@ -38,16 +38,16 @@ def encode_url(url):
 def handler(event, context):
     url = event.params.get("url")
     if not isinstance(url, str) or not url.startswith(("http://", "https://")):
-        raise InvalidData("serve il parametro «url» con un indirizzo http o https")
+        raise InvalidData("the parameter “url” is required, with an http or https address")
     try:
         url = encode_url(url)
     except ValueError as e:
-        raise InvalidData(f"indirizzo non valido: {e}") from e
+        raise InvalidData(f"invalid address: {e}") from e
     try:
         with urllib.request.urlopen(url, timeout=10) as page:
             html = page.read().decode(page.headers.get_content_charset("utf-8"), errors="replace")
     except (OSError, HTTPException) as e:
-        return Response({"error": f"il sito non risponde: {e}"}, status=502)
+        return Response({"error": f"the site does not answer: {e}"}, status=502)
     parser = TitleParser()
     parser.feed(html)
     return {"title": parser.text.strip()}
