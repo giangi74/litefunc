@@ -4,9 +4,15 @@ Runs in the function's environment: standard library only.
 """
 
 import json
+import re
 from dataclasses import dataclass
 from email.message import Message
 from pathlib import Path
+
+
+def fill(text: str, /, **values) -> str:
+    """Replaces the {placeholders} of a message. One pass, so the values are never interpreted."""
+    return re.sub(r"\{(\w+)\}", lambda m: str(values.get(m[1], m[0])), text)
 
 
 class InvalidData(Exception):
@@ -39,6 +45,7 @@ class Event:
             for field, value in request["files"].items()
         }
         self._body = body
+        self._messages = request["messages"]
 
     @property
     def body(self) -> bytes:
@@ -52,13 +59,13 @@ class Event:
         try:
             return self.body.decode(charset)
         except (UnicodeDecodeError, LookupError) as e:
-            raise InvalidData(f"il corpo non è testo {charset}: {e}") from e
+            raise InvalidData(fill(self._messages["adapter.not_text"], charset=charset, reason=e)) from e
 
     def json(self):
         try:
             return json.loads(self.body)
         except ValueError as e:  # includes JSONDecodeError and UnicodeDecodeError
-            raise InvalidData(f"il corpo non è JSON valido: {e}") from e
+            raise InvalidData(fill(self._messages["adapter.not_json"], reason=e)) from e
 
 
 @dataclass

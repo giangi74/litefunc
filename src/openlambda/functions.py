@@ -10,6 +10,8 @@ from pathlib import Path
 
 import yaml
 
+from openlambda.i18n import t
+
 RESERVED = {"api", "chains", "console", "health"}
 LANGUAGES = {"python"}
 
@@ -32,15 +34,15 @@ class Settings:
 
     def __post_init__(self):
         if not isinstance(self.language, str) or self.language not in LANGUAGES:
-            raise ValueError(f"linguaggio non disponibile: {self.language}")
+            raise ValueError(t("settings.language", language=self.language))
         for name, types in (("timeout", (int, float)), ("memory", int), ("max_request", int)):
             value = getattr(self, name)
             # bool is an int in Python: "timeout: true" would mean 1 second
             valid = isinstance(value, types) and not isinstance(value, bool)
             if not (valid and math.isfinite(value) and value > 0):
-                raise ValueError(f"{name} deve essere un numero maggiore di zero, non {value!r}")
+                raise ValueError(t("settings.number", name=name, value=repr(value)))
         if not self.methods or not all(isinstance(m, str) and re.fullmatch("[A-Z]+", m) for m in self.methods):
-            raise ValueError("methods deve essere un elenco, per esempio [GET, POST]")
+            raise ValueError(t("settings.methods"))
 
 
 def read_settings(folder: Path) -> Settings:
@@ -53,17 +55,17 @@ def parse_settings(text: str) -> Settings:
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError as e:
-        raise ValueError(f"function.yaml non è YAML valido: {e}") from e
+        raise ValueError(t("settings.yaml", reason=e)) from e
     data = {} if data is None else data
     if not isinstance(data, dict):
-        raise ValueError("function.yaml deve contenere righe del tipo «chiave: valore»")
+        raise ValueError(t("settings.shape"))
     return settings_from(data)
 
 
 def settings_from(data: dict) -> Settings:
     unknown = [str(k) for k in data if k not in {f.name for f in fields(Settings)}]
     if unknown:
-        raise ValueError(f"impostazioni sconosciute in function.yaml: {', '.join(unknown)}")
+        raise ValueError(t("settings.unknown", names=", ".join(unknown)))
     if "methods" in data:
         methods = data["methods"] if isinstance(data["methods"], list) else []
         data = data | {"methods": tuple(m.upper() if isinstance(m, str) else m for m in methods)}
@@ -84,7 +86,7 @@ def parse_variables(text: str) -> dict[str, str]:
         key, value = key.strip(), value.strip()
         if not equals or not key:
             # the line may contain a secret: report only its number
-            raise ValueError(f"variables.env, riga {number}: serve la forma NOME=valore")
+            raise ValueError(t("variables.line", line=number))
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
             value = value[1:-1]
         variables[key] = value
@@ -98,14 +100,14 @@ def is_valid_name(name: str) -> bool:
 def function_folder(data: Path, name: str) -> Path:
     folder = data / "functions" / name
     if not is_valid_name(name) or not folder.is_dir():
-        raise EngineError(404, f"la funzione «{name}» non esiste")
+        raise EngineError(404, t("function.not_found", name=name))
     return folder
 
 
 def draft_folder(data: Path, name: str) -> Path:
     folder = function_folder(data, name) / "draft"
     if not folder.is_dir():
-        raise EngineError(404, f"la funzione «{name}» non ha una bozza")
+        raise EngineError(404, t("function.no_draft", name=name))
     return folder
 
 
@@ -114,7 +116,7 @@ def active_version(data: Path, name: str) -> tuple[str, Path]:
     try:
         version = (folder / "active").read_text().strip()
     except FileNotFoundError:
-        raise EngineError(404, f"la funzione «{name}» non è mai stata pubblicata") from None
+        raise EngineError(404, t("function.never_published", name=name)) from None
     return version, folder / "versions" / version
 
 
@@ -123,7 +125,7 @@ def publish(data: Path, name: str) -> str:
     draft, versions = folder / "draft", folder / "versions"
     read_settings(draft)
     if not (draft / "handler.py").is_file():
-        raise ValueError(f"manca {name}/draft/handler.py")
+        raise ValueError(t("function.no_handler", name=name))
 
     versions.mkdir(exist_ok=True)
     copy = versions / f".tmp-{uuid.uuid4().hex}"

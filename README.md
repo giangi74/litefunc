@@ -25,6 +25,7 @@ Su Linux, se il proprio utente non ha numero 1000, avviare con `OPENLAMBDA_UID=$
 - **Ripristina**, nella scheda Versioni, riattiva una versione precedente senza cancellare le altre.
 - Le bozze sono file normali: si possono modificare anche con un altro editor. Se un file cambia mentre è aperto nella console con modifiche non salvate, un avviso chiede quale copia tenere.
 - `Ctrl`/`Cmd`+`S` salva, `Ctrl`/`Cmd`+`Invio` prova.
+- La lingua è quella del browser, se è italiano o inglese; si cambia dal menu in basso a sinistra.
 
 Dal terminale si pubblica con `docker compose exec openlambda openlambda publish <nome>`.
 
@@ -113,6 +114,12 @@ curl -X POST localhost:8080/chains/<nome>
 - Il limite di memoria vale per ogni processo, non per la somma dei processi figli, e solo su Linux (quindi sempre nel container).
 - Il registro (`data/calls.db`) conserva 30 giorni di esiti e log. Non contiene richieste e risposte, salvo ciò che la funzione stessa scrive nel log o in un messaggio d'errore. Le richieste di esempio salvate dalla console restano invece in `tests/`, file compresi.
 
+### Lingue
+
+I testi della console e i messaggi d'errore sono in `src/openlambda/static/locales/`, un file per lingua. Per aggiungerne una, copia `en.json` con il codice della nuova lingua (per esempio `fr.json`), traduci i valori lasciando invariati i segnaposto come `{name}` e lancia `uv run pytest tests/test_i18n.py`, che segnala testi mancanti o errati.
+
+Le chiamate dirette alle funzioni ricevono gli errori nella lingua indicata da `Accept-Language`; senza, in italiano. I messaggi scritti dentro una funzione restano come sono.
+
 ### Sviluppo
 
 ```bash
@@ -132,7 +139,7 @@ Con l'editor e Google Chrome installati, `uv run pytest` prova la console anche 
 
 ## English
 
-An AWS Lambda-style platform that runs on your own computer. Each function is a folder with Python code; the engine runs it in a separate process for every HTTP call. A web console lets you write, try and publish functions. The console and the error messages are in Italian.
+An AWS Lambda-style platform that runs on your own computer. Each function is a folder with Python code; the engine runs it in a separate process for every HTTP call. A web console lets you write, try and publish functions. The console and the error messages are in Italian and English.
 
 ### Getting started
 
@@ -148,11 +155,12 @@ On Linux, if your user is not number 1000, start it with `OPENLAMBDA_UID=$(id -u
 
 ### Console
 
-- **Prova** (run) saves and runs the draft: the version in use does not change.
-- **Pubblica** (publish) creates a numbered version of code, files and settings, active from the next call.
-- **Ripristina** (restore), in the Versioni tab, reactivates an earlier version without deleting the others.
+- **Run** saves and runs the draft: the version in use does not change.
+- **Publish** creates a numbered version of code, files and settings, active from the next call.
+- **Restore**, in the Versions tab, reactivates an earlier version without deleting the others.
 - Drafts are ordinary files: you can edit them with another editor too. If a file changes while it is open in the console with unsaved edits, a dialog asks which copy to keep.
 - `Ctrl`/`Cmd`+`S` saves, `Ctrl`/`Cmd`+`Enter` runs.
+- The language is the one of the browser, if it is Italian or English; change it from the menu at the bottom left.
 
 From the terminal, publish with `docker compose exec openlambda openlambda publish <name>`.
 
@@ -240,6 +248,12 @@ curl -X POST localhost:8080/chains/<name>
 - HTML pages produced by functions are isolated with `Content-Security-Policy: sandbox`, because they share their address with the console: their scripts cannot call the service. A function that serves a complete web app can set its own `Content-Security-Policy`, but then its scripts can use the console on behalf of whoever is logged in.
 - The memory limit applies to each process, not to the sum of its children, and only on Linux (so always in the container).
 - The call log (`data/calls.db`) keeps 30 days of outcomes and messages. It does not contain requests and responses, except what the function itself writes to the log or to an error message. Sample requests saved by the console do stay in `tests/`, files included.
+
+### Languages
+
+The texts of the console and the error messages are in `src/openlambda/static/locales/`, one file per language. To add one, copy `en.json` to the code of the new language (for example `fr.json`), translate the values leaving placeholders such as `{name}` unchanged, and run `uv run pytest tests/test_i18n.py`, which reports missing or wrong texts.
+
+Direct calls to the functions get errors in the language given by `Accept-Language`; without it, in Italian. Messages written inside a function stay as they are.
 
 ### Development
 

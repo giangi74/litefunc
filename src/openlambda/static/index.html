@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="it">
+<html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,31 +7,35 @@
   <link rel="icon" href="/console/icon.svg">
   <link rel="stylesheet" href="/console/console.css">
 </head>
+<!-- The texts are in locales/: data-text fills the element, the others fill the attribute they name -->
 <body>
   <main id="login" hidden>
     <form id="login-form">
       <h1>OpenLambda</h1>
       <p id="login-text"></p>
-      <label for="password">Password</label>
+      <label for="password" data-text="login.password"></label>
       <input id="password" type="password" required>
-      <button class="primary">Entra</button>
+      <button class="primary" data-text="login.enter"></button>
       <p id="login-error" class="error" role="alert"></p>
+      <select class="language" data-label="language.label"></select>
     </form>
   </main>
 
   <div id="app" hidden>
-    <nav id="sidebar" aria-label="Funzioni e catene">
-      <h1>Funzioni</h1>
+    <nav id="sidebar" data-label="sidebar.label">
+      <h1 data-text="sidebar.functions"></h1>
       <ul id="functions"></ul>
-      <button id="new-function">+ Nuova</button>
-      <h1>Catene</h1>
+      <button id="new-function" data-text="action.new" data-label="new_function.title"></button>
+      <h1 data-text="sidebar.chains"></h1>
       <ul id="chains"></ul>
-      <button id="new-chain" aria-label="Nuova catena">+ Nuova</button>
-      <button id="logout" class="quiet">Esci</button>
+      <button id="new-chain" data-text="action.new" data-label="new_chain.title"></button>
+      <span class="spacer"></span>
+      <select class="language" data-label="language.label"></select>
+      <button id="logout" class="quiet" data-text="logout.button"></button>
     </nav>
 
     <main id="empty">
-      <p>Scegli una funzione o una catena a sinistra, oppure creane una nuova.</p>
+      <p data-text="sidebar.empty"></p>
     </main>
 
     <main id="work" hidden>
@@ -39,105 +43,108 @@
         <h2 id="title"></h2>
         <span id="active" class="muted"></span>
         <span class="spacer"></span>
-        <button id="save" title="Ctrl o Cmd + S">Salva</button>
-        <button id="run" title="Ctrl o Cmd + Invio">Prova</button>
-        <button id="publish" class="primary">Pubblica</button>
+        <button id="save" data-text="action.save" data-title="action.save_keys"></button>
+        <button id="run" data-text="action.run" data-title="action.run_keys"></button>
+        <button id="publish" class="primary" data-text="action.publish"></button>
       </header>
 
-      <div id="tabs" role="tablist" aria-label="Sezioni della funzione"></div>
+      <div id="tabs" role="tablist" data-label="tab.label"></div>
 
-      <section id="tab-code" role="tabpanel" aria-label="Codice">
+      <section id="tab-code" role="tabpanel" data-label="tab.code">
         <div class="bar">
-          <div id="files" role="tablist" aria-label="File della bozza"></div>
-          <button id="new-file" class="quiet" aria-label="Nuovo file" title="Nuovo file">+</button>
+          <div id="files" role="tablist" data-label="files.label"></div>
+          <button id="new-file" class="quiet" data-label="files.new" data-title="files.new">+</button>
           <span class="spacer"></span>
-          <button id="delete-file" class="quiet">Elimina file</button>
+          <button id="delete-file" class="quiet" data-text="files.delete"></button>
         </div>
         <div id="editor"></div>
-        <p id="not-editable" class="notice" hidden>Questo file non è testo, o supera 2 MB: si può modificare solo dalla cartella della funzione.</p>
+        <p id="not-editable" class="notice" data-text="files.not_editable" hidden></p>
       </section>
 
-      <section id="tab-test" role="tabpanel" aria-label="Test" hidden>
+      <section id="tab-test" role="tabpanel" data-label="tab.test" hidden>
         <form id="test-form" class="form">
           <div class="row">
-            <label>Nome <input id="test-name" maxlength="60" placeholder="per esempio: due-numeri"></label>
-            <label>Metodo <select id="test-method"></select></label>
-            <label id="test-path-label">Percorso dopo il nome <input id="test-path" placeholder="vuoto, oppure /a/b"></label>
+            <label><span data-text="name.label"></span> <input id="test-name" maxlength="60" data-placeholder="test.example"></label>
+            <label><span data-text="test.method"></span> <select id="test-method"></select></label>
+            <label id="test-path-label"><span data-text="test.path"></span> <input id="test-path" data-placeholder="test.path_example"></label>
           </div>
-          <label>Parametri dell'indirizzo, uno per riga (nome=valore)
+          <label><span data-text="test.params"></span>
             <textarea id="test-params" rows="3" spellcheck="false"></textarea></label>
-          <label>Contenuto
+          <label><span data-text="test.type"></span>
             <select id="test-type">
-              <option value="">Nessuno</option>
+              <option value="" data-text="test.type_none"></option>
               <option value="application/json">JSON</option>
-              <option value="text/plain">Testo</option>
+              <option value="text/plain" data-text="test.type_text"></option>
               <option value="application/xml">XML</option>
-              <option value="multipart/form-data">Modulo, anche con file</option>
+              <option value="multipart/form-data" data-text="test.type_form"></option>
             </select></label>
-          <label id="test-body-label"><span id="test-body-title">Corpo</span>
+          <label id="test-body-label"><span id="test-body-title"></span>
             <textarea id="test-body" rows="8" spellcheck="false"></textarea></label>
           <fieldset id="test-files-box">
-            <legend>File</legend>
+            <legend data-text="test.files"></legend>
             <ul id="test-files"></ul>
             <div class="row">
-              <label>Campo <input id="test-file-field" value="file"></label>
-              <label>File <input id="test-file" type="file"></label>
+              <label><span data-text="test.field"></span> <input id="test-file-field" value="file"></label>
+              <label><span data-text="test.file"></span> <input id="test-file" type="file"></label>
             </div>
           </fieldset>
           <div class="row">
-            <button id="save-test">Salva test</button>
-            <button id="delete-test" type="button" class="quiet">Elimina test</button>
+            <button id="save-test" data-text="test.save"></button>
+            <button id="delete-test" type="button" class="quiet" data-text="test.delete"></button>
           </div>
         </form>
       </section>
 
-      <section id="tab-settings" role="tabpanel" aria-label="Impostazioni" hidden>
+      <section id="tab-settings" role="tabpanel" data-label="tab.settings" hidden>
         <form id="settings-form" class="form">
           <p id="settings-error" class="error" role="alert"></p>
           <div class="row">
-            <label>Tempo massimo (secondi) <input id="timeout" type="number" min="0.1" step="any" required></label>
-            <label>Memoria (MB) <input id="memory" type="number" min="1" step="1" required></label>
-            <label>Richiesta massima (MB) <input id="max_request" type="number" min="1" step="1" required></label>
+            <label><span data-text="form.timeout"></span> <input id="timeout" type="number" min="0.1" step="any" required></label>
+            <label><span data-text="form.memory"></span> <input id="memory" type="number" min="1" step="1" required></label>
+            <label><span data-text="form.max_request"></span> <input id="max_request" type="number" min="1" step="1" required></label>
           </div>
-          <fieldset><legend>Metodi HTTP ammessi</legend><div id="methods" class="row"></div></fieldset>
-          <label>Librerie, una per riga
+          <fieldset><legend data-text="form.methods"></legend><div id="methods" class="row"></div></fieldset>
+          <label><span data-text="form.requirements"></span>
             <textarea id="requirements" rows="6" spellcheck="false" placeholder="requests==2.32.5"></textarea></label>
-          <label>Variabili d'ambiente, una per riga (NOME=valore). Valgono subito, anche per la versione pubblicata.
+          <label><span data-text="form.variables"></span>
             <textarea id="variables" rows="6" spellcheck="false" autocomplete="off"></textarea></label>
-          <button class="primary">Salva impostazioni</button>
+          <button class="primary" data-text="form.save"></button>
         </form>
       </section>
 
-      <section id="tab-log" role="tabpanel" aria-label="Log" hidden>
-        <div class="bar"><span class="muted">Ultime 100 chiamate, comprese le prove</span><span class="spacer"></span>
-          <button id="refresh-log">Aggiorna</button></div>
+      <section id="tab-log" role="tabpanel" data-label="tab.log" hidden>
+        <div class="bar"><span class="muted" data-text="log.caption"></span><span class="spacer"></span>
+          <button id="refresh-log" data-text="log.refresh"></button></div>
         <div class="split">
           <div class="scroll"><table>
-            <thead><tr><th>Quando</th><th>Versione</th><th>Esito</th><th>Durata</th><th>Errore</th></tr></thead>
+            <thead><tr>
+              <th data-text="log.when"></th><th data-text="log.version"></th><th data-text="log.status"></th>
+              <th data-text="log.duration"></th><th data-text="log.error"></th>
+            </tr></thead>
             <tbody id="calls"></tbody></table></div>
-          <pre id="call-log" tabindex="0" aria-label="Log della chiamata">Scegli una chiamata per vederne il log.</pre>
+          <pre id="call-log" tabindex="0" data-label="log.call"></pre>
         </div>
       </section>
 
-      <section id="tab-versions" role="tabpanel" aria-label="Versioni" hidden>
+      <section id="tab-versions" role="tabpanel" data-label="tab.versions" hidden>
         <div class="split">
           <div class="scroll"><table>
-            <thead><tr><th>Versione</th><th>Pubblicata</th><th></th></tr></thead>
+            <thead><tr><th data-text="versions.version"></th><th data-text="versions.date"></th><th></th></tr></thead>
             <tbody id="versions"></tbody></table></div>
           <div id="diff-box">
-            <div class="bar"><span id="diff-title" class="muted">Scegli «Confronta» per vedere le differenze con la bozza.</span>
-              <select id="diff-files" aria-label="File da confrontare" hidden></select></div>
+            <div class="bar"><span id="diff-title" class="muted" data-text="diff.choose"></span>
+              <select id="diff-files" data-label="diff.files" hidden></select></div>
             <div id="diff"></div>
           </div>
         </div>
       </section>
 
-      <section id="result" aria-label="Prova">
+      <section id="result" data-label="result.label">
         <div class="bar">
-          <label>Test: <select id="test-choice"></select></label>
+          <label><span data-text="test.choice"></span> <select id="test-choice"></select></label>
           <span id="outcome" role="status"></span>
           <span class="spacer"></span>
-          <div id="result-tabs" role="tablist" aria-label="Dettagli della prova"></div>
+          <div id="result-tabs" role="tablist" data-label="result.tabs"></div>
         </div>
         <div id="result-body" tabindex="0"></div>
       </section>
@@ -151,9 +158,6 @@
   </form></dialog>
   <p id="toast" role="status"></p>
 
-  <!-- the language file is a plain script and must come before the editor -->
-  <script src="/console/monaco/min/vs/nls/lang/it.js"></script>
-  <script src="/console/monaco/min/vs/loader.js"></script>
   <script src="/console/console.js" type="module"></script>
 </body>
 </html>

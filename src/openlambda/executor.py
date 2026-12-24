@@ -15,6 +15,7 @@ from pathlib import Path
 
 from openlambda.environments import prepare
 from openlambda.functions import Settings
+from openlambda.i18n import LANGUAGES, language, t
 
 ADAPTER = Path(__file__).parent / "adapters/python/run.py"
 MAX_LOG = 256 * 1024
@@ -50,7 +51,9 @@ class Executor:
     ) -> Outcome:
         folder, exchange = folder.resolve(), exchange.resolve()
         python = await prepare(self.environments, folder)
-        (exchange / "request.json").write_text(json.dumps(asdict(request) | {"env": env}), encoding="utf-8")
+        messages = {k: v for k, v in LANGUAGES[language.get()].items() if k.startswith("adapter.")}
+        content = asdict(request) | {"env": env, "messages": messages}
+        (exchange / "request.json").write_text(json.dumps(content), encoding="utf-8")
         async with self.slots:
             start = time.monotonic()
             exit_code = await self._start(python, folder, settings, env, exchange)
@@ -59,7 +62,7 @@ class Executor:
         with (exchange / "log.txt").open("rb") as f:
             log = f.read(MAX_LOG).decode(errors="replace")
         if exit_code is None:
-            return Outcome(504, None, {}, b"", f"tempo massimo superato ({settings.timeout:g} s)", log, duration)
+            return Outcome(504, None, {}, b"", t("run.timeout", seconds=f"{settings.timeout:g}"), log, duration)
         if (exchange / "error.json").exists():
             error = json.loads((exchange / "error.json").read_bytes())
             # JSON can contain lone surrogates, which neither SQLite nor HTTP accept
@@ -69,8 +72,7 @@ class Executor:
             result = json.loads((exchange / "result.json").read_bytes())
             body = (exchange / "result").read_bytes()
             return Outcome(**result, body=body, error=None, log=log, duration_ms=duration)
-        error = f"il processo è terminato senza un risultato (codice {exit_code})"
-        return Outcome(500, None, {}, b"", error, log, duration)
+        return Outcome(500, None, {}, b"", t("run.no_result", code=exit_code), log, duration)
 
     async def _start(
         self, python: Path, folder: Path, settings: Settings, env: dict[str, str], exchange: Path

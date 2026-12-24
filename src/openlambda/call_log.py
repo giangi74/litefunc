@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 from openlambda.executor import Outcome
+from openlambda.i18n import t
 
 SUMMARY = "id, function, version, start, duration_ms, status, error"
 
@@ -33,7 +34,7 @@ class CallLog:
             )
             self.db.execute("DELETE FROM calls WHERE start < ?", (time.time() - self.days * 86400,))
         except sqlite3.Error as e:  # the function has already run: the caller must get the response
-            print(f"registro non aggiornato per la chiamata {id}: {e}", file=sys.stderr)
+            print(t("service.not_logged", id=id, reason=e), file=sys.stderr)
 
     def recent(self, function: str | None = None, limit: int = 100) -> list[dict]:
         """Latest calls first, without their log."""

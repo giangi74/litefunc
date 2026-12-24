@@ -10,15 +10,15 @@ import sys
 import traceback
 from pathlib import Path
 
-from openlambda import Context, Event, InvalidData, Response
+from openlambda import Context, Event, InvalidData, Response, fill
 
 
-def convert(value) -> tuple[dict, bytes]:
+def convert(value, messages: dict[str, str]) -> tuple[dict, bytes]:
     r = value if isinstance(value, Response) else Response(value, status=204 if value is None else 200)
     if type(r.status) is not int or not 200 <= r.status <= 599:
-        raise ValueError(f"stato della risposta non valido: {r.status!r}")
+        raise ValueError(fill(messages["adapter.status"], value=repr(r.status)))
     if not isinstance(r.type, str | None):
-        raise TypeError(f"il tipo della risposta deve essere un testo, non {r.type!r}")
+        raise TypeError(fill(messages["adapter.type"], value=repr(r.type)))
     if r.body is None:
         content_type, body = None, b""
     elif isinstance(r.body, str):
@@ -29,14 +29,14 @@ def convert(value) -> tuple[dict, bytes]:
         try:
             content_type, body = "application/json", json.dumps(r.body, ensure_ascii=False, allow_nan=False).encode()
         except (TypeError, ValueError) as e:
-            raise TypeError(f"il risultato non si può convertire in JSON: {e}") from e
+            raise TypeError(fill(messages["adapter.result"], reason=e)) from e
     if isinstance(r.body, str) and r.type and r.type.startswith("text/") and "charset" not in r.type:
         r.type += "; charset=utf-8"
     headers = {str(k): str(v) for k, v in (r.headers or {}).items()}
     return {"status": r.status, "type": r.type or content_type, "headers": headers}, body
 
 
-def describe(e: BaseException, folder: Path) -> str:
+def describe(e: BaseException, folder: Path, messages: dict[str, str]) -> str:
     message = f"{type(e).__name__}: {e}"
     if isinstance(e, SyntaxError) and e.filename:
         places = [(e.filename, e.lineno)]
@@ -45,7 +45,7 @@ def describe(e: BaseException, folder: Path) -> str:
         places = [(f.filename, f.lineno) for f in traceback.extract_tb(e.__traceback__)]
     for file, line in reversed(places):
         if Path(file).is_relative_to(folder):
-            return f"{message} ({Path(file).relative_to(folder)}, riga {line})"
+            return fill(messages["adapter.place"], message=message, file=Path(file).relative_to(folder), line=line)
     return message
 
 
@@ -55,20 +55,21 @@ def main() -> None:
     log = logging.getLogger("function")
     log.setLevel(logging.INFO)
     sys.path.insert(0, str(folder))
+    request = json.loads((exchange / "request.json").read_bytes())
+    messages = request["messages"]
     try:
-        request = json.loads((exchange / "request.json").read_bytes())
         import handler
 
         if not callable(getattr(handler, "handler", None)):
-            raise AttributeError("handler.py non contiene la funzione handler(event, context)")
+            raise AttributeError(messages["adapter.no_handler"])
         context = Context(folder, request["env"], log)
-        result, body = convert(handler.handler(Event(request, exchange / "body"), context))
+        result, body = convert(handler.handler(Event(request, exchange / "body"), context), messages)
         (exchange / "result").write_bytes(body)
         (exchange / "result.json").write_text(json.dumps(result), encoding="utf-8")
     except BaseException as e:  # sys.exit() must become a readable error too
         traceback.print_exc()
         rejected = isinstance(e, InvalidData)
-        error = {"status": 422 if rejected else 500, "message": str(e) if rejected else describe(e, folder)}
+        error = {"status": 422 if rejected else 500, "message": str(e) if rejected else describe(e, folder, messages)}
         (exchange / "error.json").write_text(json.dumps(error), encoding="utf-8")
 
 

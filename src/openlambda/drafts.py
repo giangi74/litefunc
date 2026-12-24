@@ -22,6 +22,7 @@ from openlambda.functions import (
     parse_settings,
     settings_from,
 )
+from openlambda.i18n import t
 
 TEMPLATES = Path(__file__).parent / "templates"
 EXCLUDED = {"__pycache__", ".venv", ".git"}
@@ -32,7 +33,7 @@ class Conflict(Exception):
     """The file on disk is no longer the one that was read. `current` is its content, None if it is gone."""
 
     def __init__(self, current: dict | None):
-        super().__init__("il file è stato modificato fuori dalla console")
+        super().__init__(t("draft.conflict"))
         self.current = current
 
 
@@ -47,15 +48,18 @@ def list_functions(data: Path) -> list[dict]:
 
 def create(data: Path, name: str, template: str) -> None:
     if not is_valid_name(name):
-        raise EngineError(422, "il nome può contenere lettere minuscole, cifre e trattini, e non deve essere riservato")
+        raise EngineError(422, t("name.invalid"))
     if template not in {t.name for t in TEMPLATES.iterdir()}:
-        raise EngineError(422, f"il modello «{template}» non esiste")
+        raise EngineError(422, t("template.not_found", name=template))
     folder = data / "functions" / name
     try:
         folder.mkdir(parents=True)
     except FileExistsError:
-        raise EngineError(409, f"la funzione «{name}» esiste già") from None
+        raise EngineError(409, t("function.exists", name=name)) from None
     shutil.copytree(TEMPLATES / template, folder / "draft", ignore=shutil.ignore_patterns(*EXCLUDED))
+    handler = folder / "draft/handler.py"
+    text = re.sub(r"@@([\w.]+)@@", lambda m: t(m[1]), handler.read_text(encoding="utf-8"))
+    handler.write_text(text, encoding="utf-8")
 
 
 def _inside(base: Path, path: str) -> Path:
@@ -64,7 +68,7 @@ def _inside(base: Path, path: str) -> Path:
         or any(p in ("", ".", "..") or p in EXCLUDED for p in path.split("/"))
         or not (base / path).resolve().is_relative_to(base.resolve())  # symbolic links to the outside
     ):
-        raise EngineError(422, f"percorso non ammesso: {path!r}")
+        raise EngineError(422, t("path.forbidden", path=repr(path)))
     return base / path
 
 
@@ -96,7 +100,7 @@ def list_files(folder: Path) -> list[dict]:
 def read(base: Path, path: str) -> dict:
     state = _state(base, path)
     if state is None:
-        raise EngineError(404, f"il file «{path}» non esiste")
+        raise EngineError(404, t("file.not_found", path=path))
     return state
 
 
@@ -187,7 +191,7 @@ def list_versions(data: Path, name: str) -> list[dict]:
 def version_folder(data: Path, name: str, version: str) -> Path:
     found = _version_folders(function_folder(data, name)).get(version)
     if found is None:
-        raise EngineError(404, f"la versione «{version}» di «{name}» non esiste")
+        raise EngineError(404, t("version.not_found", version=version, name=name))
     return found
 
 

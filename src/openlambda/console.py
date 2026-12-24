@@ -29,6 +29,7 @@ from openlambda.functions import (
     parse_variables,
     publish,
 )
+from openlambda.i18n import LANGUAGES, choose_language, language, t
 from openlambda.server import Engine, error_response, is_external
 
 STATIC = Path(__file__).parent / "static"
@@ -64,14 +65,14 @@ class Access:
 
     def choose(self, password: str) -> None:
         if len(password) < MIN_PASSWORD:
-            raise EngineError(422, f"la password deve avere almeno {MIN_PASSWORD} caratteri")
+            raise EngineError(422, t("password.short", count=MIN_PASSWORD))
         salt = secrets.token_bytes(16)
         content = json.dumps({"salt": salt.hex(), "hash": self._hash(password, salt)})
         try:
             # O_EXCL: whoever arrives second cannot replace the password
             descriptor = os.open(self.file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         except FileExistsError:
-            raise EngineError(409, "la password è già stata scelta") from None
+            raise EngineError(409, t("password.chosen")) from None
         with os.fdopen(descriptor, "w") as f:
             f.write(content)
         self.sessions.clear()
@@ -79,7 +80,7 @@ class Access:
     def check(self, password: str) -> None:
         stored = json.loads(self.file.read_text()) if self.configured() else None
         if not stored or not hmac.compare_digest(self._hash(password, bytes.fromhex(stored["salt"])), stored["hash"]):
-            raise EngineError(401, "password errata")
+            raise EngineError(401, t("password.wrong"))
 
     def open_session(self) -> Response:
         token = secrets.token_urlsafe(32)
@@ -101,23 +102,24 @@ class Endpoint:
         await response(scope, receive, send)
 
     async def respond(self, request: Request) -> Response:
+        language.set(choose_language(request.headers.get("accept-language", "")))
         try:
             if is_external(request.headers):
-                raise EngineError(403, "richiesta rifiutata: parte da un'altra pagina web")
+                raise EngineError(403, t("request.external"))
             if not self.public and not self.access.logged_in(request):
-                raise EngineError(401, "serve l'accesso alla console")
+                raise EngineError(401, t("login.required"))
             result = await self.handler(request)
         except EngineError as e:
             return error_response(e.code, e.message)
         except drafts.Conflict as e:
             return error_response(409, str(e), current=e.current)
         except UnicodeEncodeError:
-            return error_response(422, "il testo contiene caratteri che non si possono salvare")
+            return error_response(422, t("request.characters"))
         except ValueError as e:
             return error_response(422, str(e))
         except OSError as e:
             traceback.print_exc()
-            return error_response(500, f"operazione sul disco non riuscita: {e.strerror}")
+            return error_response(500, t("service.disk", reason=e.strerror))
         except ClientDisconnect:
             return Response(status_code=400)  # nobody will read it
         if isinstance(result, Response):
@@ -130,12 +132,12 @@ async def fields(request: Request, **expected) -> list:
     try:
         body = json.loads(await request.body())
     except ValueError:
-        raise EngineError(400, "il corpo della richiesta non è JSON valido") from None
+        raise EngineError(400, t("request.not_json")) from None
     if not isinstance(body, dict):
-        raise EngineError(400, "il corpo della richiesta deve essere un oggetto JSON")
+        raise EngineError(400, t("request.not_object"))
     for name, kind in expected.items():
         if name not in body or not isinstance(body[name], kind):
-            raise EngineError(400, f"campo mancante o errato: {name}")
+            raise EngineError(400, t("request.field", name=name))
     return [body[name] for name in expected]
 
 
@@ -188,6 +190,10 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
     @api("GET", "/status", public=True)
     async def status(request):
         return {"configured": access.configured(), "logged_in": access.logged_in(request)}
+
+    @api("GET", "/languages", public=True)
+    async def languages(request):
+        return {code: texts["language.name"] for code, texts in LANGUAGES.items()}
 
     @api("POST", "/password", public=True)
     async def choose_password(request):
@@ -289,7 +295,7 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
     async def run(request):
         path = request.path_params["path"]
         if path and not path.startswith("/"):
-            raise EngineError(404, "indirizzo inesistente")
+            raise EngineError(404, t("address.not_found"))
         return await engine.handle(request, request.path_params["name"], path, draft=True)
 
     @api("POST", "/functions/{name}/publish")
@@ -340,7 +346,7 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
     def requested_chain_file(request) -> Path:
         file = chain_file(data, request.path_params["name"])
         if request.path_params["path"] != file.name:
-            raise EngineError(404, "una catena ha un solo file")
+            raise EngineError(404, t("chain.single_file"))
         return file
 
     @api("GET", "/chains/{name}/files/{path:path}")
@@ -368,7 +374,7 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
     async def call(request):
         found = engine.call_log.get(request.path_params["id"])
         if found is None:
-            raise EngineError(404, "la chiamata non è nel registro")
+            raise EngineError(404, t("call.not_found"))
         return found
 
     @api("POST", "/syntax")

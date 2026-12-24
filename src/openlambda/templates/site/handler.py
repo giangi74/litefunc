@@ -11,5 +11,5 @@ def handler(event, context):
         with urllib.request.urlopen(URL, timeout=10) as response:
             data = json.load(response)
     except OSError as e:
-        return Response({"error": f"il sito non risponde: {e}"}, status=502)
+        return Response({"error": f"@@template.site.offline@@: {e}"}, status=502)
     return {"version": data["info"]["version"]}

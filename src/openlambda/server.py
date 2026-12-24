@@ -31,6 +31,7 @@ from openlambda.functions import (
     read_settings,
     read_variables,
 )
+from openlambda.i18n import choose_language, language, t
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 # The console shares this address: without it, a page produced by a function could use the console
@@ -71,7 +72,7 @@ def add_value(values: dict, key: str, value) -> None:
 
 async def save_body(request: Request, file: Path, max_mb: int) -> None:
     limit = max_mb * 1024 * 1024
-    too_large = EngineError(413, f"la richiesta supera {max_mb} MB")
+    too_large = EngineError(413, t("request.too_large", max=max_mb))
     if int(request.headers.get("content-length", 0)) > limit:
         raise too_large
     received = 0
@@ -111,7 +112,7 @@ async def read_form(request: Request, exchange: Path, params: dict, max_mb: int)
                             shutil.copyfileobj(value.file, f)
                         add_value(files, key, {"path": str(path), "name": value.filename, "type": value.content_type})
             except (HTTPException, MultiPartException) as e:
-                raise EngineError(400, f"modulo malformato: {getattr(e, 'detail', e)}") from e
+                raise EngineError(400, t("request.form", reason=getattr(e, "detail", e))) from e
     return files
 
 
@@ -130,7 +131,7 @@ async def read_request(request: Request, path: str, exchange: Path, max_mb: int,
 def next_request(response: Response, exchange: Path, max_mb: int) -> FunctionRequest:
     """The output of a step of a chain becomes the request of the next one."""
     if len(response.body) > max_mb * 1024 * 1024:
-        raise EngineError(413, f"la richiesta supera {max_mb} MB")
+        raise EngineError(413, t("request.too_large", max=max_mb))
     (exchange / "body").write_bytes(response.body)
     headers = {k: v for k, v in response.headers.items() if k == "content-type"}
     return FunctionRequest("POST", "", {}, headers, {})
@@ -138,7 +139,7 @@ def next_request(response: Response, exchange: Path, max_mb: int) -> FunctionReq
 
 def refused(response: Response) -> EngineError:
     """The error for a step that answered with something other than a success."""
-    message = f"la funzione ha risposto {response.status_code}"
+    message = t("chain.refused", status=response.status_code)
     try:
         if text := response.body.decode().strip():
             message += f": {text[:MAX_QUOTE]}"
@@ -165,7 +166,7 @@ def to_response(outcome: Outcome) -> Response:
     headers |= {k.lower(): v.strip(" \t") for k, v in outcome.headers.items() if k.lower() not in IGNORED}
     for name, value in headers.items():
         if not re.fullmatch(r"[a-z0-9!#$%&'*+.^_`|~-]+", name) or not re.fullmatch(r"[\t\x20-\x7e\xa0-\xff]*", value):
-            raise ValueError(f"intestazione della risposta non valida: {name}")
+            raise ValueError(t("response.header", name=name))
     body = b"" if outcome.status in (204, 304) else outcome.body
     return Response(body, outcome.status, headers)
 
@@ -191,12 +192,13 @@ class Engine:
 
         `draft` marks the calls made from the console: functions run their draft, chains have none.
         """
+        language.set(choose_language(request.headers.get("accept-language", "")))
         id = uuid.uuid4().hex
         extra = {"x-call-id": id}  # headers added to every response, errors included
         subject = {"chain": path.removeprefix("/")} if name == "chains" else {"function": name}
         try:
             if is_external(request.headers):
-                raise EngineError(403, "richiesta rifiutata: parte da un'altra pagina web")
+                raise EngineError(403, t("request.external"))
             if name == "chains":
                 response = await self._call_chain(request, id, subject["chain"], draft, extra)
             else:
@@ -207,7 +209,7 @@ class Engine:
             response = Response(status_code=400)  # nobody will read it
         except Exception:
             traceback.print_exc()
-            response = error_response(500, "errore interno del motore: i dettagli sono nel suo log", **subject, call=id)
+            response = error_response(500, t("service.failed"), **subject, call=id)
         response.headers.update(extra)
         return response
 
@@ -217,7 +219,7 @@ class Engine:
         settings, env = self._configuration(name, folder)
         if request.method not in settings.methods:
             extra["allow"] = ", ".join(settings.methods)
-            raise EngineError(405, f"metodo {request.method} non ammesso, usare {extra['allow']}")
+            raise EngineError(405, t("request.method", method=request.method, allowed=extra["allow"]))
         with self._exchange() as exchange:
             function_request = await read_request(request, path, exchange, settings.max_request, draft)
             target = (name, version, folder, settings, env)
@@ -230,7 +232,7 @@ class Engine:
         steps = read_chain(self.data, chain)
         if request.method != "POST":
             extra["allow"] = "POST"
-            raise EngineError(405, f"metodo {request.method} non ammesso, usare POST")
+            raise EngineError(405, t("request.method", method=request.method, allowed="POST"))
 
         # everything that can be checked first, so that the chain does not stop halfway for a known reason;
         # it also fixes the versions for the whole call
@@ -240,7 +242,7 @@ class Engine:
                 version, folder = active_version(self.data, step.function)
                 settings, env = self._configuration(step.function, folder)
                 if "POST" not in settings.methods:
-                    raise EngineError(405, "la funzione non ammette il metodo POST, che serve in una catena")
+                    raise EngineError(405, t("chain.post_only"))
                 targets.append((step.function, version, folder, settings, env))
         versions = extra["x-version"] = ", ".join(t[1] for t in targets)
 
@@ -284,7 +286,7 @@ class Engine:
     def _exchange(self) -> Iterator[Path]:
         """Takes one of the places available for the calls and gives it a temporary folder."""
         if self.slots <= 0:
-            raise EngineError(503, "troppe chiamate in attesa, riprovare tra poco")
+            raise EngineError(503, t("service.busy"))
         self.slots -= 1
         try:
             with tempfile.TemporaryDirectory(prefix="openlambda-", ignore_cleanup_errors=True) as temporary:

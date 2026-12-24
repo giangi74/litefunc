@@ -50,7 +50,7 @@ textarea { width: 100%; resize: vertical; }
 #sidebar ul button { width: 100%; text-align: left; border-color: transparent; background: none; overflow: hidden; text-overflow: ellipsis; }
 #sidebar ul button:hover { background: var(--hover); }
 #sidebar ul button[aria-current=true] { background: var(--hover); font-weight: 600; }
-#logout { margin-top: auto; text-align: left; }
+#logout { text-align: left; }
 #empty { display: grid; place-items: center; color: var(--muted); }
 
 #work { display: flex; flex-direction: column; min-width: 0; min-height: 0; }

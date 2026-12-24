@@ -8,6 +8,7 @@ import uuid
 from pathlib import Path
 
 from openlambda.functions import EngineError
+from openlambda.i18n import t
 
 
 async def _uv(*arguments: str) -> None:
@@ -16,10 +17,10 @@ async def _uv(*arguments: str) -> None:
             "uv", *arguments, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
         )
     except FileNotFoundError:
-        raise EngineError(500, "manca il programma uv, che installa le librerie delle funzioni") from None
+        raise EngineError(500, t("libraries.no_uv")) from None
     output, _ = await process.communicate()
     if process.returncode:
-        raise EngineError(500, f"librerie non installate:\n{output.decode(errors='replace').strip()}")
+        raise EngineError(500, t("libraries.failed", output=output.decode(errors="replace").strip()))
 
 
 async def prepare(environments: Path, folder: Path) -> Path:

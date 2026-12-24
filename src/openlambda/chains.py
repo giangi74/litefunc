@@ -7,6 +7,7 @@ import yaml
 
 from openlambda import drafts
 from openlambda.functions import EngineError, function_folder, is_valid_name
+from openlambda.i18n import t
 
 TEMPLATE = """\
 steps:
@@ -27,25 +28,25 @@ def parse_chain(text: str) -> list[Step]:
         # BaseLoader keeps every value as text, like the parameters of an address
         data = yaml.load(text, Loader=yaml.BaseLoader)
     except yaml.YAMLError as e:
-        raise ValueError(f"la catena non è YAML valido: {e}") from e
+        raise ValueError(t("chain.yaml", reason=e)) from e
     if not isinstance(data, dict) or not isinstance(data.get("steps"), list) or not data["steps"]:
-        raise ValueError("la catena deve contenere «steps» con almeno un passo, per esempio - { function: nome }")
+        raise ValueError(t("chain.empty"))
     if unknown := set(data) - {"steps"}:
-        raise ValueError(f"chiavi sconosciute nella catena: {', '.join(sorted(unknown))}")
+        raise ValueError(t("chain.unknown", names=", ".join(sorted(unknown))))
     return [_parse_step(number, step) for number, step in enumerate(data["steps"], 1)]
 
 
 def _parse_step(number: int, step) -> Step:
     if not isinstance(step, dict) or not isinstance(step.get("function"), str):
-        raise ValueError(f"passo {number}: serve la forma {{ function: nome, params: {{ chiave: valore }} }}")
+        raise ValueError(t("chain.step", number=number, message=t("chain.step_shape")))
     if unknown := set(step) - {"function", "params"}:
-        raise ValueError(f"passo {number}: chiavi sconosciute: {', '.join(sorted(unknown))}")
+        raise ValueError(t("chain.step", number=number, message=t("chain.step_unknown", names=", ".join(sorted(unknown)))))
     params = step.get("params") or {}
     if not isinstance(params, dict) or not all(
         isinstance(value, str) or (isinstance(value, list) and all(isinstance(v, str) for v in value))
         for value in params.values()
     ):
-        raise ValueError(f"passo {number}: in «params» ogni valore deve essere un testo o un elenco di testi")
+        raise ValueError(t("chain.step", number=number, message=t("chain.step_params")))
     return Step(step["function"], params)
 
 
@@ -55,13 +56,13 @@ def check_chain(data: Path, text: str) -> None:
         try:
             function_folder(data, step.function)
         except EngineError as e:
-            raise ValueError(f"passo {number}: {e.message}") from e
+            raise ValueError(t("chain.step", number=number, message=e.message)) from e
 
 
 def chain_file(data: Path, name: str) -> Path:
     file = data / "chains" / f"{name}.yaml"
     if not is_valid_name(name) or not file.is_file():
-        raise EngineError(404, f"la catena «{name}» non esiste")
+        raise EngineError(404, t("chain.not_found", name=name))
     return file
 
 
@@ -79,12 +80,12 @@ def list_chains(data: Path) -> list[dict]:
 
 def create_chain(data: Path, name: str) -> None:
     if not is_valid_name(name):
-        raise EngineError(422, "il nome può contenere lettere minuscole, cifre e trattini, e non deve essere riservato")
+        raise EngineError(422, t("name.invalid"))
     functions = drafts.list_functions(data)
     if not functions:
-        raise EngineError(422, "prima crea almeno una funzione: una catena le esegue in fila")
+        raise EngineError(422, t("chain.no_functions"))
     first = next((f for f in functions if f["active"]), functions[0])
     try:
         drafts.write(data / "chains", f"{name}.yaml", TEMPLATE.format(function=first["name"]), None)
     except drafts.Conflict:
-        raise EngineError(409, f"la catena «{name}» esiste già") from None
+        raise EngineError(409, t("chain.exists", name=name)) from None

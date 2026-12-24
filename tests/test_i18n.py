@@ -1,0 +1,135 @@
+import asyncio
+import json
+import re
+from pathlib import Path
+
+import httpx2
+import pytest
+from starlette.testclient import TestClient
+
+import openlambda
+from openlambda import drafts, main
+from openlambda.functions import publish
+from openlambda.i18n import LANGUAGES, choose_language, language, t
+from openlambda.server import create_app
+
+BASE = "http://localhost:8080"
+PACKAGE = Path(openlambda.__file__).parent
+EN = {"accept-language": "en-GB,en;q=0.9,it;q=0.5"}
+
+
+def placeholders(text):
+    return sorted(re.findall(r"\{\w+\}", text))
+
+
+def test_languages_have_the_same_texts():
+    assert {"it", "en"} <= set(LANGUAGES)
+    for code, texts in LANGUAGES.items():
+        assert set(texts) == set(LANGUAGES["it"]), code
+        for key, text in texts.items():
+            assert text.strip() and placeholders(text) == placeholders(LANGUAGES["it"][key]), (code, key)
+
+
+def test_every_language_marks_the_place_of_an_error():
+    """The page finds the file and the line to open in this text."""
+    for texts in LANGUAGES.values():
+        assert re.search(r"\(\{file\}, \S+ \{line\}\)$", texts["adapter.place"])
+
+
+def test_texts_used_by_the_code():
+    files = [f for f in PACKAGE.rglob("*") if f.suffix in (".py", ".js", ".html") and "monaco" not in f.parts]
+    source = "\n".join(f.read_text() for f in files)
+    known = set(LANGUAGES["it"])
+    used = set(re.findall(r"""\bt\(\s*["']([^"']+)["']""", source))
+    used |= set(re.findall(r'data-(?:text|title|placeholder|label)="([^"]+)"', source))
+    used |= set(re.findall(r"@@([\w.]+)@@", source))
+    assert used - known == set()
+    assert {k for k in known if not re.search(rf"""["'@]{re.escape(k)}["'@]""", source)} == set()
+
+
+def test_no_italian_left_in_the_code():
+    for file in PACKAGE.rglob("*"):
+        if file.suffix in (".py", ".js", ".html") and "monaco" not in file.parts:
+            assert not re.search(r"[àèéìòù]|\b(della|sono|deve|serve un|errore|funzione|catena)\b", file.read_text()), file
+
+
+@pytest.mark.parametrize("accepted, expected", [
+    ("", "it"), ("en", "en"), ("en-US,en;q=0.9", "en"), ("fr-FR, en;q=0.5", "en"), ("fr", "it"), ("*", "it"),
+    ("IT-it", "it"), ("it_IT.UTF-8", "it"), ("en_US.UTF-8", "en"), ("C.UTF-8", "it"),
+])  # fmt: skip
+def test_choose_language(accepted, expected):
+    assert choose_language(accepted) == expected
+
+
+def test_user_text_is_not_a_template():
+    assert t("adapter.place", message="KeyError: '{line}'", file="a.py", line=3) == "KeyError: '{line}' (a.py, riga 3)"
+
+
+@pytest.fixture
+def client(data, environments):
+    c = TestClient(create_app(data, environments), base_url=BASE, headers=EN)
+    c.post("/api/password", json={"password": "una password lunga"})
+    return c
+
+
+def message(response):
+    return response.json()["error"]["message"]
+
+
+def test_languages_are_listed_before_login(data, environments):
+    anonymous = TestClient(create_app(data, environments), base_url=BASE)
+    assert anonymous.get("/api/languages").json() == {"en": "English", "it": "Italiano"}
+    assert anonymous.get("/console/locales/en.json").json()["language.name"] == "English"
+
+
+def test_errors_in_the_language_of_the_caller(client, make, data):
+    assert message(client.get("/missing")) == "the function “missing” does not exist"
+    assert message(client.get("/missing", headers={"accept-language": "it"})) == "la funzione «missing» non esiste"
+    assert message(client.get("/api/functions/missing")) == "the function “missing” does not exist"
+    make("f", "def handler(event, context):\n    return event.json()\n")
+    publish(data, "f")
+    assert message(client.post("/f", content="x")).startswith("the body is not valid JSON: ")
+    make("g", "def handler(event, context):\n    return 1 / 0\n")
+    publish(data, "g")
+    assert message(client.get("/g")) == "ZeroDivisionError: division by zero (handler.py, line 2)"
+    (data / "chains").mkdir()
+    (data / "chains/c.yaml").write_text("steps: [{function: f}, x]")
+    assert message(client.post("/chains/c")).startswith("step 2: ")
+
+
+def test_languages_do_not_mix(data, environments, make):
+    make("f", "import time\ndef handler(event, context):\n    time.sleep(0.3)\n    return event.json()\n")
+    publish(data, "f")
+
+    async def call_all():
+        transport = httpx2.ASGITransport(create_app(data, environments))
+        async with httpx2.AsyncClient(transport=transport, base_url=BASE, timeout=30) as c:
+            return await asyncio.gather(*(c.post("/f", content="x", headers={"accept-language": l}) for l in ("it", "en") * 3))
+
+    for wanted, r in zip(("il corpo", "the body") * 3, asyncio.run(call_all()), strict=True):
+        assert message(r).startswith(wanted)
+
+
+@pytest.mark.parametrize("code", LANGUAGES)
+def test_templates_in_every_language(data, code):
+    language.set(code)
+    for template in ("json", "file", "site"):
+        drafts.create(data, template, template)
+        text = (data / "functions" / template / "draft/handler.py").read_text()
+        compile(text, template, "exec")
+        assert "@@" not in text
+    greeting = {"it": "Ciao", "en": "Hello"}.get(code)
+    assert greeting is None or greeting in (data / "functions/json/draft/handler.py").read_text()
+
+
+def test_command_line(monkeypatch, data):
+    monkeypatch.setenv("OPENLAMBDA_DATA", str(data))
+    monkeypatch.setenv("LANG", "en_US.UTF-8")
+    with pytest.raises(SystemExit, match="missing not published: the function “missing” does not exist"):
+        main(["publish", "missing"])
+
+
+def test_files_are_readable_by_translators():
+    for file in (PACKAGE / "static/locales").glob("*.json"):
+        text = file.read_text(encoding="utf-8")
+        assert text == json.dumps(json.loads(text), ensure_ascii=False, indent=2) + "\n", file.name

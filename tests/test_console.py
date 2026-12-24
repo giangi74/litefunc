@@ -57,7 +57,7 @@ def test_everything_requires_login(app, anonymous, make):
     for route in app.routes:
         if not isinstance(route, Route) or not route.path.startswith("/api/"):
             continue
-        if route.path in ("/api/status", "/api/password", "/api/login"):
+        if route.path in ("/api/status", "/api/languages", "/api/password", "/api/login"):
             continue
         url = re.sub(r"\{.*?\}", "f", route.path)
         for method in route.methods or {"GET", "POST"}:

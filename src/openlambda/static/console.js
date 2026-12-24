@@ -1,6 +1,6 @@
 const $ = (id) => document.getElementById(id);
-const TABS = { code: "Codice", test: "Test", settings: "Impostazioni", log: "Log", versions: "Versioni" };
-const RESULT_TABS = { result: "Risultato", log: "Log", errors: "Errori" };
+const TABS = { code: "tab.code", test: "tab.test", settings: "tab.settings", log: "tab.log", versions: "tab.versions" };
+const RESULT_TABS = { result: "result.result", log: "result.log", errors: "result.errors" };
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 const FORM = "multipart/form-data";
 const NAME = "[a-z0-9][a-z0-9\\-]{0,62}";
@@ -13,6 +13,47 @@ let monaco, editor, diffEditor;
 let fn = null;
 let tab = "code";
 const busy = new Map(); // id -> "run" or "publish"
+
+/* ---------- language ---------- */
+
+const LANGUAGE_KEY = "openlambda-language";
+const DEFAULT_LANGUAGE = "it";
+let language = DEFAULT_LANGUAGE;
+let texts = {};
+
+const t = (key, values = {}) => (texts[key] ?? key).replace(/\{(\w+)\}/g, (found, name) => values[name] ?? found);
+
+/** Loads the texts and writes them in the page. Without a choice, follows the languages of the browser. */
+async function loadLanguage() {
+  const available = await api("GET", "/languages");
+  const wanted = [localStorage.getItem(LANGUAGE_KEY), ...navigator.languages].map((l) => l?.toLowerCase());
+  language = wanted.flatMap((l) => [l, l?.split("-")[0]]).find((l) => l in available) ?? DEFAULT_LANGUAGE;
+  const response = await fetch(`/console/locales/${language}.json`);
+  if (!response.ok) throw new Error(`${response.status} ${response.url}`);
+  texts = await response.json();
+
+  document.documentElement.lang = language;
+  for (const node of document.querySelectorAll("[data-text]")) node.textContent = t(node.dataset.text);
+  for (const [data, attribute] of [["title", "title"], ["placeholder", "placeholder"], ["label", "aria-label"]]) {
+    for (const node of document.querySelectorAll(`[data-${data}]`)) node.setAttribute(attribute, t(node.dataset[data]));
+  }
+  for (const select of document.querySelectorAll("select.language")) {
+    select.replaceChildren(...Object.entries(available).map(([code, name]) => el("option", { value: code, lang: code }, name)));
+    select.value = language;
+    select.onchange = queued(() => changeLanguage(select), false);
+  }
+}
+
+/** The page starts again, because the editor cannot change language while it is open. */
+async function changeLanguage(select) {
+  if (hasUnsaved() && !(await ask(t("language.change_title"), el("p", {}, t("unsaved.lost")), [["ok", t("language.change")]]))) {
+    select.value = language;
+    return;
+  }
+  localStorage.setItem(LANGUAGE_KEY, select.value);
+  fn = null; // nothing left to protect
+  location.reload();
+}
 
 /* ---------- helpers ---------- */
 
@@ -30,7 +71,7 @@ function el(tag, props = {}, ...children) {
 
 class ApiError extends Error {
   constructor(status, error) {
-    super(error?.message ?? `errore ${status}`);
+    super(error?.message ?? t("error.status", { status }));
     this.status = status;
     this.current = error?.current;
   }
@@ -39,7 +80,7 @@ class ApiError extends Error {
 async function api(method, path, body) {
   const response = await fetch(`/api${path}`, {
     method,
-    headers: body ? { "Content-Type": "application/json" } : {},
+    headers: { "Accept-Language": language, ...(body && { "Content-Type": "application/json" }) },
     body: body && JSON.stringify(body),
   });
   const data = response.status === 204 ? null : await response.json().catch(() => null);
@@ -52,7 +93,7 @@ const encodePath = (path) => path.split("/").map(encodeURIComponent).join("/");
 const isChain = (id) => id.startsWith("chains/");
 const nameOf = (id) => id.replace("chains/", "");
 const functionPath = (rest = "", id = fn.id) => `/${isChain(id) ? id : `functions/${id}`}${rest}`;
-const formatDate = (seconds) => new Date(seconds * 1000).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "medium" });
+const formatDate = (seconds) => new Date(seconds * 1000).toLocaleString(language, { dateStyle: "short", timeStyle: "medium" });
 
 let toastTimer;
 function toast(text) {
@@ -61,7 +102,7 @@ function toast(text) {
   toastTimer = setTimeout(() => ($("toast").textContent = ""), 5000);
 }
 
-const errorText = (e) => (e instanceof TypeError && /fetch|load/i.test(e.message) ? "Il servizio non risponde" : e.message);
+const errorText = (e) => (e instanceof TypeError && /fetch|load/i.test(e.message) ? t("error.offline") : e.message);
 
 /** Runs an action started by the user and shows its errors. */
 function action(work) {
@@ -96,10 +137,10 @@ function ask(title, content, buttons) {
   $("dialog-title").textContent = title;
   $("dialog-content").replaceChildren(...[content].flat());
   $("dialog-buttons").replaceChildren(
-    el("button", { value: "", formnovalidate: "" }, "Annulla"),
+    el("button", { value: "", formnovalidate: "" }, t("action.cancel")),
     ...buttons.map(([value, label], i) => el("button", { value, class: i === buttons.length - 1 ? "primary" : "" }, label)),
   );
-  // Enter in a field must confirm, not press the first button, which is Annulla
+  // Enter in a field must confirm, not press the first button, which is Cancel
   dialog.onkeydown = (e) => {
     if (e.key === "Enter" && e.target.matches("input, select")) {
       e.preventDefault();
@@ -144,8 +185,8 @@ async function showLogin(configured) {
   $("app").hidden = true;
   $("login").hidden = false;
   $("login-text").textContent = configured
-    ? "Inserisci la password della console."
-    : "Primo avvio: scegli la password della console, di almeno 8 caratteri.";
+    ? t("login.ask")
+    : t("login.first");
   $("password").autocomplete = configured ? "current-password" : "new-password";
   $("login-form").onsubmit = async (event) => {
     event.preventDefault();
@@ -189,9 +230,9 @@ const hasUnsaved = () => Boolean(fn && (changedFields().length || fn.testDirty |
 async function openFunction(id) {
   if (id === fn?.id) return;
   if (hasUnsaved()) {
-    const answer = await ask("Modifiche non salvate", `«${fn.name}» ha modifiche non salvate.`, [
-      ["discard", "Scarta"],
-      ["save", "Salva"],
+    const answer = await ask(t("unsaved.title"), t("unsaved.text", { name: fn.name }), [
+      ["discard", t("unsaved.discard")],
+      ["save", t("action.save")],
     ]);
     if (!answer) return;
     if (answer === "save" && !((await saveAll()) && (!fn.testDirty || (await saveTest())))) return;
@@ -209,7 +250,7 @@ async function openFunction(id) {
   for (const control of ["publish", "new-file", "delete-file", "test-path-label"]) $(control).hidden = isChain(id);
   if (!(tab in tabs())) tab = "code";
   $("outcome").textContent = "";
-  fn.result = { shown: "result", result: [el("p", { class: "muted" }, "Premi Prova per eseguire la bozza.")], log: [], errors: [] };
+  fn.result = { shown: "result", result: [el("p", { class: "muted" }, t("result.hint"))], log: [], errors: [] };
   renderResult();
   renderHeader();
   renderBusy();
@@ -221,21 +262,21 @@ async function openFunction(id) {
 }
 
 function renderHeader() {
-  if (isChain(fn.id)) $("active").textContent = "catena: ciò che salvi vale subito";
-  else $("active").textContent = fn.active ? `versione in uso: ${fn.active}` : "mai pubblicata";
+  if (isChain(fn.id)) $("active").textContent = t("header.chain");
+  else $("active").textContent = fn.active ? t("header.active", { version: fn.active }) : t("header.never");
 }
 
 async function newFunction() {
-  const name = el("input", { required: true, pattern: NAME, autocomplete: "off", title: "lettere minuscole, cifre e trattini" });
+  const name = el("input", { required: true, pattern: NAME, autocomplete: "off", title: t("name.hint") });
   const template = el(
     "select",
     {},
-    el("option", { value: "json" }, "Riceve e restituisce JSON"),
-    el("option", { value: "file" }, "Riceve un file"),
-    el("option", { value: "site" }, "Chiama un sito"),
+    el("option", { value: "json" }, t("new_function.json")),
+    el("option", { value: "file" }, t("new_function.file")),
+    el("option", { value: "site" }, t("new_function.site")),
   );
-  const content = [el("label", {}, "Nome", name), el("label", {}, "Modello", template)];
-  if (!(await ask("Nuova funzione", content, [["ok", "Crea"]]))) return;
+  const content = [el("label", {}, t("name.label"), name), el("label", {}, t("new_function.template"), template)];
+  if (!(await ask(t("new_function.title"), content, [["ok", t("action.create")]]))) return;
   await api("POST", "/functions", { name: name.value, template: template.value });
   await loadFunctions();
   tab = "code";
@@ -243,8 +284,8 @@ async function newFunction() {
 }
 
 async function newChain() {
-  const name = el("input", { required: true, pattern: NAME, autocomplete: "off", title: "lettere minuscole, cifre e trattini" });
-  if (!(await ask("Nuova catena", el("label", {}, "Nome", name), [["ok", "Crea"]]))) return;
+  const name = el("input", { required: true, pattern: NAME, autocomplete: "off", title: t("name.hint") });
+  if (!(await ask(t("new_chain.title"), el("label", {}, t("name.label"), name), [["ok", t("action.create")]]))) return;
   await api("POST", "/chains", { name: name.value });
   await loadFunctions();
   tab = "code";
@@ -262,7 +303,7 @@ function tabs() {
 async function showTab(key) {
   tab = key;
   history.replaceState(null, "", `#/${fn.id}/${tab}`);
-  renderTabs($("tabs"), Object.entries(tabs()).map(([k, label]) => ({ key: k, label })), tab, queued(showTab));
+  renderTabs($("tabs"), Object.entries(tabs()).map(([k, label]) => ({ key: k, label: t(label) })), tab, queued(showTab));
   for (const k of Object.keys(TABS)) $(`tab-${k}`).hidden = k !== tab;
   $("result").hidden = tab !== "code" && tab !== "test";
   if (tab === "settings") await refreshForm();
@@ -352,12 +393,10 @@ async function applyDisk(path, current) {
 
 /** Asks which copy to keep. Resolves to the content to continue from, or null to stop. */
 async function resolveConflict(what, current, mine) {
-  const text = current
-    ? `«${what}» è stato modificato fuori dalla console mentre lo stavi modificando qui.`
-    : `«${what}» è stato cancellato fuori dalla console mentre lo stavi modificando qui.`;
-  const answer = await ask("Quale copia tenere?", el("p", {}, text), [
-    ["disk", current ? "Usa quella su disco" : "Accetta la cancellazione"],
-    ["mine", "Tieni la mia"],
+  const text = current ? t("conflict.changed", { name: what }) : t("conflict.deleted", { name: what });
+  const answer = await ask(t("conflict.title"), el("p", {}, text), [
+    ["disk", current ? t("conflict.disk") : t("conflict.accept")],
+    ["mine", t("conflict.mine")],
   ]);
   if (!answer) return null;
   return { text: answer === "mine" ? mine : (current?.text ?? null), fingerprint: current?.fingerprint ?? null, mine: answer === "mine" };
@@ -403,8 +442,8 @@ async function saveAll() {
 }
 
 async function newFile() {
-  const name = el("input", { required: true, autocomplete: "off", placeholder: "per esempio: rules/ordine.yaml" });
-  if (!(await ask("Nuovo file", el("label", {}, "Nome, anche con cartelle", name), [["ok", "Crea"]]))) return;
+  const name = el("input", { required: true, autocomplete: "off", placeholder: t("files.example") });
+  if (!(await ask(t("files.new"), el("label", {}, t("files.name"), name), [["ok", t("action.create")]]))) return;
   const path = name.value.trim();
   if (fn.files.has(path)) return openFile(path);
   const saved = await api("PUT", functionPath(`/files/${encodePath(path)}`), { text: "", fingerprint: null });
@@ -418,8 +457,8 @@ async function newFile() {
 async function deleteFile() {
   const path = fn.path;
   const file = fn.files.get(path);
-  const text = `«${path}» sarà cancellato dalla bozza. Le versioni pubblicate non cambiano.`;
-  if (!(await ask("Eliminare il file?", el("p", {}, text), [["ok", "Elimina"]]))) return;
+  const text = t("files.delete_text", { path });
+  if (!(await ask(t("files.delete_title"), el("p", {}, text), [["ok", t("action.delete")]]))) return;
   if (file.fingerprint !== null) await api("DELETE", functionPath(`/files/${encodePath(path)}`), { fingerprint: file.fingerprint });
   await applyDisk(path, null);
   if (path === "function.yaml") await refreshSettings();
@@ -526,13 +565,13 @@ function chooseTest(name) {
     test = saved ? readTest(saved.text) : defaultTest();
   } catch {
     test = defaultTest();
-    toast(`Il test «${name}» non è leggibile`);
+    toast(t("test.unreadable", { name }));
   }
   fn.test = saved ? name : "";
   fn.testDirty = false;
   $("test-choice").replaceChildren(
     ...fn.tests.map((t) => el("option", { value: t.name }, t.name)),
-    el("option", { value: "" }, fn.tests.length ? "nuovo test" : "senza nome"),
+    el("option", { value: "" }, fn.tests.length ? t("test.new") : t("test.unnamed")),
   );
   $("test-choice").value = fn.test;
   $("test-name").value = fn.test;
@@ -552,16 +591,16 @@ function chooseTest(name) {
 function renderTestBody() {
   const type = $("test-type").value;
   $("test-body-label").hidden = !type;
-  $("test-body-title").textContent = type === FORM ? "Campi del modulo, uno per riga (nome=valore)" : "Corpo";
+  $("test-body-title").textContent = type === FORM ? t("test.fields") : t("test.body");
   $("test-files-box").hidden = type !== FORM;
   $("test-files").replaceChildren(
     ...fn.testFiles.map((file, i) =>
       el("li", {}, `${file.field}: ${file.name}`,
-        el("button", { type: "button", class: "quiet", "aria-label": `Togli ${file.name}`, onclick: () => {
+        el("button", { type: "button", class: "quiet", "aria-label": t("test.remove_file", { name: file.name }), onclick: () => {
           fn.testFiles = fn.testFiles.filter((_, j) => j !== i);
           fn.testDirty = true;
           renderTestBody();
-        } }, "Togli")),
+        } }, t("test.remove"))),
     ),
   );
 }
@@ -579,7 +618,7 @@ async function addTestFile() {
   const url = await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(new Error(`«${file.name}» non si può leggere`));
+    reader.onerror = () => reject(new Error(t("test.file_unreadable", { name: file.name })));
     reader.readAsDataURL(file);
   });
   const base64 = url.slice(url.indexOf(",") + 1);
@@ -591,11 +630,11 @@ async function addTestFile() {
 
 /** Saves the open test. False if the user stopped. */
 async function saveTest() {
-  const name = $("test-name").value.trim() || "senza-nome";
-  if (name.includes("/")) throw new Error("Il nome di un test non può contenere «/»");
+  const name = $("test-name").value.trim() || t("test.default_name");
+  if (name.includes("/")) throw new Error(t("test.slash"));
   let fingerprint = fn.tests.find((t) => t.name === name)?.fingerprint ?? null;
   if (fingerprint && name !== fn.test) {
-    if (!(await ask("Sostituire il test?", el("p", {}, `Esiste già un test di nome «${name}».`), [["ok", "Sostituisci"]]))) return false;
+    if (!(await ask(t("test.replace_title"), el("p", {}, t("test.replace_text", { name })), [["ok", t("test.replace")]]))) return false;
   }
   let text = JSON.stringify(currentTest(), null, 2);
   for (;;) {
@@ -611,13 +650,13 @@ async function saveTest() {
     }
   }
   chooseTest(name);
-  toast(`Test «${name}» salvato`);
+  toast(t("test.saved", { name }));
   return true;
 }
 
 async function deleteTest() {
   const test = fn.tests.find((t) => t.name === fn.test);
-  if (!(await ask("Eliminare il test?", el("p", {}, `Il test «${test.name}» sarà cancellato.`), [["ok", "Elimina"]]))) return;
+  if (!(await ask(t("test.delete_title"), el("p", {}, t("test.delete_text", { name: test.name })), [["ok", t("action.delete")]]))) return;
   await api("DELETE", functionPath(`/tests/${encodeURIComponent(test.name)}`), { fingerprint: test.fingerprint });
   fn.tests = fn.tests.filter((t) => t !== test);
   chooseTest(fn.tests[0]?.name ?? "");
@@ -628,8 +667,8 @@ async function deleteTest() {
 function renderBusy() {
   const work = busy.get(fn.id);
   for (const id of ["save", "run", "publish"]) $(id).disabled = Boolean(work);
-  $("run").textContent = work === "run" ? "In corso…" : "Prova";
-  $("publish").textContent = work === "publish" ? "In corso…" : "Pubblica";
+  $("run").textContent = work === "run" ? t("action.busy") : t("action.run");
+  $("publish").textContent = work === "publish" ? t("action.busy") : t("action.publish");
 }
 
 /** Runs or publishes the open function. Meanwhile the user can open another one: messages then name the first. */
@@ -642,7 +681,7 @@ async function withBusy(kind, work) {
     await work(id);
   } catch (e) {
     if (fn.id === id || e.status === 401) throw e;
-    toast(`«${nameOf(id)}»: ${errorText(e)}`);
+    toast(t("result.other", { name: nameOf(id), message: errorText(e) }));
   } finally {
     busy.delete(id);
     renderBusy();
@@ -650,11 +689,11 @@ async function withBusy(kind, work) {
 }
 
 function buildRequest(test) {
-  if (test.path && !test.path.startsWith("/")) throw new Error("Il percorso del test deve iniziare con «/»");
-  if (test.path.split("/").some((p) => p === "." || p === "..")) throw new Error("Il percorso del test non può contenere «..»");
+  if (test.path && !test.path.startsWith("/")) throw new Error(t("test.path_start"));
+  if (test.path.split("/").some((p) => p === "." || p === "..")) throw new Error(t("test.path_dots"));
   const query = new URLSearchParams(test.params).toString();
   const url = `/api${functionPath("/run")}${encodePath(test.path)}${query && `?${query}`}`;
-  const options = { method: test.method, headers: {}, redirect: "manual" };
+  const options = { method: test.method, headers: { "Accept-Language": language }, redirect: "manual" };
   if (test.method === "GET" || test.method === "HEAD" || !test.type) return [url, options];
   if (test.type === FORM) {
     options.body = new FormData();
@@ -675,7 +714,7 @@ const run = () =>
     const request = await inTurn(async () => {
       if (!(await saveAll())) return null;
       const built = buildRequest(currentTest());
-      $("outcome").textContent = "In corso…";
+      $("outcome").textContent = t("action.busy");
       $("outcome").className = "muted";
       for (const file of fn.files.values()) if (file.model) mark(file.model, "run", null);
       if (tab !== "code" && tab !== "test") await showTab("code");
@@ -704,28 +743,28 @@ async function showResponse(response, id) {
     else if (!callId) error = body?.error;
   }
   let result;
-  if (redirect) result = [el("p", {}, "La funzione risponde con un rinvio a un altro indirizzo, che il browser non lascia leggere qui: provala con curl.")];
-  else if (error) result = [el("p", { class: "muted" }, "Nessun risultato: vedi Errori.")];
+  if (redirect) result = [el("p", {}, t("result.redirect_text"))];
+  else if (error) result = [el("p", { class: "muted" }, t("result.see_errors"))];
   else result = await renderBody(blob, type, nameOf(id));
 
   const ok = response.ok || redirect;
-  const outcome = redirect ? "Rinvio" : `${ok ? "OK" : "Errore"} ${response.status}${call ? `, ${call.duration_ms} ms` : ""}`;
-  if (fn.id !== id) return toast(`«${nameOf(id)}»: ${outcome}`); // the user has opened another function
+  const outcome = redirect ? t("result.redirect") : `${ok ? t("result.ok") : t("result.failed")} ${response.status}${call ? `, ${call.duration_ms} ms` : ""}`;
+  if (fn.id !== id) return toast(t("result.other", { name: nameOf(id), message: outcome })); // the user has opened another function
   $("outcome").textContent = outcome;
   $("outcome").className = ok ? "" : "error";
   fn.result = {
     shown: error ? "errors" : "result",
     result,
-    log: call?.log ? [el("pre", {}, call.log)] : [el("p", { class: "muted" }, "Nessun messaggio.")],
-    errors: error ? renderError(error) : [el("p", { class: "muted" }, "Nessun errore.")],
+    log: call?.log ? [el("pre", {}, call.log)] : [el("p", { class: "muted" }, t("result.no_messages"))],
+    errors: error ? renderError(error) : [el("p", { class: "muted" }, t("result.no_errors"))],
   };
   renderResult();
 }
 
 async function renderBody(blob, type, name) {
   const kind = type.split(";")[0].trim();
-  if (!blob.size) return [el("p", { class: "muted" }, "Risposta vuota.")];
-  if (kind.startsWith("image/") && kind !== "image/svg+xml") return [el("img", { src: URL.createObjectURL(blob), alt: "Immagine restituita dalla funzione" })];
+  if (!blob.size) return [el("p", { class: "muted" }, t("result.empty"))];
+  if (kind.startsWith("image/") && kind !== "image/svg+xml") return [el("img", { src: URL.createObjectURL(blob), alt: t("result.image") })];
   if (/^text\/|json$|xml$|javascript$/.test(kind) && blob.size < 2_000_000) {
     const charset = /charset=([^;]+)/i.exec(type)?.[1].trim() ?? "utf-8";
     let text = await blob.arrayBuffer().then((b) => new TextDecoder(charset).decode(b)).catch(() => blob.text());
@@ -736,14 +775,13 @@ async function renderBody(blob, type, name) {
     }
     return [el("p", { class: "muted" }, type), el("pre", {}, text)];
   }
-  const size = `${blob.size.toLocaleString("it-IT")} byte`;
-  return [el("p", {}, `${kind || "contenuto senza tipo"}, ${size}`), el("a", { href: URL.createObjectURL(blob), download: `${name}-risultato` }, "Scarica il risultato")];
+  const text = t("result.size", { type: kind || t("result.no_type"), size: blob.size.toLocaleString(language) });
+  return [el("p", {}, text), el("a", { href: URL.createObjectURL(blob), download: t("result.file_name", { name }) }, t("result.download"))];
 }
 
 function renderError(error) {
-  const step = error.step ? `Passo ${error.step}, «${error.function}»: ` : "";
-  const nodes = [el("pre", { class: "error" }, step + error.message)];
-  const [, path, line] = /\(([^()]+), riga (\d+)\)$/.exec(error.message) ?? [];
+  const nodes = [el("pre", { class: "error" }, error.step ? t("result.step", error) : error.message)];
+  const [, path, line] = /\(([^()]+), \S+ (\d+)\)$/.exec(error.message) ?? [];
   const file = fn.files.get(path);
   if (!file) return nodes;
   const show = async (reveal) => {
@@ -758,12 +796,12 @@ function renderError(error) {
     editor.focus();
   };
   queued(() => show(false))();
-  return [...nodes, el("p", {}, el("button", { type: "button", onclick: queued(() => show(true)) }, `Vai a ${path}, riga ${line}`))];
+  return [...nodes, el("p", {}, el("button", { type: "button", onclick: queued(() => show(true)) }, t("result.go_to", { path, line })))];
 }
 
 function renderResult() {
   const { shown } = fn.result;
-  renderTabs($("result-tabs"), Object.entries(RESULT_TABS).map(([key, label]) => ({ key, label })), shown, (key) => {
+  renderTabs($("result-tabs"), Object.entries(RESULT_TABS).map(([key, label]) => ({ key, label: t(label) })), shown, (key) => {
     fn.result.shown = key;
     renderResult();
   });
@@ -774,7 +812,7 @@ const publish = () =>
   withBusy("publish", async (id) => {
     if (!(await inTurn(saveAll))) return;
     const { version } = await api("POST", functionPath("/publish", id));
-    toast(`«${id}»: pubblicata la versione ${version}, già in uso`);
+    toast(t("publish.done", { name: id, version }));
     if (fn.id === id) await inTurn(refreshVersions);
   });
 
@@ -839,7 +877,7 @@ async function refreshForm() {
   $("requirements").disabled = Boolean(requirements && !requirements.model);
 
   const { error } = fn.settings;
-  $("settings-error").textContent = error ? `${error}. Salvando, il file sarà riscritto con i valori qui sotto.` : "";
+  $("settings-error").textContent = error ? t("form.rewrite", { error }) : "";
   const now = formValues();
   const changed = changedFields();
   for (const [key, value] of Object.entries(diskValues())) if (!changed.includes(key) || now[key] === value) showField(key, value);
@@ -887,7 +925,7 @@ async function saveSettings(repair = false) {
   }
 
   while (repair || changedFields().some((k) => k !== "variables")) {
-    if (fn.settings.error && !repair) throw new Error("function.yaml contiene un errore: correggilo, oppure riscrivilo dalla sezione Impostazioni");
+    if (fn.settings.error && !repair) throw new Error(t("form.broken"));
     if (!(await settle("function.yaml", SETTINGS))) return false;
     const now = formValues();
     const keys = SETTINGS.filter((k) => repair || now[k] !== fn.form[k]);
@@ -906,7 +944,7 @@ async function saveSettings(repair = false) {
     }
     await applyDisk("function.yaml", current);
     await refreshSettings();
-    if (conflict && repair) throw new Error("function.yaml è cambiato nel frattempo: controlla i valori e salva di nuovo");
+    if (conflict && repair) throw new Error(t("form.changed"));
     repair = false;
   }
 
@@ -931,17 +969,17 @@ async function loadCalls() {
   const owner = fn;
   const calls = await api("GET", functionPath("/calls"));
   if (owner !== fn) return;
-  $("call-log").textContent = "Scegli una chiamata per vederne il log.";
+  $("call-log").textContent = t("log.choose");
   $("calls").replaceChildren(
     ...calls.map((call) => {
       const show = action(async () => {
         const { log } = await api("GET", `/calls/${call.id}`);
         for (const other of $("calls").children) other.setAttribute("aria-current", String(other === row));
-        $("call-log").textContent = log || "Nessun messaggio.";
+        $("call-log").textContent = log || t("result.no_messages");
       });
       const row = el("tr", {},
         el("td", {}, el("button", { onclick: show }, formatDate(call.start))),
-        el("td", {}, call.version === "draft" ? "bozza" : call.version),
+        el("td", {}, call.version === "draft" ? t("log.draft") : call.version),
         el("td", { class: call.status >= 400 ? "error" : "" }, String(call.status)),
         el("td", {}, `${call.duration_ms} ms`),
         el("td", {}, call.error ?? ""),
@@ -949,7 +987,7 @@ async function loadCalls() {
       return row;
     }),
   );
-  if (!calls.length) $("calls").replaceChildren(el("tr", {}, el("td", { colSpan: 5, class: "muted" }, "Ancora nessuna chiamata.")));
+  if (!calls.length) $("calls").replaceChildren(el("tr", {}, el("td", { colSpan: 5, class: "muted" }, t("log.empty"))));
 }
 
 /* ---------- versions ---------- */
@@ -965,23 +1003,23 @@ function renderVersions() {
   $("versions").replaceChildren(
     ...fn.versions.map(({ version, date, active }) =>
       el("tr", {},
-        el("td", {}, version, active ? el("strong", {}, " in uso") : ""),
+        el("td", {}, version, active ? el("strong", {}, ` ${t("versions.active")}`) : ""),
         el("td", {}, formatDate(date)),
         el("td", {}, el("div", { class: "row" },
-          el("button", { onclick: queued(() => showDiff(version)) }, "Confronta"),
-          active ? "" : el("button", { onclick: queued(() => restore(version)) }, "Ripristina"))),
+          el("button", { onclick: queued(() => showDiff(version)) }, t("versions.compare")),
+          active ? "" : el("button", { onclick: queued(() => restore(version)) }, t("versions.restore")))),
       ),
     ),
   );
-  if (!fn.versions.length) $("versions").replaceChildren(el("tr", {}, el("td", { colSpan: 3, class: "muted" }, "Mai pubblicata.")));
+  if (!fn.versions.length) $("versions").replaceChildren(el("tr", {}, el("td", { colSpan: 3, class: "muted" }, t("versions.never"))));
 }
 
 async function restore(version) {
-  const text = `Le prossime chiamate useranno la versione ${version}. La bozza e le altre versioni non cambiano.`;
-  if (!(await ask(`Ripristinare la versione ${version}?`, el("p", {}, text), [["ok", "Ripristina"]]))) return;
+  const text = t("versions.restore_text", { version });
+  if (!(await ask(t("versions.restore_title", { version }), el("p", {}, text), [["ok", t("versions.restore")]]))) return;
   await api("POST", functionPath("/restore"), { version });
   await refreshVersions();
-  toast(`Ora è in uso la versione ${version}`);
+  toast(t("versions.restored", { version }));
 }
 
 function closeDiff() {
@@ -990,7 +1028,7 @@ function closeDiff() {
   old?.original.dispose();
   old?.modified.dispose();
   $("diff-files").hidden = true;
-  $("diff-title").textContent = "Scegli «Confronta» per vedere le differenze con la bozza.";
+  $("diff-title").textContent = t("diff.choose");
 }
 
 async function showDiff(version) {
@@ -998,11 +1036,11 @@ async function showDiff(version) {
   const differences = await api("GET", functionPath(`/diff/${version}`));
   closeDiff();
   $("diff-title").textContent = differences.length
-    ? `A sinistra la versione ${version}, a destra la bozza:`
-    : `La bozza è uguale alla versione ${version}.`;
+    ? t("diff.sides", { version })
+    : t("diff.same", { version });
   if (!differences.length) return;
   diffEditor ??= monaco.editor.createDiffEditor($("diff"), { readOnly: true, automaticLayout: true, minimap: { enabled: false } });
-  const states = { added: "aggiunto", removed: "rimosso", changed: "modificato" };
+  const states = { added: t("diff.added"), removed: t("diff.removed"), changed: t("diff.changed") };
   const choice = $("diff-files");
   choice.replaceChildren(...differences.map((d, i) => el("option", { value: String(i) }, `${d.path} (${states[d.state]})`)));
   choice.hidden = false;
@@ -1010,7 +1048,7 @@ async function showDiff(version) {
     const { path, before, after, state } = differences[choice.value];
     const old = diffEditor.getModel();
     const language = monaco.languages.getLanguages().find((l) => l.extensions?.some((x) => path.endsWith(x)))?.id;
-    const unreadable = "(file non testuale)";
+    const unreadable = t("diff.not_text");
     diffEditor.setModel({
       original: monaco.editor.createModel(before ?? (state === "added" ? "" : unreadable), language),
       modified: monaco.editor.createModel(after ?? (state === "removed" ? "" : unreadable), language),
@@ -1023,17 +1061,23 @@ async function showDiff(version) {
 
 /* ---------- startup ---------- */
 
-function loadMonaco() {
-  return new Promise((resolve, reject) => {
-    if (!window.require) return reject(new Error("L'editor non è installato: vedi «Sviluppo» nel README."));
-    window.require.config({ paths: { vs: "/console/monaco/min/vs" } });
-    window.require(["vs/editor/editor.main"], (loaded) => resolve(loaded?.editor ? loaded : window.monaco), reject);
-  });
+const loadScript = (src) =>
+  new Promise((resolve, reject) => document.head.append(el("script", { src, onload: resolve, onerror: () => reject(new Error(t("editor.missing"))) })));
+
+async function loadMonaco() {
+  const base = "/console/monaco/min/vs";
+  // the language file is a plain script and must come before the editor; without it the editor is in English
+  if (language !== "en") await loadScript(`${base}/nls/lang/${language}.js`).catch(console.warn);
+  await loadScript(`${base}/loader.js`);
+  window.require.config({ paths: { vs: base } });
+  return await new Promise((resolve, reject) =>
+    window.require(["vs/editor/editor.main"], (loaded) => resolve(loaded?.editor ? loaded : window.monaco), reject),
+  );
 }
 
 const save = action(async () => {
   if (!fn || busy.has(fn.id)) return;
-  if (await inTurn(saveAll)) toast(isChain(fn.id) ? "Catena salvata" : "Bozza salvata");
+  if (await inTurn(saveAll)) toast(isChain(fn.id) ? t("files.chain_saved") : t("files.saved"));
 });
 
 function connect() {
@@ -1046,7 +1090,7 @@ function connect() {
   $("delete-file").onclick = queued(deleteFile);
   $("refresh-log").onclick = queued(loadCalls);
   $("logout").onclick = queued(async () => {
-    if (hasUnsaved() && !(await ask("Uscire senza salvare?", el("p", {}, "Le modifiche non salvate andranno perse."), [["ok", "Esci"]]))) return;
+    if (hasUnsaved() && !(await ask(t("logout.title"), el("p", {}, t("unsaved.lost")), [["ok", t("logout.button")]]))) return;
     await api("POST", "/logout");
     fn = null;
     location.reload();
@@ -1061,7 +1105,7 @@ function connect() {
   $("test-file").onchange = queued(addTestFile);
   $("test-choice").onchange = queued(async () => {
     const name = $("test-choice").value;
-    if (fn.testDirty && !(await ask("Cambiare test?", el("p", {}, "Le modifiche al test aperto non sono salvate e andranno perse."), [["ok", "Cambia"]]))) {
+    if (fn.testDirty && !(await ask(t("test.change_title"), el("p", {}, t("test.change_text")), [["ok", t("test.change")]]))) {
       $("test-choice").value = fn.test;
       return;
     }
@@ -1073,7 +1117,7 @@ function connect() {
   $("settings-form").onsubmit = queued(async () => {
     const repair = Boolean(fn.settings.error); // the form was showing the warning
     for (const path of ["function.yaml", "requirements.txt"]) if (fn.files.has(path) && !(await saveFile(path))) return;
-    if (await saveSettings(repair)) toast("Impostazioni salvate");
+    if (await saveSettings(repair)) toast(t("form.saved"));
   });
 
   window.addEventListener("focus", queued(syncWithDisk));
@@ -1094,11 +1138,12 @@ function connect() {
 
 async function boot() {
   const dark = matchMedia("(prefers-color-scheme: dark)");
+  await loadLanguage();
   try {
     monaco = await loadMonaco();
   } catch (e) {
     console.error(e);
-    return toast(e.message ?? "L'editor non si carica");
+    return toast(e.message ?? t("editor.failed"));
   }
   const setTheme = () => monaco.editor.setTheme(dark.matches ? "vs-dark" : "vs");
   dark.addEventListener("change", setTheme);

@@ -34,7 +34,7 @@ def browser():
 
 
 @pytest.fixture
-def console(browser, data, environments, make):
+def console(browser, data, environments, make, request):
     """Opens the console, logged in, on a function called alfa."""
     make("alfa", "def handler(event, context):\n    return 'ciao'\n", "timeout: 30\nmemory: 512\n", "# librerie\n")
     with socket.socket() as s:
@@ -43,7 +43,7 @@ def console(browser, data, environments, make):
     server = uvicorn.Server(uvicorn.Config(create_app(data, environments), port=port, log_level="error"))
     thread = threading.Thread(target=server.run)
     thread.start()
-    page = browser.new_page()
+    page = browser.new_page(locale=getattr(request, "param", "it-IT"))
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     # for example something forbidden by the content security policy
@@ -351,3 +351,50 @@ def test_from_chain_to_function_and_back(chain, data):
     section(chain, "Test")
     expect(chain.locator("#test-body")).to_have_value("mio")
     expect(chain.locator("#test-path")).to_be_hidden()
+
+
+@pytest.mark.parametrize("console", ["en-US"], indirect=True)
+def test_english_browser(console):
+    assert console.get_attribute("html", "lang") == "en"
+    expect(console.locator("#tabs")).to_have_text("CodeTestSettingsLogVersions")
+    expect(console.locator("#publish")).to_have_text("Publish")
+    expect(console.locator("#sidebar")).to_have_attribute("aria-label", "Functions and chains")
+    console.click("#editor .view-lines")
+    console.keyboard.press("ControlOrMeta+a")
+    console.keyboard.insert_text("def handler(event, context): return 1 / 0")
+    console.click("#run")
+    expect(console.locator("#outcome")).to_contain_text("Error 500")
+    expect(console.locator("#result-body")).to_contain_text("(handler.py, line 1)")
+    console.click("#result-body >> text=Go to handler.py, line 1")
+    section(console, "Settings")
+    console.fill("#requirements", "x")
+    console.click("#tabs >> text=Test")
+    expect(console.locator("#test-params")).to_be_visible()
+    # the editor too
+    assert console.evaluate("globalThis._VSCODE_NLS_LANGUAGE ?? 'en'") == "en"
+
+
+def test_language_is_changed_and_remembered(console):
+    assert console.evaluate("globalThis._VSCODE_NLS_LANGUAGE") == "it"
+    picker = console.locator("#sidebar select.language")
+    console.click("#editor .view-lines")
+    console.keyboard.insert_text("mia")
+    picker.select_option("English")
+    expect(console.locator("#dialog-title")).to_have_text("Cambiare lingua?")
+    console.click("#dialog-buttons >> text=Annulla")
+    expect(picker).to_have_value("it")
+    expect(console.locator("#editor .view-lines")).to_contain_text("mia")
+    picker.select_option("English")
+    console.click("#dialog-buttons >> text=Cambia")
+    expect(console.locator("#publish")).to_have_text("Publish")
+    console.reload()
+    expect(console.locator("#publish")).to_have_text("Publish")
+    expect(console.locator("#title")).to_have_text("alfa")
+    section(console, "Log")
+    console.click("#logout")
+    expect(console.locator("#login-form button")).to_have_text("Log in")
+    console.fill("#password", "sbagliata")
+    console.click("#login-form button")
+    expect(console.locator("#login-error")).to_have_text("wrong password")
+    console.select_option("#login select.language", "it")
+    expect(console.locator("#login-form button")).to_have_text("Entra")

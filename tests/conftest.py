@@ -2,6 +2,16 @@ import textwrap
 
 import pytest
 
+from openlambda.i18n import DEFAULT, language
+
+
+@pytest.fixture(autouse=True)
+def default_language(monkeypatch):
+    """The tests must not depend on the language of the computer, nor on each other."""
+    for name in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        monkeypatch.delenv(name, raising=False)
+    language.set(DEFAULT)
+
 
 @pytest.fixture
 def data(tmp_path):
