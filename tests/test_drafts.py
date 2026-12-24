@@ -190,3 +190,45 @@ def test_version_date(make, data):
     os.utime(make("f"), (1, 1))
     publish(data, "f")
     assert abs(drafts.list_versions(data, "f")[0]["date"] - time.time()) < 60
+
+
+def test_delete_function(make, data):
+    make("f"), make("other")
+    publish(data, "f")  # the files of a version are read-only
+    drafts.delete_function(data, "f")
+    assert [p.name for p in (data / "functions").iterdir()] == ["other"]
+    for name in ("f", "../functions/other"):
+        with pytest.raises(EngineError) as e:
+            drafts.delete_function(data, name)
+        assert e.value.code == 404
+
+
+def test_duplicate_function(make, data):
+    draft = make("f", requirements="six\n")
+    publish(data, "f")
+    (draft / "rules").mkdir()
+    (draft / "rules/a.yaml").write_text("a: 1")
+    (draft / "handler.py").write_text("# not published yet")
+    (draft / "__pycache__").mkdir()
+    (draft.parent / "tests").mkdir()
+    (draft.parent / "tests/uno.json").write_text("{}")
+    (draft.parent / "variables.env").write_text("KEY=secret")
+    (draft.parent / "variables.env").chmod(0o600)
+
+    drafts.duplicate_function(data, "f", "g")
+    copy = data / "functions/g"
+    assert sorted(p.name for p in copy.iterdir()) == ["draft", "tests", "variables.env"]
+    assert drafts.compare(draft, copy / "draft") == [] and not (copy / "draft/__pycache__").exists()
+    assert (copy / "tests/uno.json").read_text() == "{}"
+    assert (copy / "variables.env").read_text() == "KEY=secret" and (copy / "variables.env").stat().st_mode & 0o777 == 0o600
+    assert drafts.list_functions(data) == [{"name": "f", "active": "0001"}, {"name": "g", "active": None}]
+
+
+def test_duplicate_function_rejects(make, data):
+    make("f"), make("g", "# mine")
+    for source, name, code in (("f", "g", 409), ("f", "f", 409), ("f", "api", 422), ("f", "../x", 422), ("missing", "h", 404)):
+        with pytest.raises(EngineError) as e:
+            drafts.duplicate_function(data, source, name)
+        assert e.value.code == code
+    assert sorted(p.name for p in (data / "functions").iterdir()) == ["f", "g"]
+    assert (data / "functions/g/draft/handler.py").read_text() == "# mine"

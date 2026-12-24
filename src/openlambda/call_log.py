@@ -1,4 +1,4 @@
-"""Log of the calls: outcome, duration and messages, never the content of requests and responses."""
+"""Log of the calls: outcome, duration, CPU, memory and messages, never the content of requests and responses."""
 
 import sqlite3
 import sys
@@ -11,7 +11,7 @@ from pathlib import Path
 from openlambda.executor import Outcome
 from openlambda.i18n import t
 
-SUMMARY = "id, function, version, start, duration_ms, status, error"
+SUMMARY = "id, function, version, start, duration_ms, status, error, cpu_ms, memory"
 
 
 def _percentile(durations: list[int], percent: int) -> int | None:
@@ -33,12 +33,18 @@ class CallLog:
             );
             CREATE INDEX IF NOT EXISTS calls_start ON calls (start);
         """)
+        existing = {column["name"] for column in self.db.execute("PRAGMA table_info(calls)")}
+        for column in ("cpu_ms", "memory"):  # added later: older files do not have them
+            if column not in existing:
+                self.db.execute(f"ALTER TABLE calls ADD COLUMN {column} INTEGER")
 
     def add(self, id: str, function: str, version: str, start: float, outcome: Outcome) -> None:
         try:
             self.db.execute(
-                "INSERT INTO calls VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (id, function, version, start, outcome.duration_ms, outcome.status, outcome.error, outcome.log),
+                "INSERT INTO calls (id, function, version, start, duration_ms, status, error, log, cpu_ms, memory)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (id, function, version, start, outcome.duration_ms, outcome.status, outcome.error, outcome.log,
+                 outcome.cpu_ms, outcome.memory),
             )
             self.db.execute("DELETE FROM calls WHERE start < ?", (time.time() - self.days * 86400,))
         except sqlite3.Error as e:  # the function has already run: the caller must get the response

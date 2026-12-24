@@ -21,7 +21,15 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from openlambda import drafts, packages
-from openlambda.chains import chain_file, check_chain, create_chain, list_chains
+from openlambda.chains import (
+    chain_file,
+    chains_using,
+    check_chain,
+    create_chain,
+    delete_chain,
+    duplicate_chain,
+    list_chains,
+)
 from openlambda.environments import prepare
 from openlambda.functions import (
     EngineError,
@@ -253,6 +261,19 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
         drafts.create(data, name, template)
         return JSONResponse({"name": name}, 201)
 
+    @api("DELETE", "/functions/{name}")
+    async def delete_function(request):
+        name = request.path_params["name"]
+        if used := chains_using(data, name):
+            raise EngineError(409, t("function.in_use", name=name, chains=", ".join(used)))
+        drafts.delete_function(data, name)
+
+    @api("POST", "/functions/{name}/duplicate")
+    async def duplicate(request):
+        [name] = await fields(request, name=str)
+        drafts.duplicate_function(data, request.path_params["name"], name)
+        return JSONResponse({"name": name}, 201)
+
     @api("GET", "/functions/{name}/package")
     async def download_function(request):
         name, options = request.path_params["name"], request.query_params
@@ -381,6 +402,16 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
         create_chain(data, name)
         return JSONResponse({"name": name}, 201)
 
+    @api("DELETE", "/chains/{name}")
+    async def remove_chain(request):
+        delete_chain(data, request.path_params["name"])
+
+    @api("POST", "/chains/{name}/duplicate")
+    async def copy_chain(request):
+        [name] = await fields(request, name=str)
+        duplicate_chain(data, request.path_params["name"], name)
+        return JSONResponse({"name": name}, 201)
+
     @api("GET", "/dashboard")
     async def dashboard(request):
         """The page chooses where each column of the chart starts, because only it knows the local time."""
@@ -392,6 +423,14 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
             raise EngineError(400, t("request.field", name="edge"))
         names = {f["name"] for f in drafts.list_functions(data)} | {f"chains/{c['name']}" for c in list_chains(data)}
         return engine.call_log.stats(names, edges, "tests" in request.query_params)
+
+    @api("GET", "/monitor")
+    async def monitor(request):
+        return engine.monitor.live()
+
+    @api("GET", "/monitor/disk")
+    async def disk(request):
+        return await run_in_threadpool(engine.monitor.disk)
 
     # The page treats a chain like a function with one file, without draft and versions
 

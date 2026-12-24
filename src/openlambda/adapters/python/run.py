@@ -6,11 +6,14 @@ Runs in the function's environment: standard library only.
 import json
 import logging
 import os
+import resource
 import sys
 import traceback
 from pathlib import Path
 
 from openlambda import Context, Event, InvalidData, Response, fill
+
+del sys.modules["resource"]  # a function may have a module with this name
 
 
 def convert(value, messages: dict[str, str]) -> tuple[dict, bytes]:
@@ -49,6 +52,20 @@ def describe(e: BaseException, folder: Path, messages: dict[str, str]) -> str:
     return message
 
 
+def usage() -> dict[str, int]:
+    """CPU time and memory peak, in bytes, of this process and of the children it waited for."""
+    unit = 1 if sys.platform == "darwin" else 1024
+    try:
+        # not ru_maxrss: on Linux it starts from the peak of the service, which started this process
+        lines = Path("/proc/self/status").read_text().splitlines()
+        peak = next(int(line.split()[1]) for line in lines if line.startswith("VmHWM:"))
+    except (OSError, StopIteration):
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    # the peak of the largest process, not the sum, like the limit
+    peak = max(peak, resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)
+    return {"cpu_ms": round(sum(os.times()[:4]) * 1000), "memory": peak * unit}
+
+
 def main() -> None:
     exchange, folder = Path(sys.argv[1]), Path(sys.argv[2])
     logging.basicConfig(stream=sys.stderr, format="%(levelname)s %(message)s")
@@ -80,6 +97,7 @@ if __name__ == "__main__":  # multiprocessing may import this file again in chil
         logging.shutdown()
         sys.stdout.flush()
         sys.stderr.flush()
+        (Path(sys.argv[1]) / "usage.json").write_text(json.dumps(usage()))
     finally:
         # a normal exit would wait for running threads and children, with the response already available
         os._exit(0)

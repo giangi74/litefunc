@@ -17,6 +17,7 @@ import yaml
 from openlambda.functions import (
     EngineError,
     activate,
+    draft_folder,
     function_folder,
     is_valid_name,
     parse_settings,
@@ -64,6 +65,35 @@ def create(data: Path, name: str, template: str) -> None:
     shutil.copytree(TEMPLATES / template, folder / "draft", ignore=shutil.ignore_patterns(*EXCLUDED))
     handler = folder / "draft/handler.py"
     handler.write_text(translate(handler.read_text(encoding="utf-8")), encoding="utf-8")
+
+
+def delete_function(data: Path, name: str) -> None:
+    folder = function_folder(data, name)
+    # moved aside first: if deleting stops halfway, no broken function is left in use
+    aside = folder.with_name(f".tmp-{uuid.uuid4().hex}")
+    folder.rename(aside)
+    shutil.rmtree(aside)
+
+
+def duplicate_function(data: Path, name: str, new: str) -> None:
+    """Copies draft, tests and variables. Not the versions: the copy has never been published."""
+    source = draft_folder(data, name).parent
+    if not is_valid_name(new):
+        raise EngineError(422, t("name.invalid"))
+    target = source.with_name(new)
+    if target.exists():
+        raise EngineError(409, t("function.exists", name=new))
+    copy = source.with_name(f".tmp-{uuid.uuid4().hex}")
+    try:
+        # links stay links: the copy must work like the original
+        for part in ("draft", "tests"):
+            if (source / part).is_dir():
+                shutil.copytree(source / part, copy / part, symlinks=True, ignore=shutil.ignore_patterns(*EXCLUDED))
+        if (source / "variables.env").exists():
+            shutil.copy2(source / "variables.env", copy, follow_symlinks=False)
+        copy.rename(target)
+    finally:
+        shutil.rmtree(copy, ignore_errors=True)
 
 
 def _inside(base: Path, path: str) -> Path:

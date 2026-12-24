@@ -39,6 +39,19 @@ class Outcome:
     error: str | None
     log: str
     duration_ms: int
+    cpu_ms: int | None = None  # unknown if the process ended abruptly
+    memory: int | None = None  # peak, in bytes
+
+
+def _usage(pid: int) -> dict[str, int]:
+    """CPU time and memory peak of a process still running, which cannot report them itself. Linux only."""
+    try:
+        times = Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[11:15]
+        lines = Path(f"/proc/{pid}/status").read_text().splitlines()
+        peak = next(int(line.split()[1]) for line in lines if line.startswith("VmHWM:"))
+    except (OSError, StopIteration):  # StopIteration: it has just ended
+        return {}
+    return {"cpu_ms": round(sum(map(int, times)) / os.sysconf("SC_CLK_TCK") * 1000), "memory": peak * 1024}
 
 
 class Executor:
@@ -56,28 +69,30 @@ class Executor:
         (exchange / "request.json").write_text(json.dumps(content), encoding="utf-8")
         async with self.slots:
             start = time.monotonic()
-            exit_code = await self._start(python, folder, settings, env, exchange)
+            exit_code, usage = await self._start(python, folder, settings, env, exchange)
             duration = round((time.monotonic() - start) * 1000)
 
         with (exchange / "log.txt").open("rb") as f:
             log = f.read(MAX_LOG).decode(errors="replace")
         if exit_code is None:
-            return Outcome(504, None, {}, b"", t("run.timeout", seconds=f"{settings.timeout:g}"), log, duration)
+            return Outcome(504, None, {}, b"", t("run.timeout", seconds=f"{settings.timeout:g}"), log, duration, **usage)
+        if (exchange / "usage.json").exists():
+            usage = json.loads((exchange / "usage.json").read_bytes())
         if (exchange / "error.json").exists():
             error = json.loads((exchange / "error.json").read_bytes())
             # JSON can contain lone surrogates, which neither SQLite nor HTTP accept
             message = error["message"].encode(errors="replace").decode()
-            return Outcome(error["status"], None, {}, b"", message, log, duration)
+            return Outcome(error["status"], None, {}, b"", message, log, duration, **usage)
         if (exchange / "result.json").exists():
             result = json.loads((exchange / "result.json").read_bytes())
             body = (exchange / "result").read_bytes()
-            return Outcome(**result, body=body, error=None, log=log, duration_ms=duration)
-        return Outcome(500, None, {}, b"", t("run.no_result", code=exit_code), log, duration)
+            return Outcome(**result, body=body, error=None, log=log, duration_ms=duration, **usage)
+        return Outcome(500, None, {}, b"", t("run.no_result", code=exit_code), log, duration, **usage)
 
     async def _start(
         self, python: Path, folder: Path, settings: Settings, env: dict[str, str], exchange: Path
-    ) -> int | None:
-        """Returns the exit code, or None if time ran out."""
+    ) -> tuple[int | None, dict[str, int]]:
+        """Returns the exit code, or None if time ran out, with what the process had used until then."""
         command = [str(python), str(ADAPTER), str(exchange), str(folder)]
         if shutil.which("prlimit"):  # Linux only
             # --data and not --as: Saxon reserves far more space than it uses and does not start with --as
@@ -108,9 +123,9 @@ class Executor:
                 start_new_session=True,
             )
         try:
-            return await asyncio.wait_for(process.wait(), settings.timeout)
+            return await asyncio.wait_for(process.wait(), settings.timeout), {}
         except TimeoutError:
-            return None
+            return None, _usage(process.pid)
         finally:
             try:
                 os.killpg(process.pid, signal.SIGKILL)

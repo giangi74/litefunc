@@ -340,3 +340,46 @@ def test_unreadable_request_is_reported(tmp_path):
     (tmp_path / "request.json").write_text("{")
     subprocess.run([sys.executable, str(ADAPTER), str(tmp_path), str(tmp_path)], check=False, capture_output=True)
     assert "JSONDecodeError" in json.loads((tmp_path / "error.json").read_text())["message"]
+
+
+BURN = "end = time.process_time() + 0.3\n    while time.process_time() < end: pass\n"
+
+
+def test_cpu_and_memory_of_the_call(run):
+    e = run("def handler(event, context): return 1")
+    small = e.memory
+    assert 0 < e.cpu_ms < 5000 and 1_000_000 < small < 100_000_000
+    e = run(f"import time\ndef handler(event, context):\n    data = b'x' * 150_000_000\n    {BURN}")
+    assert e.cpu_ms >= 300 and small + 140_000_000 < e.memory < small + 200_000_000
+    e = run("import time\ndef handler(event, context): time.sleep(0.5)")
+    assert e.duration_ms >= 500 > e.cpu_ms  # waiting is not work
+    e = run("def handler(event, context): return 1 / 0")
+    assert e.status == 500 and e.cpu_ms > 0 and e.memory > 0
+
+
+def test_memory_of_the_service_is_not_counted(run):
+    ballast = b"x" * 300_000_000  # Linux would give a new process the peak of the one that starts it
+    assert run("def handler(event, context): return 1").memory < 100_000_000 < len(ballast)
+
+
+def test_cpu_and_memory_include_the_children(run):
+    code = "import time; x = b'x' * 150_000_000; end = time.process_time() + 0.3\nwhile time.process_time() < end: pass"
+    e = run(f"import subprocess, sys\ndef handler(event, context): subprocess.run([sys.executable, '-c', {code!r}], check=True)")
+    assert e.status == 204 and e.cpu_ms >= 300 and e.memory > 150_000_000
+
+
+@pytest.mark.skipif("resource" in sys.builtin_module_names, reason="built into this Python: no file can replace it")
+def test_function_with_a_module_called_resource(run, make):
+    (make("f") / "resource.py").write_text("name = 'mine'")
+    assert run("import resource\ndef handler(event, context): return resource.name").body == b"mine"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="read from /proc")
+def test_cpu_and_memory_after_a_timeout(run):
+    e = run("def handler(event, context):\n    data = b'x' * 150_000_000\n    while True: pass", yaml="timeout: 1")
+    assert e.status == 504 and 500 < e.cpu_ms < 3000 and e.memory > 150_000_000
+
+
+def test_unknown_cpu_and_memory(run):
+    e = run("import os\ndef handler(event, context): os._exit(3)")
+    assert (e.status, e.cpu_ms, e.memory) == (500, None, None)

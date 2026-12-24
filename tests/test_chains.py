@@ -296,3 +296,14 @@ def test_duration_covers_all_steps(client, deploy, data):
     client.post("/chains/c")
     [row] = CallLog(data / "calls.db").recent("chains/c")
     assert row["duration_ms"] >= 600 and row["start"] >= before - 1
+
+
+def test_cpu_and_memory_of_a_chain(client, deploy, data):
+    deploy("small", "def handler(e, c): return 1")
+    deploy("big", "def handler(e, c):\n    data = b'x' * 100_000_000\n    return 1")
+    write_chain(data, "c", "big", "small")
+    assert client.post("/chains/c").status_code == 200
+    log = CallLog(data / "calls.db")
+    [chain], [big], [small] = (log.recent(name) for name in ("chains/c", "big", "small"))
+    assert chain["cpu_ms"] == big["cpu_ms"] + small["cpu_ms"]  # one after the other
+    assert chain["memory"] == big["memory"] > small["memory"]  # never together

@@ -10,6 +10,7 @@ import zipfile
 import pytest
 import uvicorn
 
+from openlambda import monitor
 from openlambda.chains import Step, read_chain
 from openlambda.console import STATIC
 from openlambda.functions import publish
@@ -312,6 +313,8 @@ def test_chain_is_created_run_and_saved(chain, data):
     assert read_chain(data, "festa") == [Step("alfa"), Step("beta")]
     section(chain, "Log")
     expect(chain.locator("#calls")).to_contain_text("0001, 0001")
+    expect(chain.locator("#calls td:nth-child(5)")).to_have_text(re.compile(r"^\d+ ms$"))  # CPU
+    expect(chain.locator("#calls td:nth-child(6)")).to_have_text(re.compile(r"^\d+(,\d)? MB$"))
     chain.reload()  # the address keeps the chain open
     expect(chain.locator("#title")).to_have_text("festa")
     expect(chain.locator("#tab-log")).to_be_visible()
@@ -364,6 +367,68 @@ def test_from_chain_to_function_and_back(chain, data):
     section(chain, "Test")
     expect(chain.locator("#test-body")).to_have_value("mio")
     expect(chain.locator("#test-path")).to_be_hidden()
+
+
+def test_delete_function_and_chain(chain, data):
+    chain.click("#functions >> text=alfa")
+    expect(chain.locator("#title")).to_have_text("alfa")
+    chain.click("#delete")
+    expect(chain.locator("#dialog-content")).to_contain_text("«alfa»")
+    chain.click("#dialog-buttons >> text=Annulla")
+    chain.click("#delete")
+    chain.click("#dialog-buttons .primary")
+    expect(chain.locator("#toast")).to_contain_text("festa")  # the chain that uses it
+    assert (data / "functions/alfa").exists()
+
+    chain.click("#chains >> text=festa")
+    expect(chain.locator("#title")).to_have_text("festa")
+    chain.click("#delete")
+    expect(chain.locator("#dialog-buttons button")).to_have_text(["Annulla", "Elimina"])  # chains have no zip
+    chain.click("#dialog-buttons .primary")
+    expect(chain.locator("#empty")).to_be_visible()
+    expect(chain.locator("#chains li")).to_have_count(0)
+
+    chain.click("#functions >> text=alfa")
+    section(chain, "Impostazioni")
+    chain.fill("#timeout", "7")  # unsaved edits must not stop the page from leaving the function
+    chain.click("#delete")
+    chain.click("#dialog-buttons >> text=Scarica zip")
+    expect(chain.locator("#dialog-title")).to_have_text("Modifiche non salvate")
+    chain.click("#dialog-buttons >> text=Annulla")
+    chain.click("#delete")
+    chain.click("#dialog-buttons .primary")
+    expect(chain.locator("#empty")).to_be_visible()
+    expect(chain.locator("#functions li")).to_have_text(["beta"])
+    assert not (data / "functions/alfa").exists()
+
+
+def test_duplicate_function_and_chain(chain, data):
+    chain.click("#duplicate")
+    chain.fill("#dialog-content input", "festa-2")
+    chain.click("#dialog-buttons .primary")
+    expect(chain.locator("#title")).to_have_text("festa-2")
+    assert read_chain(data, "festa-2") == read_chain(data, "festa")
+
+    chain.click("#functions >> text=alfa")
+    section(chain, "Impostazioni")
+    chain.fill("#timeout", "7")
+    chain.click("#duplicate")
+    expect(chain.locator("#dialog-title")).to_have_text("Modifiche non salvate")
+    chain.click("#dialog-buttons .primary")
+    expect(chain.locator("#dialog-title")).to_have_text("Duplicare «alfa»?")
+    chain.fill("#dialog-content input", "gamma")
+    chain.click("#dialog-buttons .primary")
+    expect(chain.locator("#title")).to_have_text("gamma")
+    expect(chain.locator("#active")).to_have_text("mai pubblicata")
+    assert "timeout: 7" in draft(data, "function.yaml", "gamma").read_text()
+
+
+def test_busy_function_cannot_be_deleted(console, data):
+    edit(console, "handler.py", "import time; handler = lambda event, context: time.sleep(1) or 'fatto'")
+    console.click("#run")
+    expect(console.locator("#delete")).to_be_disabled()
+    expect(console.locator("#result-body")).to_contain_text("fatto")
+    expect(console.locator("#delete")).to_be_enabled()
 
 
 @pytest.mark.parametrize("console", ["en-US"], indirect=True)
@@ -516,6 +581,55 @@ def test_dashboard(console, data, make):
     expect(console.locator("#dashboard")).to_be_visible()
     console.reload()
     expect(console.locator("#total-calls")).to_have_text("3")
+
+
+@pytest.fixture
+def cgroup(tmp_path, monkeypatch):
+    """The counters of a container that uses 50 MB. To be requested before `console`, which starts the service."""
+    folder = tmp_path / "cgroup"
+    folder.mkdir()
+    for name, text in {"cpu.stat": "usage_usec 0", "cpu.max": "400000 100000", "memory.current": str(50 * 1024**2),
+                       "memory.stat": "inactive_file 0", "memory.max": str(2 * 1024**3)}.items():  # fmt: skip
+        (folder / name).write_text(text)
+    monkeypatch.setattr(monitor, "CGROUP", folder)
+    monkeypatch.setattr(monitor, "EVERY", 0.2)
+    return folder
+
+
+def test_monitor(cgroup, console, data):
+    section(console, "Impostazioni")
+    console.fill("#timeout", "12")
+    console.clock.install()
+    console.click("#open-monitor")
+    expect(console.locator("#work")).to_be_hidden()
+    expect(console.locator("#open-monitor")).to_have_attribute("aria-current", "true")
+    expect(console.locator("#memory-now")).to_have_text("50 MB")
+    expect(console.locator("#memory-limit")).to_have_text("su 2 GB")
+    expect(console.locator("#cpu-now")).to_have_text("0%")
+    expect(console.locator("#cpu-limit")).to_have_text("su 4 core")
+    expect(console.locator("#disk tr")).to_have_count(3)
+    expect(console.locator("#disk")).to_contain_text("Librerie")
+    expect(console.locator("#disk tr").first).to_contain_text(re.compile(r"[1-9]\d* KB"))  # small, but not nothing
+    console.locator("#memory-chart").hover()
+    expect(console.locator("#memory-detail")).to_contain_text("50 MB")
+
+    (cgroup / "memory.current").write_text(str(80 * 1024**2))
+    time.sleep(0.5)
+    console.clock.fast_forward(10_000)  # the page refreshes by itself
+    expect(console.locator("#memory-now")).to_have_text("80 MB")
+    console.reload()
+    expect(console.locator("#memory-now")).to_have_text("80 MB")
+    console.click("#open-dashboard")
+    expect(console.locator("#monitor")).to_be_hidden()
+    console.click("#functions >> text=alfa")
+    expect(console.locator("#title")).to_have_text("alfa")
+
+
+def test_monitor_outside_a_container(console, monkeypatch):
+    console.click("#open-monitor")
+    expect(console.locator("#disk tr")).to_have_count(3)
+    expect(console.locator("#monitor")).to_contain_text("solo nel container")
+    expect(console.locator("#memory-chart")).to_be_hidden()
 
 
 def test_empty_dashboard(console):

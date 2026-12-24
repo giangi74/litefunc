@@ -283,3 +283,15 @@ def test_broken_call_log_does_not_change_the_response(client, deploy, data, caps
         db.execute("DROP TABLE calls")
     assert client.get("/f").text == "1"
     assert "registro" in capsys.readouterr().err
+
+
+def test_older_call_log_gets_the_new_columns(tmp_path):
+    with sqlite3.connect(tmp_path / "r.db") as db:
+        db.execute("""CREATE TABLE calls (id TEXT PRIMARY KEY, function TEXT, version TEXT, start REAL,
+                      duration_ms INTEGER, status INTEGER, error TEXT, log TEXT)""")
+        db.execute("INSERT INTO calls VALUES ('old', 'f', '0001', ?, 5, 200, NULL, 'kept')", (time.time() - 60,))
+    for id in ("a", "b"):  # the second time there is nothing left to add
+        CallLog(tmp_path / "r.db").add(id, "f", "0002", time.time(), Outcome(200, None, {}, b"", None, "", 7, 3, 4096))
+    call_log = CallLog(tmp_path / "r.db")
+    assert [(r["id"], r["cpu_ms"], r["memory"]) for r in call_log.recent()] == [("b", 3, 4096), ("a", 3, 4096), ("old", None, None)]
+    assert call_log.get("old")["log"] == "kept" and call_log.get("a")["duration_ms"] == 7

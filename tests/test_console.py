@@ -361,6 +361,40 @@ def test_chain_run_tests_and_calls(client, chain, make, data):
     assert client.request("DELETE", f"{chain}/tests/uno", json={"fingerprint": r.json()["fingerprint"]}).status_code == 204
 
 
+def test_delete_function_and_chain(client, chain, data):
+    (data / "chains/broken.yaml").write_text("steps: [")  # it must not get in the way
+    (data / "chains/b.yaml").write_text("steps: [{function: upper}]")
+    assert client.put(f"{chain}/tests/uno", json={"text": "{}", "fingerprint": None}).status_code == 200
+    assert "b, c" in error(client.delete("/api/functions/upper"), 409)["message"]
+    assert client.post("/chains/c", content="x").text == "X"
+
+    for name in ("b", "c"):
+        assert client.delete(f"/api/chains/{name}").status_code == 204
+    assert not (data / "chains/tests/c").exists()
+    assert client.get("/api/chains").json() == [{"name": "broken"}]
+    error(client.delete(chain), 404)
+
+    assert client.delete("/api/functions/upper").status_code == 204
+    assert client.get("/api/functions").json() == []
+    error(client.get("/upper"), 404)
+    error(client.delete("/api/functions/upper"), 404)
+    assert CallLog(data / "calls.db").recent("upper")  # the log keeps its 30 days
+
+
+def test_duplicate_function_and_chain(client, chain, data):
+    assert client.post("/api/functions/upper/duplicate", json={"name": "copy"}).status_code == 201
+    assert client.post("/api/functions/copy/run", content="ciao").text == "CIAO"
+    error(client.post("/copy"), 404)  # never published
+    error(client.post("/api/functions/upper/duplicate", json={"name": "copy"}), 409)
+
+    assert client.put(f"{chain}/tests/uno", json={"text": "{}", "fingerprint": None}).status_code == 200
+    assert client.post(f"{chain}/duplicate", json={"name": "d"}).status_code == 201
+    assert client.post("/chains/d", content="ciao").text == "CIAO"
+    assert [t["name"] for t in client.get("/api/chains/d").json()["tests"]] == ["uno"]
+    for source, name, code in (("c", "d", 409), ("c", "chains", 422), ("x", "e", 404)):
+        error(client.post(f"/api/chains/{source}/duplicate", json={"name": name}), code)
+
+
 def test_dashboard(client, make, data):
     base = int(time.time()) - 10_000  # older calls are deleted
     make("f")

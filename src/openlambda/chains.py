@@ -1,5 +1,6 @@
 """Chains: YAML files that list the functions to run one after the other."""
 
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -89,3 +90,37 @@ def create_chain(data: Path, name: str) -> None:
         drafts.write(data / "chains", f"{name}.yaml", TEMPLATE.format(function=first["name"]), None)
     except drafts.Conflict:
         raise EngineError(409, t("chain.exists", name=name)) from None
+
+
+def chains_using(data: Path, function: str) -> list[str]:
+    found = []
+    for chain in list_chains(data):
+        try:
+            steps = read_chain(data, chain["name"])
+        except EngineError:  # unreadable: it does not work anyway
+            continue
+        if any(step.function == function for step in steps):
+            found.append(chain["name"])
+    return found
+
+
+def delete_chain(data: Path, name: str) -> None:
+    file = chain_file(data, name)
+    tests = file.parent / "tests" / name
+    if tests.exists():
+        shutil.rmtree(tests)
+    file.unlink()
+
+
+def duplicate_chain(data: Path, name: str, new: str) -> None:
+    """Copies the file and the tests."""
+    file = chain_file(data, name)
+    if not is_valid_name(new):
+        raise EngineError(422, t("name.invalid"))
+    target = file.with_name(f"{new}.yaml")
+    if target.exists():
+        raise EngineError(409, t("chain.exists", name=new))
+    tests = file.parent / "tests"
+    if (tests / name).is_dir():
+        shutil.copytree(tests / name, tests / new, dirs_exist_ok=True)  # left by a chain deleted by hand
+    shutil.copy2(file, target)

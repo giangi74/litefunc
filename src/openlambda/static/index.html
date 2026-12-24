@@ -25,6 +25,7 @@
   <div id="app" hidden>
     <nav id="sidebar" data-label="sidebar.label">
       <button id="open-dashboard" data-text="dashboard.title"></button>
+      <button id="open-monitor" data-text="monitor.title"></button>
       <h1 data-text="sidebar.functions"></h1>
       <ul id="functions"></ul>
       <button id="new-function" data-text="action.new" data-label="new_function.title"></button>
@@ -42,7 +43,7 @@
       <p data-text="sidebar.empty"></p>
     </main>
 
-    <main id="dashboard" hidden>
+    <main id="dashboard" class="report" hidden>
       <header><h2 data-text="dashboard.title"></h2></header>
       <div class="bar">
         <label><span data-text="dashboard.period"></span> <select id="period">
@@ -68,7 +69,7 @@
             <span class="spacer"></span>
             <span id="chart-detail" class="muted"></span>
           </figcaption>
-          <div id="chart" role="img" data-label="dashboard.chart_label"></div>
+          <div id="chart" class="chart" role="img" data-label="dashboard.chart_label"></div>
           <details>
             <summary data-text="dashboard.data"></summary>
             <table>
@@ -95,11 +96,60 @@
       </div>
     </main>
 
+    <main id="monitor" class="report" hidden>
+      <header><h2 data-text="monitor.title"></h2></header>
+      <div class="bar">
+        <span class="muted" data-text="monitor.caption"></span>
+        <span class="spacer"></span>
+        <button id="refresh-monitor" data-text="log.refresh"></button>
+      </div>
+      <div class="content">
+        <p id="monitor-unavailable" class="muted" data-text="monitor.unavailable" hidden></p>
+        <dl class="usage">
+          <div><dt data-text="monitor.cpu"></dt><dd id="cpu-now"></dd><dd id="cpu-limit" class="limit"></dd></div>
+          <div><dt data-text="monitor.memory"></dt><dd id="memory-now"></dd><dd id="memory-limit" class="limit"></dd></div>
+        </dl>
+        <figure class="usage">
+          <figcaption>
+            <h3 data-text="monitor.cpu_chart"></h3>
+            <span class="spacer"></span>
+            <span id="cpu-detail" class="muted"></span>
+          </figcaption>
+          <div id="cpu-chart" class="chart" role="img" data-label="monitor.cpu_label"></div>
+        </figure>
+        <figure class="usage">
+          <figcaption>
+            <h3 data-text="monitor.memory_chart"></h3>
+            <span class="spacer"></span>
+            <span id="memory-detail" class="muted"></span>
+          </figcaption>
+          <div id="memory-chart" class="chart" role="img" data-label="monitor.memory_label"></div>
+        </figure>
+        <details class="usage">
+          <summary data-text="monitor.data"></summary>
+          <table>
+            <thead><tr><th data-text="log.when"></th><th data-text="monitor.cpu"></th><th data-text="monitor.memory"></th></tr></thead>
+            <tbody id="usage-data"></tbody>
+          </table>
+        </details>
+        <table>
+          <thead><tr>
+            <th data-text="monitor.disk"></th><th data-text="monitor.used"></th>
+            <th data-text="monitor.free"></th><th data-text="monitor.total"></th>
+          </tr></thead>
+          <tbody id="disk"></tbody>
+        </table>
+        <p class="muted" data-text="monitor.note"></p>
+      </div>
+    </main>
+
     <main id="work" hidden>
       <header>
         <h2 id="title"></h2>
         <span id="active" class="muted"></span>
         <span class="spacer"></span>
+        <button id="delete" class="quiet" data-text="action.delete"></button>
+        <button id="duplicate" class="quiet" data-text="action.duplicate"></button>
         <button id="download" class="quiet" data-text="package.download"></button>
         <button id="save" data-text="action.save" data-title="action.save_keys"></button>
         <button id="run" data-text="action.run" data-title="action.run_keys"></button>
@@ -177,7 +227,8 @@
           <div class="scroll"><table>
             <thead><tr>
               <th data-text="log.when"></th><th data-text="log.version"></th><th data-text="log.status"></th>
-              <th data-text="log.duration"></th><th data-text="log.error"></th>
+              <th data-text="log.duration"></th><th data-text="monitor.cpu"></th><th data-text="monitor.memory"></th>
+              <th data-text="log.error"></th>
             </tr></thead>
             <tbody id="calls"></tbody></table></div>
           <pre id="call-log" tabindex="0" data-label="log.call"></pre>

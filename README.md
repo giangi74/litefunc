@@ -25,7 +25,11 @@ Il link **Guida**, in basso a sinistra, spiega le basi passo per passo.
 - **Prova** salva ed esegue la bozza: la versione in uso non cambia.
 - **Pubblica** crea una versione numerata di codice, file e impostazioni, attiva dalla chiamata successiva.
 - **Ripristina**, nella scheda Versioni, riattiva una versione precedente senza cancellare le altre.
+- **Duplica** copia una funzione (bozza, test e variabili, senza versioni) o una catena con un altro nome.
+- **Elimina** cancella per sempre la funzione o la catena aperta. Una funzione usata da una catena non si può eliminare. Le chiamate già registrate restano fino a 30 giorni, anche se crei un'altra funzione con lo stesso nome.
 - **Dashboard** mostra chiamate, errori e durate delle ultime 24 ore o degli ultimi 7 o 30 giorni, per ogni funzione e catena che esiste ancora. Non contiene le chiamate rifiutate prima di partire, per esempio per un metodo non ammesso.
+- **Monitor** mostra CPU e memoria usate dal container nell'ultima ora, funzioni comprese, e lo spazio su disco. I grafici ripartono a ogni riavvio; senza Docker c'è solo lo spazio su disco.
+- La scheda **Log** mostra per ogni chiamata durata, tempo di CPU e picco di memoria. Il picco è quello del processo più grande, non la somma; per una catena è quello del passo più pesante, mentre la CPU è la somma dei passi. Un trattino indica un valore sconosciuto: chiamate precedenti a questa novità, o processi terminati di colpo.
 - Le bozze sono file normali: si possono modificare anche con un altro editor. Se un file cambia mentre è aperto nella console con modifiche non salvate, un avviso chiede quale copia tenere.
 - `Ctrl`/`Cmd`+`S` salva, `Ctrl`/`Cmd`+`Invio` prova.
 - La lingua è quella del browser, se è italiano o inglese; si cambia dal menu in basso a sinistra.
@@ -126,7 +130,7 @@ Uno zip contiene codice che verrà eseguito: carica solo quelli di cui ti fidi.
 - Il servizio risponde solo da questo computer e rifiuta le richieste che partono da altre pagine web, comprese quelle su altre porte di `localhost`.
 - Le pagine HTML prodotte dalle funzioni sono isolate con `Content-Security-Policy: sandbox`, perché condividono l'indirizzo con la console: i loro script non possono chiamare il servizio. Una funzione che serve un'applicazione web completa può indicare la propria `Content-Security-Policy`, ma allora i suoi script possono usare la console a nome di chi è entrato.
 - Il limite di memoria vale per ogni processo, non per la somma dei processi figli, e solo su Linux (quindi sempre nel container).
-- Il registro (`data/calls.db`) conserva 30 giorni di esiti e log. Non contiene richieste e risposte, salvo ciò che la funzione stessa scrive nel log o in un messaggio d'errore. Le richieste di esempio salvate dalla console restano invece in `tests/`, file compresi.
+- Il registro (`data/calls.db`) conserva 30 giorni di esiti, consumi e log. Non contiene richieste e risposte, salvo ciò che la funzione stessa scrive nel log o in un messaggio d'errore. Le richieste di esempio salvate dalla console restano invece in `tests/`, file compresi.
 
 ### Lingue
 
@@ -174,7 +178,11 @@ The **Guide** link, at the bottom left, explains the basics step by step.
 - **Run** saves and runs the draft: the version in use does not change.
 - **Publish** creates a numbered version of code, files and settings, active from the next call.
 - **Restore**, in the Versions tab, reactivates an earlier version without deleting the others.
+- **Duplicate** copies a function (draft, tests and variables, without versions) or a chain under another name.
+- **Delete** removes the open function or chain for good. A function used by a chain cannot be deleted. Calls already logged stay for up to 30 days, even if you create another function with the same name.
 - **Dashboard** shows calls, errors and durations of the last 24 hours, 7 or 30 days, for each function and chain that still exists. It does not include calls rejected before starting, for example because of a method that is not allowed.
+- **Monitor** shows the CPU and memory used by the container in the last hour, functions included, and the disk space. The charts start again at every restart; without Docker there is only the disk space.
+- The **Log** tab shows duration, CPU time and memory peak of each call. The peak is that of the largest process, not the sum; for a chain it is that of the heaviest step, while the CPU is the sum of the steps. A dash means that the value is unknown: calls made before this feature, or processes that ended abruptly.
 - Drafts are ordinary files: you can edit them with another editor too. If a file changes while it is open in the console with unsaved edits, a dialog asks which copy to keep.
 - `Ctrl`/`Cmd`+`S` saves, `Ctrl`/`Cmd`+`Enter` runs.
 - The language is the one of the browser, if it is Italian or English; change it from the menu at the bottom left.
@@ -275,7 +283,7 @@ A zip contains code that will run: upload only those you trust.
 - The service answers only from this computer and rejects requests coming from other web pages, including those on other `localhost` ports.
 - HTML pages produced by functions are isolated with `Content-Security-Policy: sandbox`, because they share their address with the console: their scripts cannot call the service. A function that serves a complete web app can set its own `Content-Security-Policy`, but then its scripts can use the console on behalf of whoever is logged in.
 - The memory limit applies to each process, not to the sum of its children, and only on Linux (so always in the container).
-- The call log (`data/calls.db`) keeps 30 days of outcomes and messages. It does not contain requests and responses, except what the function itself writes to the log or to an error message. Sample requests saved by the console do stay in `tests/`, files included.
+- The call log (`data/calls.db`) keeps 30 days of outcomes, usage and messages. It does not contain requests and responses, except what the function itself writes to the log or to an error message. Sample requests saved by the console do stay in `tests/`, files included.
 
 ### Languages
 

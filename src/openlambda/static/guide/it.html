@@ -25,8 +25,10 @@
   <li><a href="#variables">Variabili e password</a></li>
   <li><a href="#log">Log</a></li>
   <li><a href="#chains">Catene</a></li>
+  <li><a href="#manage">Duplicare ed eliminare</a></li>
   <li><a href="#zip">Scaricare e caricare zip</a></li>
   <li><a href="#dashboard">Dashboard</a></li>
+  <li><a href="#monitor">Monitor</a></li>
   <li><a href="#problems">Se qualcosa non va</a></li>
 </ol></nav>
 
@@ -97,6 +99,7 @@ with urllib.request.urlopen("http://localhost:8080/saluti", data) as response:
 
 <h2 id="log">Log</h2>
 <p>La scheda <b>Log</b> elenca le ultime 100 chiamate, prove comprese. Scegline una per leggere i messaggi scritti con <code>context.log</code> o <code>print</code>. Le chiamate restano nel registro per 30 giorni; il contenuto di richieste e risposte non viene conservato.</p>
+<p>Per ogni chiamata vedi anche il tempo di <b>CPU</b> e il picco di <b>Memoria</b>. Una durata lunga con poca CPU vuol dire che la funzione ha aspettato, per esempio un sito. Se scegli il limite di memoria guardando il picco, lascia un buon margine: il limite conta la memoria prenotata, che può essere più di quella usata. Un trattino indica un valore sconosciuto.</p>
 
 <h2 id="chains">Catene</h2>
 <p>Una catena esegue più funzioni pubblicate in fila: il risultato di una diventa la richiesta della successiva. Sotto <b>Catene</b> premi <b>+ Nuova</b> ed elenca i passi:</p>
@@ -105,6 +108,13 @@ with urllib.request.urlopen("http://localhost:8080/saluti", data) as response:
   - { function: send-email }</code></pre>
 <pre><code>curl -X POST http://localhost:8080/chains/ordini</code></pre>
 <p>Se un passo fallisce, la catena si ferma e l'errore dice quale. Una catena non ha bozza: ciò che salvi vale subito.</p>
+
+<h2 id="manage">Duplicare ed eliminare</h2>
+<ul>
+  <li><b>Duplica</b> crea una copia con un altro nome, per partire da qualcosa che funziona già. Di una funzione copia bozza, test e variabili con i loro valori; la copia non è pubblicata. Una catena duplicata vale subito.</li>
+  <li><b>Elimina</b> cancella per sempre la funzione aperta, con versioni, test e variabili. Per conservarla, premi prima <b>Scarica zip</b>: scegli anche i valori delle variabili e lo storico delle versioni, se ti servono. Una funzione usata da una catena non si può eliminare: prima toglila dalla catena.</li>
+  <li>Se elimini una catena, le sue funzioni restano. Il log delle chiamate già fatte si cancella da solo dopo 30 giorni.</li>
+</ul>
 
 <h2 id="zip">Scaricare e caricare zip</h2>
 <ul>
@@ -116,6 +126,9 @@ with urllib.request.urlopen("http://localhost:8080/saluti", data) as response:
 
 <h2 id="dashboard">Dashboard</h2>
 <p><b>Dashboard</b>, in alto a sinistra, mostra chiamate, errori e durate delle ultime 24 ore o degli ultimi 7 o 30 giorni. Un clic su una riga apre il log di quella funzione. Le prove non sono contate, a meno di scegliere <b>Includi le prove</b>.</p>
+
+<h2 id="monitor">Monitor</h2>
+<p><b>Monitor</b>, sotto <b>Dashboard</b>, mostra la CPU e la memoria usate da OpenLambda nell'ultima ora, funzioni comprese, e lo spazio su disco di funzioni, registro e librerie. Si aggiorna da solo; per ricalcolare lo spazio premi <b>Aggiorna</b>. I grafici ripartono da zero a ogni riavvio.</p>
 
 <h2 id="problems">Se qualcosa non va</h2>
 <table>

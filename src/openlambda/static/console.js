@@ -223,6 +223,7 @@ async function start() {
   if (fn) return; // the session had expired: unsaved work is still open
   await loadFunctions();
   if (location.hash === "#dashboard") return await showDashboard();
+  if (location.hash === "#monitor") return await showMonitor();
   const [, id, wanted] = /^#\/((?:chains\/)?[^/]+)\/?(.*)$/.exec(location.hash) ?? [];
   if (wanted in TABS) tab = wanted;
   if (sidebarButtons().some((b) => b.dataset.id === id)) await inTurn(() => openFunction(id), false);
@@ -242,14 +243,13 @@ async function loadFunctions() {
 }
 
 function markCurrent() {
-  const dashboard = !$("dashboard").hidden;
-  $("open-dashboard").setAttribute("aria-current", String(dashboard));
-  for (const button of sidebarButtons()) button.setAttribute("aria-current", String(!dashboard && button.dataset.id === fn?.id));
+  for (const page of ["dashboard", "monitor"]) $(`open-${page}`).setAttribute("aria-current", String(!$(page).hidden));
+  for (const button of sidebarButtons()) button.setAttribute("aria-current", String(!$("work").hidden && button.dataset.id === fn?.id));
 }
 
-/** Shows "work" or "dashboard". The open function stays open behind the dashboard, with its unsaved edits. */
+/** Shows "work", "dashboard" or "monitor". The open function stays open behind the others, with its unsaved edits. */
 function showPage(page) {
-  for (const id of ["empty", "work", "dashboard"]) $(id).hidden = id !== page;
+  for (const id of ["empty", "work", "dashboard", "monitor"]) $(id).hidden = id !== page;
   markCurrent();
 }
 
@@ -291,8 +291,10 @@ function renderHeader() {
   else $("active").textContent = fn.active ? t("header.active", { version: fn.active }) : t("header.never");
 }
 
+const nameInput = () => el("input", { required: true, pattern: NAME, autocomplete: "off", title: t("name.hint") });
+
 async function newFunction() {
-  const name = el("input", { required: true, pattern: NAME, autocomplete: "off", title: t("name.hint") });
+  const name = nameInput();
   const template = el(
     "select",
     {},
@@ -340,11 +342,15 @@ function describePackage({ state, files, version, variables }) {
   return texts;
 }
 
+/** For work done on the copy on disk: offers to save first. False if the user stopped. */
+async function savedFirst() {
+  if (!hasUnsaved()) return true;
+  if (!(await ask(t("unsaved.title"), t("unsaved.text", { name: fn.name }), [["save", t("action.save")]]))) return false;
+  return await saveEverything();
+}
+
 async function downloadFunction() {
-  if (hasUnsaved()) {
-    if (!(await ask(t("unsaved.title"), t("unsaved.text", { name: fn.name }), [["save", t("action.save")]]))) return;
-    if (!(await saveEverything())) return;
-  }
+  if (!(await savedFirst())) return;
   const option = (type, label, props = {}) => {
     const input = el("input", { type, name: "option", ...props });
     return [input, el("label", {}, input, el("span", {}, label))];
@@ -363,12 +369,37 @@ async function downloadFunction() {
 }
 
 async function newChain() {
-  const name = el("input", { required: true, pattern: NAME, autocomplete: "off", title: t("name.hint") });
+  const name = nameInput();
   if (!(await ask(t("new_chain.title"), el("label", {}, t("name.label"), name), [["ok", t("action.create")]]))) return;
   await api("POST", "/chains", { name: name.value });
   await loadFunctions();
   tab = "code";
   await openFunction(`chains/${name.value}`);
+}
+
+async function duplicate() {
+  if (!(await savedFirst())) return;
+  const name = nameInput();
+  const text = t(isChain(fn.id) ? "duplicate.chain" : "duplicate.function");
+  const content = [el("p", {}, text), el("label", {}, t("name.label"), name)];
+  if (!(await ask(t("duplicate.title", { name: fn.name }), content, [["ok", t("action.duplicate")]]))) return;
+  await api("POST", functionPath("/duplicate"), { name: name.value });
+  await loadFunctions();
+  await openFunction(isChain(fn.id) ? `chains/${name.value}` : name.value);
+}
+
+/** Deletes the open function or chain. The page then starts again, with nothing open. */
+async function deleteOpen() {
+  const { id, name } = fn;
+  const text = t(isChain(id) ? "delete.chain" : "delete.function", { name });
+  const zip = isChain(id) ? [] : [["zip", t("package.download")]];
+  const answer = await ask(t("delete.title"), el("p", {}, text), [...zip, ["ok", t("action.delete")]]);
+  if (answer === "zip") return await downloadFunction();
+  if (!answer) return;
+  await api("DELETE", functionPath());
+  fn = null; // nothing left to protect
+  history.replaceState(null, "", location.pathname);
+  location.reload();
 }
 
 /* ---------- tabs ---------- */
@@ -438,23 +469,31 @@ function statsRow(stats) {
   );
 }
 
+/** The top of the scale: 2, 4, 10, 20, 40, 100…, so that its half is a round number too. */
+function chartTop(values) {
+  const highest = Math.max(...values);
+  let top = 2;
+  while (top < highest) top *= String(top).startsWith("4") ? 2.5 : 2;
+  return top;
+}
+
+const gridLines = (top, format) =>
+  [0, top / 2, top].map((value) => {
+    const line = el("div", { class: "grid" }, el("span", {}, format(value)));
+    line.style.bottom = `${(value / top) * 100}%`;
+    return line;
+  });
+
 function renderChart(edges, timeline, days) {
   const format = days > 1 ? { day: "numeric", month: "short" } : { hour: "2-digit", minute: "2-digit" };
   const names = edges.map((edge) => edge.toLocaleString(language, format));
-  const highest = Math.max(...timeline.map(({ calls }) => calls));
-  let top = 2; // 2, 4, 10, 20, 40, 100…: the half is always a round number too
-  while (top < highest) top *= String(top).startsWith("4") ? 2.5 : 2;
+  const top = chartTop(timeline.map(({ calls }) => calls));
 
   const part = (kind, count) => {
     const node = el("div", { class: kind });
     node.style.height = `${(count / top) * 100}%`;
     return node;
   };
-  const lines = [0, top / 2, top].map((value) => {
-    const line = el("div", { class: "grid" }, el("span", {}, formatNumber(value)));
-    line.style.bottom = `${(value / top) * 100}%`;
-    return line;
-  });
   const every = { 1: 4, 7: 1, 30: 5 }[days];
   const bands = timeline.map(({ calls, errors }, i) =>
     el("div",
@@ -469,9 +508,124 @@ function renderChart(edges, timeline, days) {
     ),
   );
   $("chart-detail").textContent = "";
-  $("chart").replaceChildren(...lines, ...bands);
+  $("chart").replaceChildren(...gridLines(top, formatNumber), ...bands);
   $("chart-data").replaceChildren(
     ...timeline.map(({ calls, errors }, i) => el("tr", {}, el("td", {}, names[i]), el("td", {}, formatNumber(calls)), el("td", {}, formatNumber(errors)))),
+  );
+}
+
+/* ---------- monitor ---------- */
+
+const HOUR = 3600;
+const REFRESH = 10; // seconds, like the samples of the service
+const MB = 1024 ** 2;
+const DISK_PARTS = { functions: "monitor.disk_functions", log: "monitor.disk_log", libraries: "monitor.disk_libraries" };
+const formatPercent = (value) => formatNumber(value / 100, { style: "percent", maximumFractionDigits: 1 });
+const formatTime = (seconds, options = {}) => new Date(seconds * 1000).toLocaleTimeString(language, options);
+
+function formatSize(bytes) {
+  if (!bytes) return "0 MB";
+  const [unit, name] = [[MB * MB, "TB"], [MB * 1024, "GB"], [MB, "MB"]].find(([size]) => bytes >= size) ?? [1024, "KB"];
+  return `${formatNumber(bytes / unit, { maximumFractionDigits: unit <= MB && bytes >= 10 * unit ? 0 : 1 })} ${name}`;
+}
+
+async function showMonitor() {
+  const live = await api("GET", "/monitor");
+  showPage("monitor");
+  history.replaceState(null, "", "#monitor");
+  renderMonitor(live);
+  action(loadDisk)(); // it can take a while: the rest of the page must not wait
+}
+
+let monitorTimer;
+/** Reads the new samples, then again after a while, as long as the page is open. */
+async function refreshMonitor() {
+  if ($("monitor").hidden) return;
+  if ($("app").hidden || document.hidden) return scheduleMonitor();
+  try {
+    renderMonitor(await api("GET", "/monitor"));
+  } catch (e) {
+    scheduleMonitor();
+    throw e;
+  }
+}
+
+function scheduleMonitor() {
+  clearTimeout(monitorTimer);
+  monitorTimer = setTimeout(action(refreshMonitor), REFRESH * 1000);
+}
+
+function renderMonitor({ available, samples, cores, memory_limit }) {
+  scheduleMonitor();
+  $("monitor-unavailable").hidden = available;
+  for (const node of document.querySelectorAll("#monitor .usage")) node.hidden = !available;
+  if (!available) return;
+  const last = samples.at(-1);
+  $("cpu-now").textContent = last ? formatPercent(last.cpu) : "–";
+  $("memory-now").textContent = last ? formatSize(last.memory) : "–";
+  $("cpu-limit").textContent = t("monitor.cores", { count: formatNumber(cores) });
+  $("memory-limit").textContent = t("monitor.of", { size: formatSize(memory_limit) });
+  renderUsage("cpu", samples.map(({ time, cpu }) => [time, cpu]), formatPercent);
+  renderUsage("memory", samples.map(({ time, memory }) => [time, memory / MB]), (value) => formatSize(value * MB));
+  $("usage-data").replaceChildren(
+    ...samples.toReversed().map(({ time, cpu, memory }) => el("tr", {}, el("td", {}, formatTime(time)), el("td", {}, formatPercent(cpu)), el("td", {}, formatSize(memory)))),
+  );
+}
+
+/** Draws the last hour. `points` holds pairs of time and value. */
+function renderUsage(id, points, format) {
+  const end = points.at(-1)?.[0] ?? Date.now() / 1000;
+  const top = chartTop(points.map(([, value]) => value));
+  const x = (time) => (1 - (end - time) / HOUR) * 100;
+  const svg = (tag, props, ...children) => {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [key, value] of Object.entries(props)) node.setAttribute(key, value);
+    node.append(...children);
+    return node;
+  };
+  // a new stretch after an interruption, for example while the computer was asleep
+  const stretches = [];
+  points.forEach(([time, value], i) => {
+    if (!i || time - points[i - 1][0] > 3 * REFRESH) stretches.push([]);
+    stretches.at(-1).push([x(time), 100 - (value / top) * 100]);
+  });
+  const shapes = stretches.flatMap((stretch) => {
+    const line = `M${stretch.map((point) => point.join(" ")).join("L")}`;
+    return [svg("path", { class: "area", d: `${line}L${stretch.at(-1)[0]} 100L${stretch[0][0]} 100Z` }), svg("path", { d: line })];
+  });
+  const hours = [0, 25, 50, 75, 100].map((position) => {
+    const label = el("span", { class: "hour" }, formatTime(end - (1 - position / 100) * HOUR, { hour: "2-digit", minute: "2-digit" }));
+    label.style.left = `${position}%`;
+    return label;
+  });
+  const cursor = el("div", { class: "cursor", hidden: true });
+  const plot = el("div",
+    {
+      class: "plot",
+      onpointermove: (e) => {
+        if (!points.length) return;
+        const box = plot.getBoundingClientRect();
+        const wanted = end - (1 - (e.clientX - box.left) / box.width) * HOUR;
+        const [time, value] = points.reduce((best, point) => (Math.abs(point[0] - wanted) < Math.abs(best[0] - wanted) ? point : best));
+        cursor.hidden = false;
+        cursor.style.left = `${x(time)}%`;
+        $(`${id}-detail`).textContent = `${formatTime(time)} · ${format(value)}`;
+      },
+      onpointerleave: () => {
+        cursor.hidden = true;
+        $(`${id}-detail`).textContent = "";
+      },
+    },
+    svg("svg", { viewBox: "0 0 100 100", preserveAspectRatio: "none" }, ...shapes), cursor, ...hours,
+  );
+  $(`${id}-detail`).textContent = "";
+  $(`${id}-chart`).replaceChildren(...gridLines(top, format), plot);
+}
+
+async function loadDisk() {
+  const parts = await api("GET", "/monitor/disk");
+  $("disk").replaceChildren(
+    ...parts.map(({ name, used, free, total }) => el("tr", {}, el("td", {}, t(DISK_PARTS[name])), ...[used, free, total].map((size) => el("td", {}, formatSize(size))))),
   );
 }
 
@@ -833,7 +987,7 @@ async function deleteTest() {
 
 function renderBusy() {
   const work = busy.get(fn.id);
-  for (const id of ["save", "run", "publish"]) $(id).disabled = Boolean(work);
+  for (const id of ["save", "run", "publish", "delete"]) $(id).disabled = Boolean(work);
   $("run").textContent = work === "run" ? t("action.busy") : t("action.run");
   $("publish").textContent = work === "publish" ? t("action.publishing") : t("action.publish");
 }
@@ -1166,12 +1320,14 @@ async function loadCalls() {
         el("td", {}, call.version === "draft" ? t("log.draft") : call.version),
         el("td", { class: call.status >= 400 ? "error" : "" }, String(call.status)),
         el("td", {}, `${call.duration_ms} ms`),
+        el("td", {}, call.cpu_ms === null ? "–" : `${call.cpu_ms} ms`),
+        el("td", {}, call.memory === null ? "–" : formatSize(call.memory)),
         el("td", {}, call.error ?? ""),
       );
       return row;
     }),
   );
-  if (!calls.length) $("calls").replaceChildren(el("tr", {}, el("td", { colSpan: 5, class: "muted" }, t("log.empty"))));
+  if (!calls.length) $("calls").replaceChildren(el("tr", {}, el("td", { colSpan: 7, class: "muted" }, t("log.empty"))));
 }
 
 /* ---------- versions ---------- */
@@ -1269,10 +1425,13 @@ function connect() {
   $("run").onclick = action(run);
   $("publish").onclick = action(publish);
   for (const id of ["open-dashboard", "refresh-dashboard"]) $(id).onclick = queued(showDashboard, false);
+  for (const id of ["open-monitor", "refresh-monitor"]) $(id).onclick = queued(showMonitor, false);
   for (const id of ["period", "with-tests"]) $(id).onchange = queued(showDashboard, false);
   $("new-function").onclick = queued(newFunction);
   $("upload").onclick = queued(uploadPackage);
   $("download").onclick = queued(downloadFunction);
+  $("duplicate").onclick = queued(duplicate);
+  $("delete").onclick = queued(deleteOpen);
   $("new-chain").onclick = queued(newChain);
   $("new-file").onclick = queued(newFile);
   $("delete-file").onclick = queued(deleteFile);

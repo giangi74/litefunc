@@ -25,8 +25,10 @@
   <li><a href="#variables">Variables and passwords</a></li>
   <li><a href="#log">Log</a></li>
   <li><a href="#chains">Chains</a></li>
+  <li><a href="#manage">Duplicate and delete</a></li>
   <li><a href="#zip">Download and upload zips</a></li>
   <li><a href="#dashboard">Dashboard</a></li>
+  <li><a href="#monitor">Monitor</a></li>
   <li><a href="#problems">When something goes wrong</a></li>
 </ol></nav>
 
@@ -97,6 +99,7 @@ with urllib.request.urlopen("http://localhost:8080/greetings", data) as response
 
 <h2 id="log">Log</h2>
 <p>The <b>Log</b> tab lists the latest 100 calls, test runs included. Choose one to read the messages written with <code>context.log</code> or <code>print</code>. Calls stay in the log for 30 days; the content of requests and responses is not kept.</p>
+<p>For each call you also see the <b>CPU</b> time and the <b>Memory</b> peak. A long duration with little CPU means that the function was waiting, for example for a site. If you choose the memory limit from the peak, leave a good margin: the limit counts the memory reserved, which can be more than the memory used. A dash means that the value is unknown.</p>
 
 <h2 id="chains">Chains</h2>
 <p>A chain runs several published functions in a row: the result of one becomes the request of the next. Under <b>Chains</b> press <b>+ New</b> and list the steps:</p>
@@ -105,6 +108,13 @@ with urllib.request.urlopen("http://localhost:8080/greetings", data) as response
   - { function: send-email }</code></pre>
 <pre><code>curl -X POST http://localhost:8080/chains/orders</code></pre>
 <p>If a step fails, the chain stops and the error says which one. A chain has no draft: what you save applies at once.</p>
+
+<h2 id="manage">Duplicate and delete</h2>
+<ul>
+  <li><b>Duplicate</b> creates a copy with another name, to start from something that already works. Of a function it copies draft, tests and variables with their values; the copy is not published. A duplicated chain applies at once.</li>
+  <li><b>Delete</b> removes the open function for good, with its versions, tests and variables. To keep it, press <b>Download zip</b> first: choose the values of the variables and the version history too, if you need them. A function used by a chain cannot be deleted: first remove it from the chain.</li>
+  <li>If you delete a chain, its functions stay. The log of past calls is removed by itself after 30 days.</li>
+</ul>
 
 <h2 id="zip">Download and upload zips</h2>
 <ul>
@@ -116,6 +126,9 @@ with urllib.request.urlopen("http://localhost:8080/greetings", data) as response
 
 <h2 id="dashboard">Dashboard</h2>
 <p><b>Dashboard</b>, at the top left, shows calls, errors and durations of the last 24 hours, 7 or 30 days. A click on a row opens the log of that function. Test runs are not counted, unless you choose <b>Include test runs</b>.</p>
+
+<h2 id="monitor">Monitor</h2>
+<p><b>Monitor</b>, under <b>Dashboard</b>, shows the CPU and the memory used by OpenLambda in the last hour, functions included, and the disk space of functions, log and libraries. It refreshes by itself; to compute the space again press <b>Refresh</b>. The charts start again at every restart.</p>
 
 <h2 id="problems">When something goes wrong</h2>
 <table>

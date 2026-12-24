@@ -95,7 +95,7 @@ def test_export_logs(client, function, code, delimiter):
     client.post("/api/functions/f/run")
     text = download(client, "?logs=1").read("f/logs/calls.csv").decode("utf-8-sig")
     rows = list(csv.DictReader(io.StringIO(text), delimiter=delimiter))
-    assert list(rows[0]) == ["id", "date_utc", "version", "status", "duration_ms", "error", "log"]
+    assert list(rows[0]) == ["id", "date_utc", "version", "status", "duration_ms", "cpu_ms", "memory_bytes", "error", "log"]
     assert [(r["version"], r["status"]) for r in rows] == [("0002", "200"), ("draft", "200")]
     assert rows[0]["log"] == "'=riga\n"  # a spreadsheet would run it as a formula
     assert len(rows[0]["date_utc"]) == len("2026-12-24 10:00:00")

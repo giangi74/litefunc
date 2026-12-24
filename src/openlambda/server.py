@@ -1,13 +1,14 @@
 """HTTP service: checks the request, passes it to the function and returns the result."""
 
+import asyncio
 import re
 import shutil
 import tempfile
 import time
 import traceback
 import uuid
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
@@ -32,6 +33,7 @@ from openlambda.functions import (
     read_variables,
 )
 from openlambda.i18n import choose_language, language, t
+from openlambda.monitor import Monitor
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 # The console shares this address: without it, a page produced by a function could use the console
@@ -180,6 +182,7 @@ class Engine:
         self.data = data.resolve()
         self.executor = Executor(environments, concurrent)
         self.call_log = CallLog(data / "calls.db")
+        self.monitor = Monitor(self.data, environments)
         self.slots = concurrent + waiting
 
     async def __call__(self, scope, receive, send):
@@ -246,6 +249,7 @@ class Engine:
 
         start, clock = time.time(), time.monotonic()
         log, failure, response = [], None, None
+        done = []  # the outcomes of the steps
         logged = None  # the message for the call log, when it must differ from the one for the caller
         with self._exchange() as exchange:
             try:
@@ -262,6 +266,7 @@ class Engine:
                         # the methods filter HTTP calls, and this is not one: use a method that the function expects
                         function_request.method = "POST" if "POST" in settings.methods else settings.methods[0]
                         outcome, response = await self._run(uuid.uuid4().hex, target, function_request, folder)
+                        done.append(outcome)
                         log.append(f"[{number}] {function} {version}: {outcome.status}, {outcome.duration_ms} ms\n{outcome.log}")
                         if response is None:
                             raise EngineError(outcome.status, outcome.error)
@@ -277,7 +282,9 @@ class Engine:
                 failure = EngineError(500, t("service.failed"), function=step.function, step=number)
         duration = round((time.monotonic() - clock) * 1000)
         status, message = (failure.code, logged or failure.message) if failure else (response.status_code, None)
-        outcome = Outcome(status, None, {}, b"", message, "\n".join(log), duration)
+        cpu = [o.cpu_ms for o in done if o.cpu_ms is not None]
+        memory = max((o.memory for o in done if o.memory is not None), default=None)  # the steps are never together
+        outcome = Outcome(status, None, {}, b"", message, "\n".join(log), duration, sum(cpu) if cpu else None, memory)
         self.call_log.add(id, f"chains/{chain}", versions, start, outcome)
         if failure:
             raise failure
@@ -329,4 +336,12 @@ def create_app(data: Path, environments: Path, concurrent: int = 4, waiting: int
     from openlambda.console import console_routes  # it needs this module
 
     engine = Engine(data, environments, concurrent, waiting)
-    return Starlette(routes=[Route("/health", health), *console_routes(engine), Route("/{path:path}", engine)])
+
+    @asynccontextmanager
+    async def lifespan(app: Starlette) -> AsyncIterator[None]:
+        sampling = asyncio.create_task(engine.monitor.run())
+        yield
+        sampling.cancel()
+
+    routes = [Route("/health", health), *console_routes(engine), Route("/{path:path}", engine)]
+    return Starlette(routes=routes, lifespan=lifespan)

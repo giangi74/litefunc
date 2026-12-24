@@ -27,7 +27,7 @@ MAX_UNPACKED = 200 * 1024 * 1024
 MAX_FILES = 5000
 IMPOSSIBLE = {errno.EEXIST, errno.EISDIR, errno.ENOTDIR, errno.ENAMETOOLONG}
 IGNORED = drafts.EXCLUDED | {"__MACOSX", ".DS_Store", "Thumbs.db", "desktop.ini"}
-COLUMNS = ["id", "date_utc", "version", "status", "duration_ms", "error", "log"]
+COLUMNS = ["id", "date_utc", "version", "status", "duration_ms", "cpu_ms", "memory_bytes", "error", "log"]
 
 
 # ---------- download ----------
@@ -65,7 +65,8 @@ def _write_csv(output: BinaryIO, calls: Iterable[dict]) -> None:
     for call in calls:
         date = datetime.fromtimestamp(call["start"], UTC).strftime("%Y-%m-%d %H:%M:%S")
         # shortcut: spreadsheets show at most 32,767 characters per cell; the file has them all
-        row = [call["id"], date, call["version"], call["status"], call["duration_ms"], call["error"] or "", call["log"] or ""]
+        numbers = [call[key] for key in ("status", "duration_ms", "cpu_ms", "memory")]
+        row = [call["id"], date, call["version"], *numbers, call["error"] or "", call["log"] or ""]
         table.writerow([_harmless(value) if isinstance(value, str) else value for value in row])
     text.detach()  # writes what is left; closing is up to the caller
 
