@@ -29,7 +29,7 @@ if not (STATIC / "monaco").exists():
     pytest.skip("the Monaco editor is not installed", allow_module_level=True)
 
 PASSWORD = "una password lunga"
-SCRIPTS = "\n".join((STATIC / name).read_text(encoding="utf-8") for name in ("console.js", "deployments.js", "overview.js", "activation.js", "variables.js"))
+SCRIPTS = "\n".join((STATIC / name).read_text(encoding="utf-8") for name in ("console.js", "deployments.js", "overview.js", "activation.js", "group.js", "variables.js"))
 
 
 @pytest.fixture(scope="module")

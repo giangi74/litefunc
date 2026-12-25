@@ -1,5 +1,6 @@
-import { canLeaveGroup, closePages, connectPages, groupHasUnsaved, openDeployment, openGroup } from "./deployments.js";
 import { openActivation } from "./activation.js";
+import { closePages, connectPages, openDeployment } from "./deployments.js";
+import { canLeaveGroup, connectGroupPage, groupHasUnsaved, openGroup } from "./group.js";
 import { showProject } from "./overview.js";
 
 export {
@@ -1855,6 +1856,7 @@ function connect() {
   $("delete").onclick = queued(deleteOpen);
   $("new-chain").onclick = queued(newChain);
   connectPages();
+  connectGroupPage();
   $("group-choice").onchange = () => {
     localStorage.setItem(groupKey(), $("group-choice").value);
     if (fn.test) fn.testDirty = true; // it is part of the saved test
