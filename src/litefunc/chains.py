@@ -7,7 +7,7 @@ from pathlib import Path
 import yaml
 
 from litefunc import drafts
-from litefunc.functions import EngineError, function_folder, is_valid_name
+from litefunc.functions import EngineError, check_free_name, function_folder, is_valid_name
 from litefunc.i18n import t
 
 TEMPLATE = """\
@@ -80,16 +80,12 @@ def list_chains(data: Path) -> list[dict]:
 
 
 def create_chain(data: Path, name: str) -> None:
-    if not is_valid_name(name):
-        raise EngineError(422, t("name.invalid"))
+    check_free_name(data, name)
     functions = drafts.list_functions(data)
     if not functions:
         raise EngineError(422, t("chain.no_functions"))
     first = next((f for f in functions if f["active"]), functions[0])
-    try:
-        drafts.write(data / "chains", f"{name}.yaml", TEMPLATE.format(function=first["name"]), None)
-    except drafts.Conflict:
-        raise EngineError(409, t("chain.exists", name=name)) from None
+    drafts.write(data / "chains", f"{name}.yaml", TEMPLATE.format(function=first["name"]), None)
 
 
 def chains_using(data: Path, function: str) -> list[str]:
@@ -115,12 +111,8 @@ def delete_chain(data: Path, name: str) -> None:
 def duplicate_chain(data: Path, name: str, new: str) -> None:
     """Copies the file and the tests."""
     file = chain_file(data, name)
-    if not is_valid_name(new):
-        raise EngineError(422, t("name.invalid"))
-    target = file.with_name(f"{new}.yaml")
-    if target.exists():
-        raise EngineError(409, t("chain.exists", name=new))
+    check_free_name(data, new)
     tests = file.parent / "tests"
     if (tests / name).is_dir():
         shutil.copytree(tests / name, tests / new, dirs_exist_ok=True)  # left by a chain deleted by hand
-    shutil.copy2(file, target)
+    shutil.copy2(file, file.with_name(f"{new}.yaml"))

@@ -20,6 +20,7 @@ import yaml
 from litefunc.functions import (
     EngineError,
     activate,
+    check_free_name,
     draft_folder,
     function_folder,
     is_valid_name,
@@ -61,15 +62,11 @@ def translate(template: str) -> str:
 
 
 def create(data: Path, name: str, template: str) -> None:
-    if not is_valid_name(name):
-        raise EngineError(422, t("name.invalid"))
+    check_free_name(data, name)
     if template not in {t.name for t in TEMPLATES.iterdir()}:
         raise EngineError(422, t("template.not_found", name=template))
     folder = data / "functions" / name
-    try:
-        folder.mkdir(parents=True)
-    except FileExistsError:
-        raise EngineError(409, t("function.exists", name=name)) from None
+    folder.mkdir(parents=True)
     shutil.copytree(TEMPLATES / template, folder / "draft", ignore=shutil.ignore_patterns(*EXCLUDED))
     handler = folder / "draft/handler.py"
     handler.write_text(translate(handler.read_text(encoding="utf-8")), encoding="utf-8")
@@ -86,11 +83,7 @@ def delete_function(data: Path, name: str) -> None:
 def duplicate_function(data: Path, name: str, new: str) -> None:
     """Copies draft, tests and variables. Not the versions: the copy has never been published."""
     source = draft_folder(data, name).parent
-    if not is_valid_name(new):
-        raise EngineError(422, t("name.invalid"))
-    target = source.with_name(new)
-    if target.exists():
-        raise EngineError(409, t("function.exists", name=new))
+    check_free_name(data, new)
     copy = source.with_name(f".tmp-{uuid.uuid4().hex}")
     try:
         # links stay links: the copy must work like the original
@@ -99,7 +92,7 @@ def duplicate_function(data: Path, name: str, new: str) -> None:
                 shutil.copytree(source / part, copy / part, symlinks=True, ignore=shutil.ignore_patterns(*EXCLUDED))
         if (source / "variables.env").exists():
             shutil.copy2(source / "variables.env", copy, follow_symlinks=False)
-        copy.rename(target)
+        copy.rename(source.with_name(new))
     finally:
         shutil.rmtree(copy, ignore_errors=True)
 

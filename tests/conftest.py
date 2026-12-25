@@ -19,11 +19,16 @@ def data(tmp_path):
 
 
 @pytest.fixture
-def make(data):
+def project(data):
+    return data
+
+
+@pytest.fixture
+def make(project):
     """Writes the draft of a function and returns its folder."""
 
     def _make(name, code="def handler(event, context):\n    return 1\n", yaml="", requirements=""):
-        draft = data / "functions" / name / "draft"
+        draft = project / "functions" / name / "draft"
         draft.mkdir(parents=True, exist_ok=True)
         (draft / "handler.py").write_text(textwrap.dedent(code), encoding="utf-8")
         (draft / "function.yaml").write_text(yaml, encoding="utf-8")

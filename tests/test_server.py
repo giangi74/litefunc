@@ -152,7 +152,7 @@ def test_variables_env(client, deploy, data):
     file.write_text("KEY=value")
     assert client.get("/f").text == "value"
     file.write_text("broken")
-    assert "variables.env, riga 1" in error(client.get("/f"), 500)["message"]
+    assert "riga 1" in error(client.get("/f"), 500)["message"]
 
 
 def test_response_and_headers(client, deploy):

@@ -103,6 +103,15 @@ def is_valid_name(name: str) -> bool:
     return bool(re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", name)) and name not in RESERVED
 
 
+def check_free_name(project: Path, name: str) -> None:
+    """Functions and chains are called in the same way, so they share the names."""
+    if not is_valid_name(name):
+        raise EngineError(422, t("name.invalid"))
+    for file, key in ((project / "functions" / name, "function.exists"), (project / "chains" / f"{name}.yaml", "chain.exists")):
+        if file.exists():
+            raise EngineError(409, t(key, name=name))
+
+
 def function_folder(data: Path, name: str) -> Path:
     folder = data / "functions" / name
     if not is_valid_name(name) or not folder.is_dir():
