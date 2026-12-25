@@ -72,6 +72,8 @@ def read_group(project: Path, group: str | None) -> dict[str, str]:
         raise EngineError(500, t("group.unreadable", name=group, reason=e.reason)) from None
     except ValueError as e:
         raise EngineError(500, t("group.unreadable", name=group, reason=e)) from e
+    except OSError as e:  # its message would show the path on the disk
+        raise EngineError(500, t("group.unreadable", name=group, reason=e.strerror)) from e
 
 
 def changed_variables(before: str, after: str) -> dict[str, list[str]]:

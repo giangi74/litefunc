@@ -1838,3 +1838,32 @@ def test_activation_of_a_missing_or_active_version(console, shop, version):
     console.goto(f"{console.base}/console#/p/deployments/shop/activate/{version}")
     console.reload()
     expect(console.locator("#deployment-active")).to_have_text("In servizio: versione 0001")
+
+
+def test_project_page_after_the_session_expires(console):
+    """What was open comes back, not an empty page."""
+    console.click("#editor .view-lines")
+    console.keyboard.insert_text("mia")
+    console.context.clear_cookies()
+    console.click("#open-project")
+    console.fill("#password", PASSWORD)
+    console.click("#login-form button")
+    expect(console).to_have_title("alfa · p – LiteFunc")
+    expect(console.locator("#editor .view-lines")).to_contain_text("mia")
+    console.click("#open-project")
+    expect(console.locator("#overview-functions tr")).to_have_count(1)
+
+
+def test_project_page_never_shows_old_data(console, shop):
+    console.click("#open-project")
+    expect(console.locator("#overview-deployments")).to_contain_text("0001")
+    console.route("**/overview", lambda route: route.abort())
+    for again in (lambda: console.click("#open-project"), console.reload):
+        again()
+        expect(console.locator("#overview-error")).to_have_text("Il servizio non risponde")
+        expect(console.locator("#project-title")).to_have_text("p")
+        expect(console.locator("#overview")).to_be_hidden()
+    console.unroute("**/overview")
+    console.click("#open-project")
+    expect(console.locator("#overview-deployments")).to_contain_text("0001")
+    expect(console.locator("#overview-error")).to_have_text("")

@@ -357,6 +357,8 @@ def written(path, content):
     (lambda project: (project / "variables/v.env").unlink(), "variables"),
     (written("variables/v.env", b"secret-without-equals"), "variables"),
     (written("variables/v.env", b"A=secret\xff"), "variables"),
+    (lambda project: (project / "variables/v.env").chmod(0), "variables"),
+    (lambda project: (project / "functions/f/versions/0001/function.yaml").chmod(0), "names"),
 ])  # fmt: skip
 def test_problems_are_those_of_a_real_call(client, data, project, deploy, write_chain, damage, where):
     create_group(project, "v")
@@ -368,7 +370,7 @@ def test_problems_are_those_of_a_real_call(client, data, project, deploy, write_
     damage(project)
     found = problems(data, release)
     assert client.get("/d/f").status_code == client.post("/d/c").status_code == 500
-    assert found[where] and "secret" not in str(found)
+    assert found[where] and "secret" not in str(found) and str(project) not in str(found)
     if where == "names":
         assert set(found["names"]) == {"f", "c"} and client.get("/d/g").status_code == 200
     with pytest.raises(EngineError) as e:

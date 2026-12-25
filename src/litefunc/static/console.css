@@ -92,7 +92,7 @@ textarea { width: 100%; resize: vertical; }
 .group h1 button[aria-expanded=true]::before { rotate: 90deg; }
 .count { padding: 0 7px; border-radius: 9px; background: color-mix(in srgb, var(--group) 15%, transparent); font-size: 12px; font-variant-numeric: tabular-nums; }
 #tag-filter { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 0 8px 12px; }
-#tag-filter:empty { display: none; }
+#tag-filter:empty, #overview-error:empty { display: none; }
 #tag-filter button { max-width: 100%; padding: 0 9px; border-radius: 10px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 #tag-filter [aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 #sidebar ul { margin-left: 11px; border-left: 1px solid var(--line); }

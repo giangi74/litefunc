@@ -694,6 +694,24 @@ def test_overview_survives_files_broken_by_hand(client, data, deploy, project, t
     assert "0001" in found["deployments"][0]["problem"] and found["functions"][0]["deployments"] == []
 
 
+def test_files_without_read_permission(client, data, deploy, project, write_chain):
+    """Each one spoils its own row, and another version can still be activated: it is the way out."""
+    create_group(project, "v")
+    create_group(project, "w")
+    chain = write_chain("c", "f")
+    deploy("f")
+    create_version(data, "d", {"functions": {"f": "0001"}, "chains": {}, "variables": "w"})
+    group_file(project, "v").chmod(0)
+    chain.chmod(0)
+    r = client.get(f"{P}/overview")
+    assert r.status_code == 200 and str(project) not in r.text
+    assert [(g["name"], bool(g["error"])) for g in r.json()["variables"]] == [("v", True), ("w", False)]
+    assert r.json()["chains"][0]["error"] and "v" in r.json()["deployments"][0]["problem"]
+    assert client.get(f"{P}/parts").json()["chains"] == {}
+    found = client.get("/api/deployments/d/versions/0002/activation")
+    assert found.status_code == 200 and found.json()["missing"] == [] and not found.json()["problems"]["variables"]
+
+
 def test_what_an_activation_changes(client, data, deploy, project, write_chain):
     for name, text in (("v", "A=secret-1\nB=secret-2"), ("w", "A=secret-3")):
         create_group(project, name)

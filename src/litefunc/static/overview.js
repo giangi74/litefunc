@@ -1,6 +1,6 @@
 /** The page of a project: what it contains and what is in service. */
 
-import { $, address, api, callsText, contentsText, el, link, project, serviceChips, showPage, t, variablesChip } from "./console.js";
+import { $, address, api, callsText, contentsText, el, errorText, link, project, serviceChips, showPage, t, variablesChip } from "./console.js";
 
 const PARTS = {
   deployments: ({ name, active, functions, chains, variables, problem, calls, errors }) => [
@@ -31,18 +31,22 @@ const PARTS = {
 const muted = (key) => el("span", { class: "muted" }, t(key));
 const inService = (chips, otherwise = "overview.no") => (chips.length ? el("div", { class: "chips" }, ...chips) : muted(otherwise));
 
-let loaded = null; // the project in the tables
-
 export async function showProject() {
   const wanted = project;
+  let found, failure;
+  try {
+    found = project && (await api("GET", `/projects/${project}/overview`));
+  } catch (e) {
+    if (e.status === 401) throw e; // after the login what is open now comes back
+    failure = e;
+  }
+  if (wanted !== project) return;
   showPage(project ? "project-page" : "empty");
   $("project-title").textContent = project;
   history.replaceState(null, "", project ? `#/${project}` : location.pathname);
-  if (loaded !== project) $("start").hidden = $("overview").hidden = true; // they show another project
-  if (!project) return;
-  const found = await api("GET", `/projects/${project}/overview`);
-  if (wanted !== project) return;
-  loaded = project;
+  $("overview-error").textContent = failure ? errorText(failure) : "";
+  $("start").hidden = $("overview").hidden = true; // never old data as if they were current
+  if (!found) return;
   for (const [part, cells] of Object.entries(PARTS)) {
     $(`overview-${part}-count`).textContent = found[part].length;
     $(`overview-${part}`).replaceChildren(...found[part].map((item) => el("tr", {}, ...cells(item).map((cell) => el("td", {}, ...[cell].flat())))));

@@ -81,6 +81,8 @@ def _check(data: Path, release: Release) -> None:
             _check_chain(release, name, text)
     except (EngineError, ValueError) as e:
         raise EngineError(422, str(e)) from e
+    except OSError as e:
+        raise EngineError(422, t("service.disk", reason=e.strerror)) from e
 
 
 def _check_chain(release: Release, name: str, text: str) -> None:
@@ -105,8 +107,10 @@ def problems(data: Path, release: Release) -> dict:
     def reason(check: Callable) -> str | None:
         try:
             check(project_folder(data, release.project))
-        except (EngineError, ValueError, OSError) as e:
+        except (EngineError, ValueError) as e:
             return str(e)
+        except OSError as e:
+            return t("service.disk", reason=e.strerror)
 
     variables = reason(lambda project: read_group(project, release.variables))
     found = {name: reason(lambda project: read_settings(version_folder(project, name, release.functions[name]))) for name in release.functions}

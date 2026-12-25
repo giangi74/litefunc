@@ -77,7 +77,10 @@ def read_chain(project: Path, name: str) -> list[Step]:
 
 def chain_text(project: Path, name: str) -> str:
     """The exact text, as the console shows it."""
-    text = drafts.read(project / "chains", f"{name}.yaml")["text"]
+    try:
+        text = drafts.read(project / "chains", f"{name}.yaml")["text"]
+    except OSError as e:
+        raise EngineError(500, t("service.disk", reason=e.strerror)) from e
     if text is None:
         raise EngineError(422, t("diff.not_text"))
     return text
