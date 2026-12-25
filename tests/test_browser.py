@@ -1483,3 +1483,49 @@ def test_dashboard_opens_the_log_of_a_chain_that_is_only_deployed(chain, data, p
     chain.click("#stats-chains tr")
     expect(chain.locator("#deployment-title")).to_have_text("negozio")
     expect(chain.locator("#deployment-calls tr", has_text="festa")).to_have_count(1)
+
+
+def test_every_page_says_what_it_shows(chain, project, deploy):
+    create_group(project, "prod")
+    deploy()
+    chain.reload()
+    chain.wait_for_selector(".view-line")
+    for click, kind, name, title in (
+        ("#functions >> text=alfa", "Funzione · p", "alfa", "alfa · p – LiteFunc"),
+        ("#chains >> text=festa", "Catena · p", "festa", "festa · p – LiteFunc"),
+        ("#variables >> text=prod", "Gruppo di variabili · p", "prod", "prod · p – LiteFunc"),
+        ("#deployments li button", "Deployment · p", "d", "d · p – LiteFunc"),
+        ("#open-dashboard", "Progetto · p", "Dashboard", "Dashboard · p – LiteFunc"),
+        ("#open-monitor", "Tutti i progetti", "Monitor", "Monitor – LiteFunc"),
+        ("#open-project", "Progetto", "p", "p – LiteFunc"),
+    ):
+        chain.click(click)
+        expect(chain.locator("main:visible .kind")).to_have_text(kind)
+        expect(chain.locator("main:visible h2").first).to_have_text(name)
+        expect(chain.locator("main:visible .badge .icon")).to_be_visible()
+        expect(chain).to_have_title(title)
+
+
+def test_title_comes_back_after_the_session_expires(console):
+    console.click("#editor .view-lines")
+    console.keyboard.insert_text("mia")
+    console.context.clear_cookies()
+    console.click("#save")
+    expect(console.locator("#login")).to_be_visible()
+    expect(console).to_have_title("LiteFunc")
+    console.fill("#password", PASSWORD)
+    console.click("#login-form button")
+    expect(console).to_have_title("alfa · p – LiteFunc")
+    expect(console.locator("#editor .view-lines")).to_contain_text("mia")
+
+
+def test_long_names_do_not_cover_the_buttons(console, make):
+    name = "a" * 63
+    make(name)
+    console.set_viewport_size({"width": 800, "height": 700})
+    console.reload()
+    console.click(f"#functions >> text={name}")
+    expect(console.locator("#title")).to_have_text(name)
+    assert console.evaluate("(() => { const m = document.querySelector('#work'); return m.scrollWidth <= m.clientWidth; })()")
+    console.click("#run", trial=True)
+    console.click("#publish", trial=True)

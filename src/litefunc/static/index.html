@@ -100,8 +100,9 @@
     </main>
 
     <main id="project-page" class="report" hidden>
-      <header>
-        <h2 id="project-title"></h2>
+      <header class="title">
+        <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg></span>
+        <div class="name"><p class="kind"><span data-text="project.title"></span></p><h2 id="project-title"></h2></div>
         <span class="spacer"></span>
         <button id="delete-project" class="quiet"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="project.delete"></span></button>
       </header>
@@ -112,8 +113,9 @@
     </main>
 
     <main id="group-page" class="report" hidden>
-      <header>
-        <h2 id="group-title"></h2>
+      <header class="title variables">
+        <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#variables"/></svg></span>
+        <div class="name"><p class="kind"><span data-text="group.title"></span> <span class="muted">· <span data-project></span></span></p><h2 id="group-title"></h2></div>
         <span class="spacer"></span>
         <button id="delete-group" class="quiet"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
         <button id="save-group" class="primary" data-keys="action.save_keys"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="action.save"></span></button>
@@ -131,8 +133,9 @@
     </main>
 
     <main id="deployment-page" class="work" hidden>
-      <header>
-        <h2 id="deployment-title"></h2>
+      <header class="title deployments">
+        <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg></span>
+        <div class="name"><p class="kind"><span data-text="log.deployment"></span> <span class="muted">· <span data-project></span></span></p><h2 id="deployment-title"></h2></div>
         <span id="deployment-active" class="muted"></span>
         <span class="spacer"></span>
         <button id="delete-deployment" class="quiet"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
@@ -183,7 +186,10 @@
     </main>
 
     <main id="dashboard" class="report" hidden>
-      <header><h2 data-text="dashboard.title"></h2></header>
+      <header class="title">
+        <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg></span>
+        <div class="name"><p class="kind"><span data-text="project.title"></span> <span class="muted">· <span data-project></span></span></p><h2 data-text="dashboard.title"></h2></div>
+      </header>
       <div class="bar">
         <label><span data-text="dashboard.period"></span> <select id="period">
           <option value="1" data-text="dashboard.day"></option>
@@ -236,7 +242,10 @@
     </main>
 
     <main id="monitor" class="report" hidden>
-      <header><h2 data-text="monitor.title"></h2></header>
+      <header class="title">
+        <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg></span>
+        <div class="name"><p class="kind"><span data-text="monitor.scope"></span></p><h2 data-text="monitor.title"></h2></div>
+      </header>
       <div class="bar">
         <span class="muted" data-text="monitor.caption"></span>
         <span class="spacer"></span>
@@ -283,8 +292,9 @@
     </main>
 
     <main id="work" class="work" hidden>
-      <header>
-        <h2 id="title"></h2>
+      <header id="work-title" class="title">
+        <span class="badge"><svg class="icon" aria-hidden="true"><use id="badge" href="/console/icons.svg#functions"/></svg></span>
+        <div class="name"><p class="kind"><span id="kind"></span> <span class="muted">· <span data-project></span></span></p><h2 id="title"></h2></div>
         <span id="latest" class="muted"></span>
         <span class="spacer"></span>
         <button id="delete" class="quiet"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>

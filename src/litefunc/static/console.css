@@ -24,7 +24,7 @@
 [hidden] { display: none !important; }
 body { margin: 0; height: 100vh; background: var(--bg); color: var(--text); }
 h1, h2, p, ul { margin: 0; padding: 0; }
-h2 { font-size: 17px; }
+h2 { font-size: 17px; overflow-wrap: anywhere; }
 ul { list-style: none; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button {
@@ -102,8 +102,19 @@ textarea { width: 100%; resize: vertical; }
 .guide { color: inherit; justify-self: start; }
 #empty { display: grid; place-content: center; justify-items: center; gap: 14px; color: var(--muted); }
 
+.title { --group: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 14px 10px; }
+.title.functions { --group: var(--accent); }
+.title.chains { --group: var(--chains); }
+.title.deployments { --group: var(--deployments); }
+.title.variables { --group: var(--variables); }
+.title .name { min-width: 0; max-width: calc(100% - 50px); } /* always beside the badge */
+.title h2 { font-size: 22px; line-height: 1.2; }
+.badge { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 9px; background: color-mix(in srgb, var(--group) 14%, transparent); color: var(--group); }
+.badge .icon { width: 24px; height: 24px; }
+.kind { color: var(--group); font-size: 12px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.kind .muted { font-weight: 400; }
+
 .work { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.work > header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; }
 .work > section { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 [role=tablist] { display: flex; overflow-x: auto; }
 [role=tab] { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); }
@@ -132,7 +143,6 @@ textarea { width: 100%; resize: vertical; }
 .result-body p { margin-bottom: 8px; }
 
 .report { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.report > header { display: flex; align-items: center; padding: 14px 14px 6px; }
 .report .bar { gap: 16px; padding: 6px 14px; }
 .report .content { overflow: auto; padding: 16px 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-content: start; }
 .report h3 { margin: 0; font-size: 14px; }

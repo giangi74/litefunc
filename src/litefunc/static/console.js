@@ -241,6 +241,7 @@ function renderTabs(container, items, selected, choose) {
 /* ---------- login ---------- */
 
 async function showLogin(configured) {
+  document.title = "LiteFunc";
   $("app").hidden = true;
   $("login").hidden = false;
   $("login-text").textContent = configured
@@ -264,7 +265,7 @@ async function showLogin(configured) {
 
 async function start() {
   $("app").hidden = false;
-  if (fn) return; // the session had expired: unsaved work is still open
+  if (fn) return showTitle(); // the session had expired: unsaved work is still open
   const [, wanted, kind, name, wantedTab] = /^#\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(location.hash) ?? [];
   await loadSidebar(wanted, localStorage.getItem(PROJECT_KEY));
   if (location.hash === "#monitor") return await showMonitor();
@@ -428,11 +429,22 @@ function markCurrent() {
 }
 
 let shown = null; // the item of the sidebar that the page belongs to
+let shownPage = null;
 /** Shows one of the pages. The open function and group stay open behind the others, with their unsaved edits. */
 function showPage(page, id = null) {
   shown = id;
+  shownPage = page;
   for (const other of ["empty", "project-page", "group-page", "deployment-page", "work", "dashboard", "monitor"]) $(other).hidden = other !== page;
+  for (const node of document.querySelectorAll("[data-project]")) node.textContent = project;
+  showTitle();
   markCurrent();
+}
+
+/** The title of the tab of the browser. */
+function showTitle() {
+  const pages = { dashboard: t("dashboard.title"), monitor: t("monitor.title") };
+  const names = [shown ? nameOf(shown) : pages[shownPage], shownPage !== "monitor" && project].filter(Boolean);
+  document.title = names.length ? `${names.join(" · ")} – LiteFunc` : "LiteFunc";
 }
 
 const isDirty = (file) => file.model && file.model.getAlternativeVersionId() !== file.savedVersion;
@@ -479,6 +491,9 @@ async function openFunction(id, wanted = tab) {
   }
   showPage("work", id);
   $("title").textContent = fn.name;
+  $("work-title").className = `title ${isChain(id) ? "chains" : "functions"}`;
+  $("kind").textContent = isChain(id) ? t("dashboard.chain") : t("dashboard.function");
+  $("badge").setAttribute("href", `/console/icons.svg#${isChain(id) ? "chains" : "functions"}`);
   for (const control of ["publish", "download", "new-file", "delete-file", "test-path-label"]) $(control).hidden = isChain(id);
   tab = wanted in tabs() ? wanted : "code";
   clearResult();
