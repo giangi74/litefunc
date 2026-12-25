@@ -14,8 +14,9 @@ import uvicorn
 from litefunc import monitor
 from litefunc.chains import Step, read_chain
 from litefunc.console import STATIC
-from litefunc.deployments import delete_deployment
+from litefunc.deployments import activate, create_deployment, delete_deployment
 from litefunc.functions import publish
+from litefunc.projects import create_group, group_file
 from litefunc.server import create_app
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -24,6 +25,7 @@ if not (STATIC / "monaco").exists():
     pytest.skip("the Monaco editor is not installed", allow_module_level=True)
 
 PASSWORD = "una password lunga"
+SCRIPTS = "\n".join((STATIC / name).read_text(encoding="utf-8") for name in ("console.js", "deployments.js"))
 
 
 @pytest.fixture(scope="module")
@@ -796,7 +798,7 @@ def test_every_action_has_an_icon(console, project):
         section(console, name)
         expect(console.locator({"Impostazioni": "#timeout", "Log": "#calls tr", "Versioni": "#versions .square"}[name]).first).to_be_visible()
         check(name)
-    for button in ("#new-function", "#new-chain", "#upload", "#delete", "#new-project"):
+    for button in ("#new-function", "#new-chain", "#upload", "#delete", "#new-project", "#new-group"):
         console.click(button)
         check(button)
         console.click("#dialog-buttons >> text=Annulla")
@@ -805,6 +807,8 @@ def test_every_action_has_an_icon(console, project):
         console.click(button)
         expect(console.locator(page)).to_be_visible()
         check(page)
+    new_group(console, "prod")
+    check("#group-page")
     console.click("#logout")
     console.click("#dialog-buttons .primary")
     expect(console.locator("#login")).to_be_visible()
@@ -813,14 +817,13 @@ def test_every_action_has_an_icon(console, project):
 
 def test_dialog_buttons_have_an_icon():
     """Some dialogs are rare, for example a conflict: check them in the code."""
-    code = (STATIC / "console.js").read_text(encoding="utf-8")
-    buttons = re.findall(r'\["\w+", (?:t\(|current ).*', code)
+    buttons = re.findall(r'\["\w+", (?:t\(|current ).*', SCRIPTS)
     assert len(buttons) > 15 and [b for b in buttons if 'icon("' not in b] == []
 
 
 def test_icons_exist():
     known = set(re.findall(r'<symbol id="([^"]+)"', (STATIC / "icons.svg").read_text()))
-    in_code = set(re.findall(r'\bicon\("([^"]+)"\)', (STATIC / "console.js").read_text(encoding="utf-8")))
+    in_code = set(re.findall(r'\bicon\("([^"]+)"\)', SCRIPTS))
     pages = [STATIC / "index.html", *(STATIC / "guide").glob("*.html")]
     assert {name for page in pages for name in re.findall(r"icons\.svg#([^\"]+)", page.read_text(encoding="utf-8"))} | in_code == known
 
@@ -1013,3 +1016,172 @@ def test_function_with_the_name_of_a_section(console):
     console.reload()
     expect(console.locator("#title")).to_have_text("chains")
     expect(console.locator("#publish")).to_be_visible()
+
+
+# ---------- groups of variables ----------
+
+
+def new_group(page, name):
+    page.click("#new-group")
+    page.fill("#dialog-content input", name)
+    page.click("#dialog-buttons .primary")
+    expect(page.locator("#group-title")).to_have_text(name)
+
+
+@pytest.fixture
+def deployed(console, data, project):
+    """Puts alfa in the active deployment "negozio", with the group "prod" (KEY=uno)."""
+    publish(project, "alfa")
+    create_group(project, "prod")
+    group_file(project, "prod").write_text("KEY=uno")
+    create_deployment(data, "p", "negozio", {"functions": {"alfa": "0001"}, "chains": {}, "variables": "prod"})
+    activate(data, "negozio", "0001")
+    console.reload()
+    console.wait_for_selector(".view-line")
+
+
+def test_saving_a_group_in_use_warns(console, deployed, project):
+    console.click("#variables >> text=prod")
+    expect(console.locator("#group-deployments li")).to_have_text(["negozio 0001 (attiva)"])
+    console.fill("#group-text", "KEY=due\nALTRO=x")
+    console.click("#save-group")
+    expect(console.locator("#dialog-content")).to_contain_text("negozio")
+    expect(console.locator("#dialog-content")).to_contain_text("KEY")
+    expect(console.locator("#dialog-content")).to_contain_text("ALTRO")
+    expect(console.locator("#dialog-content")).to_contain_text("Vale dalla prossima chiamata.")
+    expect(console.locator("#dialog-content")).not_to_contain_text("due")
+    console.click("#dialog-buttons >> text=Annulla")
+    assert (project / "variables/prod.env").read_text() == "KEY=uno"
+    console.click("#save-group")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#toast")).to_contain_text("salvat")
+    assert (project / "variables/prod.env").read_text() == "KEY=due\nALTRO=x"
+
+    console.fill("#group-text", "# solo un commento\nKEY=due\nALTRO=x")  # nothing changes for who uses it
+    console.click("#save-group")
+    expect(console.locator("#dialog")).to_be_hidden()
+    expect(console.locator("#toast")).to_contain_text("salvat")
+
+    console.click("#delete-group")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#toast")).to_contain_text("negozio/0001")
+    assert (project / "variables/prod.env").exists()
+
+
+def test_unused_group_is_saved_without_asking(console, project):
+    new_group(console, "test")
+    expect(console.locator("#variables-count")).to_have_text("1")
+    console.fill("#group-text", "senza-valore")
+    console.click("#save-group")
+    expect(console.locator("#toast")).to_contain_text("riga 1")
+    console.fill("#group-text", "KEY=uno")
+    console.keyboard.press("ControlOrMeta+s")
+    expect(console.locator("#toast")).to_contain_text("salvat")
+    expect(console.locator("#dialog")).to_be_hidden()
+    assert (project / "variables/test.env").read_text() == "KEY=uno"
+    console.reload()  # the address keeps it open
+    expect(console.locator("#group-title")).to_have_text("test")
+    expect(console.locator("#group-text")).to_have_value("KEY=uno")
+    console.click("#delete-group")
+    expect(console.locator("#dialog-title")).to_contain_text("«test»")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#project-page")).to_be_visible()
+    expect(console.locator("#variables li")).to_have_count(0)
+    assert not (project / "variables/test.env").exists()
+
+
+def test_group_changed_outside_asks_which_to_keep(console, project):
+    new_group(console, "test")
+    file = project / "variables/test.env"
+    file.write_text("A=disco")
+    console.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(console.locator("#group-text")).to_have_value("A=disco")
+    for choice, disk, kept in (("Usa quella su disco", "A=2", "A=2"), ("Tieni la mia", "A=3", "A=mia")):
+        console.fill("#group-text", "A=mia")
+        file.write_text(disk)
+        console.click("#save-group")
+        expect(console.locator("#dialog-title")).to_have_text("Quale copia tenere?")
+        console.click(f"#dialog-buttons >> text={choice}")
+        expect(console.locator("#toast")).to_contain_text("salvat")
+        expect(console.locator("#group-text")).to_have_value(kept)
+        assert file.read_text() == kept
+        console.reload()
+        expect(console.locator("#group-text")).to_have_value(kept)
+
+
+def test_unsaved_group_is_protected(console, data, project):
+    (data / "projects/altro").mkdir()
+    create_group(project, "uno")
+    create_group(project, "due")
+    console.reload()
+    console.wait_for_selector(".view-line")
+    console.click("#editor .view-lines")
+    console.keyboard.insert_text("mia")
+    console.click("#variables >> text=uno")  # the function stays open behind, with its edits
+    expect(console.locator("#group-title")).to_have_text("uno")
+    console.fill("#group-text", "A=1")
+    console.click("#open-monitor")
+    console.click("#variables >> text=uno")
+    expect(console.locator("#group-text")).to_have_value("A=1")
+    console.click("#variables >> text=due")
+    expect(console.locator("#dialog-content")).to_contain_text("«uno»")
+    console.click("#dialog-buttons >> text=Annulla")
+    expect(console.locator("#group-title")).to_have_text("uno")
+
+    console.click("#functions >> text=alfa")
+    expect(console.locator("#editor .view-lines")).to_contain_text("mia")
+    console.click("#save")
+    expect(console.locator("#files .unsaved")).to_have_count(0)
+    console.select_option("#project-choice", "altro")
+    expect(console.locator("#dialog-content")).to_contain_text("«uno»")
+    console.click("#dialog-buttons >> text=Salva")
+    expect(console.locator("#project-title")).to_have_text("altro")
+    expect(console.locator("#variables li")).to_have_count(0)
+    assert (project / "variables/uno.env").read_text() == "A=1"
+
+
+def test_trial_uses_the_chosen_group(console, project, make):
+    make("alfa", "def handler(event, context):\n    return context.env.get('KEY', 'niente')\n")
+    create_group(project, "prod")
+    group_file(project, "prod").write_text("KEY=valore")
+    console.reload()
+    console.wait_for_selector(".view-line")
+    expect(console.locator("#group-choice")).to_have_value("")
+    console.click("#run")
+    expect(console.locator("#result-body")).to_contain_text("niente")
+    console.select_option("#group-choice", "prod")
+    console.reload()
+    expect(console.locator("#group-choice")).to_have_value("prod")
+    console.wait_for_selector(".view-line")
+    console.click("#run")
+    expect(console.locator("#result-body")).to_contain_text("valore")
+    group_file(project, "prod").unlink()
+    console.reload()
+    console.wait_for_selector(".view-line")
+    expect(console.locator("#group-choice")).to_have_value("")
+    console.click("#run")
+    expect(console.locator("#result-body")).to_contain_text("niente")
+
+
+def test_chain_is_tried_with_the_chosen_versions(chain, make):
+    make("beta", "def handler(event, context):\n    return 1 / 0\n")
+    edit_chain(chain, "steps:\n- function: alfa\n- function: beta")
+    chain.click("#run")
+    expect(chain.locator("#outcome")).to_contain_text("Errore 500")
+    section(chain, "Test")
+    expect(chain.locator("#chain-versions label")).to_have_count(2)
+    chain.select_option("#chain-versions [data-function=beta]", "0001")
+    chain.click("#run")
+    expect(chain.locator("#outcome")).to_contain_text("OK 200")
+    section(chain, "Log")
+    expect(chain.locator("#calls tr").first).to_contain_text("bozza, 0001")
+
+    section(chain, "Codice")
+    edit_chain(chain, "steps:\n- function: beta")
+    chain.click("#save")
+    expect(chain.locator("#toast")).to_have_text("Catena salvata")
+    section(chain, "Test")
+    expect(chain.locator("#chain-versions label")).to_have_count(1)
+    expect(chain.locator("#chain-versions [data-function=beta]")).to_have_value("0001")
+    chain.click("#functions >> text=alfa")
+    expect(chain.locator("#chain-versions")).to_be_hidden()

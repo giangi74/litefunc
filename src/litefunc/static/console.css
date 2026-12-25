@@ -11,6 +11,7 @@
   --error: light-dark(#b3261e, #ff8a80);
   --hover: light-dark(#e3e6e2, #2a2c30);
   --chains: light-dark(#6a4fb3, #b9a3f5);
+  --variables: light-dark(#8a5300, #e2b25c);
   --added: light-dark(#dcf5e3, #17351f);
   --removed: light-dark(#fde5e3, #44201f);
   /* checked for colour blindness, next to each other, on both backgrounds */
@@ -73,11 +74,14 @@ textarea { width: 100%; resize: vertical; }
 .narrow-sidebar #version { padding: 0; text-align: center; font-size: 11px; }
 #functions-shortcut { color: var(--accent); }
 #chains-shortcut { color: var(--chains); }
+#variables-shortcut { color: var(--variables); }
 #sidebar > .page[aria-current=true] { background: var(--hover); font-weight: 600; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 4px 6px; font-size: 17px; font-weight: 600; }
 #groups { flex: 1; min-height: 0; overflow: auto; margin: 6px -10px 0; padding: 0 10px; }
 .group { --group: var(--accent); }
-.group.chains { --group: var(--chains); margin-top: 18px; }
+.group + .group { margin-top: 18px; }
+.group.chains { --group: var(--chains); }
+.group.variables { --group: var(--variables); }
 .group > header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; padding: 4px 0; background: var(--side); }
 .group h1 { flex: 1; min-width: 0; font-size: 13px; }
 .group h1 button { display: flex; align-items: center; justify-content: start; gap: 7px; width: 100%; padding: 4px; border: 0; background: none; font-weight: 600; color: var(--group); }
@@ -105,6 +109,7 @@ textarea { width: 100%; resize: vertical; }
 #tabs { padding: 0 6px; border-bottom: 1px solid var(--line); flex: none; }
 .bar { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 10px; border-bottom: 1px solid var(--line); flex: none; }
 #files { min-width: 0; }
+#group-choice { max-width: 160px; color: var(--text); }
 .unsaved::after { content: " ●"; color: var(--accent); }
 #editor { flex: 1; min-height: 80px; }
 

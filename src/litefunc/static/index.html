@@ -38,6 +38,7 @@
       <button id="open-monitor" class="page" data-tip="monitor.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg><span class="wide" data-text="monitor.title"></span></button>
       <button id="functions-shortcut" class="page narrow" data-tip="sidebar.functions"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg></button>
       <button id="chains-shortcut" class="page narrow" data-tip="sidebar.chains"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#chains"/></svg></button>
+      <button id="variables-shortcut" class="page narrow" data-tip="sidebar.variables"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#variables"/></svg></button>
       <div id="groups" class="wide">
         <section class="group functions">
           <header>
@@ -63,6 +64,16 @@
           </header>
           <div id="chains-body"><ul id="chains"></ul></div>
         </section>
+        <section class="group variables">
+          <header>
+            <h1><button id="variables-toggle" aria-controls="variables-body">
+              <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#variables"/></svg>
+              <span data-text="sidebar.variables"></span> <span id="variables-count" class="count"></span>
+            </button></h1>
+            <button id="new-group" class="quiet square" data-tip="new_group.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg></button>
+          </header>
+          <div id="variables-body"><ul id="variables"></ul></div>
+        </section>
       </div>
       <footer>
         <a class="guide square" target="_blank" data-tip="guide.link"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#guide"/></svg></a>
@@ -86,6 +97,25 @@
       <div class="content">
         <p data-text="project.text"></p>
         <p class="muted" data-text="project.start"></p>
+      </div>
+    </main>
+
+    <main id="group-page" class="report" hidden>
+      <header>
+        <h2 id="group-title"></h2>
+        <span class="spacer"></span>
+        <button id="delete-group" class="quiet"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
+        <button id="save-group" class="primary" data-keys="action.save_keys"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="action.save"></span></button>
+      </header>
+      <div class="content form">
+        <p id="group-unreadable" class="error" data-text="group.not_editable" hidden></p>
+        <label><span data-text="group.text"></span>
+          <textarea id="group-text" rows="14" spellcheck="false" autocomplete="off"></textarea></label>
+        <section>
+          <h3 data-text="group.deployments"></h3>
+          <p id="group-unused" class="muted" data-text="group.unused"></p>
+          <ul id="group-deployments"></ul>
+        </section>
       </div>
     </main>
 
@@ -198,6 +228,7 @@
         <button id="duplicate" class="quiet square" data-tip="action.duplicate"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#duplicate"/></svg></button>
         <button id="download" class="quiet square" data-tip="package.download"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg></button>
         <button id="save" data-keys="action.save_keys"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="action.save"></span></button>
+        <label class="muted"><span data-text="sidebar.variables"></span> <select id="group-choice"></select></label>
         <button id="run" data-keys="action.run_keys"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg><span></span></button>
         <button id="publish" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg><span></span></button>
       </header>
@@ -242,6 +273,7 @@
               <label><span data-text="test.file"></span> <input id="test-file" type="file"></label>
             </div>
           </fieldset>
+          <fieldset id="chain-versions"><legend data-text="test.versions"></legend><div class="row"></div></fieldset>
           <div class="row">
             <button id="save-test"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="test.save"></span></button>
             <button id="delete-test" type="button" class="quiet"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="test.delete"></span></button>

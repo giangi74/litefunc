@@ -1,3 +1,7 @@
+import { canLeaveGroup, closeGroup, deleteGroup, groupHasUnsaved, newGroup, openGroup, saveGroup } from "./deployments.js";
+
+export { $, api, ask, el, icon, loadSidebar, offerToSave, project, resolveConflict, showPage, showProject, t, toast };
+
 const $ = (id) => document.getElementById(id);
 const TABS = { code: "tab.code", test: "tab.test", settings: "tab.settings", log: "tab.log", versions: "tab.versions" };
 const RESULT_TABS = { result: "result.result", log: "result.log", errors: "result.errors" };
@@ -54,7 +58,7 @@ async function changeLanguage(select) {
     return;
   }
   localStorage.setItem(LANGUAGE_KEY, select.value);
-  fn = null; // nothing left to protect
+  forgetUnsaved();
   location.reload();
 }
 
@@ -266,7 +270,7 @@ async function start() {
   const id = `${kind}/${name}`;
   if (!sidebarButtons().some((b) => b.dataset.id === id)) return showProject();
   if (wantedTab in TABS) tab = wantedTab;
-  await inTurn(() => openFunction(id), false);
+  await inTurn(() => openItem(id), false);
 }
 
 /* ---------- projects ---------- */
@@ -275,22 +279,31 @@ async function start() {
 async function loadSidebar(...wanted) {
   const projects = await api("GET", "/projects");
   const chosen = [...wanted, project, projects[0]].find((name) => projects.includes(name)) ?? null;
-  const [found, chains] = chosen ? await Promise.all(["functions", "chains"].map((kind) => api("GET", `/projects/${chosen}/${kind}`))) : [[], []];
+  const kinds = ["functions", "chains", "variables"];
+  const [found, chains, groups] = await Promise.all(kinds.map((kind) => (chosen ? api("GET", `/projects/${chosen}/${kind}`) : [])));
   // only now that everything has been read: what is open must always belong to the open project
   if (chosen !== project) {
     closeFunction();
+    closeGroup();
     project = chosen;
   }
   if (project) localStorage.setItem(PROJECT_KEY, project);
   $("project-choice").replaceChildren(...projects.map((name) => el("option", {}, name)));
   $("project-choice").value = project ?? "";
-  for (const id of ["project-choice", "open-project", "open-dashboard", "upload", "new-function", "new-chain"]) $(id).disabled = !project;
+  for (const id of ["project-choice", "open-project", "open-dashboard", "upload", "new-function", "new-chain", "new-group"]) $(id).disabled = !project;
 
   functions = found;
   $("chains").replaceChildren(...chains.map(({ name }) => sidebarItem(`chains/${name}`)));
   $("chains-count").textContent = chains.length;
+  $("variables").replaceChildren(...groups.map((name) => sidebarItem(`variables/${name}`)));
+  $("variables-count").textContent = groups.length;
+  $("group-choice").replaceChildren(el("option", { value: "" }, t("run.no_variables")), ...groups.map((name) => el("option", {}, name)));
+  const remembered = localStorage.getItem(groupKey());
+  $("group-choice").value = groups.includes(remembered) ? remembered : "";
   renderFunctions();
 }
+
+const groupKey = () => `litefunc-group-${project}`; // the variables chosen for the trials
 
 function showProject() {
   showPage(project ? "project-page" : "empty");
@@ -332,8 +345,9 @@ const sidebarButtons = () => [...$("sidebar").querySelectorAll("li button")];
 let functions = []; // all of them, as last read from the service
 let chosenTag = null;
 
+const openItem = (id) => (id.startsWith("variables/") ? openGroup(nameOf(id)) : openFunction(id));
 const sidebarItem = (id) =>
-  el("li", {}, el("button", { "data-id": id, title: nameOf(id), onclick: queued(() => openFunction(id), false) }, nameOf(id)));
+  el("li", {}, el("button", { "data-id": id, title: nameOf(id), onclick: queued(() => openItem(id), false) }, nameOf(id)));
 
 /** The list of the functions, with the tags in use above it. */
 function renderFunctions() {
@@ -393,27 +407,39 @@ function markCurrent() {
   for (const [button, page] of [["project", "project-page"], ["dashboard", "dashboard"], ["monitor", "monitor"]]) {
     $(`open-${button}`).setAttribute("aria-current", String(!$(page).hidden));
   }
-  for (const button of sidebarButtons()) button.setAttribute("aria-current", String(!$("work").hidden && button.dataset.id === fn?.id));
+  for (const button of sidebarButtons()) button.setAttribute("aria-current", String(button.dataset.id === shown));
 }
 
-/** Shows one of the pages. The open function stays open behind the others, with its unsaved edits. */
-function showPage(page) {
-  for (const id of ["empty", "project-page", "work", "dashboard", "monitor"]) $(id).hidden = id !== page;
+let shown = null; // the item of the sidebar that the page belongs to
+/** Shows one of the pages. The open function and group stay open behind the others, with their unsaved edits. */
+function showPage(page, id = null) {
+  shown = id;
+  for (const other of ["empty", "project-page", "group-page", "work", "dashboard", "monitor"]) $(other).hidden = other !== page;
   markCurrent();
 }
 
 const isDirty = (file) => file.model && file.model.getAlternativeVersionId() !== file.savedVersion;
-const hasUnsaved = () => Boolean(fn && (changedFields().length || fn.testDirty || [...fn.files.values()].some(isDirty)));
+const functionHasUnsaved = () => Boolean(fn && (changedFields().length || fn.testDirty || [...fn.files.values()].some(isDirty)));
 
-/** Before leaving the open function: offers to save its edits, or to discard them. False if the user stopped. */
-async function canLeave() {
-  if (!hasUnsaved()) return true;
-  const answer = await ask(t("unsaved.title"), t("unsaved.text", { name: fn.name }), [
+const hasUnsaved = () => functionHasUnsaved() || groupHasUnsaved();
+
+/** The user has chosen to lose the edits: the page can be left. */
+function forgetUnsaved() {
+  fn = null;
+  closeGroup();
+}
+
+/** Before leaving something with unsaved edits: they can be saved or discarded. False if the user stopped. */
+async function offerToSave(name, save) {
+  const answer = await ask(t("unsaved.title"), t("unsaved.text", { name }), [
     ["discard", t("unsaved.discard"), icon("delete")],
     ["save", t("action.save"), icon("save")],
   ]);
-  return answer === "discard" || (answer === "save" && (await saveEverything()));
+  return answer === "discard" || (answer === "save" && (await save()));
 }
+
+const canLeaveFunction = async () => !functionHasUnsaved() || (await offerToSave(fn.name, saveEverything));
+const canLeave = async () => (await canLeaveFunction()) && (await canLeaveGroup());
 
 function closeFunction() {
   for (const file of fn?.files.values() ?? []) file.model?.dispose();
@@ -424,23 +450,24 @@ function closeFunction() {
 
 async function openFunction(id, wanted = tab) {
   if (id === fn?.id) return await showTab(wanted);
-  if (!(await canLeave())) return;
+  if (!(await canLeaveFunction())) return;
   const detail = await api("GET", functionPath("", id));
   closeFunction();
-  fn = { ...detail, id, files: new Map(), path: null, form: {}, testDirty: false, test: "", testFiles: [] };
+  fn = { ...detail, id, files: new Map(), path: null, form: {}, testDirty: false, test: "", testFiles: [], chosen: {} };
   for (const file of detail.files) fn.files.set(file.path, { ...file });
 
   if (!sidebarButtons().some((b) => b.dataset.id === id)) {
     chosenTag = null; // the filter was hiding it
     renderFunctions();
   }
-  showPage("work");
+  showPage("work", id);
   $("title").textContent = fn.name;
   for (const control of ["publish", "download", "new-file", "delete-file", "test-path-label"]) $(control).hidden = isChain(id);
   tab = wanted in tabs() ? wanted : "code";
   clearResult();
   renderHeader();
   renderBusy();
+  renderChainVersions();
   chooseTest(fn.tests[0]?.name ?? "");
   await refreshForm();
   await openFile(fn.files.has("handler.py") ? "handler.py" : [...fn.files.keys()][0]);
@@ -505,7 +532,7 @@ function describePackage({ state, files, version, variables }) {
 
 /** For work done on the copy on disk: offers to save first. False if the user stopped. */
 async function savedFirst() {
-  if (!hasUnsaved()) return true;
+  if (!functionHasUnsaved()) return true;
   if (!(await ask(t("unsaved.title"), t("unsaved.text", { name: fn.name }), [["save", t("action.save"), icon("save")]]))) return false;
   return await saveEverything();
 }
@@ -523,6 +550,12 @@ async function downloadFunction() {
 
   const query = new URLSearchParams(Object.entries({ logs, history }).filter(([, input]) => input.checked).map(([key]) => [key, "1"]));
   await download(`${functionPath("/package")}?${query}`, `${fn.name}.zip`);
+}
+
+async function askNewGroup() {
+  const name = nameInput();
+  const content = [el("p", {}, t("group.text")), el("label", {}, t("name.label"), name)];
+  if (await ask(t("new_group.title"), content, [["ok", t("action.create"), icon("add")]])) await newGroup(name.value);
 }
 
 async function newChain() {
@@ -568,7 +601,7 @@ function tabs() {
 }
 
 async function showTab(key) {
-  showPage("work");
+  showPage("work", fn.id);
   tab = key;
   history.replaceState(null, "", `#/${project}/${fn.id}/${tab}`);
   renderTabs($("tabs"), Object.entries(tabs()).map(([k, label]) => ({ key: k, label: t(label) })), tab, queued(showTab));
@@ -891,6 +924,7 @@ async function saveFile(path) {
       file.savedVersion = version;
       renderFiles();
       if (path === "function.yaml") await refreshSettings();
+      if (isChain(fn.id)) await refreshChain();
       return true;
     } catch (e) {
       if (e.status !== 409) throw e;
@@ -948,8 +982,9 @@ async function syncWithDisk() {
   if (!fn || $("app").hidden) return;
   const detail = await api("GET", functionPath());
   const onDisk = new Map(detail.files.map((f) => [f.path, f]));
-  Object.assign(fn, { latest: detail.latest, versions: detail.versions, stash: detail.stash, settings: detail.settings });
+  Object.assign(fn, { latest: detail.latest, versions: detail.versions, stash: detail.stash, settings: detail.settings, functions: detail.functions });
   renderHeader();
+  renderChainVersions();
   for (const [path, found] of onDisk) {
     const file = fn.files.get(path);
     if (!file) fn.files.set(path, { ...found });
@@ -1141,6 +1176,32 @@ async function deleteTest() {
   chooseTest(fn.tests[0]?.name ?? "");
 }
 
+/** For the trials of a chain: which version of each of its functions to use, at first all drafts. */
+function renderChainVersions() {
+  const used = fn.functions ?? [];
+  $("chain-versions").hidden = !used.length;
+  $("chain-versions").lastElementChild.replaceChildren(
+    ...used.map(({ name, versions }) => {
+      const select = el("select", { "data-function": name, onchange: () => (fn.chosen[name] = select.value) },
+        el("option", { value: "draft" }, t("log.draft")), ...versions.map((version) => el("option", {}, version)));
+      select.value = versions.includes(fn.chosen[name]) ? fn.chosen[name] : "draft";
+      return el("label", {}, el("span", {}, name), " ", select);
+    }),
+  );
+}
+
+async function refreshChain() {
+  fn.functions = (await api("GET", functionPath())).functions;
+  renderChainVersions();
+}
+
+/** The headers that say what a trial must use. */
+function trialHeaders() {
+  const versions = [...$("chain-versions").querySelectorAll("select")].map((select) => `${select.dataset.function}=${select.value}`);
+  const group = $("group-choice").value;
+  return { ...(group && { "x-litefunc-variables": group }), ...(versions.length && { "x-litefunc-versions": versions.join(",") }) };
+}
+
 /* ---------- run and publish ---------- */
 
 function renderBusy() {
@@ -1174,7 +1235,7 @@ function buildRequest(test) {
   if (test.path.split("/").some((p) => p === "." || p === "..")) throw new Error(t("test.path_dots"));
   const query = new URLSearchParams(test.params).toString();
   const url = `/api${functionPath("/run")}${encodePath(test.path)}${query && `?${query}`}`;
-  const options = { method: test.method, headers: { "Accept-Language": language }, redirect: "manual" };
+  const options = { method: test.method, headers: { "Accept-Language": language, ...trialHeaders() }, redirect: "manual" };
   if (test.method === "GET" || test.method === "HEAD" || !test.type) return [url, options];
   if (test.type === FORM) {
     options.body = new FormData();
@@ -1668,27 +1729,31 @@ function connect() {
   connectTooltips();
   showSidebar(!localStorage.getItem(NARROW_KEY));
   $("toggle-sidebar").onclick = () => showSidebar($("app").classList.contains("narrow-sidebar"));
-  for (const group of ["functions", "chains"]) connectGroup(group);
+  for (const group of ["functions", "chains", "variables"]) connectGroup(group);
   $("new-function").onclick = queued(newFunction);
   $("upload").onclick = queued(uploadPackage);
   $("download").onclick = queued(downloadFunction);
   $("duplicate").onclick = queued(duplicate);
   $("delete").onclick = queued(deleteOpen);
   $("new-chain").onclick = queued(newChain);
+  $("new-group").onclick = queued(askNewGroup, false);
+  $("save-group").onclick = queued(saveGroup, false);
+  $("delete-group").onclick = queued(deleteGroup, false);
+  $("group-choice").onchange = () => localStorage.setItem(groupKey(), $("group-choice").value);
   $("new-file").onclick = queued(newFile);
   $("delete-file").onclick = queued(deleteFile);
   $("refresh-log").onclick = queued(loadCalls);
   $("logout").onclick = queued(async () => {
     if (hasUnsaved() && !(await ask(t("logout.title"), el("p", {}, t("unsaved.lost")), [["ok", t("logout.button"), icon("logout")]]))) return;
     await api("POST", "/logout");
-    fn = null;
+    forgetUnsaved();
     location.reload();
   });
 
   $("test-form").onsubmit = queued(saveTest);
   $("delete-test").onclick = queued(deleteTest);
   $("test-form").oninput = (e) => {
-    if (e.target.id !== "test-file" && e.target.id !== "test-file-field") fn.testDirty = true;
+    if (!e.target.closest("#test-file, #test-file-field, #chain-versions")) fn.testDirty = true; // the others are not part of the test
   };
   $("test-type").onchange = renderTestBody;
   $("test-file").onchange = queued(addTestFile);
@@ -1713,12 +1778,15 @@ function connect() {
   });
 
   window.addEventListener("focus", queued(syncWithDisk));
+  window.addEventListener("focus", queued(() => !$("app").hidden && !$("group-page").hidden && openGroup($("group-title").textContent), false));
   window.addEventListener("beforeunload", (e) => hasUnsaved() && e.preventDefault());
   window.addEventListener(
     "keydown",
     (e) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || $("app").hidden || $("work").hidden || $("dialog").open) return;
-      const command = { s: save, Enter: action(run) }[e.key];
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || $("app").hidden || $("dialog").open) return;
+      const commands = $("work").hidden ? {} : { s: save, Enter: action(run) };
+      if (!$("group-page").hidden) commands.s = $("save-group").onclick;
+      const command = commands[e.key];
       if (!command) return;
       e.preventDefault();
       e.stopPropagation();
