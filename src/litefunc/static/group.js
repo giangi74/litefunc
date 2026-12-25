@@ -2,7 +2,7 @@
  * The page of a group of variables.
  * This module and console.js import each other: use what is imported only inside functions.
  */
-import { $, api, ask, el, icon, loadSidebar, nameInput, offerToSave, project, queued, renderTabs, resolveConflict, showPage, t, toast } from "./console.js";
+import { $, api, ask, el, icon, link, loadSidebar, nameInput, nameOf, offerToSave, project, queued, renderTabs, resolveConflict, showPage, t, toast } from "./console.js";
 import { showProject } from "./overview.js";
 import { edgeSpaces, isBlank, readText, rowErrors, writeText } from "./variables.js";
 
@@ -12,7 +12,7 @@ const FIELDS = ["name", "value", "description"];
 
 /*
  * The open one. `text` and `fingerprint` are what is on disk. The edits start from `base`: in the list they are in `rows`,
- * in the text they are already part of it, and `rows` is null.
+ * in the text they are already part of it, and `rows` is null. `tests` are the saved tests that use it.
  */
 let group = null;
 
@@ -158,9 +158,12 @@ export async function openGroup(name) {
   } else if (found.fingerprint !== group.fingerprint && !groupHasUnsaved()) setGroup(found); // the same text stays as it is, with its visible values
   $("group-title").textContent = name;
   $("group-deployments").replaceChildren(
-    ...found.deployments.map((d) => el("li", {}, `${d.name} ${d.version}`, d.active ? ` (${t("deployment.active")})` : "")),
+    ...found.deployments.map((d) => el("li", {}, link(`deployments/${d.name}`), ` ${d.version}`, d.active ? ` (${t("deployment.active")})` : "")),
   );
   $("group-unused").hidden = found.deployments.length > 0;
+  group.tests = found.tests;
+  $("group-tests").replaceChildren(...found.tests.map(({ id, test }) => el("li", {}, link(id, "test"), ` · ${test}`)));
+  $("group-untested").hidden = found.tests.length > 0;
   showGroup();
 }
 
@@ -222,7 +225,9 @@ async function newGroup() {
 
 async function deleteGroup() {
   const buttons = [["ok", t("action.delete"), icon("delete")]];
-  if (!(await ask(t("group.delete_title", { name: group.name }), el("p", {}, t("group.delete_text")), buttons))) return;
+  const content = [el("p", {}, t("group.delete_text"))];
+  if (group.tests.length) content.push(el("p", {}, t("group.delete_tests")), el("ul", {}, ...group.tests.map(({ id, test }) => el("li", {}, `${nameOf(id)} · ${test}`))));
+  if (!(await ask(t("group.delete_title", { name: group.name }), content, buttons))) return;
   await api("DELETE", groupPath());
   group = null;
   await loadSidebar();

@@ -517,7 +517,7 @@ function renderHeader() {
 }
 
 /** The name of something in the sidebar, which opens its page. */
-const link = (id) => el("button", { class: "quiet link", onclick: queued(() => openItem(id), false) }, nameOf(id));
+const link = (id, tab) => el("button", { class: "quiet link", onclick: queued(() => openItem(id, tab), false) }, nameOf(id));
 
 const variablesChip = (name) => el("button", { class: "chip variables", onclick: queued(() => openItem(`variables/${name}`), false) }, icon("variables"), name);
 

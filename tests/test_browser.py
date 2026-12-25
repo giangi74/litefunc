@@ -1411,6 +1411,22 @@ def test_what_is_written_while_saving_stays(console, prod):
     assert prod.read_text() == PROD.replace("# Chiave del fornitore", "# Prima").replace("VALUTA=segreto-3", "# Durante\nVALUTA=segreto-3")
 
 
+def test_group_names_the_tests_that_use_it(console, prod, project):
+    console.click("#functions >> text=alfa")
+    section(console, "Test")
+    console.select_option("#group-choice", "prod")
+    console.fill("#test-name", "prova uno")
+    console.click("#save-test")
+    expect(console.locator("#toast")).to_contain_text("salvato")
+    console.click("#variables >> text=prod")
+    expect(console.locator("#group-tests li")).to_have_text(["alfa · prova uno"])
+    console.click("#delete-group")
+    expect(console.locator("#dialog-content")).to_contain_text("alfa · prova uno")
+    console.click("#dialog-buttons >> text=Annulla")
+    console.click("#group-tests button")
+    expect(console.locator("#tab-test")).to_be_visible()
+
+
 def test_trial_uses_the_chosen_group(console, project, make):
     make("alfa", "def handler(event, context):\n    return context.env.get('KEY', 'niente')\n")
     create_group(project, "prod")

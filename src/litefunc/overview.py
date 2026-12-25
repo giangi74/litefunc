@@ -1,5 +1,6 @@
 """What the console tells about a project: what it contains, what is in service and what an activation changes."""
 
+import json
 import time
 from datetime import datetime
 from pathlib import Path
@@ -7,7 +8,7 @@ from pathlib import Path
 from litefunc.call_log import CallLog
 from litefunc.chains import chain_text, list_chains, parse_chain
 from litefunc.deployments import Release, active_version, describe, in_service, list_deployments, problems, read_release
-from litefunc.drafts import hunks, list_functions
+from litefunc.drafts import hunks, list_functions, read
 from litefunc.functions import EngineError
 from litefunc.projects import list_groups, project_folder, read_group
 
@@ -33,6 +34,23 @@ def overview(data: Path, project: Path, call_log: CallLog) -> dict:
 def where_in_service(data: Path, project: str, kind: str, name: str, text: str | None = None) -> list[dict]:
     """Where a function or a chain is in service. `kind` is "functions" or "chains", `text` the one of the chain in the project."""
     return _uses(in_service(data, project), kind, name, text)
+
+
+def tests_using(project: Path, group: str) -> list[dict]:
+    """The saved tests of functions and chains that use a group of variables. Those that cannot be read are left out."""
+    folders = {f"functions/{f['name']}": project / "functions" / f["name"] / "tests" for f in list_functions(project)}
+    folders |= {f"chains/{c['name']}": project / "chains/tests" / c["name"] for c in list_chains(project)}
+    found = []
+    for owner, folder in folders.items():
+        for file in sorted(folder.rglob("*.json")):
+            path = file.relative_to(folder).as_posix()
+            try:
+                test = json.loads(read(folder, path)["text"] or "null")  # no text if it is too long: the console cannot open it either
+            except (EngineError, OSError, ValueError, RecursionError):
+                continue
+            if isinstance(test, dict) and test.get("variables") == group:
+                found.append({"id": owner, "test": path.removesuffix(".json")})
+    return found
 
 
 def deployment_state(data: Path, name: str, call_log: CallLog) -> dict:

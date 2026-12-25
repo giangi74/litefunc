@@ -58,7 +58,7 @@ from litefunc.functions import (
     parse_variables,
 )
 from litefunc.i18n import LANGUAGES, choose_language, language, t
-from litefunc.overview import activation, deployment_state, overview, where_in_service
+from litefunc.overview import activation, deployment_state, overview, tests_using, where_in_service
 from litefunc.projects import (
     changed_variables,
     create_group,
@@ -346,7 +346,8 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
             state = drafts.read(file.parent, file.name)
         except EngineError:  # a link to the outside: the functions can use it, the console cannot edit it
             state = {"text": None, "fingerprint": None}
-        return {"name": file.stem, "text": state["text"], "fingerprint": state["fingerprint"], "deployments": used}
+        tests = await run_in_threadpool(tests_using, project(request), file.stem)
+        return {"name": file.stem, "text": state["text"], "fingerprint": state["fingerprint"], "deployments": used, "tests": tests}
 
     @api("PUT", "/projects/{project}/variables/{group}")
     async def write_group(request):

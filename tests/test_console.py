@@ -712,6 +712,25 @@ def test_files_without_read_permission(client, data, deploy, project, write_chai
     assert found.status_code == 200 and found.json()["missing"] == [] and not found.json()["problems"]["variables"]
 
 
+def test_group_lists_the_tests_that_use_it(client, make, project, write_chain):
+    create_group(project, "v")
+    make("f")
+    write_chain("c", "f")
+    for path, content in {
+        "functions/f/tests/uno.json": '{"variables": "v", "body": "segreto"}', "functions/f/tests/altro.json": '{"variables": "w"}',
+        "functions/f/tests/vecchio.json": "{}", "functions/f/tests/rotto.json": "{", "functions/f/tests/lista.json": "[]",
+        "functions/f/tests/fondo.json": "[" * 200_000, "chains/tests/c/due.json": '{"variables": "v"}',
+        "chains/tests/eliminata/tre.json": '{"variables": "v"}',
+    }.items():  # fmt: skip
+        (project / path).parent.mkdir(parents=True, exist_ok=True)
+        (project / path).write_text(content)
+    (project / "functions/f/tests/chiuso.json").write_text('{"variables": "v"}')
+    (project / "functions/f/tests/chiuso.json").chmod(0)
+    r = client.get(f"{P}/variables/v")
+    assert r.json()["tests"] == [{"id": "functions/f", "test": "uno"}, {"id": "chains/c", "test": "due"}]
+    assert "segreto" not in r.text
+
+
 def test_what_an_activation_changes(client, data, deploy, project, write_chain):
     for name, text in (("v", "A=secret-1\nB=secret-2"), ("w", "A=secret-3")):
         create_group(project, name)

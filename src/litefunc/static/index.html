@@ -163,11 +163,18 @@
           <label><span data-text="group.text"></span>
             <textarea id="group-text" rows="14" spellcheck="false" autocomplete="off"></textarea></label>
         </div>
-        <section>
-          <h3 data-text="group.deployments"></h3>
-          <p id="group-unused" class="muted" data-text="group.unused"></p>
-          <ul id="group-deployments"></ul>
-        </section>
+        <div class="used">
+          <section>
+            <h3 data-text="group.deployments"></h3>
+            <p id="group-unused" class="muted" data-text="group.unused"></p>
+            <ul id="group-deployments"></ul>
+          </section>
+          <section>
+            <h3 data-text="group.tests"></h3>
+            <p id="group-untested" class="muted" data-text="group.unused"></p>
+            <ul id="group-tests"></ul>
+          </section>
+        </div>
       </div>
     </main>
 
