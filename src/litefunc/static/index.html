@@ -107,8 +107,35 @@
         <button id="delete-project" class="quiet"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="project.delete"></span></button>
       </header>
       <div class="content">
-        <p data-text="project.text"></p>
-        <p class="muted" data-text="project.start"></p>
+        <section id="start" class="start" hidden>
+          <h3 data-text="start.title"></h3>
+          <ol>
+            <li><strong data-text="start.create"></strong><p class="muted" data-text="start.create_text"></p>
+              <button id="start-function" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="new_function.title"></span></button></li>
+            <li><strong data-text="start.publish"></strong><p class="muted" data-text="start.publish_text"></p></li>
+            <li><strong data-text="start.deploy"></strong><p class="muted" data-text="start.deploy_text"></p></li>
+          </ol>
+          <p class="muted"><span data-text="start.zip"></span>
+            <button id="start-upload" class="quiet"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg><span data-text="package.upload"></span></button></p>
+        </section>
+        <div id="overview" class="parts" hidden>
+          <section class="part deployments">
+            <h3><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg><span data-text="sidebar.deployments"></span> <span id="overview-deployments-count" class="count"></span></h3>
+            <table><thead><tr><th data-text="name.label"></th><th data-text="overview.active"></th><th data-text="deployment.contents"></th><th data-text="sidebar.variables"></th><th data-text="overview.day"></th><th data-text="overview.address"></th></tr></thead><tbody id="overview-deployments"></tbody></table>
+          </section>
+          <section class="part functions">
+            <h3><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg><span data-text="sidebar.functions"></span> <span id="overview-functions-count" class="count"></span></h3>
+            <table><thead><tr><th data-text="name.label"></th><th data-text="overview.latest"></th><th data-text="overview.in_service"></th></tr></thead><tbody id="overview-functions"></tbody></table>
+          </section>
+          <section class="part chains">
+            <h3><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#chains"/></svg><span data-text="sidebar.chains"></span> <span id="overview-chains-count" class="count"></span></h3>
+            <table><thead><tr><th data-text="name.label"></th><th data-text="overview.steps"></th><th data-text="overview.in_service"></th></tr></thead><tbody id="overview-chains"></tbody></table>
+          </section>
+          <section class="part variables">
+            <h3><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#variables"/></svg><span data-text="sidebar.variables"></span> <span id="overview-variables-count" class="count"></span></h3>
+            <table><thead><tr><th data-text="name.label"></th><th data-text="overview.count"></th><th data-text="overview.in_service"></th></tr></thead><tbody id="overview-variables"></tbody></table>
+          </section>
+        </div>
       </div>
     </main>
 

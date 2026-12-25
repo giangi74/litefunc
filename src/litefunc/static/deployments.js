@@ -4,8 +4,9 @@
  */
 import {
   $, action, api, ask, buildRequest, defaultTest, el, errorText, formatDate, functionPath, icon, isChain, loadSidebar, nameInput, nameOf, noResult,
-  offerToSave, project, queued, readResponse, readTest, renderCalls, renderResult, renderTabs, resolveConflict, showPage, showProject, t, toast,
+  offerToSave, project, queued, readResponse, readTest, renderCalls, renderResult, renderTabs, resolveConflict, showPage, t, toast,
 } from "./console.js";
+import { showProject } from "./overview.js";
 
 /** Another project is about to be opened, or the page to be left. */
 export function closePages() {
@@ -96,7 +97,7 @@ async function deleteGroup() {
   await api("DELETE", groupPath());
   group = null;
   await loadSidebar();
-  showProject();
+  await showProject();
 }
 
 /* ---------- deployments ---------- */
@@ -179,7 +180,7 @@ async function deleteDeployment() {
   await api("DELETE", deploymentPath());
   deployment = null;
   await loadSidebar();
-  showProject();
+  await showProject();
 }
 
 async function newDeployment() {

@@ -1,8 +1,10 @@
 import { canLeaveGroup, closePages, connectPages, groupHasUnsaved, openDeployment, openGroup } from "./deployments.js";
+import { showProject } from "./overview.js";
 
 export {
-  $, action, api, ask, buildRequest, defaultTest, el, errorText, formatDate, functionPath, icon, isChain, loadSidebar, nameInput, nameOf, noResult,
-  offerToSave, project, queued, readResponse, readTest, renderCalls, renderResult, renderTabs, resolveConflict, showPage, showProject, t, toast,
+  $, action, address, api, ask, buildRequest, callsText, countText, defaultTest, el, errorText, formatDate, functionPath, icon, isChain, link, loadSidebar,
+  nameInput, nameOf, noResult, offerToSave, project, queued, readResponse, readTest, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
+  showPage, t, toast, variablesChip,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -258,7 +260,7 @@ async function showLogin(configured) {
     }
     $("password").value = $("login-error").textContent = "";
     $("login").hidden = true;
-    await start();
+    await action(start)();
   };
   $("password").focus();
 }
@@ -269,10 +271,10 @@ async function start() {
   const [, wanted, kind, name, wantedTab] = /^#\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(location.hash) ?? [];
   await loadSidebar(wanted, localStorage.getItem(PROJECT_KEY));
   if (location.hash === "#monitor") return await showMonitor();
-  if (!project || wanted !== project) return showProject();
+  if (!project || wanted !== project) return await showProject();
   if (kind === "dashboard") return await showDashboard();
   const id = `${kind}/${name}`;
-  if (!sidebarButtons().some((b) => b.dataset.id === id)) return showProject();
+  if (!sidebarButtons().some((b) => b.dataset.id === id)) return await showProject();
   await inTurn(() => openItem(id, wantedTab), false);
 }
 
@@ -317,17 +319,11 @@ function renderGroupChoice(wanted) {
   $("group-choice").value = chosen;
 }
 
-function showProject() {
-  showPage(project ? "project-page" : "empty");
-  $("project-title").textContent = project;
-  history.replaceState(null, "", project ? `#/${project}` : location.pathname);
-}
-
 async function changeProject() {
   try {
     if (!(await canLeave())) return;
     await loadSidebar($("project-choice").value);
-    showProject();
+    await showProject();
   } finally {
     $("project-choice").value = project ?? "";
   }
@@ -340,7 +336,7 @@ async function newProject() {
   if (!(await ask(t("new_project.title"), content, [["ok", t("action.create"), icon("add")]]))) return;
   await api("POST", "/projects", { name: name.value });
   await loadSidebar(name.value);
-  showProject();
+  await showProject();
 }
 
 async function deleteProject() {
@@ -348,7 +344,7 @@ async function deleteProject() {
   if (!(await ask(t("project.delete_title", { name: project }), el("p", {}, t("project.delete_text")), buttons))) return;
   await api("DELETE", `/projects/${project}`);
   await loadSidebar();
-  showProject();
+  await showProject();
 }
 
 /* ---------- functions ---------- */
@@ -517,6 +513,30 @@ function renderHeader() {
   $("service").replaceChildren(...(used ? [t("service.label"), ...serviceChips(deployments, latest)] : [latest ? t("service.none") : ""]));
 }
 
+/** The name of something in the sidebar, which opens its page. */
+const link = (id) => el("button", { class: "quiet link", onclick: queued(() => openItem(id), false) }, nameOf(id));
+
+const variablesChip = (name) => el("button", { class: "chip variables", onclick: queued(() => openItem(`variables/${name}`), false) }, icon("variables"), name);
+
+const COUNTS = {
+  functions: ["count.function", "count.functions"],
+  chains: ["count.chain", "count.chains"],
+  calls: ["count.call", "count.calls"],
+  errors: ["count.error", "count.errors"],
+};
+const countText = (kind, count) => t(COUNTS[kind][count === 1 ? 0 : 1], { count: formatNumber(count) });
+const callsText = ({ calls, errors }) => [countText("calls", calls), ...(errors ? [", ", el("span", { class: "error" }, countText("errors", errors))] : [])];
+
+/** The full address of what answers there, with a button to copy it where the browser allows it: on localhost or with HTTPS. */
+function address(path) {
+  const copy = action(async () => {
+    await navigator.clipboard.writeText(location.origin + path);
+    toast(t("address.copied"));
+  });
+  const button = el("button", { class: "quiet square", "data-tip": "address.copy", "aria-label": t("address.copy"), onclick: copy }, icon("copy"));
+  return el("span", { class: "address" }, el("span", {}, el("span", { class: "host" }, location.origin), path), ...(navigator.clipboard ? [button] : []));
+}
+
 /** A button for each deployment that has something in service, as the service lists them. `latest` is the newest version of a function. */
 function serviceChips(uses, latest = null) {
   return uses.map(({ deployment, version, changed, problem }) => {
@@ -636,7 +656,7 @@ async function deleteOpen() {
   await api("DELETE", functionPath());
   closeFunction();
   await loadSidebar();
-  showProject();
+  await showProject();
 }
 
 /* ---------- tabs ---------- */
@@ -1819,14 +1839,14 @@ function connect() {
   for (const id of ["period", "with-tests"]) $(id).onchange = queued(showDashboard, false);
   $("project-choice").onchange = queued(changeProject, false);
   for (const id of ["new-project", "first-project"]) $(id).onclick = queued(newProject, false);
-  $("open-project").onclick = showProject;
+  $("open-project").onclick = queued(showProject, false);
   $("delete-project").onclick = queued(deleteProject, false);
   connectTooltips();
   showSidebar(!localStorage.getItem(NARROW_KEY));
   $("toggle-sidebar").onclick = () => showSidebar($("app").classList.contains("narrow-sidebar"));
   for (const group of ["deployments", "functions", "chains", "variables"]) connectGroup(group);
-  $("new-function").onclick = queued(newFunction);
-  $("upload").onclick = queued(uploadPackage);
+  for (const id of ["new-function", "start-function"]) $(id).onclick = queued(newFunction);
+  for (const id of ["upload", "start-upload"]) $(id).onclick = queued(uploadPackage);
   $("download").onclick = queued(downloadFunction);
   $("duplicate").onclick = queued(duplicate);
   $("delete").onclick = queued(deleteOpen);

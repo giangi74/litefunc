@@ -25,7 +25,7 @@ if not (STATIC / "monaco").exists():
     pytest.skip("the Monaco editor is not installed", allow_module_level=True)
 
 PASSWORD = "una password lunga"
-SCRIPTS = "\n".join((STATIC / name).read_text(encoding="utf-8") for name in ("console.js", "deployments.js"))
+SCRIPTS = "\n".join((STATIC / name).read_text(encoding="utf-8") for name in ("console.js", "deployments.js", "overview.js"))
 
 
 @pytest.fixture(scope="module")
@@ -793,7 +793,7 @@ def test_buttons_with_consequences_have_icon_and_text(console, project):
 
 def test_every_action_has_an_icon(console, project):
     """Without an icon only what is chosen by name: tabs, functions, tags and rows of a table."""
-    named = "[role=tab], li > [data-id], #tag-filter button, #calls button, #stats-functions button, #stats-chains button"
+    named = "[role=tab], li > [data-id], .link, #tag-filter button, #calls button, #stats-functions button, #stats-chains button"
     plain = f"b => b.checkVisibility() && !b.matches('{named}') && !b.querySelector('.icon')"
 
     def check(where):
@@ -1566,3 +1566,86 @@ def test_chain_says_what_is_in_service(chain, deploy):
     edit_chain(chain, "steps:\n- function: alfa")
     chain.click("#save")
     expect(chain.locator("#service .chip")).to_have_text("d · modificata nel progetto")
+
+
+@pytest.fixture
+def shop(console, data, project, make, write_chain):
+    """The deployment shop answers with 0001. In 0002 beta is gone, alfa is newer, gamma is added and festa has one more step."""
+    make("beta")
+    make("gamma")
+    for name in ("alfa", "alfa", "beta", "gamma"):
+        publish(project, name)
+        if name == "alfa":
+            draft(project, "handler.py").write_text("def handler(event, context):\n    return 'nuovo'\n")
+    for name, text in (("prod", "KEY=segreto-1\nALTRO=segreto-2"), ("prova", "KEY=segreto-3")):
+        create_group(project, name)
+        group_file(project, name).write_text(text)
+    old, new = "steps:\n- function: alfa\n", "steps:\n- function: alfa\n- function: gamma\n"
+    create_deployment(data, "p", "shop", {"functions": {"alfa": "0001", "beta": "0001"}, "chains": {"festa": old}, "variables": "prod"})
+    activate(data, "shop", "0001")
+    create_version(data, "shop", {"functions": {"alfa": "0002", "gamma": "0001"}, "chains": {"festa": new}, "variables": "prod"})
+    write_chain("festa", text=new)
+    console.reload()
+    console.wait_for_selector(".view-line")
+
+
+def test_project_page_shows_what_it_contains(console, shop, data, project, make):
+    make("bozza")
+    (project / "chains/rotta.yaml").write_text("steps: [")
+    create_group(project, "guasto")
+    group_file(project, "guasto").write_text("solo-un-segreto")
+    create_deployment(data, "p", "fermo", {"functions": {"alfa": "0001"}, "chains": {}, "variables": "prova"})
+    console.context.request.get(f"{console.base}/shop/alfa")
+    console.click("#open-project")
+
+    def check(part, name, *texts):
+        row = console.locator(f"#overview-{part} tr", has=console.get_by_role("button", name=name, exact=True))
+        for text in texts:
+            expect(row).to_contain_text(text)
+        return row
+
+    check("deployments", "shop", "0001", "2 funzioni, 1 catena", "prod", "1 chiamata", f"{console.base}/shop/")
+    check("deployments", "fermo", "nessuna", "non risponde")
+    check("functions", "alfa", "0002", "shop 0001 · disponibile 0002")
+    check("functions", "bozza", "mai pubblicata", "no")
+    check("chains", "festa", "alfa → gamma", "shop · modificata nel progetto")
+    check("chains", "rotta", "YAML")
+    check("variables", "prod", "2", "shop")
+    check("variables", "prova", "1", "solo in versioni non attive")
+    check("variables", "guasto", "riga 1")
+    expect(console.locator("#project-page")).not_to_contain_text("segreto")
+
+    (project / "functions/beta/versions/0001").rename(project / "functions/beta/versions/lost")
+    console.click("#open-project")
+    check("deployments", "shop", "non risponde: beta")
+    check("chains", "festa").get_by_role("button", name="festa", exact=True).click()
+    expect(console.locator("#title")).to_have_text("festa")
+
+
+def test_new_project_starts_with_three_steps(console):
+    new_project(console, "nuovo")
+    expect(console.locator("#start li")).to_have_count(3)
+    expect(console.locator("#overview-functions")).to_be_hidden()
+    console.click("#start-upload")
+    expect(console.locator("#dialog-title")).to_have_text("Carica zip")
+    console.click("#dialog-buttons >> text=Annulla")
+    console.click("#start-function")
+    console.fill("#dialog-content input", "prima")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#title")).to_have_text("prima")
+    console.click("#open-project")
+    expect(console.locator("#overview-functions tr")).to_have_count(1)
+    expect(console.locator("#overview-deployments")).to_have_text("nessuno")
+    expect(console.locator("#start")).to_be_hidden()
+
+
+def test_address_is_copied_only_where_the_browser_allows(console, shop):
+    console.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    console.click("#open-project")
+    console.click("#overview-deployments [data-tip='address.copy']")
+    expect(console.locator("#toast")).to_have_text("Indirizzo copiato")
+    assert console.evaluate("navigator.clipboard.readText()") == f"{console.base}/shop/"
+    console.add_init_script("Object.defineProperty(Navigator.prototype, 'clipboard', { value: undefined })")
+    console.reload()
+    expect(console.locator("#overview-deployments")).to_contain_text("/shop/")
+    expect(console.locator("[data-tip='address.copy']")).to_have_count(0)
