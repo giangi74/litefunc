@@ -143,7 +143,7 @@
         <p id="deployment-address" class="muted"></p>
       </header>
 
-      <div id="deployment-tabs" class="tabs" role="tablist" data-label="tab.label"></div>
+      <div class="tabs"><div id="deployment-tabs" role="tablist" data-label="tab.label"></div></div>
 
       <section id="deployment-tab-versions" role="tabpanel" data-label="tab.versions">
         <table>
@@ -295,7 +295,6 @@
       <header id="work-title" class="title">
         <span class="badge"><svg class="icon" aria-hidden="true"><use id="badge" href="/console/icons.svg#functions"/></svg></span>
         <div class="name"><p class="kind"><span id="kind"></span> <span class="muted">· <span data-project></span></span></p><h2 id="title"></h2></div>
-        <span id="latest" class="muted"></span>
         <span class="spacer"></span>
         <button id="delete" class="quiet"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
         <button id="duplicate" class="quiet square" data-tip="action.duplicate"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#duplicate"/></svg></button>
@@ -306,7 +305,10 @@
         <button id="publish" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg><span></span></button>
       </header>
 
-      <div id="tabs" class="tabs" role="tablist" data-label="tab.label"></div>
+      <div class="tabs">
+        <div id="tabs" role="tablist" data-label="tab.label"></div>
+        <div id="status" class="status"><span id="latest"></span><span id="service"></span></div>
+      </div>
 
       <section id="tab-code" role="tabpanel" data-label="tab.code">
         <div class="bar">

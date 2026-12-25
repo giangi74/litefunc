@@ -114,13 +114,20 @@ textarea { width: 100%; resize: vertical; }
 .kind { color: var(--group); font-size: 12px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 .kind .muted { font-weight: 400; }
 
+button.chip { max-width: 100%; gap: 5px; white-space: normal; overflow-wrap: anywhere; text-align: left; padding: 1px 9px 1px 7px; border-color: transparent; border-radius: 11px; background: color-mix(in srgb, var(--group) 12%, transparent); color: var(--group); font-size: 13px; }
+.chip .icon { width: 14px; height: 14px; }
+.chip.deployments { --group: var(--deployments); }
+.chip.variables { --group: var(--variables); }
+
 .work { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .work > section { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 [role=tablist] { display: flex; overflow-x: auto; }
 [role=tab] { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); }
 [role=tab][aria-selected=true] { color: var(--text); border-bottom-color: var(--accent); }
 [role=tab]:focus-visible { outline-offset: -2px; }
-.tabs { padding: 0 6px; border-bottom: 1px solid var(--line); flex: none; }
+.tabs { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 0 6px; border-bottom: 1px solid var(--line); flex: none; }
+.status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 4px 8px; color: var(--muted); }
+#service { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .bar { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 10px; border-bottom: 1px solid var(--line); flex: none; }
 #files { min-width: 0; }
 #group-choice { max-width: 160px; color: var(--text); }

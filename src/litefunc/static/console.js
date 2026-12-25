@@ -478,7 +478,10 @@ function closeFunction() {
 }
 
 async function openFunction(id, wanted = tab) {
-  if (id === fn?.id) return await showTab(wanted);
+  if (id === fn?.id) {
+    await showTab(wanted);
+    return await refreshVersions(); // it was behind another page: what is in service may have changed
+  }
   if (!(await canLeaveFunction())) return;
   const detail = await api("GET", functionPath("", id));
   closeFunction();
@@ -507,8 +510,26 @@ async function openFunction(id, wanted = tab) {
 }
 
 function renderHeader() {
-  if (isChain(fn.id)) $("latest").textContent = t("header.chain");
-  else $("latest").textContent = fn.latest ? t("header.latest", { version: fn.latest }) : t("header.never");
+  const { latest, deployments } = fn;
+  const used = deployments.length > 0;
+  if (isChain(fn.id)) $("latest").textContent = used ? "" : t("header.chain");
+  else $("latest").textContent = latest ? t("header.latest", { version: latest }) : t("header.never");
+  $("service").replaceChildren(...(used ? [t("service.label"), ...serviceChips(deployments, latest)] : [latest ? t("service.none") : ""]));
+}
+
+/** A button for each deployment that has something in service, as the service lists them. `latest` is the newest version of a function. */
+function serviceChips(uses, latest = null) {
+  return uses.map(({ deployment, version, changed, problem }) => {
+    const notes = problem
+      ? [deployment, t("service.stopped")]
+      : [
+          version ? `${deployment} ${version}` : deployment,
+          version && Number(latest) > Number(version) && t("deployment.available", { version: latest }),
+          changed && t("deployment.modified"),
+        ];
+    const open = queued(() => openItem(`deployments/${deployment}`), false);
+    return el("button", { class: "chip deployments", onclick: open }, icon("deployments"), notes.filter(Boolean).join(" · "));
+  });
 }
 
 const nameInput = () => el("input", { required: true, pattern: NAME, autocomplete: "off", title: t("name.hint") });
@@ -1013,7 +1034,9 @@ async function syncWithDisk() {
   if (!fn || $("app").hidden) return;
   const detail = await api("GET", functionPath());
   const onDisk = new Map(detail.files.map((f) => [f.path, f]));
-  Object.assign(fn, { latest: detail.latest, versions: detail.versions, stash: detail.stash, settings: detail.settings, functions: detail.functions });
+  Object.assign(fn, {
+    latest: detail.latest, versions: detail.versions, stash: detail.stash, settings: detail.settings, functions: detail.functions, deployments: detail.deployments,
+  });
   renderHeader();
   renderChainVersions();
   for (const [path, found] of onDisk) {
@@ -1224,7 +1247,9 @@ function renderChainVersions() {
 }
 
 async function refreshChain() {
-  fn.functions = (await api("GET", functionPath())).functions;
+  const { functions, deployments } = await api("GET", functionPath());
+  Object.assign(fn, { functions, deployments });
+  renderHeader();
   renderChainVersions();
 }
 
@@ -1620,8 +1645,8 @@ function renderCalls(calls, table, text, who) {
 /* ---------- versions ---------- */
 
 async function refreshVersions() {
-  const { latest, versions, stash } = await api("GET", functionPath());
-  Object.assign(fn, { latest, versions, stash });
+  const { latest, versions, stash, deployments } = await api("GET", functionPath());
+  Object.assign(fn, { latest, versions, stash, deployments });
   renderHeader();
   if (tab === "versions") renderVersions();
 }

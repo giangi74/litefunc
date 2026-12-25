@@ -14,7 +14,7 @@ import uvicorn
 from litefunc import monitor
 from litefunc.chains import Step, read_chain
 from litefunc.console import STATIC
-from litefunc.deployments import activate, create_deployment, delete_deployment
+from litefunc.deployments import activate, create_deployment, create_version, delete_deployment
 from litefunc.functions import publish
 from litefunc.projects import create_group, group_file
 from litefunc.server import create_app
@@ -1529,3 +1529,40 @@ def test_long_names_do_not_cover_the_buttons(console, make):
     assert console.evaluate("(() => { const m = document.querySelector('#work'); return m.scrollWidth <= m.clientWidth; })()")
     console.click("#run", trial=True)
     console.click("#publish", trial=True)
+
+
+def test_function_says_what_is_in_service(console, data, project):
+    service = console.locator("#service")
+    expect(console.locator("#status")).to_have_text("mai pubblicata")
+    console.click("#publish")
+    expect(service).to_have_text("non in servizio")
+    create_deployment(data, "p", "negozio", {"functions": {"alfa": "0001"}, "chains": {}, "variables": None})
+    activate(data, "negozio", "0001")
+    console.click("#publish")
+    expect(service.locator(".chip")).to_have_text("negozio 0001 · disponibile 0002")
+    console.click("#editor .view-lines")
+    console.keyboard.insert_text("mia")
+    create_version(data, "negozio", {"functions": {"alfa": "0002"}, "chains": {}, "variables": None})
+    activate(data, "negozio", "0002")
+    service.locator(".chip").click()
+    expect(console.locator("#deployment-title")).to_have_text("negozio")
+    console.click("#functions >> text=alfa")
+    expect(service.locator(".chip")).to_have_text("negozio 0002")
+    expect(console.locator("#editor .view-lines")).to_contain_text("mia")
+    expect(console.locator("#files .unsaved")).to_have_count(1)
+    shutil.rmtree(project / "functions/alfa/versions/0002")
+    console.click("#open-monitor")
+    console.click("#functions >> text=alfa")
+    expect(service.locator(".chip")).to_have_text("negozio · non risponde")
+
+
+def test_chain_says_what_is_in_service(chain, deploy):
+    expect(chain.locator("#latest")).to_contain_text("includila in un deployment")
+    deploy()
+    chain.click("#open-monitor")
+    chain.click("#chains >> text=festa")
+    expect(chain.locator("#service .chip")).to_have_text("d")
+    expect(chain.locator("#latest")).to_have_text("")
+    edit_chain(chain, "steps:\n- function: alfa")
+    chain.click("#save")
+    expect(chain.locator("#service .chip")).to_have_text("d · modificata nel progetto")
