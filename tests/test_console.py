@@ -10,6 +10,7 @@ from starlette.routing import Route
 from starlette.testclient import TestClient
 
 from litefunc.call_log import CallLog
+from litefunc.deployments import create_deployment
 from litefunc.executor import Outcome
 from litefunc.functions import publish
 from litefunc.projects import create_group, group_file
@@ -17,6 +18,7 @@ from litefunc.server import GROUP_HEADER, VERSIONS_HEADER, create_app
 
 VERSION = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text())["project"]["version"]
 BASE = "http://localhost:8080"
+P = "/api/projects/p"
 PASSWORD = "una password lunga"
 ECHO = """
 def handler(event, context):
@@ -70,7 +72,7 @@ def test_everything_requires_login(app, anonymous, make):
         for method in route.methods or {"GET", "POST"}:
             assert anonymous.request(method, url).status_code == 401, (method, url)
             checked += 1
-    assert checked >= 15
+    assert checked >= 40
     assert anonymous.get("/api/status").json() == {"configured": False, "logged_in": False, "version": VERSION}
 
 
@@ -418,6 +420,9 @@ def test_delete_function_and_chain(client, chain, data, project, deploy):
     assert client.get("/api/projects/p/chains").json() == [{"name": "broken"}]
     error(client.delete(chain), 404)
 
+    assert client.post("/d/c", content="x").text == "X"  # the deployment has its own copy of the chain
+    assert "d/0001" in error(client.delete("/api/projects/p/functions/upper"), 409)["message"]
+    assert client.delete("/api/deployments/d").status_code == 204
     assert client.delete("/api/projects/p/functions/upper").status_code == 204
     assert client.get("/api/projects/p/functions").json() == []
     error(client.get("/api/projects/p/functions/upper"), 404)
@@ -439,31 +444,43 @@ def test_duplicate_function_and_chain(client, chain, data):
         error(client.post(f"/api/projects/p/chains/{source}/duplicate", json={"name": name}), code)
 
 
-def test_dashboard(client, make, data, project):
+def test_dashboard(client, make, data, project, write_chain):
     base = int(time.time()) - 10_000  # older calls are deleted
     make("f")
     make("g")
-    (project / "chains").mkdir()
-    (project / "chains/c.yaml").write_text("steps: [{function: f}]")
-    calls = [("f", "0001", 100, 10, 200), ("f", "0001", 150, 30, 500), ("f", "0002", 250, 20, 404), ("f", "draft", 260, 9999, 500),
-             ("g", "0001", 299, 40, 200), ("g", "0001", 5000, 40, 200), ("g", "0001", 99, 7, 200),
-             ("chains/c", "0001", 120, 500, 200), ("deleted", "0001", 120, 1, 500), ("chains/old", "0001", 120, 1, 500)]  # fmt: skip
+    publish(project, "g")
+    write_chain("c", "f")
+    for name in ("d", "e"):
+        create_deployment(data, "p", name, {"functions": {"g": "0001"}, "chains": {}, "variables": None})
+    calls = [("f", "d", 100, 10, 200), ("f", "d", 150, 30, 500), ("f", "d", 250, 20, 404), ("f", "e", 260, 5, 200),
+             ("f", None, 260, 9999, 500), ("f", "d test", 261, 9999, 500), ("g", "d", 299, 40, 200), ("g", "d", 5000, 40, 200), ("g", "d", 99, 7, 200),
+             ("chains/c", "d", 120, 500, 200), ("chains/removed", "e", 120, 1, 200),  # not in the project any more, but still in service
+             ("f", "deleted", 120, 1, 500), ("removed", None, 120, 1, 500), ("chains/removed", None, 120, 1, 500)]  # fmt: skip
     log = CallLog(data / "calls.db")
-    for number, (name, version, start, duration, status) in enumerate(calls):
-        log.add(str(number), name, version, base + start, Outcome(status, None, {}, b"", None, "", duration))
+    for number, (name, deployment, start, duration, status) in enumerate(calls):
+        used, _, test = (deployment or " test").partition(" ")
+        outcome = Outcome(status, None, {}, b"", None, "", duration)
+        log.add(str(number), name, "0001", base + start, outcome, project="p", deployment=used or None, test=bool(test))
+        log.add(f"other-{number}", name, "0001", base + start, outcome, project="q", deployment=used or None, test=bool(test))
+        log.add(f"old-{number}", name, "0001", base + start, outcome)
 
-    r = client.get(f"/api/projects/p/dashboard?edge={base + 100}&edge={base + 200}&edge={base + 300}").json()
+    r = client.get(f"{P}/dashboard?edge={base + 100}&edge={base + 200}&edge={base + 300}").json()
     assert r["functions"] == [
-        {"name": "f", "calls": 3, "errors": 2, "typical": 20, "slow": 30, "last": base + 250},
-        {"name": "g", "calls": 2, "errors": 0, "typical": 40, "slow": 40, "last": base + 5000},
+        {"name": "f", "deployment": "d", "calls": 3, "errors": 2, "typical": 20, "slow": 30, "last": base + 250},
+        {"name": "g", "deployment": "d", "calls": 2, "errors": 0, "typical": 40, "slow": 40, "last": base + 5000},
+        {"name": "f", "deployment": "e", "calls": 1, "errors": 0, "typical": 5, "slow": 5, "last": base + 260},
     ]
-    assert r["chains"] == [{"name": "chains/c", "calls": 1, "errors": 0, "typical": 500, "slow": 500, "last": base + 120}]
-    assert r["totals"] == {"calls": 5, "errors": 2, "typical": 30}
-    assert r["timeline"] == [{"calls": 2, "errors": 1}, {"calls": 2, "errors": 1}, {"calls": 1, "errors": 0}]
+    assert r["chains"] == [
+        {"name": "chains/c", "deployment": "d", "calls": 1, "errors": 0, "typical": 500, "slow": 500, "last": base + 120},
+        {"name": "chains/removed", "deployment": "e", "calls": 1, "errors": 0, "typical": 1, "slow": 1, "last": base + 120},
+    ]
+    assert r["totals"] == {"calls": 6, "errors": 2, "typical": 20}
+    assert r["timeline"] == [{"calls": 2, "errors": 1}, {"calls": 3, "errors": 1}, {"calls": 1, "errors": 0}]
 
-    r = client.get(f"/api/projects/p/dashboard?edge={base + 100}&edge={base + 200}&tests=1").json()
-    assert (r["totals"]["calls"], r["functions"][0]["slow"]) == (6, 9999)
-    assert client.get(f"/api/projects/p/dashboard?edge={base + 9999}").json() == {
+    r = client.get(f"{P}/dashboard?edge={base + 100}&edge={base + 200}&tests=1").json()
+    assert r["totals"]["calls"] == 8
+    assert [(f["name"], f["deployment"], f["calls"]) for f in r["functions"]] == [("f", "d", 3), ("f", None, 2), ("g", "d", 2), ("f", "e", 1)]
+    assert client.get(f"{P}/dashboard?edge={base + 9999}").json() == {
         "totals": {"calls": 0, "errors": 0, "typical": None}, "functions": [], "chains": [], "timeline": [{"calls": 0, "errors": 0}],
     }  # fmt: skip
 
@@ -473,10 +490,149 @@ def test_dashboard_with_wrong_edges(client, query):
     assert "edge" in error(client.get(f"/api/projects/p/dashboard{query}"), 400)["message"]
 
 
-def test_slow_calls_ignore_the_rare_ones(client, make, data):
-    make("f")
+def test_slow_calls_ignore_the_rare_ones(client, deploy, data):
+    deploy("f")
     log = CallLog(data / "calls.db")
     for number in range(100):
-        log.add(str(number), "f", "0001", time.time(), Outcome(200, None, {}, b"", None, "", number + 1))
-    [f] = client.get("/api/projects/p/dashboard?edge=1").json()["functions"]
+        log.add(str(number), "f", "0001", time.time(), Outcome(200, None, {}, b"", None, "", number + 1), project="p", deployment="d")
+    [f] = client.get(f"{P}/dashboard?edge=1").json()["functions"]
     assert (f["typical"], f["slow"]) == (50, 95)
+
+
+# ---------- projects, variables and deployments ----------
+
+
+def test_projects(client, data):
+    assert client.get("/api/projects").json() == ["p"]
+    assert client.post("/api/projects", json={"name": "blog"}).status_code == 201
+    error(client.post("/api/projects", json={"name": "blog"}), 409)
+    error(client.post("/api/projects", json={"name": "../x"}), 422)
+    assert client.get("/api/projects").json() == ["blog", "p"]
+    assert client.delete("/api/projects/blog").status_code == 204 and client.get("/api/projects").json() == ["p"]
+    error(client.delete("/api/projects/blog"), 404)
+
+
+def test_deployment_cycle(client, make, project):
+    make("f", "def handler(e, c): return 'one'")
+    client.post(f"{P}/functions/f/publish")
+    parts = {"functions": {"f": "0001"}, "chains": {}, "variables": None}
+    r = client.post(f"{P}/deployments", json={"name": "shop", **parts})
+    assert (r.status_code, r.json()) == (201, {"version": "0001"})
+    assert client.post("/api/deployments/shop/activate", json={"version": "0001"}).status_code == 204
+    make("f", "def handler(e, c): return 'two'")
+    client.post(f"{P}/functions/f/publish")
+    r = client.post("/api/deployments/shop/versions", json=parts | {"functions": {"f": "0002"}})
+    assert (r.status_code, r.json()) == (201, {"version": "0002"})
+
+    trial = client.get("/api/deployments/shop/versions/0002/run/f")
+    assert (trial.text, trial.headers["x-deployment"], client.get("/shop/f").text) == ("two", "shop/0002", "one")
+    client.post("/api/deployments/shop/activate", json={"version": "0002"})
+    assert client.get("/shop/f").text == "two"
+    client.post("/api/deployments/shop/activate", json={"version": "0001"})
+    assert client.get("/shop/f").text == "one"
+
+    calls = client.get(f"{P}/functions/f/calls").json()
+    assert [(c["test"], c["deployment"], c["deployment_version"]) for c in calls] == [
+        (0, "shop", "0001"), (0, "shop", "0002"), (0, "shop", "0001"), (1, "shop", "0002"),
+    ]  # fmt: skip
+    assert len(client.get("/api/deployments/shop/calls").json()) == 3
+    assert client.get(f"{P}/deployments").json() == [{"name": "shop", "active": "0001"}]
+    assert [v["version"] for v in client.get("/api/deployments/shop").json()["versions"]] == ["0002", "0001"]
+
+    assert "shop/0002, shop/0001" in error(client.delete(f"{P}/functions/f"), 409)["message"]
+    assert "shop" in error(client.delete(P), 409)["message"]
+    error(client.delete("/api/deployments/shop/versions/0001"), 409)
+    assert client.delete("/api/deployments/shop/versions/0002").status_code == 204
+    assert client.delete("/api/deployments/shop").status_code == 204
+    error(client.get("/shop/f"), 404)
+    for method, url in (("GET", ""), ("GET", "/calls"), ("DELETE", ""), ("GET", "/versions/0001/run/f")):
+        error(client.request(method, f"/api/deployments/shop{url}"), 404)
+    assert client.delete(f"{P}/functions/f").status_code == 204 and client.delete(P).status_code == 204
+
+
+def test_wrong_deployments(client, deploy):
+    deploy("f")
+    good = {"name": "shop", "functions": {"f": "0001"}, "chains": {}, "variables": None}
+    for change, code in (({"name": "api"}, 422), ({"name": "d"}, 409), ({"functions": {}}, 422), ({"functions": {"f": 1}}, 422), ({"functions": []}, 400),
+                         ({"variables": "x"}, 422), ({"chains": {"c": "steps: [{function: g}]"}}, 422)):  # fmt: skip
+        error(client.post(f"{P}/deployments", json=good | change), code)
+    del good["variables"]
+    assert "variables" in error(client.post(f"{P}/deployments", json=good), 400)["message"]
+    assert client.get(f"{P}/deployments").json() == [{"name": "d", "active": "0001"}]
+
+
+def test_trial_of_a_deployment(client, deploy, make, project, write_chain):
+    """It uses what the version says, whatever the project and the request say now."""
+    create_group(project, "v")
+    create_group(project, "other")
+    group_file(project, "v").write_text("A=uno")
+    group_file(project, "other").write_text("A=due")
+    write_chain("c", "f")
+    deploy("f", "def handler(e, c): return [c.env['A'], e.path, e.headers.get('cookie')]", "methods: [GET, POST, PATCH]")
+    make("f", "broken")
+    write_chain("c", text="steps: [")
+    url = "/api/deployments/d/versions/0001/run"
+    headers = {GROUP_HEADER: "other", VERSIONS_HEADER: "f=draft"}
+    assert client.patch(f"{url}/f/a/b", headers=headers).json() == ["uno", "/a/b", None]
+    r = client.post(f"{url}/c", headers=headers)
+    assert (r.json(), r.headers["x-version"]) == (["uno", "", None], "0001")
+    assert "«g»" in error(client.get(f"{url}/g"), 404)["message"]
+    error(client.get("/api/deployments/d/versions/0009/run/f"), 404)
+    assert [c["test"] for c in client.get(f"{P}/chains/c/calls").json()] == [1]
+    assert client.get("/api/deployments/d/calls").json() == []
+
+
+def test_parts_of_a_project(client, make, project, write_chain):
+    assert client.get(f"{P}/parts").json() == {"functions": [], "chains": {}, "variables": []}
+    make("f"), make("g")
+    publish(project, "f"), publish(project, "f")
+    create_group(project, "v")
+    text = write_chain("c", "g", "f", "g", "gone").read_text()
+    assert client.get(f"{P}/parts").json() == {
+        "functions": [{"name": "f", "versions": ["0002", "0001"]}, {"name": "g", "versions": []}], "chains": {"c": text}, "variables": ["v"],
+    }  # fmt: skip
+    used = client.get(f"{P}/chains/c").json()["functions"]
+    assert used == [{"name": "g", "versions": []}, {"name": "f", "versions": ["0002", "0001"]}]
+    write_chain("c", text="steps: [")
+    assert client.get(f"{P}/chains/c").json()["functions"] == []
+    write_chain("c").write_bytes(b"\xff")
+    assert client.get(f"{P}/parts").json()["chains"] == {} and client.get(f"{P}/chains/c").json()["functions"] == []
+
+
+def test_group_in_use(client, deploy, project):
+    assert client.post(f"{P}/variables", json={"name": "v"}).status_code == 201
+    error(client.post(f"{P}/variables", json={"name": "v"}), 409)
+    before = client.get(f"{P}/variables/v").json()
+    assert (before["name"], before["text"], before["deployments"]) == ("v", "", [])
+    saved = client.put(f"{P}/variables/v", json={"text": "A=secret-1", "fingerprint": before["fingerprint"]}).json()
+    deploy("f", "def handler(e, c): return c.env['A']")
+    deploy()
+    changes = client.post(f"{P}/variables/v/changes", json={"text": "A=secret-2\nB=1"})
+    assert changes.json() == {"added": ["B"], "changed": ["A"], "removed": [], "deployments": [{"name": "d", "version": "0002"}]}  # only the active one
+    assert "secret" not in changes.text
+    e = error(client.put(f"{P}/variables/v", json={"text": "secret-3", "fingerprint": saved["fingerprint"]}), 422)
+    assert "riga 1" in e["message"] and "secret" not in e["message"]
+    assert client.put(f"{P}/variables/v", json={"text": "A=secret-2", "fingerprint": saved["fingerprint"]}).status_code == 200
+    error(client.put(f"{P}/variables/v", json={"text": "A=mine", "fingerprint": saved["fingerprint"]}), 409)
+    assert client.get("/d/f").text == "secret-2"
+    assert [d["version"] for d in client.get(f"{P}/variables/v").json()["deployments"]] == ["0002", "0001"]
+    assert "d/0002, d/0001" in error(client.delete(f"{P}/variables/v"), 409)["message"]
+
+    client.post(f"{P}/variables", json={"name": "free"})
+    assert client.get(f"{P}/variables").json() == ["free", "v"]
+    assert client.delete(f"{P}/variables/free").status_code == 204
+    for method, url in (("GET", ""), ("DELETE", ""), ("POST", "/changes"), ("PUT", "")):
+        error(client.request(method, f"{P}/variables/free{url}", json={"text": "", "fingerprint": "x"}), 404)
+
+
+def test_group_linked_outside_cannot_be_edited(client, make, tmp_path, project):
+    make("f", "def handler(event, context): return context.env['A']")
+    create_group(project, "v")
+    (tmp_path / "shared.env").write_text("A=1")
+    group_file(project, "v").unlink()
+    (project / "variables/v.env").symlink_to(tmp_path / "shared.env")
+    found = client.get(f"{P}/variables/v").json()
+    assert (found["text"], found["fingerprint"]) == (None, None)
+    assert client.get(f"{P}/functions/f/run", headers={GROUP_HEADER: "v"}).text == "1"
+    error(client.put(f"{P}/variables/v", json={"text": "A=2", "fingerprint": "x"}), 422)
+    assert (tmp_path / "shared.env").read_text() == "A=1"

@@ -82,24 +82,28 @@ class CallLog:
             if call := self.get(id):  # it may have expired in the meantime
                 yield call
 
-    def stats(self, names: set[str], edges: list[float], tests: bool) -> dict:
+    def stats(self, project: str, deployments: set[str], names: set[str], edges: list[float], tests: bool) -> dict:
         """
-        How the given functions and chains are doing from the first edge on; the timeline counts the calls from each
-        edge to the next. Chains are not in the totals nor in the timeline: each of their steps is already a call.
+        How the functions and the chains of a project are doing from the first edge on, in each of its deployments.
+        With `tests`, also the trials of the given names, together and without a deployment. The timeline counts the
+        calls from each edge to the next. Chains are not in the totals nor in the timeline: each of their steps is
+        already a call.
         """
         durations, errors, last = defaultdict(list), defaultdict(int), {}
         timeline = [{"calls": 0, "errors": 0} for _ in edges]
         # shortcut: reads every call of the period, fine up to some 100,000; beyond that, let SQL group them
         rows = self.db.execute(
-            "SELECT function, start, duration_ms, status FROM calls WHERE start >= ? AND (? OR version != 'draft') ORDER BY start",
-            (edges[0], tests),
+            "SELECT function, deployment, test, start, duration_ms, status FROM calls"
+            " WHERE start >= ? AND project = ? AND (? OR NOT test) ORDER BY start",
+            (edges[0], project, tests),
         )
-        for name, start, duration, status in rows:
-            if name not in names:
+        for name, deployment, test, start, duration, status in rows:
+            if name not in names if test else deployment not in deployments:
                 continue
-            durations[name].append(duration)
-            errors[name] += status >= 400
-            last[name] = start
+            row = name, None if test else deployment
+            durations[row].append(duration)
+            errors[row] += status >= 400
+            last[row] = start
             if not name.startswith("chains/"):
                 column = timeline[bisect_right(edges, start) - 1]
                 column["calls"] += 1
@@ -107,17 +111,18 @@ class CallLog:
 
         found = [
             {
-                "name": name,
+                "name": row[0],
+                "deployment": row[1],
                 "calls": len(times),
-                "errors": errors[name],
+                "errors": errors[row],
                 "typical": _percentile(sorted(times), 50),
                 "slow": _percentile(sorted(times), 95),
-                "last": last[name],
+                "last": last[row],
             }
-            for name, times in sorted(durations.items(), key=lambda item: (-len(item[1]), item[0]))
+            for row, times in sorted(durations.items(), key=lambda item: (-len(item[1]), item[0][0], item[0][1] or ""))
         ]
         functions = [f for f in found if not f["name"].startswith("chains/")]
-        typical = _percentile(sorted(d for f in functions for d in durations[f["name"]]), 50)
+        typical = _percentile(sorted(d for f in functions for d in durations[f["name"], f["deployment"]]), 50)
         return {
             "totals": {"calls": sum(f["calls"] for f in functions), "errors": sum(f["errors"] for f in functions), "typical": typical},
             "functions": functions,

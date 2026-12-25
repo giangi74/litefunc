@@ -59,7 +59,7 @@ def write_chain(project):
 def deploy(make, data, project):
     """Publishes a function, if given. Then puts everything the project has, in its latest version, in the deployment d."""
 
-    def _deploy(name=None, code=None, yaml=""):
+    def _deploy(name=None, code="def handler(event, context): return 1", yaml=""):
         if name:
             make(name, code, yaml)
             publish(project, name)

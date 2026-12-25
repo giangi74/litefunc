@@ -12,7 +12,7 @@ import tempfile
 import traceback
 import warnings
 from collections.abc import Awaitable, Callable
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from importlib import metadata
 from pathlib import Path
 
@@ -33,7 +33,18 @@ from litefunc.chains import (
     list_chains,
     parse_chain,
 )
-from litefunc.deployments import Release
+from litefunc.deployments import (
+    Release,
+    activate,
+    create_deployment,
+    create_version,
+    delete_deployment,
+    delete_version,
+    deployments_using,
+    describe,
+    list_deployments,
+    read_release,
+)
 from litefunc.environments import publish_draft
 from litefunc.functions import (
     EngineError,
@@ -41,9 +52,19 @@ from litefunc.functions import (
     draft_folder,
     function_folder,
     parse_settings,
+    parse_variables,
 )
 from litefunc.i18n import LANGUAGES, choose_language, language, t
-from litefunc.projects import project_folder
+from litefunc.projects import (
+    changed_variables,
+    create_group,
+    create_project,
+    delete_project,
+    group_file,
+    list_groups,
+    list_projects,
+    project_folder,
+)
 from litefunc.server import GROUP_HEADER, VERSIONS_HEADER, Engine, error_response, is_external, save_body
 
 STATIC = Path(__file__).parent / "static"
@@ -233,6 +254,15 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
             return chain_file(project(request), name).parent / "tests" / name
         return function_folder(project(request), name) / "tests"
 
+    def functions_and_versions(folder: Path) -> list[dict]:
+        return [
+            {"name": f["name"], "versions": [v["version"] for v in drafts.list_versions(folder, f["name"])]}
+            for f in drafts.list_functions(folder)
+        ]
+
+    def listed(used: list[dict]) -> str:
+        return ", ".join(f"{d['name']}/{d['version']}" for d in used)
+
     @api("GET", "/status", public=True)
     async def status(request):
         return {"configured": access.configured(), "logged_in": access.logged_in(request), "version": metadata.version("litefunc")}
@@ -257,6 +287,129 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
     async def logout(request):
         access.sessions.discard(request.cookies.get(COOKIE))
 
+    @api("GET", "/projects")
+    async def projects(request):
+        return list_projects(data)
+
+    @api("POST", "/projects")
+    async def new_project(request):
+        [name] = await fields(request, name=str)
+        create_project(data, name)
+        return JSONResponse({"name": name}, 201)
+
+    @api("DELETE", "/projects/{project}")
+    async def remove_project(request):
+        name = project(request).name
+        if used := list_deployments(data, name):
+            raise EngineError(409, t("project.in_use", name=name, deployments=", ".join(d["name"] for d in used)))
+        delete_project(data, name)
+
+    @api("GET", "/projects/{project}/parts")
+    async def parts(request):
+        """What a deployment can be made of."""
+        folder = project(request)
+        chains = {c["name"]: drafts.read(folder / "chains", f"{c['name']}.yaml")["text"] for c in list_chains(folder)}
+        return {
+            "functions": functions_and_versions(folder),
+            "chains": {name: text for name, text in chains.items() if text is not None},
+            "variables": list_groups(folder),
+        }
+
+    # ---------- groups of variables ----------
+
+    @api("GET", "/projects/{project}/variables")
+    async def groups(request):
+        return list_groups(project(request))
+
+    @api("POST", "/projects/{project}/variables")
+    async def new_group(request):
+        [name] = await fields(request, name=str)
+        create_group(project(request), name)
+        return JSONResponse({"name": name}, 201)
+
+    def requested_group(request: Request) -> tuple[Path, list[dict]]:
+        """The file, and the versions of the deployments that use it."""
+        file = group_file(project(request), request.path_params["group"])
+        return file, deployments_using(data, project(request).name, group=file.stem)
+
+    @api("GET", "/projects/{project}/variables/{group}")
+    async def read_group_file(request):
+        file, used = requested_group(request)
+        try:
+            state = drafts.read(file.parent, file.name)
+        except EngineError:  # a link to the outside: the functions can use it, the console cannot edit it
+            state = {"text": None, "fingerprint": None}
+        return {"name": file.stem, "text": state["text"], "fingerprint": state["fingerprint"], "deployments": used}
+
+    @api("PUT", "/projects/{project}/variables/{group}")
+    async def write_group(request):
+        file, _ = requested_group(request)
+        text, fingerprint = await fields(request, text=str, fingerprint=str)
+        parse_variables(text)
+        return drafts.write(file.parent, file.name, text, fingerprint)
+
+    @api("POST", "/projects/{project}/variables/{group}/changes")
+    async def group_changes(request):
+        """What saving a text would do, and to which deployments in service. Only names, never values."""
+        file, used = requested_group(request)
+        [text] = await fields(request, text=str)
+        active = [{"name": d["name"], "version": d["version"]} for d in used if d["active"]]
+        return changed_variables(file.read_text(encoding="utf-8", errors="replace"), text) | {"deployments": active}
+
+    @api("DELETE", "/projects/{project}/variables/{group}")
+    async def delete_group(request):
+        file, used = requested_group(request)
+        if used:
+            raise EngineError(409, t("group.in_use", name=file.stem, versions=listed(used)))
+        file.unlink()
+
+    # ---------- deployments ----------
+
+    @api("GET", "/projects/{project}/deployments")
+    async def deployments(request):
+        return list_deployments(data, project(request).name)
+
+    async def requested_parts(request: Request) -> dict:
+        functions, chains, variables = await fields(request, functions=dict, chains=dict, variables=str | None)
+        return {"functions": functions, "chains": chains, "variables": variables}
+
+    @api("POST", "/projects/{project}/deployments")
+    async def new_deployment(request):
+        [name] = await fields(request, name=str)
+        return JSONResponse({"version": create_deployment(data, project(request).name, name, await requested_parts(request))}, 201)
+
+    @api("GET", "/deployments/{name}")
+    async def deployment(request):
+        return describe(data, request.path_params["name"])
+
+    @api("DELETE", "/deployments/{name}")
+    async def remove_deployment(request):
+        delete_deployment(data, request.path_params["name"])
+
+    @api("POST", "/deployments/{name}/versions")
+    async def new_version(request):
+        return JSONResponse({"version": create_version(data, request.path_params["name"], await requested_parts(request))}, 201)
+
+    @api("DELETE", "/deployments/{name}/versions/{version}")
+    async def remove_version(request):
+        delete_version(data, request.path_params["name"], request.path_params["version"])
+
+    @api("POST", "/deployments/{name}/activate")
+    async def activate_version(request):
+        [version] = await fields(request, version=str)
+        activate(data, request.path_params["name"], version)
+
+    @api(None, "/deployments/{name}/versions/{version}/run/{target}{path:path}")
+    async def run_deployment(request):
+        name, version, target, path = (request.path_params[key] for key in ("name", "version", "target", "path"))
+        return await engine.handle(request, lambda: replace(read_release(data, name, version), test=True), target, path)
+
+    @api("GET", "/deployments/{name}/calls")
+    async def deployment_calls(request):
+        return engine.call_log.recent(deployment=describe(data, request.path_params["name"])["name"])
+
+    # ---------- functions ----------
+
     @api("GET", "/projects/{project}/functions")
     async def list_functions(request):
         return drafts.list_functions(project(request))
@@ -272,6 +425,8 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
         name = request.path_params["name"]
         if used := chains_using(project(request), name):
             raise EngineError(409, t("function.in_use", name=name, chains=", ".join(used)))
+        if used := deployments_using(data, project(request).name, function=name):
+            raise EngineError(409, t("function.deployed", name=name, versions=listed(used)))
         drafts.delete_function(project(request), name)
 
     @api("POST", "/projects/{project}/functions/{name}/duplicate")
@@ -425,8 +580,10 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
             edges = []
         if not 1 <= len(edges) <= 100 or not all(math.isfinite(e) for e in edges) or edges != sorted(edges):
             raise EngineError(400, t("request.field", name="edge"))
-        names = {f["name"] for f in drafts.list_functions(project(request))} | {f"chains/{c['name']}" for c in list_chains(project(request))}
-        return engine.call_log.stats(names, edges, "tests" in request.query_params)
+        folder = project(request)
+        deployments = {d["name"] for d in list_deployments(data, folder.name)}
+        names = {f["name"] for f in drafts.list_functions(folder)} | {f"chains/{c['name']}" for c in list_chains(folder)}
+        return engine.call_log.stats(folder.name, deployments, names, edges, "tests" in request.query_params)
 
     @api("GET", "/monitor")
     async def monitor(request):
@@ -442,12 +599,18 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
     async def chain_detail(request):
         file = chain_file(project(request), request.path_params["name"])
         state = drafts.read(file.parent, file.name)
+        try:
+            used = dict.fromkeys(step.function for step in parse_chain(state["text"] or ""))
+        except ValueError:  # the page opens the file so that it can be fixed
+            used = {}
+        existing = {f["name"]: f for f in functions_and_versions(project(request))}
         return {
             "name": file.stem,
             "latest": None,
             "files": [{"path": file.name, "fingerprint": state["fingerprint"]}],
             "tests": saved_tests(tests_folder(request)),
             "versions": [],
+            "functions": [existing[name] for name in used if name in existing],
         }
 
     def requested_chain_file(request) -> Path:
