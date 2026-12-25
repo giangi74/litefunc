@@ -161,7 +161,7 @@ async function activateVersion(version) {
     ...(active ? [el("p", {}, t("deployment.activate_instead", { version: active }))] : []),
   ];
   if (!(await ask(t("deployment.activate_title", { version }), content, [["ok", t("deployment.activate"), icon("publish")]]))) return;
-  await api("POST", deploymentPath("/activate"), { version });
+  await api("POST", deploymentPath("/activate"), { version, active });
   await openDeployment(name);
 }
 

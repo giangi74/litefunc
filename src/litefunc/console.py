@@ -12,6 +12,7 @@ import tempfile
 import traceback
 import warnings
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from dataclasses import asdict, replace
 from importlib import metadata
 from pathlib import Path
@@ -25,6 +26,7 @@ from starlette.staticfiles import StaticFiles
 from litefunc import drafts, packages
 from litefunc.chains import (
     chain_file,
+    chain_text,
     chains_using,
     check_chain,
     create_chain,
@@ -36,6 +38,7 @@ from litefunc.chains import (
 from litefunc.deployments import (
     Release,
     activate,
+    active_version,
     create_deployment,
     create_version,
     delete_deployment,
@@ -55,6 +58,7 @@ from litefunc.functions import (
     parse_variables,
 )
 from litefunc.i18n import LANGUAGES, choose_language, language, t
+from litefunc.overview import activation, deployment_state, overview, where_in_service
 from litefunc.projects import (
     changed_variables,
     create_group,
@@ -308,12 +312,15 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
     async def parts(request):
         """What a deployment can be made of."""
         folder = project(request)
-        chains = {c["name"]: drafts.read(folder / "chains", f"{c['name']}.yaml")["text"] for c in list_chains(folder)}
-        return {
-            "functions": functions_and_versions(folder),
-            "chains": {name: text for name, text in chains.items() if text is not None},
-            "variables": list_groups(folder),
-        }
+        chains = {}
+        for chain in list_chains(folder):
+            with suppress(EngineError):  # it cannot be read: the page of the project shows why
+                chains[chain["name"]] = chain_text(folder, chain["name"])
+        return {"functions": functions_and_versions(folder), "chains": chains, "variables": list_groups(folder)}
+
+    @api("GET", "/projects/{project}/overview")
+    async def project_overview(request):
+        return await run_in_threadpool(overview, data, project(request), engine.call_log)
 
     # ---------- groups of variables ----------
 
@@ -380,7 +387,7 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
 
     @api("GET", "/deployments/{name}")
     async def deployment(request):
-        return describe(data, request.path_params["name"])
+        return deployment_state(data, request.path_params["name"], engine.call_log)
 
     @api("DELETE", "/deployments/{name}")
     async def remove_deployment(request):
@@ -396,8 +403,16 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
 
     @api("POST", "/deployments/{name}/activate")
     async def activate_version(request):
-        [version] = await fields(request, version=str)
-        activate(data, request.path_params["name"], version)
+        """`active` is the version that this one replaces: what the user has read does not hold for another one."""
+        name = request.path_params["name"]
+        version, active = await fields(request, version=str, active=str | None)
+        if active != active_version(data, name):
+            raise EngineError(409, t("deployment.changed", name=name))
+        activate(data, name, version)
+
+    @api("GET", "/deployments/{name}/versions/{version}/activation")
+    async def before_activating(request):
+        return activation(data, request.path_params["name"], request.path_params["version"], engine.call_log)
 
     @api(None, "/deployments/{name}/versions/{version}/run/{target}{path:path}")
     async def run_deployment(request):
@@ -478,6 +493,7 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
             "tests": saved_tests(folder / "tests"),
             "versions": versions,
             "stash": drafts.list_stash(project(request), name),
+            "deployments": where_in_service(data, project(request).name, "functions", name),
         }
 
     @api("GET", "/projects/{project}/functions/{name}/files/{path:path}")
@@ -611,6 +627,7 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
             "tests": saved_tests(tests_folder(request)),
             "versions": [],
             "functions": [existing[name] for name in used if name in existing],
+            "deployments": where_in_service(data, project(request).name, "chains", file.stem, state["text"]),
         }
 
     def requested_chain_file(request) -> Path:

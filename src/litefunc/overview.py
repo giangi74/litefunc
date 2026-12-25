@@ -1,0 +1,151 @@
+"""What the console tells about a project: what it contains, what is in service and what an activation changes."""
+
+import time
+from datetime import datetime
+from pathlib import Path
+
+from litefunc.call_log import CallLog
+from litefunc.chains import chain_text, list_chains, parse_chain
+from litefunc.deployments import Release, active_version, describe, in_service, list_deployments, problems, read_release
+from litefunc.drafts import hunks, list_functions
+from litefunc.functions import EngineError
+from litefunc.projects import list_groups, project_folder, read_group
+
+
+def overview(data: Path, project: Path, call_log: CallLog) -> dict:
+    """Everything in the page of a project. What cannot be read has its error. Of the variables, only how many they are."""
+    services = in_service(data, project.name)
+    active = {s["name"]: s for s in services}
+    names = [d["name"] for d in list_deployments(data, project.name)]
+    counted = {name: {"calls": 0, "errors": 0} for name in names}
+    for row in _last_day(call_log, project.name, names)["functions"]:
+        for key in ("calls", "errors"):
+            counted[row["deployment"]][key] += row[key]
+    used = {version.get("variables") for name in names for version in describe(data, name)["versions"]}
+    return {
+        "deployments": [_deployment(name, active.get(name)) | counted[name] for name in names],
+        "functions": [f | {"deployments": _uses(services, "functions", f["name"])} for f in list_functions(project)],
+        "chains": [_chain(project, c["name"], services) for c in list_chains(project)],
+        "variables": [_group(project, name, services) | {"used": name in used} for name in list_groups(project)],
+    }
+
+
+def where_in_service(data: Path, project: str, kind: str, name: str, text: str | None = None) -> list[dict]:
+    """Where a function or a chain is in service. `kind` is "functions" or "chains", `text` the one of the chain in the project."""
+    return _uses(in_service(data, project), kind, name, text)
+
+
+def deployment_state(data: Path, name: str, call_log: CallLog) -> dict:
+    """The versions, what the active one cannot run, and the calls of the last 24 hours."""
+    found = describe(data, name)
+    release = _active_release(data, name)
+    day = _last_day(call_log, found["project"], [name])
+    return found | {
+        "problems": problems(data, release) if release else None,
+        "calls": {row["name"]: {"calls": row["calls"], "errors": row["errors"]} for row in day["functions"] + day["chains"]},
+    }
+
+
+def activation(data: Path, name: str, version: str, call_log: CallLog) -> dict:
+    """What to know before activating a version, besides what `describe` says of it and of the active one."""
+    release, current = read_release(data, name, version), _active_release(data, name)
+    created = next(v["created"] for v in describe(data, name)["versions"] if v["version"] == version)
+    chains = {}
+    for chain, after in release.chains.items():
+        before = current.chains.get(chain, after) if current else after
+        if before != after:  # the same shape as in `drafts.compare`
+            chains[chain] = {"path": f"{chain}.yaml", "state": "changed", "before": before, "after": after, "hunks": hunks(before, after)}
+    return {
+        "problems": problems(data, release),
+        "missing": _missing_variables(data, current, release),
+        "trials": call_log.trials(name, version, _timestamp(created)),
+        "chains": chains,
+    }
+
+
+def _last_day(call_log: CallLog, project: str, deployments: list[str]) -> dict:
+    return call_log.stats(project, set(deployments), set(), [time.time() - 86400], tests=False)
+
+
+def _active_release(data: Path, name: str) -> Release | None:
+    """None also if it cannot be read: `describe` has its error."""
+    version = active_version(data, name)
+    try:
+        return read_release(data, name, version) if version else None
+    except EngineError:
+        return None
+
+
+def _deployment(name: str, service: dict | None) -> dict:
+    """`service` is None without an active version."""
+    release = service["release"] if service else None
+    return {
+        "name": name,
+        "active": service["version"] if service else None,
+        "functions": len(release.functions) if release else 0,
+        "chains": len(release.chains) if release else 0,
+        "variables": release.variables if release else None,
+        "problem": _problem(service) if service else None,
+    }
+
+
+def _problem(service: dict) -> str | None:
+    if service["error"]:
+        return service["error"]
+    found = service["problems"]
+    return found["variables"] or "; ".join(f"{name}: {reason}" for name, reason in found["names"].items()) or None
+
+
+def _chain(project: Path, name: str, services: list[dict]) -> dict:
+    text = steps = error = None
+    try:
+        text = chain_text(project, name)
+        steps = [step.function for step in parse_chain(text)]
+    except (EngineError, ValueError) as e:
+        error = str(e)
+    return {"name": name, "steps": steps, "error": error, "deployments": _uses(services, "chains", name, text)}
+
+
+def _group(project: Path, name: str, services: list[dict]) -> dict:
+    count = error = None
+    try:
+        count = len(read_group(project, name))
+    except EngineError as e:
+        error = str(e)
+    return {"name": name, "count": count, "error": error, "deployments": _uses(services, "variables", name)}
+
+
+def _uses(services: list[dict], kind: str, name: str, text: str | None = None) -> list[dict]:
+    """The deployments whose active version includes something, with the version of a function."""
+    found = []
+    for service in services:
+        release = service["release"]
+        if release is None or not (release.variables == name if kind == "variables" else name in getattr(release, kind)):
+            continue
+        stopped = service["problems"]
+        found.append({
+            "deployment": service["name"],
+            "version": release.functions[name] if kind == "functions" else None,
+            "changed": kind == "chains" and release.chains[name] != text,
+            "problem": stopped["variables"] or (stopped["names"].get(name) if kind != "variables" else None),
+        })  # fmt: skip
+    return found
+
+
+def _missing_variables(data: Path, current: Release | None, release: Release) -> list[str]:
+    """The names that the active version has and the other one has not."""
+    if current is None or current.variables == release.variables:
+        return []
+    project = project_folder(data, release.project)
+    try:
+        after = read_group(project, release.variables)
+        return [name for name in read_group(project, current.variables) if name not in after]
+    except EngineError:  # nothing to compare: `problems` has the reason
+        return []
+
+
+def _timestamp(created: object) -> float:
+    try:
+        return datetime.fromisoformat(created).timestamp()
+    except (TypeError, ValueError):  # changed by hand
+        return 0

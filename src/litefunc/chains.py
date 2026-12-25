@@ -75,6 +75,14 @@ def read_chain(project: Path, name: str) -> list[Step]:
         raise EngineError(500, str(e)) from e
 
 
+def chain_text(project: Path, name: str) -> str:
+    """The exact text, as the console shows it."""
+    text = drafts.read(project / "chains", f"{name}.yaml")["text"]
+    if text is None:
+        raise EngineError(422, t("diff.not_text"))
+    return text
+
+
 def list_chains(project: Path) -> list[dict]:
     return [{"name": f.stem} for f in sorted((project / "chains").glob("*.yaml")) if is_valid_name(f.stem)]
 

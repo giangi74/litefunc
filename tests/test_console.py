@@ -10,7 +10,7 @@ from starlette.routing import Route
 from starlette.testclient import TestClient
 
 from litefunc.call_log import CallLog
-from litefunc.deployments import create_deployment
+from litefunc.deployments import create_deployment, create_version
 from litefunc.executor import Outcome
 from litefunc.functions import publish
 from litefunc.projects import create_group, group_file
@@ -518,7 +518,7 @@ def test_deployment_cycle(client, make, project):
     parts = {"functions": {"f": "0001"}, "chains": {}, "variables": None}
     r = client.post(f"{P}/deployments", json={"name": "shop", **parts})
     assert (r.status_code, r.json()) == (201, {"version": "0001"})
-    assert client.post("/api/deployments/shop/activate", json={"version": "0001"}).status_code == 204
+    assert client.post("/api/deployments/shop/activate", json={"version": "0001", "active": None}).status_code == 204
     make("f", "def handler(e, c): return 'two'")
     client.post(f"{P}/functions/f/publish")
     r = client.post("/api/deployments/shop/versions", json=parts | {"functions": {"f": "0002"}})
@@ -526,9 +526,9 @@ def test_deployment_cycle(client, make, project):
 
     trial = client.get("/api/deployments/shop/versions/0002/run/f")
     assert (trial.text, trial.headers["x-deployment"], client.get("/shop/f").text) == ("two", "shop/0002", "one")
-    client.post("/api/deployments/shop/activate", json={"version": "0002"})
+    client.post("/api/deployments/shop/activate", json={"version": "0002", "active": "0001"})
     assert client.get("/shop/f").text == "two"
-    client.post("/api/deployments/shop/activate", json={"version": "0001"})
+    client.post("/api/deployments/shop/activate", json={"version": "0001", "active": "0002"})
     assert client.get("/shop/f").text == "one"
 
     calls = client.get(f"{P}/functions/f/calls").json()
@@ -636,3 +636,112 @@ def test_group_linked_outside_cannot_be_edited(client, make, tmp_path, project):
     assert client.get(f"{P}/functions/f/run", headers={GROUP_HEADER: "v"}).text == "1"
     error(client.put(f"{P}/variables/v", json={"text": "A=2", "fingerprint": "x"}), 422)
     assert (tmp_path / "shared.env").read_text() == "A=1"
+
+
+def test_overview(client, data, deploy, make, project, write_chain):
+    create_group(project, "v")
+    group_file(project, "v").write_text("KEY=secret-1\nOTHER=x")
+    write_chain("c", "f")
+    deploy("f")
+    publish(project, "f")
+    write_chain("c", "f", "f")
+    make("draft-only", yaml="tags: [x]")
+    create_deployment(data, "p", "idle", {"functions": {"f": "0002"}, "chains": {}, "variables": None})
+    client.get("/d/f")
+    client.post("/d/c")
+    client.get("/api/deployments/d/versions/0001/run/f")  # a trial does not count
+    r = client.get(f"{P}/overview")
+    found = r.json()
+    use = {"deployment": "d", "version": None, "changed": False, "problem": None}
+    assert found["deployments"] == [
+        {"name": "d", "active": "0001", "functions": 1, "chains": 1, "variables": "v", "problem": None, "calls": 2, "errors": 0},
+        {"name": "idle", "active": None, "functions": 0, "chains": 0, "variables": None, "problem": None, "calls": 0, "errors": 0},
+    ]
+    assert found["functions"] == [
+        {"name": "draft-only", "tags": ["x"], "latest": None, "deployments": []},
+        {"name": "f", "tags": [], "latest": "0002", "deployments": [use | {"version": "0001"}]},
+    ]
+    assert found["chains"] == [{"name": "c", "steps": ["f", "f"], "error": None, "deployments": [use | {"changed": True}]}]
+    assert found["variables"] == [{"name": "v", "count": 2, "error": None, "used": True, "deployments": [use]}]
+    assert "secret" not in r.text and "KEY" not in r.text
+    assert client.get(f"{P}/functions/f").json()["deployments"] == found["functions"][1]["deployments"]
+    assert client.get(f"{P}/chains/c").json()["deployments"] == found["chains"][0]["deployments"]
+
+
+def test_overview_survives_files_broken_by_hand(client, data, deploy, project, tmp_path, write_chain):
+    create_group(project, "good")
+    create_group(project, "v")
+    deploy("f")
+    group_file(project, "v").write_text("only-a-secret")
+    write_chain("bytes").write_bytes(b"\xff")
+    write_chain("shape", text="steps: [")
+    (tmp_path / "outside.yaml").write_text("steps: [{function: f}]")
+    (project / "chains/link.yaml").symlink_to(tmp_path / "outside.yaml")
+    (project / "chains/lost.yaml").symlink_to(tmp_path / "gone.yaml")
+    r = client.get(f"{P}/overview")
+    found = r.json()
+    assert r.status_code == 200 and "only-a-secret" not in r.text
+    assert [c["name"] for c in found["chains"] if c["error"] and c["steps"] is None] == ["bytes", "link", "lost", "shape"]
+    assert [(g["name"], g["count"], g["used"], bool(g["error"])) for g in found["variables"]] == [("good", 0, False, False), ("v", None, True, True)]
+    assert found["deployments"][0]["problem"] and found["functions"][0]["deployments"][0]["problem"]
+    assert list(client.get(f"{P}/parts").json()["chains"]) == ["shape"]
+
+    create_version(data, "d", {"functions": {"f": "0001"}, "chains": {}, "variables": None})  # the project of d is still known
+    file = data / "deployments/d/versions/0001.yaml"
+    file.chmod(0o644)
+    file.write_text("project: [")
+    found = client.get(f"{P}/overview").json()
+    assert "0001" in found["deployments"][0]["problem"] and found["functions"][0]["deployments"] == []
+
+
+def test_what_an_activation_changes(client, data, deploy, project, write_chain):
+    for name, text in (("v", "A=secret-1\nB=secret-2"), ("w", "A=secret-3")):
+        create_group(project, name)
+        group_file(project, name).write_text(text)
+    write_chain("c", "f")
+    deploy("f")
+    text = "steps: [{function: f}, {function: f}]"
+    create_version(data, "d", {"functions": {"f": "0001"}, "chains": {"c": text}, "variables": "w"})
+    CallLog(data / "calls.db").add(  # from a deployment called d and deleted an hour ago
+        "old", "f", "0001", time.time() - 3600, Outcome(200, None, {}, b"", None, "", 5), project="p", deployment="d", deployment_version="0002", test=True,
+    )  # fmt: skip
+    url = "/api/deployments/d/versions/0002"
+    r = client.get(f"{url}/activation")
+    found = r.json()
+    assert (found["missing"], found["trials"], found["problems"]) == (["B"], {}, {"variables": None, "names": {}})
+    assert (found["chains"]["c"]["path"], found["chains"]["c"]["after"]) == ("c.yaml", text) and found["chains"]["c"]["hunks"]
+    assert "secret" not in r.text
+    client.post(f"{url}/run/c")
+    trials = client.get(f"{url}/activation").json()["trials"]
+    assert {name: trial["status"] for name, trial in trials.items()} == {"f": 200, "chains/c": 200}
+
+    def activate(version, active):
+        return client.post("/api/deployments/d/activate", json={"version": version, "active": active})
+
+    error(activate("0002", None), 409)
+    error(activate("0002", "0002"), 409)
+    assert activate("0002", "0001").status_code == 204
+    group_file(project, "w").write_text("only-a-secret")
+    assert "only-a-secret" not in error(activate("0002", "0002"), 422)["message"]
+    detail = client.get("/api/deployments/d").json()
+    assert detail["problems"]["variables"] and detail["calls"] == {}  # only trials so far
+    error(client.get("/api/deployments/d/versions/0009/activation"), 404)
+
+
+def test_activation_without_something_to_compare(client, data, deploy, project):
+    """A first activation, and one that replaces a version that cannot be read."""
+    create_group(project, "v")
+    group_file(project, "v").write_text("A=1")
+    deploy("f")
+    client.get("/d/f")
+    assert client.get("/api/deployments/d").json()["calls"] == {"f": {"calls": 1, "errors": 0}}
+    create_deployment(data, "p", "new", {"functions": {"f": "0001"}, "chains": {}, "variables": "v"})
+    nothing = {"problems": {"variables": None, "names": {}}, "missing": [], "trials": {}, "chains": {}}
+    assert client.get("/api/deployments/new/versions/0001/activation").json() == nothing
+    assert client.get("/api/deployments/new").json()["problems"] is None
+    create_version(data, "d", {"functions": {"f": "0001"}, "chains": {}, "variables": None})
+    file = data / "deployments/d/versions/0001.yaml"
+    file.chmod(0o644)
+    file.write_text("project: [")
+    assert client.get("/api/deployments/d/versions/0002/activation").json() == nothing
+    assert client.get("/api/deployments/d").json()["problems"] is None

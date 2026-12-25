@@ -66,6 +66,7 @@
   "deployment.not_included": "la funzione «{name}» non fa parte del deployment",
   "deployment.no_name": "il deployment «{deployment}» non contiene «{name}»",
   "deployment.chain": "catena «{name}»: {reason}",
+  "deployment.changed": "nel frattempo è cambiata la versione attiva di «{name}»: rileggi che cosa cambia",
   "deployment.version_active": "la versione «{version}» è attiva: per eliminarla, prima attivane un'altra",
   "deployment.last_version": "la versione «{version}» è l'unica rimasta: elimina il deployment",
   "password.short": "la password deve avere almeno {count} caratteri",

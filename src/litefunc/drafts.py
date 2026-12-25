@@ -194,7 +194,7 @@ def _plain(settings) -> dict:
     return asdict(settings) | {"methods": list(settings.methods), "tags": list(settings.tags)}
 
 
-def _hunks(before: str, after: str) -> list[list[tuple]]:
+def hunks(before: str, after: str) -> list[list[tuple]]:
     """Groups of (tag, i1, i2, j1, j2), see difflib, with three equal lines around. Empty if only line endings change."""
     # the page splits the lines in the same way
     a, b = (re.split(r"\r\n|\r|\n", text) for text in (before, after))
@@ -219,7 +219,7 @@ def compare(before: Path, after: Path) -> list[dict]:
             "state": "added" if path not in a else "removed" if path not in b else "changed",
             "before": old,
             "after": new,
-            "hunks": None if old is None or new is None else _hunks(old, new),
+            "hunks": None if old is None or new is None else hunks(old, new),
         })  # fmt: skip
     return differences
 
