@@ -1,6 +1,7 @@
 """The console page in a real browser: needs Google Chrome and the Monaco editor (see README)."""
 
 import json
+import random
 import re
 import shutil
 import socket
@@ -17,7 +18,8 @@ from litefunc.chains import Step, read_chain
 from litefunc.console import STATIC
 from litefunc.deployments import activate, active_version, create_deployment, create_version, delete_deployment
 from litefunc.executor import Outcome
-from litefunc.functions import publish
+from litefunc.functions import parse_variables, publish
+from litefunc.i18n import t
 from litefunc.projects import create_group, group_file
 from litefunc.server import create_app
 
@@ -27,7 +29,7 @@ if not (STATIC / "monaco").exists():
     pytest.skip("the Monaco editor is not installed", allow_module_level=True)
 
 PASSWORD = "una password lunga"
-SCRIPTS = "\n".join((STATIC / name).read_text(encoding="utf-8") for name in ("console.js", "deployments.js", "overview.js", "activation.js"))
+SCRIPTS = "\n".join((STATIC / name).read_text(encoding="utf-8") for name in ("console.js", "deployments.js", "overview.js", "activation.js", "variables.js"))
 
 
 @pytest.fixture(scope="module")
@@ -1054,6 +1056,75 @@ def test_function_with_the_name_of_a_section(console):
 
 
 # ---------- groups of variables ----------
+
+
+def variables_js(page, code, args):
+    """Runs a function of variables.js: `m` is the module, `a` the arguments."""
+    return page.evaluate(f"async (a) => {{ const m = await import('/console/variables.js'); return {code} }}", args)
+
+
+HARD_VALUES = ["", "x", "a=b", "=", "#no", "due parole", " bordo ", "\t", '"', '""', "'a'", '"a"', "\"a'", '" ', "è 漢字 🙂", "$HOME", "a\\nb"]
+HARD_TEXTS = [
+    "", "\n", "A=1", "A=1\n", "A=1\r\nB=2\r\n", "A=1\r\n# x\nB=2", "\n\n  A = 1  \n\n#c\nB='x y'\n", "A=1\nA=2\n", 'A="\n', "A=\"'x'\"",
+    "# uno\n# due\nA=1", "# lontana\n\nA=1", "# VALUTA=USD\nVALUTA=EUR", "# sopra\n# X=1\n# sotto\nA=1", "#\n# ---\nA=1", "\ufeffA=1",
+    "A=1\u2028B=2\x85C=3\x0bD=4\x1cE=5", "\x1f A\xa0=\u30001\x1f", "export A=1", "A=1\nrotta\nB=2", "=1", "\ufeff# x\nA=1",
+]  # fmt: skip
+
+
+def test_rows_are_what_the_functions_receive(console):
+    chance = random.Random(1)
+    pieces = ["A", "B", "=", "=", "#", " ", '"', "'", "\n", "\n", "\r\n", "\t", "x", "è", "\u2028", "\x85", "\x1f", "\ufeff"]
+    texts = HARD_TEXTS + ["".join(chance.choices(pieces, k=chance.randrange(30))) for _ in range(3000)]
+    found = variables_js(console, "a.map((text) => { const r = m.readText(text); return [r, m.writeText(text, r.rows.map((row, origin) => ({ ...row, origin })))] })", texts)
+    for text, (read, written) in zip(texts, found, strict=True):
+        try:
+            expected = parse_variables(text)
+        except ValueError as e:
+            assert str(e) == t("variables.line", line=read["wrong"]), repr(text)
+            continue
+        assert read["wrong"] is None and {r["name"]: r["value"] for r in read["rows"]} == expected, repr(text)
+        assert written == text  # nothing touched, nothing changed
+
+
+def test_a_changed_row_changes_only_its_line(console):
+    text = "# intestazione\r\n\r\n# Chiave\r\n# del fornitore\r\nA = 'uno'\r\n#B=vecchio\r\nB=due\r\n\r\nC=tre"
+    cases = [[{"value": value}] for value in HARD_VALUES]
+    found = variables_js(console, """a[1].map(([change]) => {
+        const rows = m.readText(a[0]).rows.map((row, origin) => ({ ...row, origin }));
+        Object.assign(rows[1], change);
+        return m.writeText(a[0], rows);
+    })""", [text, cases])
+    for [change], written in zip(cases, found, strict=True):
+        assert parse_variables(written) == {"A": "uno", "B": change["value"], "C": "tre"}
+        lines, before = written.split("\r\n"), text.split("\r\n")
+        assert lines[:6] + lines[7:] == before[:6] + before[7:]
+
+
+def test_descriptions_are_the_comments_above(console):
+    text = "# lontana\n\n# Chiave\n# del fornitore\nA=1\n# X=segreto\nB=2\n# C = segreto\n# Moneta\nC=3\n"
+    read = variables_js(console, "m.readText(a)", text)
+    assert [r["description"] for r in read["rows"]] == ["Chiave del fornitore", "", "Moneta"] and read["comments"] == 3
+    change = """(() => { const rows = m.readText(a[0]).rows.map((row, origin) => ({ ...row, origin })); a[1].forEach((c, i) => Object.assign(rows[i] ??= { origin: null, name: '', value: '', description: '' }, c)); return m.writeText(a[0], rows) })()"""
+    write = lambda *changes, before=text: variables_js(console, change, [before, changes])  # noqa: E731
+    assert write({"description": "Nuova\u2028\nA=2"}, before="A=1") == "# Nuova  A=2\nA=1"  # always one line
+    assert write({"description": " # Nuova "}) == text.replace("# Chiave\n# del fornitore\n", "# Nuova\n")
+    assert write({"description": ""}, {"description": "due"}) == "# lontana\n\nA=1\n# X=segreto\n# due\nB=2\n# C = segreto\n# Moneta\nC=3\n"
+    assert write({"deleted": True}) == text.replace("# Chiave\n# del fornitore\nA=1\n", "")
+    assert write({}, {"deleted": True}) == text.replace("B=2\n", "")
+    assert write({}, {}, {}, {"name": "D", "value": " x", "description": "Ultima"}, {}) == text + '# Ultima\nD=" x"\n'
+    assert write({}, {"name": "B", "value": "2"}, before="A=1") == "A=1\nB=2\n"
+    assert write({"name": "A", "value": "1"}, before="") == "A=1\n"
+    assert write({}, {"name": "B", "value": "2"}, before="A=1\n# coda") == "A=1\n# coda\n\nB=2\n"  # it does not describe B
+
+
+def test_wrong_rows(console):
+    row = lambda name, value="1", description="", **more: {"origin": None, "name": name, "value": value, "description": description, **more}  # noqa: E731
+    rows = [row("A"), row(""), row("", ""), row("A"), row("a=b"), row("#a"), row(" a"), row("B", "x\u2028y"), row("C", "1", "d=1"), row("D", deleted=True), row("D")]
+    keys = [{k: v for k, v in e.items() if v} for e in variables_js(console, "m.rowErrors(a)", rows)]
+    assert keys == [
+        {}, {"name": "group.name_missing"}, {}, {"name": "group.name_repeated"}, {"name": "group.name_equals"}, {"name": "group.name_hash"},
+        {"name": "group.name_spaces"}, {"value": "group.one_line"}, {"description": "group.description_equals"}, {}, {},
+    ]  # fmt: skip
 
 
 def new_group(page, name):
