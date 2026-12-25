@@ -72,7 +72,8 @@ def test_disk(data, make, tmp_path):
             os.fsync(f.fileno())  # some disks assign the space only now
 
     draft = make("f")
-    write(draft / "big", 300_000)
+    write(draft / "big", 200_000)
+    write(data / "deployments/d/versions/0001.yaml", 100_000)
     write(data / "calls.db", 100_000)
     environments = tmp_path / "environments"
     m = Monitor(data, environments)

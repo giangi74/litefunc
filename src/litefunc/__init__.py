@@ -12,7 +12,7 @@ def main(arguments: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="litefunc", description=t("cli.description"))
     commands = parser.add_subparsers(dest="command", required=True, metavar="{serve,publish}")
     commands.add_parser("serve", help=t("cli.serve"))
-    commands.add_parser("publish", help=t("cli.publish")).add_argument("name")
+    commands.add_parser("publish", help=t("cli.publish")).add_argument("name", metavar=t("cli.name_shape"))
     choice = parser.parse_args(arguments)
 
     data = Path(os.environ.get("LITEFUNC_DATA", "data"))
@@ -31,8 +31,12 @@ def main(arguments: list[str] | None = None) -> None:
 
     from litefunc.environments import publish_draft
     from litefunc.functions import EngineError
+    from litefunc.projects import project_folder
 
+    project, _, name = choice.name.partition("/")
     try:
-        print(choice.name, asyncio.run(publish_draft(environments, data, choice.name)))
+        if not project or not name:
+            raise ValueError(t("cli.name"))
+        print(choice.name, asyncio.run(publish_draft(environments, project_folder(data, project), name)))
     except (EngineError, ValueError) as e:
         raise SystemExit(t("cli.not_published", name=choice.name, reason=e)) from None

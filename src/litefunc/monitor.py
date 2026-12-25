@@ -73,7 +73,7 @@ class Monitor:
     def disk(self) -> list[dict]:
         """Slow with many libraries: it goes through every file."""
         parts = {
-            "functions": [self.data / "functions", self.data / "chains"],
+            "functions": [self.data / "projects", self.data / "deployments"],
             "log": [self.data / "calls.db"],
             "libraries": [self.environments],
         }

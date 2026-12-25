@@ -6,6 +6,7 @@ import hmac
 import json
 import math
 import os
+import re
 import secrets
 import tempfile
 import traceback
@@ -30,7 +31,9 @@ from litefunc.chains import (
     delete_chain,
     duplicate_chain,
     list_chains,
+    parse_chain,
 )
+from litefunc.deployments import Release
 from litefunc.environments import publish_draft
 from litefunc.functions import (
     EngineError,
@@ -41,7 +44,8 @@ from litefunc.functions import (
     parse_variables,
 )
 from litefunc.i18n import LANGUAGES, choose_language, language, t
-from litefunc.server import Engine, error_response, is_external, save_body
+from litefunc.projects import project_folder
+from litefunc.server import GROUP_HEADER, VERSIONS_HEADER, Engine, error_response, is_external, save_body
 
 STATIC = Path(__file__).parent / "static"
 COOKIE = "litefunc_session"
@@ -221,11 +225,14 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
 
         return register
 
+    def project(request: Request) -> Path:
+        return project_folder(data, request.path_params["project"])
+
     def tests_folder(request: Request) -> Path:
         name = request.path_params["name"]
-        if request.url.path.startswith("/api/chains/"):
-            return chain_file(data, name).parent / "tests" / name
-        return function_folder(data, name) / "tests"
+        if request.url.path.split("/")[4] == "chains":  # /api/projects/<project>/chains/...
+            return chain_file(project(request), name).parent / "tests" / name
+        return function_folder(project(request), name) / "tests"
 
     @api("GET", "/status", public=True)
     async def status(request):
@@ -251,53 +258,53 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
     async def logout(request):
         access.sessions.discard(request.cookies.get(COOKIE))
 
-    @api("GET", "/functions")
+    @api("GET", "/projects/{project}/functions")
     async def list_functions(request):
-        return drafts.list_functions(data)
+        return drafts.list_functions(project(request))
 
-    @api("POST", "/functions")
+    @api("POST", "/projects/{project}/functions")
     async def create(request):
         name, template = await fields(request, name=str, template=str)
-        drafts.create(data, name, template)
+        drafts.create(project(request), name, template)
         return JSONResponse({"name": name}, 201)
 
-    @api("DELETE", "/functions/{name}")
+    @api("DELETE", "/projects/{project}/functions/{name}")
     async def delete_function(request):
         name = request.path_params["name"]
-        if used := chains_using(data, name):
+        if used := chains_using(project(request), name):
             raise EngineError(409, t("function.in_use", name=name, chains=", ".join(used)))
-        drafts.delete_function(data, name)
+        drafts.delete_function(project(request), name)
 
-    @api("POST", "/functions/{name}/duplicate")
+    @api("POST", "/projects/{project}/functions/{name}/duplicate")
     async def duplicate(request):
         [name] = await fields(request, name=str)
-        drafts.duplicate_function(data, request.path_params["name"], name)
+        drafts.duplicate_function(project(request), request.path_params["name"], name)
         return JSONResponse({"name": name}, 201)
 
-    @api("GET", "/functions/{name}/package")
+    @api("GET", "/projects/{project}/functions/{name}/package")
     async def download_function(request):
         name, options = request.path_params["name"], request.query_params
-        function_folder(data, name)
-        calls = engine.call_log.all(name) if "logs" in options else None
+        function_folder(project(request), name)
+        calls = engine.call_log.all(name, request.path_params["project"]) if "logs" in options else None
         history, values = "history" in options, "values" in options
-        return await zip_response(name, lambda file: packages.export_function(data, name, file, calls, history, values))
+        return await zip_response(name, lambda file: packages.export_function(project(request), name, file, calls, history, values))
 
     @api("GET", "/packages/template")
     async def download_template(request):
         return await zip_response(t("package.example"), packages.export_template)
 
-    @api("POST", "/packages/inspect")
+    @api("POST", "/projects/{project}/packages/inspect")
     async def inspect_package(request):
-        return await read_package(request, lambda file: packages.inspect_package(data, file))
+        return await read_package(request, lambda file: packages.inspect_package(project(request), file))
 
-    @api("POST", "/packages")
+    @api("POST", "/projects/{project}/packages")
     async def import_package(request):
-        return await read_package(request, lambda file: packages.import_package(data, file))
+        return await read_package(request, lambda file: packages.import_package(project(request), file))
 
-    @api("GET", "/functions/{name}")
+    @api("GET", "/projects/{project}/functions/{name}")
     async def detail(request):
         name = request.path_params["name"]
-        draft, folder = draft_folder(data, name), function_folder(data, name)
+        draft, folder = draft_folder(project(request), name), function_folder(project(request), name)
         files = drafts.list_files(draft)
         try:
             settings, error = parse_settings(drafts.read(draft, "function.yaml")["text"] or ""), None
@@ -313,7 +320,7 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
                 variables = {"text": None, "fingerprint": None}
         return {
             "name": name,
-            "active": next((v["version"] for v in drafts.list_versions(data, name) if v["active"]), None),
+            "active": next((v["version"] for v in drafts.list_versions(project(request), name) if v["active"]), None),
             "files": files,
             "settings": {
                 "values": asdict(settings),
@@ -322,111 +329,113 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
             },
             "variables": variables,
             "tests": saved_tests(folder / "tests"),
-            "versions": drafts.list_versions(data, name),
-            "stash": drafts.list_stash(data, name),
+            "versions": drafts.list_versions(project(request), name),
+            "stash": drafts.list_stash(project(request), name),
         }
 
-    @api("GET", "/functions/{name}/files/{path:path}")
+    @api("GET", "/projects/{project}/functions/{name}/files/{path:path}")
     async def read_file(request):
-        return drafts.read(draft_folder(data, request.path_params["name"]), request.path_params["path"])
+        return drafts.read(draft_folder(project(request), request.path_params["name"]), request.path_params["path"])
 
-    @api("PUT", "/functions/{name}/files/{path:path}")
+    @api("PUT", "/projects/{project}/functions/{name}/files/{path:path}")
     async def write_file(request):
         text, fingerprint = await fields(request, text=str, fingerprint=str | None)
-        folder = draft_folder(data, request.path_params["name"])
+        folder = draft_folder(project(request), request.path_params["name"])
         return drafts.write(folder, request.path_params["path"], text, fingerprint)
 
-    @api("DELETE", "/functions/{name}/files/{path:path}")
+    @api("DELETE", "/projects/{project}/functions/{name}/files/{path:path}")
     async def delete_file(request):
         [fingerprint] = await fields(request, fingerprint=str)
-        drafts.delete(draft_folder(data, request.path_params["name"]), request.path_params["path"], fingerprint)
+        drafts.delete(draft_folder(project(request), request.path_params["name"]), request.path_params["path"], fingerprint)
 
-    @api("PUT", "/functions/{name}/settings")
+    @api("PUT", "/projects/{project}/functions/{name}/settings")
     async def write_settings(request):
         values, fingerprint = await fields(request, values=dict, fingerprint=str | None)
-        return drafts.update_settings(draft_folder(data, request.path_params["name"]), values, fingerprint)
+        return drafts.update_settings(draft_folder(project(request), request.path_params["name"]), values, fingerprint)
 
-    @api("PUT", "/functions/{name}/variables")
+    @api("PUT", "/projects/{project}/functions/{name}/variables")
     async def write_variables(request):
         text, fingerprint = await fields(request, text=str, fingerprint=str | None)
         parse_variables(text)
-        return drafts.write(function_folder(data, request.path_params["name"]), "variables.env", text, fingerprint)
+        return drafts.write(function_folder(project(request), request.path_params["name"]), "variables.env", text, fingerprint)
 
-    @api("PUT", "/functions/{name}/tests/{test}")
-    @api("PUT", "/chains/{name}/tests/{test}")
+    @api("PUT", "/projects/{project}/functions/{name}/tests/{test}")
+    @api("PUT", "/projects/{project}/chains/{name}/tests/{test}")
     async def write_test(request):
         text, fingerprint = await fields(request, text=str, fingerprint=str | None)
         json.loads(text)
         return drafts.write(tests_folder(request), f"{request.path_params['test']}.json", text, fingerprint)
 
-    @api("DELETE", "/functions/{name}/tests/{test}")
-    @api("DELETE", "/chains/{name}/tests/{test}")
+    @api("DELETE", "/projects/{project}/functions/{name}/tests/{test}")
+    @api("DELETE", "/projects/{project}/chains/{name}/tests/{test}")
     async def delete_test(request):
         [fingerprint] = await fields(request, fingerprint=str)
         drafts.delete(tests_folder(request), f"{request.path_params['test']}.json", fingerprint)
 
-    @api(None, "/functions/{name}/run{path:path}")
+    @api(None, "/projects/{project}/functions/{name}/run{path:path}")
     async def run(request):
         path = request.path_params["path"]
         if path and not path.startswith("/"):
             raise EngineError(404, t("address.not_found"))
-        return await engine.handle(request, request.path_params["name"], path, draft=True)
+        name = request.path_params["name"]
+        trial = Release(project(request).name, {name: "draft"}, variables=request.headers.get(GROUP_HEADER), test=True)
+        return await engine.handle(request, lambda: trial, name, path)
 
-    @api("POST", "/functions/{name}/publish")
+    @api("POST", "/projects/{project}/functions/{name}/publish")
     async def publish(request):
-        return {"version": await publish_draft(engine.executor.environments, data, request.path_params["name"])}
+        return {"version": await publish_draft(engine.executor.environments, project(request), request.path_params["name"])}
 
-    @api("POST", "/functions/{name}/restore")
+    @api("POST", "/projects/{project}/functions/{name}/restore")
     async def restore(request):
         [version] = await fields(request, version=str)
-        drafts.restore(data, request.path_params["name"], version)
+        drafts.restore(project(request), request.path_params["name"], version)
 
-    @api("POST", "/functions/{name}/load")
+    @api("POST", "/projects/{project}/functions/{name}/load")
     async def load_draft(request):
         [side] = await fields(request, side=str)
-        return drafts.load_draft(data, request.path_params["name"], side)
+        return drafts.load_draft(project(request), request.path_params["name"], side)
 
-    @api("POST", "/functions/{name}/stash")
+    @api("POST", "/projects/{project}/functions/{name}/stash")
     async def stash_draft(request):
         [label] = await fields(request, label=str)
-        return JSONResponse({"id": drafts.stash_draft(data, request.path_params["name"], label)}, 201)
+        return JSONResponse({"id": drafts.stash_draft(project(request), request.path_params["name"], label)}, 201)
 
-    @api("DELETE", "/functions/{name}/stash/{id}")
+    @api("DELETE", "/projects/{project}/functions/{name}/stash/{id}")
     async def delete_stash(request):
-        drafts.delete_stash(data, request.path_params["name"], request.path_params["id"])
+        drafts.delete_stash(project(request), request.path_params["name"], request.path_params["id"])
 
-    @api("GET", "/functions/{name}/diff/{before}/{after}")
+    @api("GET", "/projects/{project}/functions/{name}/diff/{before}/{after}")
     async def diff(request):
         """Each side is "draft", the number of a version or the id of a draft kept aside."""
-        folders = [drafts.side_folder(data, request.path_params["name"], request.path_params[side]) for side in ("before", "after")]
+        folders = [drafts.side_folder(project(request), request.path_params["name"], request.path_params[side]) for side in ("before", "after")]
         return await run_in_threadpool(drafts.compare, *folders)
 
-    @api("GET", "/functions/{name}/calls")
+    @api("GET", "/projects/{project}/functions/{name}/calls")
     async def calls(request):
-        function_folder(data, request.path_params["name"])
-        return engine.call_log.recent(request.path_params["name"])
+        function_folder(project(request), request.path_params["name"])
+        return engine.call_log.recent(request.path_params["name"], project=request.path_params["project"])
 
-    @api("GET", "/chains")
+    @api("GET", "/projects/{project}/chains")
     async def chains(request):
-        return list_chains(data)
+        return list_chains(project(request))
 
-    @api("POST", "/chains")
+    @api("POST", "/projects/{project}/chains")
     async def new_chain(request):
         [name] = await fields(request, name=str)
-        create_chain(data, name)
+        create_chain(project(request), name)
         return JSONResponse({"name": name}, 201)
 
-    @api("DELETE", "/chains/{name}")
+    @api("DELETE", "/projects/{project}/chains/{name}")
     async def remove_chain(request):
-        delete_chain(data, request.path_params["name"])
+        delete_chain(project(request), request.path_params["name"])
 
-    @api("POST", "/chains/{name}/duplicate")
+    @api("POST", "/projects/{project}/chains/{name}/duplicate")
     async def copy_chain(request):
         [name] = await fields(request, name=str)
-        duplicate_chain(data, request.path_params["name"], name)
+        duplicate_chain(project(request), request.path_params["name"], name)
         return JSONResponse({"name": name}, 201)
 
-    @api("GET", "/dashboard")
+    @api("GET", "/projects/{project}/dashboard")
     async def dashboard(request):
         """The page chooses where each column of the chart starts, because only it knows the local time."""
         try:
@@ -435,7 +444,7 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
             edges = []
         if not 1 <= len(edges) <= 100 or not all(math.isfinite(e) for e in edges) or edges != sorted(edges):
             raise EngineError(400, t("request.field", name="edge"))
-        names = {f["name"] for f in drafts.list_functions(data)} | {f"chains/{c['name']}" for c in list_chains(data)}
+        names = {f["name"] for f in drafts.list_functions(project(request))} | {f"chains/{c['name']}" for c in list_chains(project(request))}
         return engine.call_log.stats(names, edges, "tests" in request.query_params)
 
     @api("GET", "/monitor")
@@ -448,9 +457,9 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
 
     # The page treats a chain like a function with one file, without draft and versions
 
-    @api("GET", "/chains/{name}")
+    @api("GET", "/projects/{project}/chains/{name}")
     async def chain_detail(request):
-        file = chain_file(data, request.path_params["name"])
+        file = chain_file(project(request), request.path_params["name"])
         state = drafts.read(file.parent, file.name)
         return {
             "name": file.stem,
@@ -461,34 +470,44 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
         }
 
     def requested_chain_file(request) -> Path:
-        file = chain_file(data, request.path_params["name"])
+        file = chain_file(project(request), request.path_params["name"])
         if request.path_params["path"] != file.name:
             raise EngineError(404, t("chain.single_file"))
         return file
 
-    @api("GET", "/chains/{name}/files/{path:path}")
+    @api("GET", "/projects/{project}/chains/{name}/files/{path:path}")
     async def read_chain_file(request):
         file = requested_chain_file(request)
         return drafts.read(file.parent, file.name)
 
-    @api("PUT", "/chains/{name}/files/{path:path}")
+    @api("PUT", "/projects/{project}/chains/{name}/files/{path:path}")
     async def write_chain_file(request):
         text, fingerprint = await fields(request, text=str, fingerprint=str | None)
         file = requested_chain_file(request)
-        check_chain(data, text)
+        check_chain(project(request), text)
         return drafts.write(file.parent, file.name, text, fingerprint)
 
-    @api(None, "/chains/{name}/run{path:path}")
+    @api(None, "/projects/{project}/chains/{name}/run{path:path}")
     async def run_chain(request):
         name, path = request.path_params["name"], request.path_params["path"]
         if path and not path.startswith("/"):
             raise EngineError(404, t("address.not_found"))
-        return await engine.handle(request, "chains", f"/{name}{path}", draft=True)
+        text = chain_file(project(request), name).read_text(encoding="utf-8")
 
-    @api("GET", "/chains/{name}/calls")
+        def load() -> Release:
+            chosen = dict(re.findall(r"([^\s,=]+)=([^\s,=]+)", request.headers.get(VERSIONS_HEADER, "")))
+            try:
+                functions = {step.function: chosen.get(step.function, "draft") for step in parse_chain(text)}
+            except ValueError:  # the engine explains what is wrong
+                functions = {}
+            return Release(project(request).name, functions, {name: text}, request.headers.get(GROUP_HEADER), test=True)
+
+        return await engine.handle(request, load, name, path)
+
+    @api("GET", "/projects/{project}/chains/{name}/calls")
     async def chain_calls(request):
-        file = chain_file(data, request.path_params["name"])
-        return engine.call_log.recent(f"chains/{file.stem}")
+        file = chain_file(project(request), request.path_params["name"])
+        return engine.call_log.recent(f"chains/{file.stem}", project=request.path_params["project"])
 
     @api("GET", "/calls/{id}")
     async def call(request):

@@ -1,4 +1,5 @@
 import asyncio
+import shutil
 import sqlite3
 import tempfile
 import time
@@ -7,9 +8,11 @@ import httpx2
 import pytest
 from starlette.testclient import TestClient
 
+from litefunc.deployments import activate, create_deployment
 from litefunc.executor import Outcome
 from litefunc.functions import publish
 from litefunc.call_log import CallLog
+from litefunc.projects import create_group, group_file
 from litefunc.server import create_app
 
 BASE = "http://localhost:8080"
@@ -19,17 +22,6 @@ def handler(event, context):
     return {"method": event.method, "path": event.path, "params": event.params,
             "file": {k: [f.name, f.path, open(f.path).read()] for k, f in event.files.items()}}
 """
-
-
-@pytest.fixture
-def deploy(make, data):
-    """Creates and publishes a function."""
-
-    def _deploy(name, code, yaml=""):
-        make(name, code, yaml)
-        publish(data, name)
-
-    return _deploy
 
 
 @pytest.fixture
@@ -48,7 +40,7 @@ def error(response, code):
     content = response.json()["error"]
     assert content["code"] == code and content["message"]
     assert content["call"] == response.headers["x-call-id"]
-    assert set(content) == {"code", "message", "function", "call"}
+    assert set(content) - {"deployment", "function"} == {"code", "message", "call"}
     return content
 
 
@@ -59,7 +51,7 @@ def test_health(client):
 
 def test_sum_and_call_log(client, deploy, data):
     deploy("sum", SUM)
-    r = client.post("/sum", json={"a": 2, "b": 3})
+    r = client.post("/d/sum", json={"a": 2, "b": 3})
     assert (r.status_code, r.text, r.headers["x-version"]) == (200, "5", "0001")
     row = CallLog(data / "calls.db").recent()[0]
     assert (row["id"], row["function"], row["version"], row["status"], row["error"]) == (
@@ -69,13 +61,13 @@ def test_sum_and_call_log(client, deploy, data):
 
 def test_new_version_applies_at_once(client, deploy):
     deploy("f", "def handler(event, context): return 1")
-    assert client.get("/f").text == "1"
+    assert client.get("/d/f").text == "1"
     deploy("f", "def handler(event, context): return 2")
-    r = client.get("/f")
+    r = client.get("/d/f")
     assert (r.text, r.headers["x-version"]) == ("2", "0002")
 
 
-@pytest.mark.parametrize("url, path", [("/f", ""), ("/f/", "/"), ("/f/a/b", "/a/b"), ("/f/citt%C3%A0", "/città")])
+@pytest.mark.parametrize("url, path", [("/d/f", ""), ("/d/f/", "/"), ("/d/f/a/b", "/a/b"), ("/d/f/citt%C3%A0", "/città")])
 def test_path(client, deploy, url, path):
     deploy("f", ECHO)
     assert client.get(url).json()["path"] == path
@@ -83,20 +75,20 @@ def test_path(client, deploy, url, path):
 
 def test_params(client, deploy):
     deploy("f", ECHO)
-    assert client.get("/f?name=Nicol%C3%B2&empty=").json()["params"] == {"name": "Nicolò", "empty": ""}
-    assert client.get("/f?a=1&a=2&a=3").json()["params"] == {"a": ["1", "2", "3"]}
-    assert client.post("/f?a=1", data={"a": "2", "b": "è"}).json()["params"] == {"a": ["1", "2"], "b": "è"}
+    assert client.get("/d/f?name=Nicol%C3%B2&empty=").json()["params"] == {"name": "Nicolò", "empty": ""}
+    assert client.get("/d/f?a=1&a=2&a=3").json()["params"] == {"a": ["1", "2", "3"]}
+    assert client.post("/d/f?a=1", data={"a": "2", "b": "è"}).json()["params"] == {"a": ["1", "2"], "b": "è"}
 
 
 def test_json_sent_by_curl_without_type(client, deploy):
     deploy("sum", SUM)
-    r = client.post("/sum", content=b'{"a": 2, "b": 3}', headers={"content-type": "application/x-www-form-urlencoded"})
+    r = client.post("/d/sum", content=b'{"a": 2, "b": 3}', headers={"content-type": "application/x-www-form-urlencoded"})
     assert r.text == "5"
 
 
 def test_form_with_file(client, deploy):
     deploy("f", ECHO)
-    r = client.post("/f", data={"field": "x" * 2_000_000}, files={"doc": ("../../x", b"content")}).json()
+    r = client.post("/d/f", data={"field": "x" * 2_000_000}, files={"doc": ("../../x", b"content")}).json()
     name, path, content = r["file"]["doc"]
     assert (name, content, len(r["params"]["field"])) == ("../../x", "content", 2_000_000)
     assert path.startswith(str(client.exchanges.resolve())) and ".." not in path
@@ -104,55 +96,97 @@ def test_form_with_file(client, deploy):
 
 def test_malformed_form(client, deploy):
     deploy("f", ECHO)
-    error(client.post("/f", content=b"x", headers={"content-type": "multipart/form-data"}), 400)
-    error(client.post("/f", content=b"x", headers={"content-type": "multipart/form-data; boundary=a"}), 400)
+    error(client.post("/d/f", content=b"x", headers={"content-type": "multipart/form-data"}), 400)
+    error(client.post("/d/f", content=b"x", headers={"content-type": "multipart/form-data; boundary=a"}), 400)
 
 
-def test_not_found(client, make):
+def test_not_found_says_why(client, deploy, data, make):
+    deploy("f", "def handler(e, c): return 1")
     make("never-published")
-    for url in ("/missing", "/never-published", "/api", "/..%2Fx"):
-        error(client.get(url), 404)
+    create_deployment(data, "p", "idle", {"functions": {"f": "0001"}, "chains": {}, "variables": None})
+    for url, word in {
+        "/f": "deployment «f» non esiste", "/idle/f": "nessuna versione attiva", "/d/g": "«g»", "/d/never-published": "«never-published»",
+        "/d": "indirizzo", "/d/": "indirizzo", "/chains/c": "«chains»", "/api": "«api»", "/..%2F..%2Fx": "«..»",
+    }.items():  # fmt: skip
+        assert word in error(client.get(url), 404)["message"], url
+
+
+def test_publishing_and_saving_change_no_deployment(client, deploy, make, project, write_chain):
+    write_chain("c", "f")
+    deploy("f", "def handler(e, c): return 'old'")
+    make("f", "def handler(e, c): return 'new'")
+    publish(project, "f")
+    write_chain("c", "f", "f")
+    r = client.post("/d/c")
+    assert (client.get("/d/f").text, r.text, r.headers["x-version"], r.headers["x-deployment"]) == ("old", "old", "0001", "d/0001")
+
+
+def test_same_function_in_two_projects(client, make, project, data):
+    make("f", "def handler(e, c): return c.env['WHO']")
+    publish(project, "f")
+    shutil.copytree(project, data / "projects/q")
+    for name in ("p", "q"):
+        create_group(data / "projects" / name, "v")
+        group_file(data / "projects" / name, "v").write_text(f"WHO={name}")
+        create_deployment(data, name, f"in-{name}", {"functions": {"f": "0001"}, "chains": {}, "variables": "v"})
+        activate(data, f"in-{name}", "0001")
+    assert (client.get("/in-p/f").text, client.get("/in-q/f").text) == ("p", "q")
+    log = CallLog(data / "calls.db")
+    assert [(r["project"], r["deployment"], r["deployment_version"], r["test"]) for r in log.recent("f")] == [
+        ("q", "in-q", "0001", 0), ("p", "in-p", "0001", 0),
+    ]  # fmt: skip
+    assert [len(log.recent("f", project=p)) for p in ("p", "q", "r")] == [1, 1, 0]
+
+
+@pytest.mark.parametrize("missing", ["functions/f/versions/0001", "variables/v.env"])
+def test_missing_piece_of_a_deployment(client, deploy, project, missing):
+    create_group(project, "v")
+    deploy("f", "def handler(e, c): return 1")
+    (project / missing).rename(project / "gone")  # by hand
+    e = error(client.get("/d/f"), 500)
+    assert (e["deployment"], e["function"]) == ("d", "f")
 
 
 def test_method_not_allowed(client, deploy):
     deploy("f", ECHO)
-    r = client.delete("/f")
+    r = client.delete("/d/f")
     assert error(r, 405)["function"] == "f"
     assert (r.headers["allow"], r.headers["x-version"]) == ("GET, POST", "0001")
 
 
 def test_methods_chosen_by_the_function(client, deploy):
     deploy("f", ECHO, "methods: [PATCH]")
-    assert client.patch("/f").json()["method"] == "PATCH"
-    error(client.get("/f"), 405)
+    assert client.patch("/d/f").json()["method"] == "PATCH"
+    error(client.get("/d/f"), 405)
 
 
 def test_request_too_large(client, deploy):
     deploy("f", ECHO, "max_request: 1")
-    error(client.post("/f", content=b"x" * (2 << 20)), 413)
+    error(client.post("/d/f", content=b"x" * (2 << 20)), 413)
     # a generator is sent without Content-Length
-    error(client.post("/f", content=(b"x" * 10_240 for _ in range(200))), 413)
-    assert client.post("/f", content=b"x" * (1 << 20)).status_code == 200
+    error(client.post("/d/f", content=(b"x" * 10_240 for _ in range(200))), 413)
+    assert client.post("/d/f", content=b"x" * (1 << 20)).status_code == 200
 
 
 def test_function_errors(client, deploy, data):
     deploy("f", "def handler(event, context):\n    print('clue')\n    return 1 / 0\n")
-    e = error(client.get("/f"), 500)
+    e = error(client.get("/d/f"), 500)
     assert e["message"] == "ZeroDivisionError: division by zero (handler.py, riga 3)" and e["function"] == "f"
     row = CallLog(data / "calls.db").recent("f")[0]
     assert (row["id"], row["status"], row["error"]) == (e["call"], 500, e["message"])
     assert "log" not in row and "clue" in CallLog(data / "calls.db").get(row["id"])["log"]
     deploy("g", SUM)
-    error(client.post("/g", content=b"{"), 422)
+    error(client.post("/d/g", content=b"{"), 422)
 
 
-def test_variables_env(client, deploy, data):
+def test_variables_of_the_group(client, deploy, project):
+    create_group(project, "v")
     deploy("f", "def handler(event, context): return context.env['KEY']")
-    file = data / "functions/f/variables.env"
+    file = group_file(project, "v")
     file.write_text("KEY=value")
-    assert client.get("/f").text == "value"
+    assert client.get("/d/f").text == "value"
     file.write_text("broken")
-    assert "riga 1" in error(client.get("/f"), 500)["message"]
+    assert "riga 1" in error(client.get("/d/f"), 500)["message"]
 
 
 def test_response_and_headers(client, deploy):
@@ -161,7 +195,7 @@ def test_response_and_headers(client, deploy):
         def handler(event, context):
             return Response("<a/>", "application/xml", 201, {"X-Test": "1", "Content-Length": "99"})
     """)
-    r = client.get("/f")
+    r = client.get("/d/f")
     assert (r.status_code, r.text, r.headers["content-type"], r.headers["x-test"]) == (201, "<a/>", "application/xml", "1")
     assert r.headers["content-length"] == "4"
 
@@ -171,7 +205,7 @@ def test_content_type_in_headers_is_not_duplicated(client, deploy):
         from litefunc import Response
         def handler(event, context): return Response("a", headers={"Content-Type": "text/csv"})
     """)
-    assert client.get("/f").headers.get_list("content-type") == ["text/csv"]
+    assert client.get("/d/f").headers.get_list("content-type") == ["text/csv"]
 
 
 @pytest.mark.parametrize("value", ["a\\r\\nX-Altro: b", "€"])
@@ -180,7 +214,7 @@ def test_invalid_header(client, deploy, value):
         from litefunc import Response
         def handler(event, context): return Response("a", headers={{"X-A": "{value}"}})
     """)
-    assert "X-A".lower() in error(client.get("/f"), 500)["message"].lower()
+    assert "X-A".lower() in error(client.get("/d/f"), 500)["message"].lower()
 
 
 def test_spaces_around_a_header(client, deploy):
@@ -189,12 +223,12 @@ def test_spaces_around_a_header(client, deploy):
         from litefunc import Response
         def handler(event, context): return Response("a", headers={"X-A": " b "})
     """)
-    assert client.get("/f").headers.raw.count((b"x-a", b"b")) == 1
+    assert client.get("/d/f").headers.raw.count((b"x-a", b"b")) == 1
 
 
 def test_204_has_no_body(client, deploy):
     deploy("f", "from litefunc import Response\ndef handler(event, context): return Response('x', status=204)")
-    r = client.get("/f")
+    r = client.get("/d/f")
     assert (r.status_code, r.content) == (204, b"")
 
 
@@ -219,7 +253,7 @@ def test_204_has_no_body(client, deploy):
 )
 def test_external_sites(client, deploy, headers, status):
     deploy("f", "def handler(event, context): return 1")
-    r = client.get("/f", headers=headers)
+    r = client.get("/d/f", headers=headers)
     assert r.status_code == status
     if status == 403:
         error(r, 403)
@@ -229,7 +263,7 @@ def test_content_stays_out_of_the_log_and_folders_are_deleted(client, deploy, da
     deploy("ok", "def handler(event, context): return event.text")
     deploy("broken", "def handler(event, context): raise ValueError('no')")
     deploy("slow", "import time\ndef handler(event, context): time.sleep(60)", "timeout: 1")
-    statuses = [client.post(f"/{f}?q=topsecret", content="topsecret").status_code for f in ("ok", "broken", "slow")]
+    statuses = [client.post(f"/d/{f}?q=topsecret", content="topsecret").status_code for f in ("ok", "broken", "slow")]
     assert statuses == [200, 500, 504]
     assert list(client.exchanges.iterdir()) == []
     assert len(CallLog(data / "calls.db").recent()) == 3
@@ -256,14 +290,14 @@ def together(app, *paths):
 def test_too_many_calls(deploy, data, environments):
     deploy("f", "import time\ndef handler(event, context): time.sleep(0.5)", "")
     app = create_app(data, environments, concurrent=1, waiting=1)
-    assert sorted(s for _, s in together(app, "/f", "/f", "/f")) == [204, 204, 503]
-    assert together(app, "/f") == [("/f", 204)]  # the slots are free again
+    assert sorted(s for _, s in together(app, "/d/f", "/d/f", "/d/f")) == [204, 204, 503]
+    assert together(app, "/d/f") == [("/d/f", 204)]  # the slots are free again
 
 
 def test_a_stuck_function_does_not_stop_the_others(deploy, data, environments):
     deploy("stuck", "def handler(event, context):\n    while True: pass", "timeout: 1")
     deploy("f", "def handler(event, context): return 1")
-    assert together(create_app(data, environments), "/stuck", "/f") == [("/f", 200), ("/stuck", 504)]
+    assert together(create_app(data, environments), "/d/stuck", "/d/f") == [("/d/f", 200), ("/d/stuck", 504)]
 
 
 def test_call_log_keeps_thirty_days(tmp_path):
@@ -281,7 +315,7 @@ def test_broken_call_log_does_not_change_the_response(client, deploy, data, caps
     deploy("f", "def handler(event, context): return 1")
     with sqlite3.connect(data / "calls.db") as db:
         db.execute("DROP TABLE calls")
-    assert client.get("/f").text == "1"
+    assert client.get("/d/f").text == "1"
     assert "registro" in capsys.readouterr().err
 
 
@@ -291,7 +325,16 @@ def test_older_call_log_gets_the_new_columns(tmp_path):
                       duration_ms INTEGER, status INTEGER, error TEXT, log TEXT)""")
         db.execute("INSERT INTO calls VALUES ('old', 'f', '0001', ?, 5, 200, NULL, 'kept')", (time.time() - 60,))
     for id in ("a", "b"):  # the second time there is nothing left to add
-        CallLog(tmp_path / "r.db").add(id, "f", "0002", time.time(), Outcome(200, None, {}, b"", None, "", 7, 3, 4096))
+        CallLog(tmp_path / "r.db").add(
+            id, "f", "0002", time.time(), Outcome(200, None, {}, b"", None, "", 7, 3, 4096), project="p", deployment="d", deployment_version="0001",
+            test=id == "b",
+        )  # fmt: skip
     call_log = CallLog(tmp_path / "r.db")
     assert [(r["id"], r["cpu_ms"], r["memory"]) for r in call_log.recent()] == [("b", 3, 4096), ("a", 3, 4096), ("old", None, None)]
     assert call_log.get("old")["log"] == "kept" and call_log.get("a")["duration_ms"] == 7
+    assert [(r["project"], r["deployment"], r["deployment_version"], r["test"]) for r in call_log.recent()] == [
+        ("p", "d", "0001", 1), ("p", "d", "0001", 0), (None, None, None, 0),
+    ]  # fmt: skip
+    assert [r["id"] for r in call_log.recent(project="p")] == ["b", "a"]  # the older calls belong to no project
+    assert [r["id"] for r in call_log.recent(project="p", deployment="d")] == ["a"]  # only the real ones
+    assert [r["id"] for r in call_log.all("f", project="p")] == ["a", "b"]

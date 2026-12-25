@@ -1,7 +1,10 @@
+import json
 import textwrap
 
 import pytest
 
+from litefunc.deployments import activate, create_deployment, create_version
+from litefunc.functions import publish
 from litefunc.i18n import DEFAULT, language
 
 
@@ -20,7 +23,10 @@ def data(tmp_path):
 
 @pytest.fixture
 def project(data):
-    return data
+    """The folder of the project called p."""
+    folder = data / "projects/p"
+    folder.mkdir(parents=True)
+    return folder
 
 
 @pytest.fixture
@@ -36,6 +42,41 @@ def make(project):
         return draft
 
     return _make
+
+
+@pytest.fixture
+def write_chain(project):
+    def _write_chain(name, *steps, text=None):
+        file = project / "chains" / f"{name}.yaml"
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text or json.dumps({"steps": [s if isinstance(s, dict) else {"function": s} for s in steps]}))
+        return file
+
+    return _write_chain
+
+
+@pytest.fixture
+def deploy(make, data, project):
+    """Publishes a function, if given. Then puts everything the project has, in its latest version, in the deployment d."""
+
+    def _deploy(name=None, code=None, yaml=""):
+        if name:
+            make(name, code, yaml)
+            publish(project, name)
+        functions = {}
+        for version in sorted(project.glob("functions/*/versions/[0-9]*")):
+            if version.is_dir():
+                functions[version.parent.parent.name] = version.name
+        chains = {f.stem: f.read_text() for f in project.glob("chains/*.yaml")}
+        parts = {"functions": functions, "chains": chains, "variables": "v" if (project / "variables/v.env").exists() else None}
+        if (data / "deployments/d").exists():
+            number = create_version(data, "d", parts)
+        else:
+            number = create_deployment(data, "p", "d", parts)
+        activate(data, "d", number)
+        return number
+
+    return _deploy
 
 
 @pytest.fixture(scope="session")

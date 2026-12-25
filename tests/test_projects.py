@@ -26,16 +26,16 @@ def fails(code, work, *arguments):
 def test_projects(data):
     assert list_projects(data) == []
     create_project(data, "shop")
-    create_project(data, "blog")
+    create_project(data, "api")  # reserved only for deployments
     (data / "projects/Not valid").mkdir()
-    assert list_projects(data) == ["blog", "shop"] and project_folder(data, "shop") == data / "projects/shop"
+    assert list_projects(data) == ["api", "shop"] and project_folder(data, "shop") == data / "projects/shop"
     for name, code in (("shop", 409), ("../x", 422), ("", 422)):
         fails(code, create_project, data, name)
     delete_project(data, "shop")
-    for name in ("shop", "..", "../projects/blog"):
+    for name in ("shop", "..", "../projects/api"):
         fails(404, project_folder, data, name)
         fails(404, delete_project, data, name)
-    assert sorted(p.name for p in (data / "projects").iterdir()) == ["Not valid", "blog"]
+    assert sorted(p.name for p in (data / "projects").iterdir()) == ["Not valid", "api"]
 
 
 def test_groups(tmp_path):

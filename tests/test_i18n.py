@@ -10,7 +10,6 @@ from starlette.testclient import TestClient
 
 import litefunc
 from litefunc import drafts, main
-from litefunc.functions import publish
 from litefunc.i18n import LANGUAGES, choose_language, language, t
 from litefunc.server import create_app
 
@@ -93,29 +92,25 @@ def test_languages_are_listed_before_login(data, environments):
     assert anonymous.get("/console/locales/en.json").json()["language.name"] == "English"
 
 
-def test_errors_in_the_language_of_the_caller(client, make, data):
-    assert message(client.get("/missing")) == "the function “missing” does not exist"
-    assert message(client.get("/missing", headers={"accept-language": "it"})) == "la funzione «missing» non esiste"
-    assert message(client.get("/api/functions/missing")) == "the function “missing” does not exist"
-    make("f", "def handler(event, context):\n    return event.json()\n")
-    publish(data, "f")
-    assert message(client.post("/f", content="x")).startswith("the body is not valid JSON: ")
-    make("g", "def handler(event, context):\n    return 1 / 0\n")
-    publish(data, "g")
-    assert message(client.get("/g")) == "ZeroDivisionError: division by zero (handler.py, line 2)"
-    (data / "chains").mkdir()
-    (data / "chains/c.yaml").write_text("steps: [{function: f}, x]")
-    assert message(client.post("/chains/c")).startswith("step 2: ")
+def test_errors_in_the_language_of_the_caller(client, deploy, write_chain, project):
+    assert message(client.get("/missing/f")).startswith("the deployment “missing” does not exist")
+    assert message(client.get("/missing/f", headers={"accept-language": "it"})).startswith("il deployment «missing» non esiste")
+    assert message(client.get("/api/projects/p/functions/missing")) == "the function “missing” does not exist"
+    deploy("f", "def handler(event, context):\n    return event.json()\n")
+    assert message(client.post("/d/f", content="x")).startswith("the body is not valid JSON: ")
+    deploy("g", "def handler(event, context):\n    return 1 / 0\n")
+    assert message(client.get("/d/g")) == "ZeroDivisionError: division by zero (handler.py, line 2)"
+    write_chain("c", text="steps: [{function: f}, x]")
+    assert message(client.post("/api/projects/p/chains/c/run")).startswith("step 2: ")
 
 
-def test_languages_do_not_mix(data, environments, make):
-    make("f", "import time\ndef handler(event, context):\n    time.sleep(0.3)\n    return event.json()\n")
-    publish(data, "f")
+def test_languages_do_not_mix(data, environments, deploy):
+    deploy("f", "import time\ndef handler(event, context):\n    time.sleep(0.3)\n    return event.json()\n")
 
     async def call_all():
         transport = httpx2.ASGITransport(create_app(data, environments))
         async with httpx2.AsyncClient(transport=transport, base_url=BASE, timeout=30) as c:
-            return await asyncio.gather(*(c.post("/f", content="x", headers={"accept-language": l}) for l in ("it", "en") * 3))
+            return await asyncio.gather(*(c.post("/d/f", content="x", headers={"accept-language": l}) for l in ("it", "en") * 3))
 
     for wanted, r in zip(("il corpo", "the body") * 3, asyncio.run(call_all()), strict=True):
         assert message(r).startswith(wanted)
@@ -133,11 +128,11 @@ def test_templates_in_every_language(data, code):
     assert greeting is None or greeting in (data / "functions/json/draft/handler.py").read_text()
 
 
-def test_command_line(monkeypatch, data):
+def test_command_line(monkeypatch, data, project):
     monkeypatch.setenv("LITEFUNC_DATA", str(data))
     monkeypatch.setenv("LANG", "en_US.UTF-8")
-    with pytest.raises(SystemExit, match="missing not published: the function “missing” does not exist"):
-        main(["publish", "missing"])
+    with pytest.raises(SystemExit, match="p/missing not published: the function “missing” does not exist"):
+        main(["publish", "p/missing"])
 
 
 def test_files_are_readable_by_translators():

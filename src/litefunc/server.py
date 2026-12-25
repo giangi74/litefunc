@@ -7,7 +7,7 @@ import tempfile
 import time
 import traceback
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
@@ -21,19 +21,14 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from litefunc.call_log import CallLog
-from litefunc.chains import Step, read_chain
+from litefunc.chains import Step, parse_chain
+from litefunc.deployments import Release, active_release
+from litefunc.drafts import version_folder
 from litefunc.executor import Executor, FunctionRequest, Outcome
-from litefunc.functions import (
-    EngineError,
-    Settings,
-    active_version,
-    draft_folder,
-    function_folder,
-    read_settings,
-    read_variables,
-)
+from litefunc.functions import EngineError, Settings, draft_folder, read_settings
 from litefunc.i18n import choose_language, language, t
 from litefunc.monitor import Monitor
+from litefunc.projects import project_folder, read_group
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 # The console shares this address: without it, a page produced by a function could use the console
@@ -41,6 +36,8 @@ LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 SANDBOX = "sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads"
 # handled by the server: repeating them would produce an invalid HTTP response
 IGNORED = {"content-length", "transfer-encoding", "connection"}
+# how the console says what to use in a trial: a group of variables, and versions such as "one=0001, two=0003"
+GROUP_HEADER, VERSIONS_HEADER = "x-litefunc-variables", "x-litefunc-versions"
 MAX_QUOTE = 500  # characters of a function's response repeated in an error
 
 type Target = tuple[str, str, Path, Settings, dict[str, str]]  # name, version, folder, settings, variables
@@ -118,15 +115,16 @@ async def read_form(request: Request, exchange: Path, params: dict, max_mb: int)
     return files
 
 
-async def read_request(request: Request, path: str, exchange: Path, max_mb: int, console: bool) -> FunctionRequest:
+async def read_request(request: Request, path: str, exchange: Path, max_mb: int, test: bool) -> FunctionRequest:
     await save_body(request, exchange / "body", max_mb)
     params = {}
     for key, value in request.query_params.multi_items():
         add_value(params, key, value)
     files = await read_form(request, exchange, params, max_mb)
     headers = {k: ", ".join(request.headers.getlist(k)) for k in request.headers}
-    if console:
-        headers.pop("cookie", None)  # it holds the console session
+    if test:
+        for name in ("cookie", GROUP_HEADER, VERSIONS_HEADER):  # the first holds the console session
+            headers.pop(name, None)
     return FunctionRequest(request.method, path, params, headers, files)
 
 
@@ -186,28 +184,41 @@ class Engine:
         self.slots = concurrent + waiting
 
     async def __call__(self, scope, receive, send):
-        name, slash, rest = scope["path"].removeprefix("/").partition("/")
-        response = await self.handle(Request(scope, receive), name, slash + rest)
+        deployment, _, rest = scope["path"].removeprefix("/").partition("/")
+        name, slash, rest = rest.partition("/")
+        response = await self.handle(Request(scope, receive), lambda: active_release(self.data, deployment), name, slash + rest)
         await response(scope, receive, send)
 
-    async def handle(self, request: Request, name: str, path: str, draft: bool = False) -> Response:
-        """Runs a function or, with the reserved name "chains", a chain. Every error comes out in the same JSON format.
+    async def handle(self, request: Request, load: Callable[[], Release], name: str, path: str) -> Response:
+        """Runs a function or a chain of the release that `load` returns. Every error comes out in the same JSON format.
 
-        `draft` marks the calls made from the console: functions run their draft, chains have none.
+        The release is read once: activating another version does not change a call that has already started.
         """
         language.set(choose_language(request.headers.get("accept-language", "")))
         id = uuid.uuid4().hex
         extra = {"x-call-id": id}  # headers added to every response, errors included
-        subject = {"chain": path.removeprefix("/")} if name == "chains" else {"function": name}
+        subject = {}
         try:
             if is_external(request.headers):
                 raise EngineError(403, t("request.external"))
-            if name == "chains":
-                response = await self._call_chain(request, id, subject["chain"], draft, extra)
+            release = load()
+            if release.deployment:
+                extra["x-deployment"] = f"{release.deployment}/{release.version}"
+                subject["deployment"] = release.deployment
+            if name in release.chains:
+                subject["chain"] = name
+                if path:
+                    raise EngineError(404, t("address.not_found"))
+                response = await self._call_chain(request, id, release, name, extra)
+            elif name in release.functions:
+                subject["function"] = name
+                response = await self._call(request, id, release, name, path, extra)
+            elif name:
+                raise EngineError(404, t("deployment.no_name", name=name, deployment=release.deployment))
             else:
-                response = await self._call(request, id, name, path, draft, extra)
+                raise EngineError(404, t("address.not_found"))
         except EngineError as e:
-            response = error_response(e.code, e.message, **subject, **e.details, call=id)
+            response = error_response(e.code, e.message, **subject | e.details, call=id)
         except ClientDisconnect:
             response = Response(status_code=400)  # nobody will read it
         except Exception:
@@ -216,35 +227,33 @@ class Engine:
         response.headers.update(extra)
         return response
 
-    async def _call(self, request: Request, id: str, name: str, path: str, draft: bool, extra: dict) -> Response:
-        version, folder = ("draft", draft_folder(self.data, name)) if draft else active_version(self.data, name)
+    async def _call(self, request: Request, id: str, release: Release, name: str, path: str, extra: dict) -> Response:
+        target = _, version, _, settings, _ = self._target(release, name)
         extra["x-version"] = version
-        settings, env = self._configuration(name, folder)
         if request.method not in settings.methods:
             extra["allow"] = ", ".join(settings.methods)
             raise EngineError(405, t("request.method", method=request.method, allowed=extra["allow"]))
         with self._exchange() as exchange:
-            function_request = await read_request(request, path, exchange, settings.max_request, draft)
-            target = (name, version, folder, settings, env)
-            outcome, response = await self._run(id, target, function_request, exchange)
+            function_request = await read_request(request, path, exchange, settings.max_request, release.test)
+            outcome, response = await self._run(id, release, target, function_request, exchange)
         if response is None:
             raise EngineError(outcome.status, outcome.error)
         return response
 
-    async def _call_chain(self, request: Request, id: str, chain: str, draft: bool, extra: dict) -> Response:
-        steps = read_chain(self.data, chain)
+    async def _call_chain(self, request: Request, id: str, release: Release, chain: str, extra: dict) -> Response:
         if request.method != "POST":
             extra["allow"] = "POST"
             raise EngineError(405, t("request.method", method=request.method, allowed="POST"))
+        try:
+            steps = parse_chain(release.chains[chain])
+        except ValueError as e:
+            raise EngineError(500, str(e)) from e
 
-        # everything that can be checked first, so that the chain does not stop halfway for a known reason;
-        # it also fixes the versions for the whole call
+        # everything that can be checked first, so that the chain does not stop halfway for a known reason
         targets = []
         for number, step in enumerate(steps, 1):
             with in_step(number, step):
-                version, folder = active_version(self.data, step.function)
-                settings, env = self._configuration(step.function, folder)
-                targets.append((step.function, version, folder, settings, env))
+                targets.append(self._target(release, step.function))
         versions = extra["x-version"] = ", ".join(t[1] for t in targets)
 
         start, clock = time.time(), time.monotonic()
@@ -259,13 +268,13 @@ class Engine:
                         folder = exchange / str(number)
                         folder.mkdir()
                         if response is None:
-                            function_request = await read_request(request, "", folder, settings.max_request, draft)
+                            function_request = await read_request(request, "", folder, settings.max_request, release.test)
                         else:
                             function_request = next_request(response, folder, settings.max_request)
                         function_request.params |= step.params
                         # the methods filter HTTP calls, and this is not one: use a method that the function expects
                         function_request.method = "POST" if "POST" in settings.methods else settings.methods[0]
-                        outcome, response = await self._run(uuid.uuid4().hex, target, function_request, folder)
+                        outcome, response = await self._run(uuid.uuid4().hex, release, target, function_request, folder)
                         done.append(outcome)
                         log.append(f"[{number}] {function} {version}: {outcome.status}, {outcome.duration_ms} ms\n{outcome.log}")
                         if response is None:
@@ -285,16 +294,30 @@ class Engine:
         cpu = [o.cpu_ms for o in done if o.cpu_ms is not None]
         memory = max((o.memory for o in done if o.memory is not None), default=None)  # the steps are never together
         outcome = Outcome(status, None, {}, b"", message, "\n".join(log), duration, sum(cpu) if cpu else None, memory)
-        self.call_log.add(id, f"chains/{chain}", versions, start, outcome)
+        self._log(id, release, f"chains/{chain}", versions, start, outcome)
         if failure:
             raise failure
         return response
 
-    def _configuration(self, name: str, folder: Path) -> tuple[Settings, dict[str, str]]:
+    def _target(self, release: Release, name: str) -> Target:
         try:
-            return read_settings(folder), read_variables(function_folder(self.data, name) / "variables.env")
+            if name not in release.functions:
+                raise EngineError(404, t("deployment.not_included", name=name))
+            version, project = release.functions[name], project_folder(self.data, release.project)
+            folder = draft_folder(project, name) if version == "draft" else version_folder(project, name, version)
+            return name, version, folder, read_settings(folder), read_group(project, release.variables)
+        except EngineError as e:
+            if release.deployment:  # deleted by hand: it is not the caller who asked for something wrong
+                e.code = 500
+            raise
         except ValueError as e:
             raise EngineError(500, str(e)) from e
+
+    def _log(self, id: str, release: Release, name: str, version: str, start: float, outcome: Outcome) -> None:
+        self.call_log.add(
+            id, name, version, start, outcome,
+            project=release.project, deployment=release.deployment, deployment_version=release.version, test=release.test,
+        )  # fmt: skip
 
     @contextmanager
     def _exchange(self) -> Iterator[Path]:
@@ -309,7 +332,7 @@ class Engine:
             self.slots += 1
 
     async def _run(
-        self, id: str, target: Target, request: FunctionRequest, exchange: Path
+        self, id: str, release: Release, target: Target, request: FunctionRequest, exchange: Path
     ) -> tuple[Outcome, Response | None]:
         """Runs a function and logs the call. No response if it failed: the outcome says why."""
         name, version, folder, settings, env = target
@@ -324,7 +347,7 @@ class Engine:
                 response = to_response(outcome)
             except ValueError as e:
                 outcome.status, outcome.error = 500, str(e)
-        self.call_log.add(id, name, version, start, outcome)
+        self._log(id, release, name, version, start, outcome)
         return outcome, response
 
 

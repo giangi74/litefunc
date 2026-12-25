@@ -8,19 +8,22 @@ import pytest
 from starlette.testclient import TestClient
 
 from litefunc import main
+from litefunc.projects import create_group, group_file
 from litefunc.server import create_app
 
 EXAMPLES = Path(__file__).parent.parent / "data/functions"
 
 
 @pytest.fixture
-def publish_example(data, environments, monkeypatch):
+def publish_example(data, project, deploy, environments, monkeypatch):
     monkeypatch.setenv("LITEFUNC_DATA", str(data))
     monkeypatch.setenv("LITEFUNC_ENVIRONMENTS", str(environments))
 
     def _publish(name):
-        shutil.copytree(EXAMPLES / name / "draft", data / "functions" / name / "draft")
-        main(["publish", name])
+        shutil.copytree(EXAMPLES / name / "draft", project / "functions" / name / "draft")
+        main(["publish", f"p/{name}"])
+        assert not (data / "deployments").exists()  # publishing puts nothing into service
+        deploy()
         return TestClient(create_app(data, environments), base_url="http://localhost:8080")
 
     return _publish
@@ -28,34 +31,38 @@ def publish_example(data, environments, monkeypatch):
 
 def test_hello(publish_example, capsys):
     client = publish_example("hello")
-    assert capsys.readouterr().out == "hello 0001\n"
-    assert client.get("/hello").json() == {"message": "Hello, world!"}
-    assert client.get("/hello", params={"name": "Ada"}).json() == {"message": "Hello, Ada!"}
-    assert client.post("/hello").status_code == 405
+    assert capsys.readouterr().out == "p/hello 0001\n"
+    assert client.get("/d/hello").json() == {"message": "Hello, world!"}
+    assert client.get("/d/hello", params={"name": "Ada"}).json() == {"message": "Hello, Ada!"}
+    assert client.post("/d/hello").status_code == 405
 
 
-def test_hello_reads_its_variable(publish_example, data):
+def test_hello_reads_its_variable(publish_example, project):
+    create_group(project, "v")
     client = publish_example("hello")
-    (data / "functions/hello/variables.env").write_text("GREETING=Welcome\n")
-    assert client.get("/hello").json() == {"message": "Welcome, world!"}
+    group_file(project, "v").write_text("GREETING=Welcome\n")
+    assert client.get("/d/hello").json() == {"message": "Welcome, world!"}
 
 
 def test_text_stats(publish_example):
     client = publish_example("text-stats")
     body = {"text": "Light as\na feather"}
-    assert client.post("/text-stats", json=body).json() == {"lines": 2, "words": 4, "characters": 18}
-    r = client.post("/text-stats", params={"format": "csv"}, json=body)
+    assert client.post("/d/text-stats", json=body).json() == {"lines": 2, "words": 4, "characters": 18}
+    r = client.post("/d/text-stats", params={"format": "csv"}, json=body)
     assert (r.headers["content-type"], r.text) == ("text/csv; charset=utf-8", "lines,words,characters\n2,4,18\n")
     for data in ({}, [1], {"text": 5}):
-        assert client.post("/text-stats", json=data).status_code == 422
-    assert client.post("/text-stats", content=b"{").status_code == 422
+        assert client.post("/d/text-stats", json=data).status_code == 422
+    assert client.post("/d/text-stats", content=b"{").status_code == 422
 
 
 def test_publish_broken_draft(make, data, environments, monkeypatch, capsys):
     monkeypatch.setenv("LITEFUNC_DATA", str(data))
     monkeypatch.setenv("LITEFUNC_ENVIRONMENTS", str(environments))
     make("f", yaml="timeout: 0")
-    for name, reason in (("f", "timeout"), ("missing", "non esiste")):
+    for name, reason in {
+        "p/f": "timeout", "p/missing": "«missing» non esiste", "q/f": "«q» non esiste",
+        "f": "<progetto>/<funzione>", "p/": "<progetto>/<funzione>", "/f": "<progetto>/<funzione>",
+    }.items():  # fmt: skip
         with pytest.raises(SystemExit) as e:
             main(["publish", name])
         assert reason in str(e.value.code)

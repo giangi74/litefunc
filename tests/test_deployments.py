@@ -18,11 +18,6 @@ from litefunc.functions import EngineError, publish
 from litefunc.projects import create_group, create_project, group_file
 
 
-@pytest.fixture
-def project(data):
-    return data / "projects/p"
-
-
 @pytest.fixture(autouse=True)
 def published(make, project):
     make("a")

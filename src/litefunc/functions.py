@@ -12,7 +12,6 @@ import yaml
 
 from litefunc.i18n import t
 
-RESERVED = {"api", "chains", "console", "health"}
 LANGUAGES = {"python"}
 
 
@@ -100,7 +99,7 @@ def parse_variables(text: str) -> dict[str, str]:
 
 
 def is_valid_name(name: str) -> bool:
-    return bool(re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", name)) and name not in RESERVED
+    return bool(re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", name))
 
 
 def check_free_name(project: Path, name: str) -> None:

@@ -6,18 +6,12 @@ from starlette.testclient import TestClient
 
 from litefunc.call_log import CallLog
 from litefunc.chains import Step, check_chain, create_chain, list_chains, parse_chain, read_chain
+from litefunc.deployments import activate
 from litefunc.executor import Executor
-from litefunc.functions import EngineError, publish
+from litefunc.functions import EngineError
 from litefunc.server import create_app
 
 BASE = "http://localhost:8080"
-
-
-def write_chain(data, name, *steps, text=None):
-    file = data / "chains" / f"{name}.yaml"
-    file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(text or json.dumps({"steps": [s if isinstance(s, dict) else {"function": s} for s in steps]}))
-    return file
 
 
 def test_parse():
@@ -50,37 +44,37 @@ def test_parse_errors(text, expected):
         parse_chain(text)
 
 
-def test_check_requires_existing_functions(data, make):
+def test_check_requires_existing_functions(project, make):
     make("a")
-    check_chain(data, "steps: [{function: a}]")
+    check_chain(project, "steps: [{function: a}]")
     with pytest.raises(ValueError, match="passo 2.*«b»"):
-        check_chain(data, "steps: [{function: a}, {function: b}]")
+        check_chain(project, "steps: [{function: a}, {function: b}]")
     with pytest.raises(ValueError, match="passo 1"):
-        check_chain(data, "steps: [{function: ../a}]")
+        check_chain(project, "steps: [{function: ../a}]")
 
 
-def test_create_and_list(data, make):
-    assert list_chains(data) == []
+def test_create_and_list(project, make, write_chain):
+    assert list_chains(project) == []
     with pytest.raises(EngineError) as e:
-        create_chain(data, "first")  # nothing to put in it
+        create_chain(project, "first")  # nothing to put in it
     assert e.value.code == 422
     make("a")
-    create_chain(data, "first")
-    assert read_chain(data, "first") == [Step("a", {})]
-    write_chain(data, "Wrong name", "a")
-    (data / "chains/tests/first").mkdir(parents=True)
-    assert list_chains(data) == [{"name": "first"}]
-    for name, code in (("first", 409), ("chains", 422), ("../x", 422)):
+    create_chain(project, "first")
+    assert read_chain(project, "first") == [Step("a", {})]
+    write_chain("Wrong name", "a")
+    (project / "chains/tests/first").mkdir(parents=True)
+    assert list_chains(project) == [{"name": "first"}]
+    for name, code in (("first", 409), ("a", 409), ("A", 422), ("../x", 422)):
         with pytest.raises(EngineError) as e:
-            create_chain(data, name)
+            create_chain(project, name)
         assert e.value.code == code
 
 
-def test_read_errors(data):
-    write_chain(data, "broken", text="steps: [")
+def test_read_errors(project, write_chain):
+    write_chain("broken", text="steps: [")
     for name, code in (("missing", 404), ("../calls", 404), ("broken", 500)):
         with pytest.raises(EngineError) as e:
-            read_chain(data, name)
+            read_chain(project, name)
         assert e.value.code == code
 
 
@@ -91,15 +85,6 @@ def test_read_errors(data):
 def client(data, environments):
     with TestClient(create_app(data, environments), base_url=BASE) as c:
         yield c
-
-
-@pytest.fixture
-def deploy(make, data):
-    def _deploy(name, code, yaml=""):
-        make(name, code, yaml)
-        publish(data, name)
-
-    return _deploy
 
 
 ECHO = """
@@ -120,12 +105,13 @@ def error(response, code, **expected):
     return content
 
 
-def test_three_functions_in_a_row(client, deploy, data):
+def test_three_functions_in_a_row(client, deploy, data, write_chain):
     deploy("append", APPEND)
     deploy("upper", "def handler(event, context): return event.text.upper()")
     deploy("upper", "def handler(event, context): return event.text.upper()")
-    write_chain(data, "c", {"function": "append", "params": {"x": "-b"}}, "upper", {"function": "append", "params": {"x": "-c"}})
-    r = client.post("/chains/c", content="a")
+    write_chain("c", {"function": "append", "params": {"x": "-b"}}, "upper", {"function": "append", "params": {"x": "-c"}})
+    deploy()
+    r = client.post("/d/c", content="a")
     assert (r.status_code, r.text, r.headers["x-version"]) == (200, "A-B-c", "0001, 0002, 0001")
     assert r.headers["content-security-policy"].startswith("sandbox")
 
@@ -136,32 +122,36 @@ def test_three_functions_in_a_row(client, deploy, data):
     assert len(CallLog(data / "calls.db").recent("append")) == 2
 
 
-def test_binary_output_and_type_reach_the_next_step(client, deploy, data):
+def test_binary_output_and_type_reach_the_next_step(client, deploy, data, write_chain):
     content = bytes(range(256))
     deploy("make", f"from litefunc import Response\ndef handler(e, c): return Response({content!r}, 'image/x-test', headers={{'X-Own': '1'}})")
     deploy("check", f"def handler(e, c): return [e.body == {content!r}, e.headers, e.method, e.path, e.params]")
-    write_chain(data, "c", "make", "check")
-    same, headers, *rest = client.post("/chains/c?a=1", headers={"x-caller": "1"}).json()
+    write_chain("c", "make", "check")
+    deploy()
+    same, headers, *rest = client.post("/d/c?a=1", headers={"x-caller": "1"}).json()
     assert same and headers == {"content-type": "image/x-test"}
     assert rest == ["POST", "", {}]
 
 
-def test_first_step_receives_the_whole_request(client, deploy, data):
+def test_first_step_receives_the_whole_request(client, deploy, data, write_chain):
     deploy("echo", ECHO)
-    write_chain(data, "c", {"function": "echo", "params": {"size": "1"}})
-    r = client.post("/chains/c?size=9&q=è", data={"field": "x"}, files={"doc": ("a.txt", "content")}, headers={"x-caller": "1"}).json()
+    write_chain("c", {"function": "echo", "params": {"size": "1"}})
+    deploy()
+    r = client.post("/d/c?size=9&q=è", data={"field": "x"}, files={"doc": ("a.txt", "content")}, headers={"x-caller": "1"}).json()
     assert r["params"] == {"size": "1", "q": "è", "field": "x"}
     assert r["files"] == {"doc": ["a.txt", "content"]}
     assert (r["method"], r["path"], r["headers"]["x-caller"]) == ("POST", "", "1")
 
 
-def test_a_step_without_output(client, deploy, data):
+def test_a_step_without_output(client, deploy, data, write_chain):
     deploy("nothing", "def handler(e, c): return None")
     deploy("size", "def handler(e, c): return len(e.body)")
-    write_chain(data, "c", "nothing", "size")
-    assert client.post("/chains/c", content="abc").text == "0"
-    write_chain(data, "c", "size", "nothing")
-    r = client.post("/chains/c", content="abc")
+    write_chain("c", "nothing", "size")
+    deploy()
+    assert client.post("/d/c", content="abc").text == "0"
+    write_chain("c", "size", "nothing")
+    deploy()
+    r = client.post("/d/c", content="abc")
     assert (r.status_code, r.content) == (204, b"")
 
 
@@ -174,12 +164,13 @@ def test_a_step_without_output(client, deploy, data):
     ("import time\ndef handler(e, c): time.sleep(20)", "timeout: 0.5", 504, "tempo"),
 ])  # fmt: skip
 @pytest.mark.parametrize("position", [1, 2])
-def test_error_names_the_step(client, deploy, data, tmp_path, code, yaml, status, message, position):
+def test_error_names_the_step(client, deploy, data, tmp_path, code, yaml, status, message, position, write_chain):
     deploy("good", "def handler(e, c): return 'ok'")
     deploy("bad", code, yaml)
     deploy("last", f"def handler(e, c): open({str(tmp_path / 'ran')!r}, 'w')")
-    write_chain(data, "c", *["good"] * (position - 1), "bad", "last")
-    e = error(client.post("/chains/c"), status, chain="c", function="bad", step=position)
+    write_chain("c", *["good"] * (position - 1), "bad", "last")
+    deploy()
+    e = error(client.post("/d/c"), status, chain="c", function="bad", step=position)
     assert message in e["message"]
     assert not (tmp_path / "ran").exists()
     [row] = CallLog(data / "calls.db").recent("chains/c")
@@ -187,44 +178,40 @@ def test_error_names_the_step(client, deploy, data, tmp_path, code, yaml, status
     assert "gone" not in row["error"]  # the log never holds the content of responses
 
 
-@pytest.mark.parametrize("prepare, status", [("unpublished", 404), ("missing", 404), ("broken", 500)])
-def test_nothing_runs_if_a_later_step_cannot(client, deploy, make, data, tmp_path, prepare, status):
-    deploy("first", f"def handler(e, c): open({str(tmp_path / 'ran')!r}, 'w')")
-    if prepare == "unpublished":
-        make(prepare)
-    if prepare == "broken":
-        deploy(prepare, "def handler(e, c): return 1")
-        file = data / "functions/broken/versions/0001/function.yaml"
-        file.chmod(0o644)
-        file.write_text("timeout: x")
-    write_chain(data, "c", "first", prepare)
-    r = client.post("/chains/c")
-    error(r, status, function=prepare, step=2)
+@pytest.mark.parametrize("damage", ["removed", "broken"])
+def test_nothing_runs_if_a_later_step_cannot(client, deploy, project, tmp_path, damage, write_chain):
+    write_chain("c", "first", "second")
+    make_second = project / "functions/second/versions/0001"
+    deploy_first = f"def handler(e, c): open({str(tmp_path / 'ran')!r}, 'w')"
+    write_chain("c", "first")
+    deploy("first", deploy_first)
+    write_chain("c", "first", "second")
+    deploy("second", "def handler(e, c): return 1")
+    if damage == "removed":  # both by hand
+        make_second.rename(tmp_path / "aside")
+    else:
+        (make_second / "function.yaml").chmod(0o644)
+        (make_second / "function.yaml").write_text("timeout: x")
+    r = client.post("/d/c")
+    error(r, 500, deployment="d", chain="c", function="second", step=2)
     assert not (tmp_path / "ran").exists() and "allow" not in r.headers
 
 
-def test_functions_without_post(client, deploy, data):
+def test_functions_without_post(client, deploy, data, write_chain):
     """The methods of a function filter HTTP calls: inside a chain it receives one that it allows."""
     code = "def handler(e, c): return e.text + e.method"
     deploy("get", code, "methods: [GET]")
     deploy("both", code)
-    write_chain(data, "c", "get", "both", "get")
-    assert client.post("/chains/c", content="-").text == "-GETPOSTGET"
+    write_chain("c", "get", "both", "get")
+    deploy()
+    assert client.post("/d/c", content="-").text == "-GETPOSTGET"
 
 
-def test_missing_version_stops_the_chain_before_it_starts(client, deploy, data, tmp_path):
-    deploy("first", f"def handler(e, c): open({str(tmp_path / 'ran')!r}, 'w')")
-    deploy("second", "def handler(e, c): return 1")
-    (data / "functions/second/active").write_text("0009")
-    write_chain(data, "c", "first", "second")
-    error(client.post("/chains/c"), 404, function="second", step=2)
-    assert not (tmp_path / "ran").exists()
-
-
-def test_unexpected_error_halfway_is_logged(client, deploy, data, monkeypatch):
+def test_unexpected_error_halfway_is_logged(client, deploy, data, monkeypatch, write_chain):
     deploy("first", "def handler(e, c): print('sent')")
     deploy("second", "def handler(e, c): return 1")
-    write_chain(data, "c", "first", "second")
+    write_chain("c", "first", "second")
+    deploy()
     run = Executor.run
 
     async def failing(self, folder, *others):
@@ -233,76 +220,77 @@ def test_unexpected_error_halfway_is_logged(client, deploy, data, monkeypatch):
         return await run(self, folder, *others)
 
     monkeypatch.setattr(Executor, "run", failing)
-    e = error(client.post("/chains/c"), 500, function="second", step=2)
+    e = error(client.post("/d/c"), 500, function="second", step=2)
     assert "disk full" not in e["message"]
     [row] = CallLog(data / "calls.db").recent("chains/c")
     assert row["id"] == e["call"] and "sent" in CallLog(data / "calls.db").get(row["id"])["log"]
 
 
-def test_size_limit_of_each_function(client, deploy, data):
+def test_size_limit_of_each_function(client, deploy, data, write_chain):
     deploy("big", "def handler(e, c): return 'x' * 1_100_000")
     deploy("small", "def handler(e, c): return len(e.body)", "max_request: 1")
-    write_chain(data, "c", "big", "small")
-    error(client.post("/chains/c"), 413, function="small", step=2)
-    write_chain(data, "c", "small")
-    error(client.post("/chains/c", content=b"x" * 1_100_000), 413, function="small", step=1)
+    write_chain("c", "big", "small")
+    deploy()
+    error(client.post("/d/c"), 413, function="small", step=2)
+    write_chain("c", "small")
+    deploy()
+    error(client.post("/d/c", content=b"x" * 1_100_000), 413, function="small", step=1)
 
 
-def test_errors_of_the_chain(client, deploy, data):
+def test_errors_of_the_chain(client, deploy, data, write_chain):
+    write_chain("c", "f")
     deploy("f", "def handler(e, c): return 1")
-    write_chain(data, "c", "f")
-    write_chain(data, "broken", text="steps: [")
-    for url in ("/chains", "/chains/", "/chains/missing", "/chains/c/x", "/chains/c/", "/chains/..%2Fcalls"):
+    for url in ("/d/missing", "/d/c/x", "/d/c/", "/chains/c"):
         e = error(client.post(url), 404)
         assert "step" not in e and "function" not in e
-    e = error(client.post("/chains/broken"), 500, chain="broken")
-    assert "YAML" in e["message"]
-    r = client.get("/chains/c")
-    error(r, 405, chain="c")
+    r = client.get("/d/c")
+    error(r, 405, chain="c", deployment="d")
     assert r.headers["allow"] == "POST"
-    error(client.post("/chains/c", headers={"origin": "http://evil.example"}), 403)
+    error(client.post("/d/c", headers={"origin": "http://evil.example"}), 403)
+    file = data / "deployments/d/versions/0001.yaml"
+    file.chmod(0o644)
+    file.write_text(json.dumps({"project": "p", "functions": {"f": "0001"}, "chains": {"c": "steps: [", "d": "steps: [{function: g}]"}}))  # by hand
+    assert "YAML" in error(client.post("/d/c"), 500, chain="c")["message"]
+    error(client.post("/d/d"), 500, chain="d", function="g", step=1)
 
 
-def test_waiting_slots_are_released(data, environments, deploy):
+def test_waiting_slots_are_released(data, environments, deploy, write_chain):
     deploy("f", "def handler(e, c): return 1 / 0")
-    write_chain(data, "c", "f")
+    write_chain("c", "f")
+    deploy()
     with TestClient(create_app(data, environments, concurrent=1, waiting=0), base_url=BASE) as client:
         for _ in range(3):
-            error(client.post("/chains/c"), 500)
+            error(client.post("/d/c"), 500)
 
 
-def test_new_version_published_while_running(data, client, deploy, make):
-    """The first step publishes a new version of the second: this call keeps the old one."""
+def test_version_activated_while_running(data, client, deploy, write_chain):
+    """The first step activates another version of the deployment: this call keeps the old one."""
     deploy("second", "def handler(e, c): return 'old'")
-    make("second", "def handler(e, c): return 'new'")
-    deploy("first", f"""
-import shutil
-from pathlib import Path
-def handler(e, c):
-    f = Path({str(data / "functions/second")!r})
-    shutil.copytree(f / "draft", f / "versions/0002")
-    (f / "active").write_text("0002")
-""")
-    write_chain(data, "c", "first", "second")
-    r = client.post("/chains/c")
-    assert (r.text, r.headers["x-version"]) == ("old", "0001, 0001")
-    assert client.get("/second").text == "new"
+    write_chain("c", "first", "second")
+    before = deploy("first", f"def handler(e, c): open({str(data / 'deployments/d/active')!r}, 'w').write('0003')")
+    assert deploy("second", "def handler(e, c): return 'new'") == "0003"
+    activate(data, "d", before)
+    r = client.post("/d/c")
+    assert (r.text, r.headers["x-version"], r.headers["x-deployment"]) == ("old", "0001, 0001", "d/0002")
+    assert client.get("/d/second").text == "new"
 
 
-def test_duration_covers_all_steps(client, deploy, data):
+def test_duration_covers_all_steps(client, deploy, data, write_chain):
     deploy("slow", "import time\ndef handler(e, c): time.sleep(0.3)")
-    write_chain(data, "c", "slow", "slow")
+    write_chain("c", "slow", "slow")
+    deploy()
     before = time.time()
-    client.post("/chains/c")
+    client.post("/d/c")
     [row] = CallLog(data / "calls.db").recent("chains/c")
     assert row["duration_ms"] >= 600 and row["start"] >= before - 1
 
 
-def test_cpu_and_memory_of_a_chain(client, deploy, data):
+def test_cpu_and_memory_of_a_chain(client, deploy, data, write_chain):
     deploy("small", "def handler(e, c): return 1")
     deploy("big", "def handler(e, c):\n    data = b'x' * 100_000_000\n    return 1")
-    write_chain(data, "c", "big", "small")
-    assert client.post("/chains/c").status_code == 200
+    write_chain("c", "big", "small")
+    deploy()
+    assert client.post("/d/c").status_code == 200
     log = CallLog(data / "calls.db")
     [chain], [big], [small] = (log.recent(name) for name in ("chains/c", "big", "small"))
     assert chain["cpu_ms"] == big["cpu_ms"] + small["cpu_ms"]  # one after the other

@@ -10,31 +10,31 @@ from litefunc.functions import EngineError, Settings, read_settings, publish, ac
 
 
 @pytest.mark.parametrize("template", ["json", "file", "site"])
-def test_create_from_template(data, template):
-    drafts.create(data, "f", template)
-    draft = data / "functions/f/draft"
+def test_create_from_template(project, template):
+    drafts.create(project, "f", template)
+    draft = project / "functions/f/draft"
     read_settings(draft)
     compile((draft / "handler.py").read_text(), "handler.py", "exec")
-    assert drafts.list_functions(data) == [{"name": "f", "active": None, "tags": ()}]
+    assert drafts.list_functions(project) == [{"name": "f", "active": None, "tags": ()}]
     with pytest.raises(EngineError) as e:
-        drafts.create(data, "f", template)
+        drafts.create(project, "f", template)
     assert e.value.code == 409
 
 
-@pytest.mark.parametrize("name, template", [("api", "json"), ("A b", "json"), ("", "json"), ("../x", "json"), ("f", "../json"), ("f", "missing")])  # fmt: skip
-def test_create_rejects(data, name, template):
+@pytest.mark.parametrize("name, template", [("A b", "json"), ("", "json"), ("../x", "json"), ("f", "../json"), ("f", "missing")])  # fmt: skip
+def test_create_rejects(project, name, template):
     with pytest.raises(EngineError) as e:
-        drafts.create(data, name, template)
+        drafts.create(project, name, template)
     assert e.value.code == 422
-    assert drafts.list_functions(data) == []
+    assert drafts.list_functions(project) == []
 
 
-def test_list_functions(make, data):
+def test_list_functions(make, project):
     make("b", yaml="timeout: ["), make("a", yaml="tags: [email]")  # an unreadable file must not hide the others
-    publish(data, "a")
-    (data / "functions/Non Valida/draft").mkdir(parents=True)
-    (data / "functions/senza-draft").mkdir()
-    assert drafts.list_functions(data) == [{"name": "a", "active": "0001", "tags": ("email",)}, {"name": "b", "active": None, "tags": ()}]
+    publish(project, "a")
+    (project / "functions/Non Valida/draft").mkdir(parents=True)
+    (project / "functions/senza-draft").mkdir()
+    assert drafts.list_functions(project) == [{"name": "a", "active": "0001", "tags": ("email",)}, {"name": "b", "active": None, "tags": ()}]
 
 
 def test_read_and_write(make):
@@ -165,10 +165,10 @@ def test_update_settings_repairs_broken_or_missing_file(make):
     assert read_settings(draft) == Settings(timeout=6)
 
 
-def test_compare(make, data):
+def test_compare(make, project):
     draft = make("f", "one")
-    publish(data, "f")
-    version = active_version(data, "f")[1]
+    publish(project, "f")
+    version = active_version(project, "f")[1]
     assert drafts.compare(version, draft) == []
     (draft / "handler.py").write_text("two")
     (draft / "new.txt").write_text("n")
@@ -195,87 +195,87 @@ def test_compare_lines(tmp_path, before, after, hunks):
     assert difference["hunks"] == hunks
 
 
-def test_version_into_draft_and_back(make, data):
+def test_version_into_draft_and_back(make, project):
     draft = make("f", "one")
     (draft / "old").mkdir()
     (draft / "old/a.txt").write_text("a")
-    publish(data, "f")
+    publish(project, "f")
     shutil.rmtree(draft / "old")
     (draft / "old").write_text("now a file")
     (draft / "outside").symlink_to("/etc/hosts")
     (draft / "handler.py").write_text("two")
     (draft / ".git").mkdir()
     (draft / ".git/config").write_text("mine")
-    publish_date = drafts.list_versions(data, "f")
+    publish_date = drafts.list_versions(project, "f")
 
-    assert drafts.load_draft(data, "f", "0001") == {"changed": True, "stashed": True}
+    assert drafts.load_draft(project, "f", "0001") == {"changed": True, "stashed": True}
     assert (draft / "handler.py").read_text() == "one" and (draft / "old/a.txt").read_text() == "a"
     assert not (draft / "outside").is_symlink() and (draft / ".git/config").read_text() == "mine"
     (draft / "handler.py").write_text("one")  # not read-only like the version
-    assert drafts.list_versions(data, "f") == publish_date  # the version in use has not changed
-    [kept] = drafts.list_stash(data, "f")
+    assert drafts.list_versions(project, "f") == publish_date  # the version in use has not changed
+    [kept] = drafts.list_stash(project, "f")
     assert (kept["name"], kept["version"]) == ("", "0001")
-    assert drafts.load_draft(data, "f", "0001") == {"changed": False, "stashed": False}
+    assert drafts.load_draft(project, "f", "0001") == {"changed": False, "stashed": False}
 
     # taken back: it leaves the list, and the draft equal to a version is not kept
-    assert drafts.load_draft(data, "f", kept["id"]) == {"changed": True, "stashed": False}
+    assert drafts.load_draft(project, "f", kept["id"]) == {"changed": True, "stashed": False}
     assert (draft / "handler.py").read_text() == "two" and (draft / "old").read_text() == "now a file"
     assert (draft / "outside").readlink() == Path("/etc/hosts") and (draft / ".git/config").read_text() == "mine"
-    assert drafts.list_stash(data, "f") == []
+    assert drafts.list_stash(project, "f") == []
 
 
-def test_stash(make, data):
+def test_stash(make, project):
     draft = make("f", "one")
-    first = drafts.stash_draft(data, "f", " prova\ud800 ")
+    first = drafts.stash_draft(project, "f", " prova\ud800 ")
     (draft / "handler.py").write_text("two")
-    second = drafts.stash_draft(data, "f")
-    assert [(s["id"], s["name"]) for s in drafts.list_stash(data, "f")] == [(second, ""), (first, "prova?")]
+    second = drafts.stash_draft(project, "f")
+    assert [(s["id"], s["name"]) for s in drafts.list_stash(project, "f")] == [(second, ""), (first, "prova?")]
     assert (draft / "handler.py").read_text() == "two"
-    assert drafts.load_draft(data, "f", first) == {"changed": True, "stashed": False}  # the second one is already a copy
-    drafts.delete_stash(data, "f", second)
-    assert drafts.list_stash(data, "f") == []
+    assert drafts.load_draft(project, "f", first) == {"changed": True, "stashed": False}  # the second one is already a copy
+    drafts.delete_stash(project, "f", second)
+    assert drafts.list_stash(project, "f") == []
     for id in (second, "stash-", "stash-/../../draft", "../draft", "0001"):
         with pytest.raises(EngineError) as e:
-            drafts.load_draft(data, "f", id)
+            drafts.load_draft(project, "f", id)
         assert e.value.code == 404
 
 
-def test_restore(make, data):
+def test_restore(make, project):
     make("f")
     for _ in range(3):
-        publish(data, "f")
-    drafts.restore(data, "f", "0001")
-    assert active_version(data, "f")[0] == "0001"
-    assert [(v["version"], v["active"]) for v in drafts.list_versions(data, "f")] == [("0003", False), ("0002", False), ("0001", True)]  # fmt: skip
+        publish(project, "f")
+    drafts.restore(project, "f", "0001")
+    assert active_version(project, "f")[0] == "0001"
+    assert [(v["version"], v["active"]) for v in drafts.list_versions(project, "f")] == [("0003", False), ("0002", False), ("0001", True)]  # fmt: skip
     for invalid in ("0009", "../draft", "", "1"):
         with pytest.raises(EngineError) as e:
-            drafts.restore(data, "f", invalid)
+            drafts.restore(project, "f", invalid)
         assert e.value.code == 404
-    assert publish(data, "f") == "0004"
+    assert publish(project, "f") == "0004"
 
 
-def test_version_date(make, data):
+def test_version_date(make, project):
     import os
 
     os.utime(make("f"), (1, 1))
-    publish(data, "f")
-    assert abs(drafts.list_versions(data, "f")[0]["date"] - time.time()) < 60
+    publish(project, "f")
+    assert abs(drafts.list_versions(project, "f")[0]["date"] - time.time()) < 60
 
 
-def test_delete_function(make, data):
+def test_delete_function(make, project):
     make("f"), make("other")
-    publish(data, "f")  # the files of a version are read-only
-    drafts.delete_function(data, "f")
-    assert [p.name for p in (data / "functions").iterdir()] == ["other"]
+    publish(project, "f")  # the files of a version are read-only
+    drafts.delete_function(project, "f")
+    assert [p.name for p in (project / "functions").iterdir()] == ["other"]
     for name in ("f", "../functions/other"):
         with pytest.raises(EngineError) as e:
-            drafts.delete_function(data, name)
+            drafts.delete_function(project, name)
         assert e.value.code == 404
 
 
-def test_duplicate_function(make, data):
+def test_duplicate_function(make, project):
     draft = make("f", requirements="six\n")
-    publish(data, "f")
+    publish(project, "f")
     (draft / "rules").mkdir()
     (draft / "rules/a.yaml").write_text("a: 1")
     (draft / "handler.py").write_text("# not published yet")
@@ -285,22 +285,22 @@ def test_duplicate_function(make, data):
     (draft.parent / "variables.env").write_text("KEY=secret")
     (draft.parent / "variables.env").chmod(0o600)
 
-    drafts.stash_draft(data, "f")
+    drafts.stash_draft(project, "f")
 
-    drafts.duplicate_function(data, "f", "g")
-    copy = data / "functions/g"
+    drafts.duplicate_function(project, "f", "g")
+    copy = project / "functions/g"
     assert sorted(p.name for p in copy.iterdir()) == ["draft", "tests", "variables.env"]
     assert drafts.compare(draft, copy / "draft") == [] and not (copy / "draft/__pycache__").exists()
     assert (copy / "tests/uno.json").read_text() == "{}"
     assert (copy / "variables.env").read_text() == "KEY=secret" and (copy / "variables.env").stat().st_mode & 0o777 == 0o600
-    assert drafts.list_functions(data) == [{"name": "f", "active": "0001", "tags": ()}, {"name": "g", "active": None, "tags": ()}]
+    assert drafts.list_functions(project) == [{"name": "f", "active": "0001", "tags": ()}, {"name": "g", "active": None, "tags": ()}]
 
 
-def test_duplicate_function_rejects(make, data):
+def test_duplicate_function_rejects(make, project):
     make("f"), make("g", "# mine")
-    for source, name, code in (("f", "g", 409), ("f", "f", 409), ("f", "api", 422), ("f", "../x", 422), ("missing", "h", 404)):
+    for source, name, code in (("f", "g", 409), ("f", "f", 409), ("f", "A", 422), ("f", "../x", 422), ("missing", "h", 404)):
         with pytest.raises(EngineError) as e:
-            drafts.duplicate_function(data, source, name)
+            drafts.duplicate_function(project, source, name)
         assert e.value.code == code
-    assert sorted(p.name for p in (data / "functions").iterdir()) == ["f", "g"]
-    assert (data / "functions/g/draft/handler.py").read_text() == "# mine"
+    assert sorted(p.name for p in (project / "functions").iterdir()) == ["f", "g"]
+    assert (project / "functions/g/draft/handler.py").read_text() == "# mine"
