@@ -6,13 +6,15 @@ const FORM = "multipart/form-data";
 const NAME = "[a-z0-9][a-z0-9\\-]{0,62}";
 
 let monaco, editor;
+const PROJECT_KEY = "litefunc-project";
+let project = null; // the name of the open project
 /*
- * The open function or chain: server detail plus the state of the page. `id` is the name of a function,
- * or "chains/<name>". A chain is like a function with one file, without settings, draft and versions.
+ * The open function or chain, always of the open project: server detail plus the state of the page. `id` is
+ * "functions/<name>" or "chains/<name>". A chain is like a function with one file, without settings, draft and versions.
  */
 let fn = null;
 let tab = "code";
-const busy = new Map(); // id -> "run" or "publish"
+const busy = new Map(); // address of a function or chain -> "run" or "publish"
 
 /* ---------- language ---------- */
 
@@ -116,8 +118,9 @@ async function download(path, name) {
 
 const encodePath = (path) => path.split("/").map(encodeURIComponent).join("/");
 const isChain = (id) => id.startsWith("chains/");
-const nameOf = (id) => id.replace("chains/", "");
-const functionPath = (rest = "", id = fn.id) => `/${isChain(id) ? id : `functions/${id}`}${rest}`;
+const nameOf = (id) => id.split("/").at(-1);
+const functionPath = (rest = "", id = fn.id) => `/projects/${project}/${id}${rest}`;
+const isOpen = (path) => Boolean(fn) && functionPath() === path;
 const formatDate = (seconds) => new Date(seconds * 1000).toLocaleString(language, { dateStyle: "short", timeStyle: "medium" });
 
 let toastTimer;
@@ -255,12 +258,72 @@ async function showLogin(configured) {
 async function start() {
   $("app").hidden = false;
   if (fn) return; // the session had expired: unsaved work is still open
-  await loadFunctions();
-  if (location.hash === "#dashboard") return await showDashboard();
+  const [, wanted, kind, name, wantedTab] = /^#\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(location.hash) ?? [];
+  await loadSidebar(wanted, localStorage.getItem(PROJECT_KEY));
   if (location.hash === "#monitor") return await showMonitor();
-  const [, id, wanted] = /^#\/((?:chains\/)?[^/]+)\/?(.*)$/.exec(location.hash) ?? [];
-  if (wanted in TABS) tab = wanted;
-  if (sidebarButtons().some((b) => b.dataset.id === id)) await inTurn(() => openFunction(id), false);
+  if (!project || wanted !== project) return showProject();
+  if (kind === "dashboard") return await showDashboard();
+  const id = `${kind}/${name}`;
+  if (!sidebarButtons().some((b) => b.dataset.id === id)) return showProject();
+  if (wantedTab in TABS) tab = wantedTab;
+  await inTurn(() => openFunction(id), false);
+}
+
+/* ---------- projects ---------- */
+
+/** Reads the projects and the contents of one of them: the first that exists among the wanted ones, or any other. */
+async function loadSidebar(...wanted) {
+  const projects = await api("GET", "/projects");
+  const chosen = [...wanted, project, projects[0]].find((name) => projects.includes(name)) ?? null;
+  const [found, chains] = chosen ? await Promise.all(["functions", "chains"].map((kind) => api("GET", `/projects/${chosen}/${kind}`))) : [[], []];
+  // only now that everything has been read: what is open must always belong to the open project
+  if (chosen !== project) {
+    closeFunction();
+    project = chosen;
+  }
+  if (project) localStorage.setItem(PROJECT_KEY, project);
+  $("project-choice").replaceChildren(...projects.map((name) => el("option", {}, name)));
+  $("project-choice").value = project ?? "";
+  for (const id of ["project-choice", "open-project", "open-dashboard", "upload", "new-function", "new-chain"]) $(id).disabled = !project;
+
+  functions = found;
+  $("chains").replaceChildren(...chains.map(({ name }) => sidebarItem(`chains/${name}`)));
+  $("chains-count").textContent = chains.length;
+  renderFunctions();
+}
+
+function showProject() {
+  showPage(project ? "project-page" : "empty");
+  $("project-title").textContent = project;
+  history.replaceState(null, "", project ? `#/${project}` : location.pathname);
+}
+
+async function changeProject() {
+  try {
+    if (!(await canLeave())) return;
+    await loadSidebar($("project-choice").value);
+    showProject();
+  } finally {
+    $("project-choice").value = project ?? "";
+  }
+}
+
+async function newProject() {
+  if (!(await canLeave())) return;
+  const name = nameInput();
+  const content = [el("p", {}, t("project.text")), el("label", {}, t("name.label"), name)];
+  if (!(await ask(t("new_project.title"), content, [["ok", t("action.create"), icon("add")]]))) return;
+  await api("POST", "/projects", { name: name.value });
+  await loadSidebar(name.value);
+  showProject();
+}
+
+async function deleteProject() {
+  const buttons = [["ok", t("action.delete"), icon("delete")]];
+  if (!(await ask(t("project.delete_title", { name: project }), el("p", {}, t("project.delete_text")), buttons))) return;
+  await api("DELETE", `/projects/${project}`);
+  await loadSidebar();
+  showProject();
 }
 
 /* ---------- functions ---------- */
@@ -271,14 +334,6 @@ let chosenTag = null;
 
 const sidebarItem = (id) =>
   el("li", {}, el("button", { "data-id": id, title: nameOf(id), onclick: queued(() => openFunction(id), false) }, nameOf(id)));
-
-async function loadFunctions() {
-  const [found, chains] = await Promise.all([api("GET", "/functions"), api("GET", "/chains")]);
-  functions = found;
-  $("chains").replaceChildren(...chains.map(({ name }) => sidebarItem(`chains/${name}`)));
-  $("chains-count").textContent = chains.length;
-  renderFunctions();
-}
 
 /** The list of the functions, with the tags in use above it. */
 function renderFunctions() {
@@ -293,7 +348,7 @@ function renderFunctions() {
     ...tags.map((tag) => el("button", { "aria-pressed": String(tag === chosenTag), title: tag, onclick: () => choose(tag) }, tag)),
   );
   const shown = functions.filter((f) => !chosenTag || f.tags.includes(chosenTag));
-  $("functions").replaceChildren(...shown.map(({ name }) => sidebarItem(name)));
+  $("functions").replaceChildren(...shown.map(({ name }) => sidebarItem(`functions/${name}`)));
   $("functions-count").textContent = chosenTag ? `${shown.length}/${functions.length}` : functions.length;
   markCurrent();
 }
@@ -335,33 +390,43 @@ function connectGroup(group) {
 }
 
 function markCurrent() {
-  for (const page of ["dashboard", "monitor"]) $(`open-${page}`).setAttribute("aria-current", String(!$(page).hidden));
+  for (const [button, page] of [["project", "project-page"], ["dashboard", "dashboard"], ["monitor", "monitor"]]) {
+    $(`open-${button}`).setAttribute("aria-current", String(!$(page).hidden));
+  }
   for (const button of sidebarButtons()) button.setAttribute("aria-current", String(!$("work").hidden && button.dataset.id === fn?.id));
 }
 
-/** Shows "work", "dashboard" or "monitor". The open function stays open behind the others, with its unsaved edits. */
+/** Shows one of the pages. The open function stays open behind the others, with its unsaved edits. */
 function showPage(page) {
-  for (const id of ["empty", "work", "dashboard", "monitor"]) $(id).hidden = id !== page;
+  for (const id of ["empty", "project-page", "work", "dashboard", "monitor"]) $(id).hidden = id !== page;
   markCurrent();
 }
 
 const isDirty = (file) => file.model && file.model.getAlternativeVersionId() !== file.savedVersion;
 const hasUnsaved = () => Boolean(fn && (changedFields().length || fn.testDirty || [...fn.files.values()].some(isDirty)));
 
-async function openFunction(id, wanted = tab) {
-  if (id === fn?.id) return await showTab(wanted);
-  if (hasUnsaved()) {
-    const answer = await ask(t("unsaved.title"), t("unsaved.text", { name: fn.name }), [
-      ["discard", t("unsaved.discard"), icon("delete")],
-      ["save", t("action.save"), icon("save")],
-    ]);
-    if (!answer) return;
-    if (answer === "save" && !(await saveEverything())) return;
-  }
-  const detail = await api("GET", functionPath("", id));
+/** Before leaving the open function: offers to save its edits, or to discard them. False if the user stopped. */
+async function canLeave() {
+  if (!hasUnsaved()) return true;
+  const answer = await ask(t("unsaved.title"), t("unsaved.text", { name: fn.name }), [
+    ["discard", t("unsaved.discard"), icon("delete")],
+    ["save", t("action.save"), icon("save")],
+  ]);
+  return answer === "discard" || (answer === "save" && (await saveEverything()));
+}
+
+function closeFunction() {
   for (const file of fn?.files.values() ?? []) file.model?.dispose();
   editor.setModel(null);
   closeDiff();
+  fn = null;
+}
+
+async function openFunction(id, wanted = tab) {
+  if (id === fn?.id) return await showTab(wanted);
+  if (!(await canLeave())) return;
+  const detail = await api("GET", functionPath("", id));
+  closeFunction();
   fn = { ...detail, id, files: new Map(), path: null, form: {}, testDirty: false, test: "", testFiles: [] };
   for (const file of detail.files) fn.files.set(file.path, { ...file });
 
@@ -383,8 +448,8 @@ async function openFunction(id, wanted = tab) {
 }
 
 function renderHeader() {
-  if (isChain(fn.id)) $("active").textContent = t("header.chain");
-  else $("active").textContent = fn.active ? t("header.active", { version: fn.active }) : t("header.never");
+  if (isChain(fn.id)) $("latest").textContent = t("header.chain");
+  else $("latest").textContent = fn.latest ? t("header.latest", { version: fn.latest }) : t("header.never");
 }
 
 const nameInput = () => el("input", { required: true, pattern: NAME, autocomplete: "off", title: t("name.hint") });
@@ -400,10 +465,10 @@ async function newFunction() {
   );
   const content = [el("label", {}, t("name.label"), name), el("label", {}, t("new_function.template"), template)];
   if (!(await ask(t("new_function.title"), content, [["ok", t("action.create"), icon("add")]]))) return;
-  await api("POST", "/functions", { name: name.value, template: template.value });
-  await loadFunctions();
+  await api("POST", `/projects/${project}/functions`, { name: name.value, template: template.value });
+  await loadSidebar();
   tab = "code";
-  await openFunction(name.value);
+  await openFunction(`functions/${name.value}`);
 }
 
 async function uploadPackage() {
@@ -417,16 +482,16 @@ async function uploadPackage() {
   if (!(await ask(t("package.upload"), content, [["ok", t("package.continue"), icon("go")]]))) return;
 
   const file = input.files[0];
-  const found = await api("POST", "/packages/inspect", file);
+  const found = await api("POST", `/projects/${project}/packages/inspect`, file);
   const count = found.filter((f) => f.state === "new").length;
   const list = el("ul", {}, ...found.map((f) => el("li", {}, el("strong", {}, f.name), ...describePackage(f).map((text) => el("p", { class: "muted" }, text)))));
   const notes = found.some((f) => f.extra) ? [el("p", {}, t("package.extra"))] : [];
   if (!(await ask(file.name, [list, ...notes], count ? [["ok", t("package.confirm", { count }), icon("upload")]] : []))) return;
 
-  const created = await api("POST", "/packages", file);
-  await loadFunctions();
+  const created = await api("POST", `/projects/${project}/packages`, file);
+  await loadSidebar();
   toast(t("package.done", { names: created.join(", ") || "0" }));
-  if (created.length) await openFunction(created[0]);
+  if (created.length) await openFunction(`functions/${created[0]}`);
 }
 
 function describePackage({ state, files, version, variables }) {
@@ -447,28 +512,24 @@ async function savedFirst() {
 
 async function downloadFunction() {
   if (!(await savedFirst())) return;
-  const option = (type, label, props = {}) => {
-    const input = el("input", { type, name: "option", ...props });
+  const option = (label) => {
+    const input = el("input", { type: "checkbox" });
     return [input, el("label", {}, input, el("span", {}, label))];
   };
-  const [, names] = option("radio", t("package.names_only"), { checked: true });
-  const [values, withValues] = option("radio", t("package.with_values"));
-  const [logs, withLogs] = option("checkbox", t("package.logs"));
-  const [history, withHistory] = option("checkbox", t("package.history"));
-  const content = [el("p", {}, fn.active ? t("package.contains_version", { version: fn.active }) : t("package.contains_draft"))];
-  if (fn.variables.text !== "") content.push(el("fieldset", {}, el("legend", {}, t("package.variables")), names, withValues));
-  content.push(withLogs, withHistory);
-  if (!(await ask(t("package.download"), content, [["ok", t("package.get"), icon("download")]]))) return;
+  const [logs, withLogs] = option(t("package.logs"));
+  const [history, withHistory] = option(t("package.history"));
+  const text = fn.latest ? t("package.contains_version", { version: fn.latest }) : t("package.contains_draft");
+  if (!(await ask(t("package.download"), [el("p", {}, text), withLogs, withHistory], [["ok", t("package.get"), icon("download")]]))) return;
 
-  const query = new URLSearchParams(Object.entries({ values, logs, history }).filter(([, input]) => input.checked).map(([key]) => [key, "1"]));
+  const query = new URLSearchParams(Object.entries({ logs, history }).filter(([, input]) => input.checked).map(([key]) => [key, "1"]));
   await download(`${functionPath("/package")}?${query}`, `${fn.name}.zip`);
 }
 
 async function newChain() {
   const name = nameInput();
   if (!(await ask(t("new_chain.title"), el("label", {}, t("name.label"), name), [["ok", t("action.create"), icon("add")]]))) return;
-  await api("POST", "/chains", { name: name.value });
-  await loadFunctions();
+  await api("POST", `/projects/${project}/chains`, { name: name.value });
+  await loadSidebar();
   tab = "code";
   await openFunction(`chains/${name.value}`);
 }
@@ -480,11 +541,11 @@ async function duplicate() {
   const content = [el("p", {}, text), el("label", {}, t("name.label"), name)];
   if (!(await ask(t("duplicate.title", { name: fn.name }), content, [["ok", t("action.duplicate"), icon("duplicate")]]))) return;
   await api("POST", functionPath("/duplicate"), { name: name.value });
-  await loadFunctions();
-  await openFunction(isChain(fn.id) ? `chains/${name.value}` : name.value);
+  await loadSidebar();
+  await openFunction(`${fn.id.split("/")[0]}/${name.value}`);
 }
 
-/** Deletes the open function or chain. The page then starts again, with nothing open. */
+/** Deletes the open function or chain. */
 async function deleteOpen() {
   const { id, name } = fn;
   const text = t(isChain(id) ? "delete.chain" : "delete.function", { name });
@@ -493,9 +554,9 @@ async function deleteOpen() {
   if (answer === "zip") return await downloadFunction();
   if (!answer) return;
   await api("DELETE", functionPath());
-  fn = null; // nothing left to protect
-  history.replaceState(null, "", location.pathname);
-  location.reload();
+  closeFunction();
+  await loadSidebar();
+  showProject();
 }
 
 /* ---------- tabs ---------- */
@@ -509,7 +570,7 @@ function tabs() {
 async function showTab(key) {
   showPage("work");
   tab = key;
-  history.replaceState(null, "", `#/${fn.id}/${tab}`);
+  history.replaceState(null, "", `#/${project}/${fn.id}/${tab}`);
   renderTabs($("tabs"), Object.entries(tabs()).map(([k, label]) => ({ key: k, label: t(label) })), tab, queued(showTab));
   for (const k of Object.keys(TABS)) $(`tab-${k}`).hidden = k !== tab;
   $("result").hidden = tab !== "code" && tab !== "test";
@@ -535,15 +596,15 @@ async function showDashboard() {
   const edges = chartEdges(days);
   const query = new URLSearchParams(edges.map((edge) => ["edge", edge / 1000]));
   if ($("with-tests").checked) query.set("tests", "1");
-  const { totals, functions, chains, timeline } = await api("GET", `/dashboard?${query}`);
+  const { totals, functions, chains, timeline } = await api("GET", `/projects/${project}/dashboard?${query}`);
 
   showPage("dashboard");
-  history.replaceState(null, "", "#dashboard");
+  history.replaceState(null, "", `#/${project}/dashboard`);
   $("total-calls").textContent = formatNumber(totals.calls);
   $("total-errors").textContent = formatErrors(totals);
   $("total-typical").textContent = totals.calls ? formatDuration(totals.typical) : "–";
   $("stats-functions").replaceChildren(...functions.map(statsRow));
-  if (!functions.length) $("stats-functions").append(el("tr", {}, el("td", { colSpan: 6, class: "muted" }, t("dashboard.empty"))));
+  if (!functions.length) $("stats-functions").append(el("tr", {}, el("td", { colSpan: 7, class: "muted" }, t("dashboard.empty"))));
   $("stats-chains").replaceChildren(...chains.map(statsRow));
   $("chain-stats").hidden = !chains.length;
   renderChart(edges, timeline, days);
@@ -554,9 +615,10 @@ const formatErrors = ({ calls, errors }) =>
   errors ? `${formatNumber(errors)} (${formatNumber(errors / calls, { style: "percent", maximumFractionDigits: 1 })})` : "0";
 
 function statsRow(stats) {
-  const open = queued(() => openFunction(stats.name, "log"), false);
+  const open = queued(() => openFunction(isChain(stats.name) ? stats.name : `functions/${stats.name}`, "log"), false);
   return el("tr", { onclick: open }, // the click on the button arrives here too
     el("td", {}, el("button", { class: "quiet", title: t("dashboard.open_log") }, nameOf(stats.name))),
+    el("td", { class: "name" }, stats.deployment ?? t("log.trial")),
     el("td", {}, formatNumber(stats.calls)),
     el("td", { class: stats.errors ? "error" : "" }, formatErrors(stats)),
     el("td", {}, formatDuration(stats.typical)),
@@ -886,7 +948,7 @@ async function syncWithDisk() {
   if (!fn || $("app").hidden) return;
   const detail = await api("GET", functionPath());
   const onDisk = new Map(detail.files.map((f) => [f.path, f]));
-  Object.assign(fn, { active: detail.active, versions: detail.versions, stash: detail.stash, settings: detail.settings, variables: detail.variables });
+  Object.assign(fn, { latest: detail.latest, versions: detail.versions, stash: detail.stash, settings: detail.settings });
   renderHeader();
   for (const [path, found] of onDisk) {
     const file = fn.files.get(path);
@@ -1082,7 +1144,8 @@ async function deleteTest() {
 /* ---------- run and publish ---------- */
 
 function renderBusy() {
-  const work = busy.get(fn.id);
+  if (!fn) return;
+  const work = busy.get(functionPath());
   for (const id of ["save", "run", "publish", "delete"]) $(id).disabled = Boolean(work);
   for (const button of document.querySelectorAll("#versions-box .load")) button.disabled = Boolean(work);
   $("run").lastElementChild.textContent = work === "run" ? t("action.busy") : t("action.run");
@@ -1091,17 +1154,17 @@ function renderBusy() {
 
 /** Runs or publishes the open function. Meanwhile the user can open another one: messages then name the first. */
 async function withBusy(kind, work) {
-  const id = fn?.id;
-  if (!id || busy.has(id)) return;
-  busy.set(id, kind);
+  const path = fn && functionPath();
+  if (!path || busy.has(path)) return;
+  busy.set(path, kind);
   renderBusy();
   try {
-    await work(id);
+    await work(path);
   } catch (e) {
-    if (fn.id === id || e.status === 401) throw e;
-    toast(t("result.other", { name: nameOf(id), message: errorText(e) }));
+    if (isOpen(path) || e.status === 401) throw e;
+    toast(t("result.other", { name: nameOf(path), message: errorText(e) }));
   } finally {
-    busy.delete(id);
+    busy.delete(path);
     renderBusy();
   }
 }
@@ -1134,7 +1197,7 @@ function clearResult() {
 }
 
 const run = () =>
-  withBusy("run", async (id) => {
+  withBusy("run", async (path) => {
     const request = await inTurn(async () => {
       clearResult(); // the previous result must not pass for the one of this run
       let built;
@@ -1157,14 +1220,14 @@ const run = () =>
     });
     if (!request) return;
     try {
-      await showResponse(await fetch(...request), id);
+      await showResponse(await fetch(...request), path);
     } catch (e) {
-      if (fn.id === id) $("outcome").textContent = "";
+      if (isOpen(path)) $("outcome").textContent = "";
       throw e;
     }
   });
 
-async function showResponse(response, id) {
+async function showResponse(response, path) {
   const redirect = response.type === "opaqueredirect";
   const callId = response.headers.get("x-call-id");
   if (response.status === 401 && !callId) return showLogin(true);
@@ -1180,11 +1243,11 @@ async function showResponse(response, id) {
   let result;
   if (redirect) result = [el("p", {}, t("result.redirect_text"))];
   else if (error) result = [el("p", { class: "muted" }, t("result.see_errors"))];
-  else result = await renderBody(blob, type, nameOf(id));
+  else result = await renderBody(blob, type, nameOf(path));
 
   const ok = response.ok || redirect;
   const outcome = redirect ? t("result.redirect") : `${ok ? t("result.ok") : t("result.failed")} ${response.status}${call ? `, ${call.duration_ms} ms` : ""}`;
-  if (fn.id !== id) return toast(t("result.other", { name: nameOf(id), message: outcome })); // the user has opened another function
+  if (!isOpen(path)) return toast(t("result.other", { name: nameOf(path), message: outcome })); // the user has opened another function
   $("outcome").textContent = outcome;
   $("outcome").className = ok ? "" : "error";
   fn.result = {
@@ -1244,11 +1307,11 @@ function renderResult() {
 }
 
 const publish = () =>
-  withBusy("publish", async (id) => {
+  withBusy("publish", async (path) => {
     if (!(await inTurn(saveAll))) return;
-    const { version } = await api("POST", functionPath("/publish", id));
-    toast(t("publish.done", { name: id, version }));
-    if (fn.id === id) await inTurn(refreshVersions);
+    const { version } = await api("POST", `${path}/publish`);
+    toast(t("publish.done", { name: nameOf(path), version }));
+    if (isOpen(path)) await inTurn(refreshVersions);
   });
 
 /* ---------- settings ---------- */
@@ -1269,11 +1332,10 @@ function formValues() {
     max_request: $("max_request").value,
     methods: methods.sort().join(" "),
     tags: $("tags").value,
-    variables: $("variables").value,
   };
 }
 
-/** The same values as last read from disk. null: not readable as text. */
+/** The same values as last read from disk. */
 function diskValues() {
   const { timeout, memory, max_request, methods, tags } = fn.settings.values;
   return {
@@ -1282,7 +1344,6 @@ function diskValues() {
     max_request: String(max_request),
     methods: [...methods].sort().join(" "),
     tags: tags.join(", "),
-    variables: fn.variables.text?.replace(/\r\n?/g, "\n") ?? null,
   };
 }
 
@@ -1292,11 +1353,10 @@ function changedFields() {
 }
 
 function showField(key, value) {
-  if (key === "variables") $(key).disabled = value === null;
-  if (fn.form[key] === (value ?? "") && !changedFields().includes(key)) return;
-  fn.form[key] = value ?? "";
+  if (fn.form[key] === value && !changedFields().includes(key)) return;
+  fn.form[key] = value;
   if (key !== "methods") {
-    $(key).value = value ?? "";
+    $(key).value = value;
     return;
   }
   const chosen = value.split(" ").filter(Boolean);
@@ -1308,7 +1368,7 @@ function showField(key, value) {
 /** Shows what is on disk, except in the fields changed by the user. */
 async function refreshForm() {
   if (isChain(fn.id)) return;
-  const listed = functions.find((f) => f.name === fn.id);
+  const listed = functions.find((f) => f.name === fn.name);
   if (listed && String(listed.tags) !== String(fn.settings.values.tags)) {
     listed.tags = fn.settings.values.tags;
     renderFunctions();
@@ -1326,8 +1386,7 @@ async function refreshForm() {
 }
 
 async function refreshSettings() {
-  const { settings, variables } = await api("GET", functionPath());
-  Object.assign(fn, { settings, variables });
+  fn.settings = (await api("GET", functionPath())).settings;
   await refreshForm();
 }
 
@@ -1342,12 +1401,12 @@ function editRequirements() {
 }
 
 /** Asks about the fields changed both here and on disk. False if the user stopped. */
-async function settle(what, keys) {
+async function settle() {
   const now = formValues();
   const disk = diskValues();
-  const both = changedFields().filter((k) => keys.includes(k) && disk[k] !== fn.form[k] && disk[k] !== now[k]);
+  const both = changedFields().filter((k) => disk[k] !== fn.form[k] && disk[k] !== now[k]);
   if (!both.length) return true;
-  const choice = await resolveConflict(what, {}, "");
+  const choice = await resolveConflict("function.yaml", {}, "");
   if (!choice) return false;
   for (const key of both) {
     if (choice.mine) fn.form[key] = disk[key];
@@ -1366,9 +1425,9 @@ async function saveSettings(repair = false) {
     return false;
   }
 
-  while (repair || changedFields().some((k) => k !== "variables")) {
+  while (repair || changedFields().length) {
     if (fn.settings.error && !repair) throw new Error(t("form.broken"));
-    if (!(await settle("function.yaml", SETTINGS))) return false;
+    if (!(await settle())) return false;
     const now = formValues();
     const keys = SETTINGS.filter((k) => repair || now[k] !== fn.form[k]);
     if (!keys.length) break;
@@ -1391,23 +1450,13 @@ async function saveSettings(repair = false) {
     if (conflict && repair) throw new Error(t("form.changed"));
     repair = false;
   }
-
-  while (changedFields().includes("variables")) {
-    if (!(await settle("variables.env", ["variables"]))) return false;
-    const text = $("variables").value;
-    if (text === fn.form.variables) break;
-    try {
-      fn.variables = await api("PUT", functionPath("/variables"), { text, fingerprint: fn.variables.fingerprint });
-      fn.form.variables = text;
-    } catch (e) {
-      if (e.status !== 409) throw e;
-      fn.variables = e.current ?? { text: "", fingerprint: null };
-    }
-  }
   return true;
 }
 
 /* ---------- log ---------- */
+
+const usedDeployment = ({ test, deployment, deployment_version: version }) =>
+  [test && t("log.trial"), deployment && `${deployment} ${version}`].filter(Boolean).join(" · ");
 
 async function loadCalls() {
   const owner = fn;
@@ -1423,7 +1472,8 @@ async function loadCalls() {
       });
       const row = el("tr", {},
         el("td", {}, el("button", { onclick: show }, formatDate(call.start))),
-        el("td", {}, call.version === "draft" ? t("log.draft") : call.version),
+        el("td", {}, usedDeployment(call)),
+        el("td", {}, call.version.replaceAll("draft", t("log.draft"))),
         el("td", { class: call.status >= 400 ? "error" : "" }, String(call.status)),
         el("td", {}, `${call.duration_ms} ms`),
         el("td", {}, call.cpu_ms === null ? "–" : `${call.cpu_ms} ms`),
@@ -1433,14 +1483,14 @@ async function loadCalls() {
       return row;
     }),
   );
-  if (!calls.length) $("calls").replaceChildren(el("tr", {}, el("td", { colSpan: 7, class: "muted" }, t("log.empty"))));
+  if (!calls.length) $("calls").replaceChildren(el("tr", {}, el("td", { colSpan: 8, class: "muted" }, t("log.empty"))));
 }
 
 /* ---------- versions ---------- */
 
 async function refreshVersions() {
-  const { active, versions, stash } = await api("GET", functionPath());
-  Object.assign(fn, { active, versions, stash });
+  const { latest, versions, stash } = await api("GET", functionPath());
+  Object.assign(fn, { latest, versions, stash });
   renderHeader();
   if (tab === "versions") renderVersions();
 }
@@ -1449,20 +1499,13 @@ async function refreshVersions() {
 const sideButtons = (side, ...others) =>
   el("div", { class: "row" },
     el("button", { class: "square", "data-tip": "versions.compare", "aria-label": t("versions.compare"), onclick: queued(() => showDiff(side, "draft")) }, icon("compare")),
-    el("button", { class: "load", disabled: busy.has(fn.id), onclick: queued(() => loadDraft(side)) }, icon("edit"), t("stash.load")),
+    el("button", { class: "load", disabled: busy.has(functionPath()), onclick: queued(() => loadDraft(side)) }, icon("edit"), t("stash.load")),
     ...others,
   );
 
 function renderVersions() {
   $("versions").replaceChildren(
-    ...fn.versions.map(({ version, date, active }) =>
-      el("tr", {},
-        el("td", {}, version, active ? el("strong", {}, ` ${t("versions.active")}`) : ""),
-        el("td", {}, formatDate(date)),
-        el("td", {}, sideButtons(version,
-          active ? "" : el("button", { onclick: queued(() => restore(version)) }, icon("restore"), t("versions.restore")))),
-      ),
-    ),
+    ...fn.versions.map(({ version, date }) => el("tr", {}, el("td", {}, version), el("td", {}, formatDate(date)), el("td", {}, sideButtons(version)))),
   );
   if (!fn.versions.length) $("versions").replaceChildren(el("tr", {}, el("td", { colSpan: 3, class: "muted" }, t("versions.never"))));
 
@@ -1479,7 +1522,7 @@ function renderVersions() {
 
   const sides = ["draft", ...fn.versions.map((v) => v.version), ...fn.stash.map((s) => s.id)];
   $("diff-bar").hidden = $("diff").hidden = sides.length < 2;
-  for (const [id, initial] of [["diff-from", fn.active ?? sides[1]], ["diff-to", "draft"]]) {
+  for (const [id, initial] of [["diff-from", sides[1]], ["diff-to", "draft"]]) {
     const chosen = $(id).value;
     $(id).replaceChildren(...sides.map((side) => el("option", { value: side }, sideName(side))));
     $(id).value = sides.includes(chosen) ? chosen : initial;
@@ -1491,8 +1534,7 @@ const stashName = ({ name, version }) => name || (version ? t("stash.before", { 
 function sideName(side) {
   if (side === "draft") return t("log.draft");
   const stash = fn.stash.find((s) => s.id === side);
-  if (stash) return `${stashName(stash)}, ${formatDate(stash.date)}`;
-  return side === fn.active ? `${side} (${t("versions.active")})` : side;
+  return stash ? `${stashName(stash)}, ${formatDate(stash.date)}` : side;
 }
 
 async function stashDraft() {
@@ -1522,14 +1564,6 @@ async function deleteStash(stash) {
   await api("DELETE", functionPath(`/stash/${stash.id}`));
   if (compared && [compared.before, compared.after].includes(stash.id)) closeDiff();
   await refreshVersions();
-}
-
-async function restore(version) {
-  const text = t("versions.restore_text", { version });
-  if (!(await ask(t("versions.restore_title", { version }), el("p", {}, text), [["ok", t("versions.restore"), icon("restore")]]))) return;
-  await api("POST", functionPath("/restore"), { version });
-  await refreshVersions();
-  toast(t("versions.restored", { version }));
 }
 
 let compared = null; // the comparison on the page: { before, after, found }
@@ -1616,7 +1650,7 @@ async function loadMonaco() {
 }
 
 const save = action(async () => {
-  if (!fn || busy.has(fn.id)) return;
+  if (!fn || busy.has(functionPath())) return;
   if (await inTurn(saveAll)) toast(isChain(fn.id) ? t("files.chain_saved") : t("files.saved"));
 });
 
@@ -1627,6 +1661,10 @@ function connect() {
   for (const id of ["open-dashboard", "refresh-dashboard"]) $(id).onclick = queued(showDashboard, false);
   for (const id of ["open-monitor", "refresh-monitor"]) $(id).onclick = queued(showMonitor, false);
   for (const id of ["period", "with-tests"]) $(id).onchange = queued(showDashboard, false);
+  $("project-choice").onchange = queued(changeProject, false);
+  for (const id of ["new-project", "first-project"]) $(id).onclick = queued(newProject, false);
+  $("open-project").onclick = showProject;
+  $("delete-project").onclick = queued(deleteProject, false);
   connectTooltips();
   showSidebar(!localStorage.getItem(NARROW_KEY));
   $("toggle-sidebar").onclick = () => showSidebar($("app").classList.contains("narrow-sidebar"));

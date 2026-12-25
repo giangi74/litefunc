@@ -2,6 +2,7 @@
 
 import json
 import re
+import shutil
 import socket
 import threading
 import time
@@ -13,6 +14,7 @@ import uvicorn
 from litefunc import monitor
 from litefunc.chains import Step, read_chain
 from litefunc.console import STATIC
+from litefunc.deployments import delete_deployment
 from litefunc.functions import publish
 from litefunc.server import create_app
 
@@ -36,7 +38,7 @@ def browser():
 
 
 @pytest.fixture
-def console(browser, data, environments, make, request):
+def console(browser, data, project, environments, make, request):
     """Opens the console, logged in, on a function called alfa."""
     make("alfa", "def handler(event, context):\n    return 'ciao'\n", "timeout: 30\nmemory: 512\n", "# librerie\n")
     with socket.socket() as s:
@@ -53,7 +55,7 @@ def console(browser, data, environments, make, request):
     page.set_default_timeout(8000)
     page.base = f"http://localhost:{port}"
     try:
-        page.goto(f"{page.base}/console#/alfa/code")
+        page.goto(f"{page.base}/console#/p/functions/alfa/code")
         page.fill("#password", PASSWORD)
         page.click("#login-form button")
         page.wait_for_selector(".view-line")
@@ -87,23 +89,24 @@ def save_settings(page):
     expect(page.locator("#toast")).to_have_text("Impostazioni salvate")
 
 
-def draft(data, path, function="alfa"):
-    return (data / "functions" / function / "draft" / path)
+def draft(project, path, function="alfa"):
+    return (project / "functions" / function / "draft" / path)
 
 
-def test_run_publish_and_error_line(console, data):
+def test_run_publish_and_error_line(console, project):
     console.click("#run")
     expect(console.locator("#outcome")).to_contain_text("OK 200")
     expect(console.locator("#result-body")).to_contain_text("ciao")
     console.click("#publish")
-    expect(console.locator("#active")).to_have_text("versione in uso: 0001")
+    expect(console.locator("#latest")).to_have_text("ultima versione: 0001")
+    expect(console.locator("#toast")).to_contain_text("creata la versione 0001. Per usarla, aggiungila a un deployment")
     edit(console, "handler.py", "def handler(event, context): return 1 / 0")
     console.keyboard.press("ControlOrMeta+Enter")
     expect(console.locator("#outcome")).to_contain_text("Errore 500")
     expect(console.locator("#result-body")).to_contain_text("Vai a handler.py, riga 1")
 
 
-def test_settings_keep_what_was_saved_in_the_code_tab(console, data):
+def test_settings_keep_what_was_saved_in_the_code_tab(console, project):
     edit(console, "requirements.txt", "six==1.17.0")
     edit(console, "function.yaml", "timeout: 30\nmemory: 1024")
     section(console, "Impostazioni")
@@ -111,39 +114,38 @@ def test_settings_keep_what_was_saved_in_the_code_tab(console, data):
     expect(console.locator("#requirements")).to_have_value("six==1.17.0")
     console.fill("#timeout", "7")
     save_settings(console)
-    assert draft(data, "requirements.txt").read_text() == "six==1.17.0"
-    assert draft(data, "function.yaml").read_text() == "timeout: 7\nmemory: 1024"
+    assert draft(project, "requirements.txt").read_text() == "six==1.17.0"
+    assert draft(project, "function.yaml").read_text() == "timeout: 7\nmemory: 1024"
 
 
 @pytest.mark.parametrize("refocus", [True, False])
-def test_settings_keep_changes_made_by_another_editor(console, data, refocus):
+def test_settings_keep_changes_made_by_another_editor(console, project, refocus):
     section(console, "Impostazioni")
     console.fill("#timeout", "7")
-    draft(data, "requirements.txt").write_text("six==1.17.0")
-    draft(data, "function.yaml").write_text("timeout: 30\nmemory: 1024\n")
+    draft(project, "requirements.txt").write_text("six==1.17.0")
+    draft(project, "function.yaml").write_text("timeout: 30\nmemory: 1024\n")
     if refocus:
         console.evaluate("window.dispatchEvent(new Event('focus'))")
         expect(console.locator("#memory")).to_have_value("1024")
         expect(console.locator("#timeout")).to_have_value("7")
     console.click("#run")
     expect(console.locator("#outcome")).to_contain_text("OK 200")
-    assert draft(data, "requirements.txt").read_text() == "six==1.17.0"
-    assert draft(data, "function.yaml").read_text() == "timeout: 7\nmemory: 1024\n"
+    assert draft(project, "requirements.txt").read_text() == "six==1.17.0"
+    assert draft(project, "function.yaml").read_text() == "timeout: 7\nmemory: 1024\n"
 
 
 @pytest.mark.parametrize("field, path, mine, theirs, kept", [
     ("#timeout", "draft/function.yaml", "7", "timeout: 9\nmemory: 512\n", "timeout: 9\nmemory: 512\n"),
     ("#requirements", "draft/requirements.txt", "six==1.16.0", "six==1.17.0", "six==1.17.0"),
-    ("#variables", "variables.env", "A=mia", "A=disco", "A=disco"),
 ])  # fmt: skip
 @pytest.mark.parametrize("refocus", [True, False])
-def test_same_setting_changed_on_both_sides_asks(console, data, refocus, field, path, mine, theirs, kept):
+def test_same_setting_changed_on_both_sides_asks(console, project, refocus, field, path, mine, theirs, kept):
     section(console, "Impostazioni")
     console.fill(field, mine)
-    file = data / "functions/alfa" / path
+    file = project / "functions/alfa" / path
     file.write_text(theirs)
     if refocus:
-        with console.expect_response(re.compile("/api/functions/alfa$")):
+        with console.expect_response(re.compile("/functions/alfa$")):
             console.evaluate("window.dispatchEvent(new Event('focus'))")
     asked_on_focus = refocus and field == "#requirements"  # like every open file
     if not asked_on_focus:
@@ -157,36 +159,36 @@ def test_same_setting_changed_on_both_sides_asks(console, data, refocus, field, 
     expect(console.locator(field)).to_have_value("9" if field == "#timeout" else theirs)
 
 
-def test_repaired_settings_are_not_undone(console, data):
+def test_repaired_settings_are_not_undone(console, project):
     edit(console, "function.yaml", "timeout: zero")
     section(console, "Impostazioni")
     expect(console.locator("#settings-error")).to_contain_text("timeout deve essere")
     edit(console, "function.yaml", "timeout: 77")
     section(console, "Impostazioni")
     expect(console.locator("#settings-error")).to_have_text("")
-    console.fill("#variables", "A=1")
+    console.fill("#requirements", "six==1.17.0")
     save_settings(console)
-    assert draft(data, "function.yaml").read_text() == "timeout: 77"
-    assert (data / "functions/alfa/variables.env").read_text() == "A=1"
+    assert draft(project, "function.yaml").read_text() == "timeout: 77"
+    assert draft(project, "requirements.txt").read_text() == "six==1.17.0"
 
 
-def test_settings_form_repairs_a_broken_file(console, data):
+def test_settings_form_repairs_a_broken_file(console, project):
     edit(console, "function.yaml", "timeout: zero")
     section(console, "Impostazioni")
     save_settings(console)
-    assert "timeout: 30" in draft(data, "function.yaml").read_text()
+    assert "timeout: 30" in draft(project, "function.yaml").read_text()
 
 
-def test_running_does_not_rewrite_a_broken_file(console, data):
+def test_running_does_not_rewrite_a_broken_file(console, project):
     section(console, "Impostazioni")
     console.fill("#timeout", "7")
-    draft(data, "function.yaml").write_text("timeout: zero # da finire\n")
+    draft(project, "function.yaml").write_text("timeout: zero # da finire\n")
     console.click("#run")
     expect(console.locator("#toast")).to_contain_text("function.yaml contiene un errore")
-    assert draft(data, "function.yaml").read_text() == "timeout: zero # da finire\n"
+    assert draft(project, "function.yaml").read_text() == "timeout: zero # da finire\n"
 
 
-def test_deleted_requirements_stay_deleted(console, data):
+def test_deleted_requirements_stay_deleted(console, project):
     section(console, "Codice")
     console.click("#files >> text=requirements.txt")
     console.click("#delete-file")
@@ -195,7 +197,7 @@ def test_deleted_requirements_stay_deleted(console, data):
     section(console, "Impostazioni")
     console.fill("#timeout", "7")
     save_settings(console)
-    assert not draft(data, "requirements.txt").exists()
+    assert not draft(project, "requirements.txt").exists()
 
 
 def test_invalid_setting_is_explained(console):
@@ -205,15 +207,6 @@ def test_invalid_setting_is_explained(console):
     console.click("#run")
     expect(console.locator("#tab-settings")).to_be_visible()
     expect(console.locator("#timeout")).to_be_focused()
-
-
-def test_unreadable_variables_are_not_replaced(console, data, make):
-    make("beta")
-    (data / "functions/beta/variables.env").write_bytes(b"A=\xff")
-    console.reload()
-    console.click("#functions >> text=beta")
-    section(console, "Impostazioni")
-    expect(console.locator("#variables")).to_be_disabled()
 
 
 def test_result_stays_with_its_function(console, make):
@@ -232,9 +225,9 @@ def test_result_stays_with_its_function(console, make):
     expect(console.locator("#result-body")).to_contain_text("beta")
 
 
-def test_cancel_while_saving_a_test_keeps_it(console, data, make):
+def test_cancel_while_saving_a_test_keeps_it(console, project, make):
     make("beta")
-    tests = data / "functions/alfa/tests"
+    tests = project / "functions/alfa/tests"
     tests.mkdir()
     (tests / "uno.json").write_text("{}")
     (tests / "zeta.json").write_text("{}")
@@ -253,8 +246,8 @@ def test_cancel_while_saving_a_test_keeps_it(console, data, make):
 
 
 @pytest.mark.parametrize("content", ['{"params": {"a": "1"}, "body": {"x": 1}, "type": "application/json"}', "null", "[1]", '{"params": 5}', "\ufffd{"])
-def test_handwritten_tests_do_not_block_the_function(console, data, content):
-    tests = data / "functions/alfa/tests"
+def test_handwritten_tests_do_not_block_the_function(console, project, content):
+    tests = project / "functions/alfa/tests"
     tests.mkdir()
     (tests / "uno.json").write_text(content)
     console.reload()
@@ -265,27 +258,27 @@ def test_handwritten_tests_do_not_block_the_function(console, data, content):
         assert json.loads(console.input_value("#test-body")) == {"x": 1}
 
 
-def test_file_changed_outside_asks_only_with_unsaved_edits(console, data):
-    draft(data, "handler.py").write_text("NUOVO = 1")
+def test_file_changed_outside_asks_only_with_unsaved_edits(console, project):
+    draft(project, "handler.py").write_text("NUOVO = 1")
     console.evaluate("window.dispatchEvent(new Event('focus'))")
     expect(console.locator("#editor .view-lines")).to_contain_text("NUOVO = 1")
     console.click("#editor .view-lines")
     console.keyboard.insert_text("mia")
-    draft(data, "handler.py").write_text("ALTRO = 2")
+    draft(project, "handler.py").write_text("ALTRO = 2")
     console.click("#save")
     expect(console.locator("#dialog-title")).to_have_text("Quale copia tenere?")
-    assert draft(data, "handler.py").read_text() == "ALTRO = 2"
+    assert draft(project, "handler.py").read_text() == "ALTRO = 2"
     console.click("text=Tieni la mia")
     expect(console.locator("#toast")).to_have_text("Bozza salvata")
-    assert "mia" in draft(data, "handler.py").read_text()
+    assert "mia" in draft(project, "handler.py").read_text()
 
 
 @pytest.fixture
-def chain(console, data, make):
+def chain(console, project, make):
     """Opens a chain with two steps, the first of which is alfa."""
     make("beta", "def handler(event, context):\n    return event.text + '!'\n")
-    publish(data, "alfa")
-    publish(data, "beta")
+    publish(project, "alfa")
+    publish(project, "beta")
     console.reload()
     console.wait_for_selector(".view-line")
     console.click("#new-chain")
@@ -302,7 +295,7 @@ def edit_chain(page, text):
     page.keyboard.insert_text(text)
 
 
-def test_chain_is_created_run_and_saved(chain, data):
+def test_chain_is_created_run_and_saved(chain, project):
     for hidden in ("#publish", "#new-file", "#delete-file"):
         expect(chain.locator(hidden)).to_be_hidden()
     expect(chain.locator("#tabs")).to_have_text("CodiceTestLog")
@@ -310,31 +303,30 @@ def test_chain_is_created_run_and_saved(chain, data):
     chain.click("#run")
     expect(chain.locator("#outcome")).to_contain_text("OK 200")
     expect(chain.locator("#result-body")).to_contain_text("ciao!")
-    assert read_chain(data, "festa") == [Step("alfa"), Step("beta")]
+    assert read_chain(project, "festa") == [Step("alfa"), Step("beta")]
     section(chain, "Log")
-    expect(chain.locator("#calls")).to_contain_text("0001, 0001")
-    expect(chain.locator("#calls td:nth-child(5)")).to_have_text(re.compile(r"^\d+ ms$"))  # CPU
-    expect(chain.locator("#calls td:nth-child(6)")).to_have_text(re.compile(r"^\d+(,\d)? MB$"))
+    expect(chain.locator("#calls")).to_contain_text("bozza, bozza")
+    expect(chain.locator("#calls tr:first-child td:nth-child(6)")).to_have_text(re.compile(r"^\d+ ms$"))  # CPU
+    expect(chain.locator("#calls tr:first-child td:nth-child(7)")).to_have_text(re.compile(r"^\d+(,\d)? MB$"))
     chain.reload()  # the address keeps the chain open
     expect(chain.locator("#title")).to_have_text("festa")
     expect(chain.locator("#tab-log")).to_be_visible()
 
 
-def test_chain_error_names_the_step(chain, data, make):
+def test_chain_error_names_the_step(chain, project, make):
     make("beta", "def handler(event, context):\n    return 1 / 0\n")
-    publish(data, "beta")
     edit_chain(chain, "steps:\n- function: alfa\n- function: beta")
     chain.click("#run")
     expect(chain.locator("#outcome")).to_contain_text("Errore 500")
     expect(chain.locator("#result-body")).to_contain_text("Passo 2, «beta»: ZeroDivisionError")
 
 
-def test_wrong_chain_is_not_saved(chain, data):
-    before = (data / "chains/festa.yaml").read_text()
+def test_wrong_chain_is_not_saved(chain, project):
+    before = (project / "chains/festa.yaml").read_text()
     edit_chain(chain, "steps:\n- function: gamma")
     chain.click("#save")
     expect(chain.locator("#toast")).to_contain_text("passo 1: la funzione «gamma» non esiste")
-    assert (data / "chains/festa.yaml").read_text() == before
+    assert (project / "chains/festa.yaml").read_text() == before
     expect(chain.locator("#files .unsaved")).to_have_count(1)
 
 
@@ -350,7 +342,7 @@ def test_rejected_run_replaces_the_previous_result(chain):
     expect(chain.locator("#result-body")).not_to_contain_text("ciao")
 
 
-def test_from_chain_to_function_and_back(chain, data):
+def test_from_chain_to_function_and_back(chain, project):
     section(chain, "Test")
     chain.fill("#test-body", "mio")
     chain.fill("#test-name", "uno")
@@ -369,7 +361,7 @@ def test_from_chain_to_function_and_back(chain, data):
     expect(chain.locator("#test-path")).to_be_hidden()
 
 
-def test_delete_function_and_chain(chain, data):
+def test_delete_function_and_chain(chain, project):
     chain.click("#functions >> text=alfa")
     expect(chain.locator("#title")).to_have_text("alfa")
     chain.click("#delete")
@@ -378,14 +370,14 @@ def test_delete_function_and_chain(chain, data):
     chain.click("#delete")
     chain.click("#dialog-buttons .primary")
     expect(chain.locator("#toast")).to_contain_text("festa")  # the chain that uses it
-    assert (data / "functions/alfa").exists()
+    assert (project / "functions/alfa").exists()
 
     chain.click("#chains >> text=festa")
     expect(chain.locator("#title")).to_have_text("festa")
     chain.click("#delete")
     expect(chain.locator("#dialog-buttons button")).to_have_text(["Annulla", "Elimina"])  # chains have no zip
     chain.click("#dialog-buttons .primary")
-    expect(chain.locator("#empty")).to_be_visible()
+    expect(chain.locator("#project-page")).to_be_visible()
     expect(chain.locator("#chains li")).to_have_count(0)
 
     chain.click("#functions >> text=alfa")
@@ -397,17 +389,17 @@ def test_delete_function_and_chain(chain, data):
     chain.click("#dialog-buttons >> text=Annulla")
     chain.click("#delete")
     chain.click("#dialog-buttons .primary")
-    expect(chain.locator("#empty")).to_be_visible()
+    expect(chain.locator("#project-page")).to_be_visible()
     expect(chain.locator("#functions li")).to_have_text(["beta"])
-    assert not (data / "functions/alfa").exists()
+    assert not (project / "functions/alfa").exists()
 
 
-def test_duplicate_function_and_chain(chain, data):
+def test_duplicate_function_and_chain(chain, project):
     chain.click("#duplicate")
     chain.fill("#dialog-content input", "festa-2")
     chain.click("#dialog-buttons .primary")
     expect(chain.locator("#title")).to_have_text("festa-2")
-    assert read_chain(data, "festa-2") == read_chain(data, "festa")
+    assert read_chain(project, "festa-2") == read_chain(project, "festa")
 
     chain.click("#functions >> text=alfa")
     section(chain, "Impostazioni")
@@ -419,11 +411,11 @@ def test_duplicate_function_and_chain(chain, data):
     chain.fill("#dialog-content input", "gamma")
     chain.click("#dialog-buttons .primary")
     expect(chain.locator("#title")).to_have_text("gamma")
-    expect(chain.locator("#active")).to_have_text("mai pubblicata")
-    assert "timeout: 7" in draft(data, "function.yaml", "gamma").read_text()
+    expect(chain.locator("#latest")).to_have_text("mai pubblicata")
+    assert "timeout: 7" in draft(project, "function.yaml", "gamma").read_text()
 
 
-def test_busy_function_cannot_be_deleted(console, data):
+def test_busy_function_cannot_be_deleted(console, project):
     edit(console, "handler.py", "import time; handler = lambda event, context: time.sleep(1) or 'fatto'")
     console.click("#run")
     expect(console.locator("#delete")).to_be_disabled()
@@ -436,7 +428,7 @@ def test_english_browser(console):
     assert console.get_attribute("html", "lang") == "en"
     expect(console.locator("#tabs")).to_have_text("CodeTestSettingsLogVersions")
     expect(console.locator("#publish")).to_have_text("Publish")
-    expect(console.locator("#sidebar")).to_have_attribute("aria-label", "Functions and chains")
+    expect(console.locator("#sidebar")).to_have_attribute("aria-label", "Project contents")
     console.click("#editor .view-lines")
     console.keyboard.press("ControlOrMeta+a")
     console.keyboard.insert_text("def handler(event, context): return 1 / 0")
@@ -488,45 +480,45 @@ def get_zip(page, *options):
     return zipfile.ZipFile(found.value.path())
 
 
-def test_function_is_downloaded_with_the_chosen_parts(console, data):
+def test_function_is_downloaded_with_the_chosen_parts(console, project):
     console.click("#publish")
-    expect(console.locator("#active")).to_have_text("versione in uso: 0001")
-    assert "alfa/variables.env" not in get_zip(console).namelist()
+    expect(console.locator("#latest")).to_have_text("ultima versione: 0001")
     section(console, "Impostazioni")
-    console.fill("#variables", "KEY=segreto")
+    console.fill("#timeout", "7")
     console.click("#download")
     expect(console.locator("#dialog-title")).to_have_text("Modifiche non salvate")
     console.click("#dialog-buttons .primary")
     expect(console.locator("#dialog-title")).to_have_text("Scarica zip")
     console.click("#dialog-buttons >> text=Annulla")
     z = get_zip(console)
-    assert z.read("alfa/variables.env") == b"KEY=\n" and "alfa/versions/0001/handler.py" in z.namelist()
-    z = get_zip(console, "Anche i valori", "Log di esecuzione", "Storico")
-    assert z.read("alfa/variables.env") == b"KEY=segreto" and "alfa/logs/calls.csv" in z.namelist()
+    assert b"timeout: 7" in z.read("alfa/draft/function.yaml")
+    assert "alfa/versions/0001/handler.py" in z.namelist() and "alfa/logs/calls.csv" not in z.namelist()
+    assert "alfa/logs/calls.csv" in get_zip(console, "Log di esecuzione", "Storico").namelist()
 
 
-def test_zip_is_uploaded_after_a_preview(console, data, tmp_path):
+def test_zip_is_uploaded_after_a_preview(console, project, tmp_path):
     file = tmp_path / "pacchetto.zip"
     with zipfile.ZipFile(file, "w") as z:
         for path, text in {
             "alfa/draft/handler.py": "altro", "nuova/draft/handler.py": "def handler(e, c): return 'dallo zip'",
-            "nuova/variables.env": "KEY=\n", "nuova/versions/0001/handler.py": "", "Errata!/draft/handler.py": "",
+            "nuova/variables.env": "KEY=segreto\n", "nuova/versions/0001/handler.py": "", "nuova/versions/0002/handler.py": "", "Errata!/draft/handler.py": "",
         }.items():  # fmt: skip
             z.writestr(path, text)
-    before = draft(data, "handler.py").read_text()
+    before = draft(project, "handler.py").read_text()
     console.click("#upload")
     console.set_input_files("#dialog-content input", file)
     console.click("#dialog-buttons .primary")
     expect(console.locator("#dialog-title")).to_have_text("pacchetto.zip")
     preview = console.locator("#dialog-content")
-    for text in ("Esiste già: non viene toccata", "Variabili da completare: KEY", "Nome non valido", "versioni precedenti"):
+    for text in ("Esiste già una funzione o una catena", "da aggiungere a un gruppo del progetto: KEY", "Nome non valido", "versioni precedenti"):
         expect(preview).to_contain_text(text)
-    assert not (data / "functions/nuova").exists()
+    expect(preview).not_to_contain_text("segreto")
+    assert not (project / "functions/nuova").exists()
     console.click("#dialog-buttons >> text=Carica (1)")
     expect(console.locator("#title")).to_have_text("nuova")
     console.click("#run")
     expect(console.locator("#result-body")).to_contain_text("dallo zip")
-    assert draft(data, "handler.py").read_text() == before
+    assert draft(project, "handler.py").read_text() == before
 
 
 def test_template_and_wrong_file(console, tmp_path):
@@ -540,12 +532,13 @@ def test_template_and_wrong_file(console, tmp_path):
     expect(console.locator("#toast")).to_contain_text("non è uno zip valido")
 
 
-def test_dashboard(console, data, make):
+def test_dashboard(console, project, make, deploy):
     make("dashboard")
     for name in ("alfa", "dashboard"):
-        publish(data, name)
+        publish(project, name)
+    deploy()
     calls = console.context.request
-    for path in ("/alfa", "/alfa", "/dashboard"):
+    for path in ("/d/alfa", "/d/alfa", "/d/dashboard"):
         assert calls.get(console.base + path).status == 200
     console.click("#run")
     expect(console.locator("#outcome")).to_contain_text("200")
@@ -555,11 +548,12 @@ def test_dashboard(console, data, make):
     console.click("#open-dashboard")
     expect(console.locator("#work")).to_be_hidden()
     expect(console.locator("#total-calls")).to_have_text("3")
-    expect(console.locator("#stats-functions tr").first).to_contain_text("alfa")
+    expect(console.locator("#stats-functions tr td:nth-child(-n+3)")).to_have_text(["alfa", "d", "2", "dashboard", "d", "1"])
     expect(console.locator("#chart .band")).to_have_count(24)
     console.keyboard.press("ControlOrMeta+s")  # nothing to save here
     console.check("#with-tests")
     expect(console.locator("#total-calls")).to_have_text("4")
+    expect(console.locator("#stats-functions tr:has-text('prova')")).to_have_count(1)
     console.select_option("#period", "30")
     expect(console.locator("#chart .band")).to_have_count(30)
     console.locator("#chart .band").last.hover()
@@ -567,7 +561,7 @@ def test_dashboard(console, data, make):
 
     console.click("#functions >> text=alfa")  # the unsaved work is still there
     assert console.input_value("#timeout") == "12"
-    assert "timeout: 30" in draft(data, "function.yaml").read_text()
+    assert "timeout: 30" in draft(project, "function.yaml").read_text()
     console.click("#open-dashboard")
     console.click("#stats-functions tr:has-text('dashboard') td:last-child")
     console.click("#dialog-buttons >> text=Annulla")
@@ -576,7 +570,8 @@ def test_dashboard(console, data, make):
     console.click("#dialog-buttons >> text=Scarta")
     expect(console.locator("#title")).to_have_text("dashboard")
     expect(console.locator("#calls tr")).to_have_count(1)
-    assert console.url.endswith("#/dashboard/log")
+    expect(console.locator("#calls td:nth-child(2)")).to_have_text("d 0001")
+    assert console.url.endswith("#/p/functions/dashboard/log")
     console.click("#open-dashboard")
     expect(console.locator("#dashboard")).to_be_visible()
     console.reload()
@@ -596,7 +591,7 @@ def cgroup(tmp_path, monkeypatch):
     return folder
 
 
-def test_monitor(cgroup, console, data):
+def test_monitor(cgroup, console, project):
     section(console, "Impostazioni")
     console.fill("#timeout", "12")
     console.clock.install()
@@ -665,10 +660,10 @@ def test_save_from_the_dashboard_shows_what_is_wrong(console, make):
     console.click("#dialog-buttons >> text=Salva")
     expect(console.locator("#timeout")).to_be_focused()
     expect(console.locator("#title")).to_have_text("alfa")
-    assert console.url.endswith("#/alfa/settings")
+    assert console.url.endswith("#/p/functions/alfa/settings")
 
 
-def test_tags_filter_the_functions(console, data, make):
+def test_tags_filter_the_functions(console, project, make):
     make("beta", yaml="tags: [report]")
     make("gamma")
     console.reload()
@@ -678,7 +673,7 @@ def test_tags_filter_the_functions(console, data, make):
     console.click("#settings-form button.primary")
     expect(console.locator("#tag-filter button")).to_have_text(["email", "report"])  # without reloading
     expect(console.locator("#tags")).to_have_value("email, report")
-    assert 'tags: ["email", "report"]' in draft(data, "function.yaml").read_text()
+    assert 'tags: ["email", "report"]' in draft(project, "function.yaml").read_text()
 
     console.click("#tag-filter >> text=report")
     expect(console.locator("#functions li")).to_have_text(["alfa", "beta"])
@@ -749,8 +744,8 @@ def test_icons_have_a_name(console):
     expect(tooltip).to_be_hidden()
 
 
-def test_buttons_with_consequences_have_icon_and_text(console, data):
-    publish(data, "alfa"), publish(data, "alfa")
+def test_buttons_with_consequences_have_icon_and_text(console, project):
+    publish(project, "alfa"), publish(project, "alfa")
     console.reload()
     console.wait_for_selector(".view-line")
 
@@ -768,12 +763,11 @@ def test_buttons_with_consequences_have_icon_and_text(console, data):
     section(console, "Impostazioni")
     check("#settings-form button", "Salva impostazioni")
     section(console, "Versioni")
-    check("#versions button:has-text('Ripristina')", "Ripristina")
     check("#versions tr:first-child .load", "Porta in bozza")
     check("#stash", "Metti da parte la bozza")
 
 
-def test_every_action_has_an_icon(console, data):
+def test_every_action_has_an_icon(console, project):
     """Without an icon only what is chosen by name: tabs, functions, tags and rows of a table."""
     named = "[role=tab], li > [data-id], #tag-filter button, #calls button, #stats-functions button, #stats-chains button"
     plain = f"b => b.checkVisibility() && !b.matches('{named}') && !b.querySelector('.icon')"
@@ -782,7 +776,7 @@ def test_every_action_has_an_icon(console, data):
         found = console.evaluate(f"[...document.querySelectorAll('button, a')].filter({plain}).map(b => b.id || b.textContent)")
         assert found == [], where
 
-    publish(data, "alfa"), publish(data, "alfa")
+    publish(project, "alfa"), publish(project, "alfa")
     console.reload()
     console.wait_for_selector(".view-line")
     edit(console, "handler.py", "def handler(event, context):\n    return 1 / 0\n")
@@ -802,14 +796,14 @@ def test_every_action_has_an_icon(console, data):
         section(console, name)
         expect(console.locator({"Impostazioni": "#timeout", "Log": "#calls tr", "Versioni": "#versions .square"}[name]).first).to_be_visible()
         check(name)
-    for button in ("#new-function", "#new-chain", "#upload", "#delete", "#versions button:has-text('Ripristina') >> nth=0"):
+    for button in ("#new-function", "#new-chain", "#upload", "#delete", "#new-project"):
         console.click(button)
         check(button)
         console.click("#dialog-buttons >> text=Annulla")
         expect(console.locator("#dialog")).to_be_hidden()
-    for page in ("dashboard", "monitor"):
-        console.click(f"#open-{page}")
-        expect(console.locator(f"#{page}")).to_be_visible()
+    for button, page in {"#open-dashboard": "#dashboard", "#open-monitor": "#monitor", "#open-project": "#project-page"}.items():
+        console.click(button)
+        expect(console.locator(page)).to_be_visible()
         check(page)
     console.click("#logout")
     console.click("#dialog-buttons .primary")
@@ -831,10 +825,10 @@ def test_icons_exist():
     assert {name for page in pages for name in re.findall(r"icons\.svg#([^\"]+)", page.read_text(encoding="utf-8"))} | in_code == known
 
 
-def test_compare_versions(console, data, make):
-    publish(data, "alfa")
+def test_compare_versions(console, project, make):
+    publish(project, "alfa")
     make("alfa", "def handler(event, context):\n    return '<img src=x onerror=alert(1)>'\n")
-    publish(data, "alfa")
+    publish(project, "alfa")
     make("alfa", "def handler(event, context):\n    return 'bozza'\n")
     console.reload()
     console.wait_for_selector(".view-line")
@@ -871,13 +865,13 @@ def test_compare_versions(console, data, make):
     expect(console.locator("#diff-to")).to_have_value("0001")
 
     console.select_option("#diff-to", "0002")
-    expect(console.locator("#diff")).to_have_text("Nessuna differenza tra 0002 (in uso) e 0002 (in uso).")
+    expect(console.locator("#diff")).to_have_text("Nessuna differenza tra 0002 e 0002.")
 
 
-def test_version_into_draft_and_draft_set_aside(console, data, make):
-    publish(data, "alfa")
+def test_version_into_draft_and_draft_set_aside(console, project, make):
+    publish(project, "alfa")
     make("alfa", "def handler(event, context):\n    return 'due'\n", "timeout: 7\n")
-    (data / "functions/alfa/draft/extra.txt").write_text("in più")
+    (project / "functions/alfa/draft/extra.txt").write_text("in più")
     console.reload()
     console.wait_for_selector(".view-line")
     section(console, "Versioni")
@@ -885,7 +879,7 @@ def test_version_into_draft_and_draft_set_aside(console, data, make):
     console.click("#versions .load")
     expect(console.locator("#toast")).to_contain_text("Quella di prima è in «Da parte»")
     expect(console.locator("#stashes td").first).to_have_text("bozza prima della 0001")
-    expect(console.locator("#active")).to_have_text("versione in uso: 0001")
+    expect(console.locator("#latest")).to_have_text("ultima versione: 0001")
     section(console, "Impostazioni")
     expect(console.locator("#timeout")).to_have_value("30")
     section(console, "Codice")
@@ -900,7 +894,7 @@ def test_version_into_draft_and_draft_set_aside(console, data, make):
     console.click("#stashes .load")
     console.click("#dialog-buttons >> text=Salva")
     expect(console.locator("#stashes td").first).to_have_text("bozza senza nome")
-    assert "'due'" in draft(data, "handler.py").read_text() and draft(data, "extra.txt").read_text() == "in più"
+    assert "'due'" in draft(project, "handler.py").read_text() and draft(project, "extra.txt").read_text() == "in più"
 
     console.click("#stashes .square")
     expect(console.locator("#diff details", has_text="handler.py").locator(".removed .line").first).to_contain_text("'tre'")
@@ -913,3 +907,109 @@ def test_version_into_draft_and_draft_set_aside(console, data, make):
     console.click("#dialog-buttons .primary")
     expect(console.locator("#stashes tr")).to_have_count(1)
     expect(console.locator("#diff")).to_contain_text("Scegli qui sopra")  # what it was showing is gone
+
+
+# ---------- projects ----------
+
+
+def new_project(page, name):
+    page.click("#new-project")
+    page.fill("#dialog-content input", name)
+    page.click("#dialog-buttons .primary")
+
+
+def test_projects_are_separate(console, data):
+    new_project(console, "altro")
+    expect(console.locator("#project-choice")).to_have_value("altro")
+    expect(console.locator("#project-page")).to_be_visible()
+    expect(console.locator("#project-title")).to_have_text("altro")
+    expect(console.locator("#functions li")).to_have_count(0)
+    console.click("#new-function")
+    console.fill("#dialog-content input", "alfa")  # the same name of the other project
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#title")).to_have_text("alfa")
+    expect(console).to_have_url(re.compile("#/altro/functions/alfa/code$"))
+    assert (data / "projects/altro/functions/alfa/draft").is_dir()
+    console.select_option("#project-choice", "p")
+    expect(console.locator("#project-title")).to_have_text("p")
+    console.click("#functions >> text=alfa")
+    expect(console.locator("#editor .view-lines")).to_contain_text("ciao")
+    console.reload()
+    expect(console.locator("#project-choice")).to_have_value("p")
+    expect(console.locator("#title")).to_have_text("alfa")
+
+
+def test_forgotten_project_does_not_block_the_console(console):
+    console.evaluate("localStorage.setItem('litefunc-project', 'gone')")
+    console.goto(f"{console.base}/console#/gone/functions/x/code")
+    console.reload()
+    expect(console.locator("#project-choice")).to_have_value("p")
+    expect(console.locator("#project-page")).to_be_visible()
+
+
+def test_unsaved_work_stops_the_change_of_project(console, data, project):
+    (data / "projects/altro").mkdir()
+    console.reload()
+    console.wait_for_selector(".view-line")
+    console.click("#editor .view-lines")
+    console.keyboard.insert_text("mia")
+    for start in (lambda: console.select_option("#project-choice", "altro"), lambda: console.click("#new-project")):
+        start()
+        expect(console.locator("#dialog-title")).to_have_text("Modifiche non salvate")
+        console.click("#dialog-buttons >> text=Annulla")
+        expect(console.locator("#project-choice")).to_have_value("p")
+        expect(console.locator("#editor .view-lines")).to_contain_text("mia")
+    console.select_option("#project-choice", "altro")
+    console.click("#dialog-buttons >> text=Salva")
+    expect(console.locator("#project-title")).to_have_text("altro")
+    assert "mia" in draft(project, "handler.py").read_text()
+
+
+def test_result_stays_with_its_project(console, data, make, project):
+    """The same function, in another project, must not show the result of this one."""
+    shutil.copytree(project, data / "projects/altro")
+    make("alfa", "import time\ndef handler(event, context):\n    time.sleep(1.5)\n    return 1 / 0\n")
+    console.reload()
+    console.wait_for_selector(".view-line")
+    console.click("#run")
+    expect(console.locator("#outcome")).to_have_text("In corso…")
+    console.select_option("#project-choice", "altro")
+    console.click("#functions >> text=alfa")
+    expect(console.locator("#run")).to_be_enabled()
+    expect(console.locator("#toast")).to_contain_text("«alfa»: Errore 500")
+    expect(console.locator("#outcome")).to_have_text("")
+
+
+def test_project_is_deleted_only_without_deployments(console, data, project, deploy):
+    publish(project, "alfa")
+    deploy()
+    console.click("#open-project")
+    console.click("#delete-project")
+    expect(console.locator("#dialog-title")).to_contain_text("«p»")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#toast")).to_contain_text("ha dei deployment: d")
+    assert project.exists()
+
+    delete_deployment(data, "d")
+    console.click("#delete-project")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#empty p")).to_be_visible()
+    assert not project.exists()
+    for button in ("#new-function", "#new-chain", "#upload", "#open-dashboard", "#open-project"):
+        expect(console.locator(button)).to_be_disabled()
+    console.click("#empty button")
+    console.fill("#dialog-content input", "nuovo")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#project-title")).to_have_text("nuovo")
+    expect(console.locator("#new-function")).to_be_enabled()
+
+
+def test_function_with_the_name_of_a_section(console):
+    console.click("#new-function")
+    console.fill("#dialog-content input", "chains")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#publish")).to_be_visible()
+    expect(console).to_have_url(re.compile("#/p/functions/chains/code$"))
+    console.reload()
+    expect(console.locator("#title")).to_have_text("chains")
+    expect(console.locator("#publish")).to_be_visible()

@@ -29,6 +29,11 @@
         <img src="/console/logo.svg" width="28" height="28" alt=""><span class="wide">LiteFunc</span>
         <button id="toggle-sidebar" class="quiet square"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#menu"/></svg></button>
       </div>
+      <div class="project wide">
+        <select id="project-choice" data-label="project.choice"></select>
+        <button id="new-project" class="quiet square" data-tip="new_project.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg></button>
+      </div>
+      <button id="open-project" class="page" data-tip="project.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg><span class="wide" data-text="project.title"></span></button>
       <button id="open-dashboard" class="page" data-tip="dashboard.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg><span class="wide" data-text="dashboard.title"></span></button>
       <button id="open-monitor" class="page" data-tip="monitor.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg><span class="wide" data-text="monitor.title"></span></button>
       <button id="functions-shortcut" class="page narrow" data-tip="sidebar.functions"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg></button>
@@ -67,8 +72,21 @@
       <small id="version" class="muted"></small>
     </nav>
 
-    <main id="empty">
-      <p data-text="sidebar.empty"></p>
+    <main id="empty" hidden>
+      <p data-text="project.none"></p>
+      <button id="first-project" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="new_project.title"></span></button>
+    </main>
+
+    <main id="project-page" class="report" hidden>
+      <header>
+        <h2 id="project-title"></h2>
+        <span class="spacer"></span>
+        <button id="delete-project" class="quiet"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="project.delete"></span></button>
+      </header>
+      <div class="content">
+        <p data-text="project.text"></p>
+        <p class="muted" data-text="project.start"></p>
+      </div>
     </main>
 
     <main id="dashboard" class="report" hidden>
@@ -108,14 +126,14 @@
         </figure>
         <table>
           <thead><tr>
-            <th data-text="dashboard.function"></th><th data-text="dashboard.calls"></th><th data-text="dashboard.errors"></th>
+            <th data-text="dashboard.function"></th><th data-text="log.deployment"></th><th data-text="dashboard.calls"></th><th data-text="dashboard.errors"></th>
             <th data-text="dashboard.typical"></th><th data-text="dashboard.slow"></th><th data-text="dashboard.last"></th>
           </tr></thead>
           <tbody id="stats-functions"></tbody>
         </table>
         <table id="chain-stats">
           <thead><tr>
-            <th data-text="dashboard.chain"></th><th data-text="dashboard.calls"></th><th data-text="dashboard.errors"></th>
+            <th data-text="dashboard.chain"></th><th data-text="log.deployment"></th><th data-text="dashboard.calls"></th><th data-text="dashboard.errors"></th>
             <th data-text="dashboard.typical"></th><th data-text="dashboard.slow"></th><th data-text="dashboard.last"></th>
           </tr></thead>
           <tbody id="stats-chains"></tbody>
@@ -174,7 +192,7 @@
     <main id="work" hidden>
       <header>
         <h2 id="title"></h2>
-        <span id="active" class="muted"></span>
+        <span id="latest" class="muted"></span>
         <span class="spacer"></span>
         <button id="delete" class="quiet"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
         <button id="duplicate" class="quiet square" data-tip="action.duplicate"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#duplicate"/></svg></button>
@@ -243,8 +261,6 @@
           <label><span data-text="form.tags"></span> <input id="tags" autocomplete="off"></label>
           <label><span data-text="form.requirements"></span>
             <textarea id="requirements" rows="6" spellcheck="false" placeholder="requests==2.32.5"></textarea></label>
-          <label><span data-text="form.variables"></span>
-            <textarea id="variables" rows="6" spellcheck="false" autocomplete="off"></textarea></label>
           <button class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="form.save"></span></button>
         </form>
       </section>
@@ -255,7 +271,7 @@
         <div class="split">
           <div class="scroll"><table>
             <thead><tr>
-              <th data-text="log.when"></th><th data-text="log.version"></th><th data-text="log.status"></th>
+              <th data-text="log.when"></th><th data-text="log.deployment"></th><th data-text="log.version"></th><th data-text="log.status"></th>
               <th data-text="log.duration"></th><th data-text="monitor.cpu"></th><th data-text="monitor.memory"></th>
               <th data-text="log.error"></th>
             </tr></thead>

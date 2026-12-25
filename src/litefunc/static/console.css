@@ -58,8 +58,10 @@ textarea { width: 100%; resize: vertical; }
 #sidebar { display: flex; flex-direction: column; gap: 8px; padding: 14px 10px; background: var(--side); border-right: 1px solid var(--line); min-height: 0; }
 .narrow-sidebar .wide, #app:not(.narrow-sidebar) .narrow { display: none !important; }
 #app.narrow-sidebar { grid-template-columns: 56px minmax(0, 1fr); }
+.project { display: flex; align-items: center; gap: 4px; }
+.project select { flex: 1; min-width: 0; font-weight: 600; }
 #sidebar .page { justify-content: start; padding: 6px 8px; border-color: transparent; background: none; }
-#sidebar .page:hover { background: var(--hover); }
+#sidebar .page:hover:not(:disabled) { background: var(--hover); }
 #sidebar footer { display: flex; align-items: center; gap: 6px; margin-top: auto; }
 #sidebar footer select { flex: 1; min-width: 0; }
 #toggle-sidebar { margin-left: auto; }
@@ -91,7 +93,7 @@ textarea { width: 100%; resize: vertical; }
 #sidebar ul button:hover { background: var(--hover); }
 #sidebar ul button[aria-current=true] { background: var(--hover); border-left-color: var(--group); font-weight: 600; }
 .guide { color: inherit; justify-self: start; }
-#empty { display: grid; place-items: center; color: var(--muted); }
+#empty { display: grid; place-content: center; justify-items: center; gap: 14px; color: var(--muted); }
 
 #work { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 #work > header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; }
@@ -114,7 +116,7 @@ textarea { width: 100%; resize: vertical; }
 #result-body p { margin-bottom: 8px; }
 
 .report { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.report > header { padding: 14px 14px 6px; }
+.report > header { display: flex; align-items: center; padding: 14px 14px 6px; }
 .report .bar { gap: 16px; padding: 6px 14px; }
 .report .content { overflow: auto; padding: 16px 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-content: start; }
 .report h3 { margin: 0; font-size: 14px; }
@@ -122,6 +124,7 @@ textarea { width: 100%; resize: vertical; }
 .report dt { color: var(--muted); }
 .report dd { margin: 0; font-size: 24px; font-weight: 600; }
 .report th:not(:first-child), .report td:not(:first-child):not([colspan]) { text-align: right; }
+.report :is(th, td).name { text-align: left; }
 .report tr:has(button) { cursor: pointer; }
 .report tr:has(button):hover { background: var(--hover); }
 .report th { position: static; }
