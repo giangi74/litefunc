@@ -12,9 +12,11 @@ import pytest
 import uvicorn
 
 from litefunc import monitor
+from litefunc.call_log import CallLog
 from litefunc.chains import Step, read_chain
 from litefunc.console import STATIC
-from litefunc.deployments import activate, create_deployment, create_version, delete_deployment
+from litefunc.deployments import activate, active_version, create_deployment, create_version, delete_deployment
+from litefunc.executor import Outcome
 from litefunc.functions import publish
 from litefunc.projects import create_group, group_file
 from litefunc.server import create_app
@@ -25,7 +27,7 @@ if not (STATIC / "monaco").exists():
     pytest.skip("the Monaco editor is not installed", allow_module_level=True)
 
 PASSWORD = "una password lunga"
-SCRIPTS = "\n".join((STATIC / name).read_text(encoding="utf-8") for name in ("console.js", "deployments.js", "overview.js"))
+SCRIPTS = "\n".join((STATIC / name).read_text(encoding="utf-8") for name in ("console.js", "deployments.js", "overview.js", "activation.js"))
 
 
 @pytest.fixture(scope="module")
@@ -786,6 +788,9 @@ def test_buttons_with_consequences_have_icon_and_text(console, project):
         "#deployment-versions button >> nth=1": "Attiva", "#deployment-versions button >> nth=2": "Elimina",
     }.items():  # fmt: skip
         check(selector, text)
+    console.click("#deployment-versions >> text=Attiva")
+    for selector, text in {"#activation-cancel": "Annulla", "#activation-try": "Prova la 0001", "#activation-confirm": "Attiva la 0001"}.items():
+        check(selector, text)
     console.click("#functions >> text=alfa")
     section(console, "Versioni")
     check("#stash", "Metti da parte la bozza")
@@ -836,6 +841,9 @@ def test_every_action_has_an_icon(console, project):
         console.click(f"#deployment-tabs >> text={name}")
         expect(console.locator({"Prova": "#run-deployment", "Log": "#deployment-calls tr", "Versioni": "#deployment-versions tr"}[name])).to_be_visible()
         check(f"deployment {name}")
+    console.click("#deployment-versions >> text=Attiva")
+    expect(console.locator("#activation-page")).to_be_visible()
+    check("activation")
     console.click("#logout")
     console.click("#dialog-buttons .primary")
     expect(console.locator("#login")).to_be_visible()
@@ -1326,7 +1334,9 @@ def test_deployment_from_creation_to_rollback(console, project):
 
     assert call().status == 404
     console.click("#deployment-versions >> text=Attiva")
-    confirm(console)
+    expect(console.locator("#activation-now")).to_contain_text("risponde 404")
+    expect(console.locator("#activation-changes tr")).to_contain_text("+ aggiunta")
+    console.click("#activation-confirm")
     expect(console.locator("#deployment-active")).to_have_text("In servizio: versione 0001")
     expect(console.locator("#deployment-versions tr")).to_have_count(0)
     expect(console.locator("#deployment-service header button")).to_have_text(["Prova"])
@@ -1347,12 +1357,13 @@ def test_deployment_from_creation_to_rollback(console, project):
     assert call().text() == "ciao"
     console.click("#deployment-tabs >> text=Versioni")
     console.click("#deployment-versions tr:first-child >> text=Attiva")
-    expect(console.locator("#dialog-content")).to_contain_text("0001")  # the one it replaces
-    confirm(console)
+    expect(console.locator("#activation-changes tr").first).to_contain_text("OK 200")  # the trial of this version
+    expect(console.locator("#activation-warnings")).to_be_hidden()
+    console.click("#activation-confirm")
     expect(console.locator("#deployment-active")).to_have_text("In servizio: versione 0002")
     assert call().text() == "nuovo"
     console.click("#deployment-versions tr:last-child >> text=Attiva")
-    confirm(console)
+    console.click("#activation-confirm")
     expect(console.locator("#deployment-active")).to_have_text("In servizio: versione 0001")
     assert call().text() == "ciao"
 
@@ -1722,3 +1733,108 @@ def test_deployment_page_with_long_names(console, data, make, project):
     assert console.evaluate("(() => { const m = document.querySelector('#deployment-page'); return m.scrollWidth <= m.clientWidth; })()")
     for button in ("#deployment-service [data-tip='address.copy']", "#deployment-service >> text=Prova", *(f"#deployment-versions >> text={x}" for x in ("Prova", "Attiva", "Elimina"))):
         console.click(button, trial=True)
+
+
+def test_activation_page_shows_the_consequences(console, shop, data):
+    console.context.request.get(f"{console.base}/shop/beta")
+    console.click("#deployments >> text=shop")
+    console.click("#deployment-versions >> text=Attiva")
+    page, changes = console.locator("#activation-page"), console.locator("#activation-changes")
+    expect(page.locator(".kind")).to_have_text("Deployment shop · p")
+    expect(page.locator("h2")).to_have_text("Attiva la versione 0002")
+    expect(console).to_have_title("shop · p – LiteFunc")
+    expect(console.locator("#dialog")).to_be_hidden()
+    for panel, version, contents in (("now", "0001", "2 funzioni, 1 catena"), ("next", "0002", "2 funzioni, 1 catena")):
+        expect(console.locator(f"#activation-{panel}")).to_contain_text(version)
+        expect(console.locator(f"#activation-{panel}")).to_contain_text(contents)
+        expect(console.locator(f"#activation-{panel} .chip")).to_have_text("prod")
+    expect(console.locator("#activation-warnings li")).to_have_text([
+        re.compile("/shop/beta smetterà di rispondere.*1 chiamata"), re.compile("negli ultimi 30 giorni: alfa, gamma, festa"),
+    ])  # fmt: skip
+    expect(changes.locator("tr", has_text="− tolta")).to_contain_text("beta")
+    expect(changes.locator("tr", has_text="festa")).to_contain_text("alfa → gamma")
+    expect(console.locator("#activation-same")).to_have_text("Restano uguali: variabili prod.")
+    expect(changes.locator(".diff .line")).to_have_count(0)
+    changes.locator("summary", has_text="Vedi le modifiche").nth(0).click()
+    expect(changes.locator(".diff .added .line")).to_contain_text("nuovo")
+    changes.locator("summary", has_text="Vedi le modifiche").nth(1).click()
+    expect(changes.locator(".diff .added .line").nth(1)).to_have_text("- function: gamma")
+    assert active_version(data, "shop") == "0001"
+
+    console.reload()  # the address keeps the page
+    console.click("#activation-confirm")
+    expect(console.locator("#deployment-active")).to_have_text("In servizio: versione 0002")
+    expect(console.locator("#toast")).to_have_text("«shop»: attiva la versione 0002")
+    assert active_version(data, "shop") == "0002"
+    console.click("#deployment-versions >> text=Attiva")
+    expect(console.locator("#activation-warnings")).to_contain_text("alfa torna dalla 0002 alla 0001")
+    console.click("#activation-cancel")
+    expect(console.locator("#deployment-page")).to_be_visible()
+    assert active_version(data, "shop") == "0002"
+
+
+def test_activation_read_before_another_one_is_refused(console, shop, data):
+    create_version(data, "shop", {"functions": {"alfa": "0001"}, "chains": {}, "variables": "prova"})
+    console.goto(f"{console.base}/console#/p/deployments/shop/activate/0003")
+    console.reload()
+    expect(console.locator("#activation-warnings")).to_contain_text("Variabili che non ci saranno più: ALTRO")
+    expect(console.locator("#activation-changes tr", has_text="Variabili")).to_contain_text("prova")
+    expect(console.locator("#activation-same")).to_have_text("Restano uguali: alfa 0001.")
+    expect(console.locator("#activation-page")).not_to_contain_text("segreto")
+    activate(data, "shop", "0002")
+    console.click("#activation-confirm")
+    expect(console.locator("#toast")).to_contain_text("nel frattempo")
+    expect(console.locator("#activation-now")).to_contain_text("0002")
+    expect(console.locator("#activation-confirm")).to_be_enabled()
+    assert active_version(data, "shop") == "0002"
+
+
+def test_activation_of_what_cannot_answer(console, shop, project):
+    shutil.rmtree(project / "functions/gamma/versions/0001")
+    console.click("#deployments >> text=shop")
+    console.click("#deployment-versions >> text=Attiva")
+    expect(console.locator("#activation-warnings li").first).to_contain_text("non può rispondere: gamma")
+    expect(console.locator("#activation-confirm")).to_be_disabled()
+    shutil.rmtree(project / "functions/beta/versions/0001")  # now the active one cannot answer either
+    console.reload()
+    expect(console.locator("#activation-now .error")).to_contain_text("non risponde: beta")
+
+
+def test_activation_when_a_name_changes_kind(console, data, project, make):
+    """The address goes on answering: nothing stops."""
+    make("beta")
+    publish(project, "alfa")
+    publish(project, "beta")
+    create_deployment(data, "p", "shop", {"functions": {"alfa": "0001", "beta": "0001"}, "chains": {}, "variables": None})
+    activate(data, "shop", "0001")
+    create_version(data, "shop", {"functions": {"beta": "0001"}, "chains": {"alfa": "steps:\n- function: beta"}, "variables": None})
+    console.goto(f"{console.base}/console#/p/deployments/shop/activate/0002")
+    console.reload()
+    expect(console.locator("#activation-changes tr", has_text="alfa")).to_have_count(2)
+    expect(console.locator("#activation-warnings li")).to_have_text(["Mai provate in questa versione negli ultimi 30 giorni: alfa."])
+
+
+def test_activation_counts_the_trials_of_this_version(console, shop, data):
+    console.goto(f"{console.base}/console#/p/deployments/shop/activate/0002")
+    console.reload()
+    console.click("#activation-try")
+    expect(console.locator("#deployment-version")).to_have_value("0002")
+    console.select_option("#deployment-target", "chains/festa")
+    console.click("#run-deployment")  # its steps, alfa and gamma, count too
+    expect(console.locator("#deployment-outcome")).to_contain_text("OK 200")
+    console.click("#deployment-tabs >> text=Versioni")
+    console.click("#deployment-versions >> text=Attiva")
+    expect(console.locator("#activation-changes tr", has_text="alfa").first).to_contain_text("OK 200")
+    expect(console.locator("#activation-warnings li")).to_have_count(1)  # only beta, which stops answering
+    failed = Outcome(500, "x", {}, b"", None, "", 5)
+    CallLog(data / "calls.db").add("t", "gamma", "0001", time.time() + 1, failed, project="p", deployment="shop", deployment_version="0002", test=True)
+    console.reload()
+    expect(console.locator("#activation-warnings li").nth(1)).to_have_text("Ultima prova fallita: gamma.")
+    expect(console.locator("#activation-changes tr", has_text="gamma").first).to_contain_text("Errore 500")
+
+
+@pytest.mark.parametrize("version", ["0009", "0001", "x"])
+def test_activation_of_a_missing_or_active_version(console, shop, version):
+    console.goto(f"{console.base}/console#/p/deployments/shop/activate/{version}")
+    console.reload()
+    expect(console.locator("#deployment-active")).to_have_text("In servizio: versione 0001")

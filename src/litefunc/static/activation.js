@@ -1,0 +1,146 @@
+/** The page to read before activating a version of a deployment: activating changes at once what answers to the callers. */
+
+import {
+  $, action, api, callsText, contentsText, diffFile, el, formatDate, icon, project, queued, showPage, t, toast, variablesChip,
+} from "./console.js";
+import { createdOn, differences, openDeployment, tryVersion } from "./deployments.js";
+
+const NOTHING = { functions: {}, chains: {}, variables: null }; // what answers without an active version
+const logName = ({ kind, name }) => (kind === "chains" ? `chains/${name}` : name);
+const muted = (text) => el("span", { class: "muted" }, text);
+
+export async function openActivation(name, version) {
+  const found = await api("GET", `/deployments/${name}`);
+  const next = found.versions.find((v) => v.version === version);
+  if (!next || next.error || next.active) return await openDeployment(name);
+  const about = await api("GET", `/deployments/${name}/versions/${version}/activation`);
+  const now = found.versions.find((v) => v.active);
+  const readable = now && !now.error ? now : null;
+  const changes = differences(readable ?? NOTHING, next);
+
+  showPage("activation-page", `deployments/${name}`);
+  history.replaceState(null, "", `#/${project}/deployments/${name}/activate/${version}`);
+  $("activation-name").textContent = name;
+  $("activation-title").textContent = t("activation.title", { version });
+  $("activation-now").replaceChildren(...nowPanel(found, now));
+  $("activation-next").replaceChildren(...panel("activation.after", next));
+
+  const problems = reasons(about.problems);
+  const warnings = [...problems.map((reason) => t("activation.cannot_answer", { reason })), ...listWarnings(found, about, changes, next)];
+  $("activation-warnings").hidden = !warnings.length;
+  $("activation-warnings").lastElementChild.replaceChildren(...warnings.map((text) => el("li", {}, ...[text].flat())));
+
+  const items = readable ? changes : changes.filter((c) => c.kind !== "variables"); // the panel says which ones
+  $("activation-trials").textContent = t("activation.trial", { version });
+  $("activation-table").hidden = !items.length;
+  $("activation-changes").replaceChildren(...items.flatMap((change) => changeRows(change, found, about)));
+  const changed = new Set(changes.map(({ kind, name }) => `${kind}/${name}`));
+  const same = ["functions", "chains"].flatMap((kind) =>
+    Object.keys(next[kind]).filter((item) => !changed.has(`${kind}/${item}`)).map((item) => (kind === "functions" ? `${item} ${next.functions[item]}` : item)));
+  if (readable?.variables && readable.variables === next.variables) same.push(t("activation.group", { name: next.variables }));
+  $("activation-same").textContent = !items.length ? t("activation.nothing", { version: now?.version }) : same.length ? t("activation.same", { names: same.join(", ") }) : "";
+
+  $("activation-back").textContent = found.active ? t("activation.back", { version: found.active }) : "";
+  $("activation-cancel").onclick = queued(() => openDeployment(name), false);
+  $("activation-try").lastElementChild.textContent = t("activation.try", { version });
+  $("activation-try").onclick = queued(async () => {
+    await openDeployment(name, "trial");
+    await tryVersion(version);
+  }, false);
+  $("activation-confirm").lastElementChild.textContent = t("activation.confirm", { version });
+  $("activation-confirm").disabled = problems.length > 0;
+  $("activation-confirm").onclick = queued(() => activate(name, version, found.active), false);
+}
+
+/** `active` is the version that the page showed as active: if it is no longer that one, the service refuses. */
+async function activate(name, version, active) {
+  const button = $("activation-confirm");
+  button.disabled = true;
+  try {
+    await api("POST", `/deployments/${name}/activate`, { version, active });
+  } catch (e) {
+    button.disabled = false;
+    if ([404, 409, 422].includes(e.status)) await openActivation(name, version); // what was read no longer holds
+    throw e;
+  }
+  await openDeployment(name);
+  toast(t("deployment.activated", { name, version }));
+}
+
+const reasons = ({ variables, names }) => (variables ? [variables] : Object.entries(names).map(([name, reason]) => `${name}: ${reason}`));
+
+function panel(title, { version, created, functions, chains, variables }, problem = null) {
+  return [
+    el("p", { class: "muted" }, t(title)),
+    el("h3", {}, version),
+    ...(problem ? [el("p", { class: "error" }, `${t("service.stopped")}: ${problem}`)] : []),
+    el("p", {}, t("deployment.created_on", { date: createdOn(created) })),
+    el("p", {}, contentsText(Object.keys(functions).length, Object.keys(chains).length)),
+    el("p", {}, `${t("sidebar.variables")}: `, variables ? variablesChip(variables) : t("run.no_variables")),
+  ];
+}
+
+function nowPanel({ name, active, problems }, now) {
+  if (now && !now.error) return panel("activation.now", now, reasons(problems).join("; "));
+  const address = `${location.origin}/${name}/`;
+  const text = active
+    ? el("p", { class: "error" }, `${t("service.stopped")}: ${now?.error ?? t("deployment.no_version", { name, version: active })}`)
+    : el("p", {}, t("activation.no_answer", { address }));
+  return [el("p", { class: "muted" }, t("activation.now")), el("h3", {}, active ?? t("run.no_variables")), text];
+}
+
+function listWarnings({ name: deployment, calls }, { missing, trials }, changes, next) {
+  const names = (items) => items.map((c) => c.name).join(", ");
+  const stopped = changes.filter((c) => c.change === "removed" && !(c.name in next.functions) && !(c.name in next.chains));
+  const older = changes.filter((c) => c.kind === "functions" && c.change === "changed" && Number(c.after) < Number(c.before));
+  const checked = changes.filter((c) => c.kind !== "variables" && c.change !== "removed");
+  const never = checked.filter((c) => !trials[logName(c)]);
+  const failed = checked.filter((c) => trials[logName(c)]?.status >= 400);
+  return [
+    ...stopped.map((c) => [
+      el("strong", {}, `/${deployment}/${c.name}`), ` ${t("activation.stops")} ${t("overview.day")}: `, ...callsText(calls[logName(c)] ?? { calls: 0, errors: 0 }), ".",
+    ]),
+    ...older.map(({ name, before, after }) => t("activation.older", { name, before, after })),
+    ...(missing.length ? [t("activation.missing", { names: missing.join(", ") })] : []),
+    ...(never.length ? [t("activation.never_tried", { names: names(never) })] : []),
+    ...(failed.length ? [t("activation.failed", { names: names(failed) })] : []),
+  ];
+}
+
+const CHANGES = { added: "activation.added", removed: "activation.removed", changed: "activation.changed" };
+
+/** What changes for a function, a chain or the group of variables. Below, closed until asked for, the changed lines. */
+function changeRows(change, { calls }, { trials, steps, chains }) {
+  const { kind, name, before, after } = change;
+  const nothing = muted(t("overview.nothing"));
+  const value = (side, content) => {
+    if (kind === "variables") return content ?? muted(t("run.no_variables"));
+    if (content === null) return nothing.cloneNode(true);
+    return kind === "functions" ? content : (steps[side][name]?.join(" → ") ?? nothing.cloneNode(true));
+  };
+  const trial = trials[logName(change)];
+  const outcome = trial && `${trial.status < 400 ? t("result.ok") : t("result.failed")} ${trial.status}`;
+  const tried = kind === "variables" || change.change === "removed"
+    ? nothing.cloneNode(true)
+    : trial ? [el("span", { class: trial.status < 400 ? "" : "error" }, outcome), `, ${formatDate(trial.start)}`] : muted(t("activation.no_trial"));
+  const counted = kind === "variables" || change.change === "added" ? [nothing.cloneNode(true)] : callsText(calls[logName(change)] ?? { calls: 0, errors: 0 });
+  const row = el("tr", {},
+    el("td", {}, el("span", { class: `what ${kind}` }, icon(kind), el("strong", {}, name ?? t("sidebar.variables")))),
+    el("td", {}, el("span", { class: `change ${change.change}` }, t(CHANGES[change.change]))),
+    el("td", {}, value("before", before)),
+    el("td", {}, value("after", after)),
+    el("td", {}, ...counted),
+    el("td", {}, ...[tried].flat()),
+  );
+  if (kind === "variables" || change.change !== "changed") return [row];
+
+  const box = el("div", { class: "diff" });
+  // shortcut: after a change of theme the lines keep the old colours, until the page is opened again
+  const read = action(async () => {
+    if (!details.open || box.childElementCount) return;
+    const files = kind === "chains" ? [chains[name]] : await api("GET", `/projects/${project}/functions/${name}/diff/${before}/${after}`);
+    box.replaceChildren(...(files.length ? await Promise.all(files.map(diffFile)) : [muted(t("diff.same", { before, after }))]));
+  });
+  const details = el("details", { ontoggle: read }, el("summary", {}, t("activation.see")), box);
+  return [row, el("tr", { class: "more" }, el("td", { colSpan: 6 }, details))];
+}

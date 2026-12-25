@@ -1,12 +1,12 @@
 /** The page of a project: what it contains and what is in service. */
 
-import { $, address, api, callsText, countText, el, link, project, serviceChips, showPage, t, variablesChip } from "./console.js";
+import { $, address, api, callsText, contentsText, el, link, project, serviceChips, showPage, t, variablesChip } from "./console.js";
 
 const PARTS = {
   deployments: ({ name, active, functions, chains, variables, problem, calls, errors }) => [
     [link(`deployments/${name}`), ...(problem ? [el("p", { class: "error" }, `${t("service.stopped")}: ${problem}`)] : [])],
     active ?? muted("run.no_variables"),
-    functions ? [countText("functions", functions), ...(chains ? [", ", countText("chains", chains)] : [])] : muted("overview.nothing"),
+    functions ? contentsText(functions, chains) : muted("overview.nothing"),
     functions ? (variables ? variablesChip(variables) : muted("run.no_variables")) : muted("overview.nothing"),
     active ? callsText({ calls, errors }) : muted("overview.nothing"),
     active ? address(`/${name}/`) : muted("service.stopped"),

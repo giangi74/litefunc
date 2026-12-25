@@ -1,8 +1,9 @@
 import { canLeaveGroup, closePages, connectPages, groupHasUnsaved, openDeployment, openGroup } from "./deployments.js";
+import { openActivation } from "./activation.js";
 import { showProject } from "./overview.js";
 
 export {
-  $, action, address, api, ask, buildRequest, callsText, countText, defaultTest, el, errorText, formatDate, functionPath, icon, isChain, link, loadSidebar,
+  $, action, address, api, ask, buildRequest, callsText, contentsText, defaultTest, diffFile, el, errorText, formatDate, functionPath, icon, isChain, link, loadSidebar,
   nameInput, nameOf, noResult, offerToSave, project, queued, readResponse, readTest, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
   showPage, t, toast, variablesChip,
 };
@@ -268,14 +269,14 @@ async function showLogin(configured) {
 async function start() {
   $("app").hidden = false;
   if (fn) return showTitle(); // the session had expired: unsaved work is still open
-  const [, wanted, kind, name, wantedTab] = /^#\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(location.hash) ?? [];
+  const [, wanted, kind, name, wantedTab, version] = /^#\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(location.hash) ?? [];
   await loadSidebar(wanted, localStorage.getItem(PROJECT_KEY));
   if (location.hash === "#monitor") return await showMonitor();
   if (!project || wanted !== project) return await showProject();
   if (kind === "dashboard") return await showDashboard();
   const id = `${kind}/${name}`;
   if (!sidebarButtons().some((b) => b.dataset.id === id)) return await showProject();
-  await inTurn(() => openItem(id, wantedTab), false);
+  await inTurn(() => openItem(id, wantedTab, version), false);
 }
 
 /* ---------- projects ---------- */
@@ -354,8 +355,9 @@ let functions = []; // all of them, as last read from the service
 let groups = []; // of variables, likewise
 let chosenTag = null;
 
-function openItem(id, tab) {
+function openItem(id, tab, version) {
   const [kind, name] = id.split("/");
+  if (kind === "deployments" && tab === "activate" && version) return openActivation(name, version);
   if (kind === "deployments") return openDeployment(name, tab);
   return kind === "variables" ? openGroup(name) : openFunction(id, tab);
 }
@@ -430,7 +432,7 @@ let shownPage = null;
 function showPage(page, id = null) {
   shown = id;
   shownPage = page;
-  for (const other of ["empty", "project-page", "group-page", "deployment-page", "work", "dashboard", "monitor"]) $(other).hidden = other !== page;
+  for (const other of ["empty", "project-page", "group-page", "deployment-page", "activation-page", "work", "dashboard", "monitor"]) $(other).hidden = other !== page;
   for (const node of document.querySelectorAll("[data-project]")) node.textContent = project;
   showTitle();
   markCurrent();
@@ -525,6 +527,7 @@ const COUNTS = {
   errors: ["count.error", "count.errors"],
 };
 const countText = (kind, count) => t(COUNTS[kind][count === 1 ? 0 : 1], { count: formatNumber(count) });
+const contentsText = (functions, chains) => [countText("functions", functions), ...(chains ? [countText("chains", chains)] : [])].join(", ");
 const callsText = ({ calls, errors }) => [countText("calls", calls), ...(errors ? [", ", el("span", { class: "error" }, countText("errors", errors))] : [])];
 
 /** The full address of what answers there, with a button to copy it where the browser allows it: on localhost or with HTTPS. */

@@ -214,6 +214,31 @@
       </section>
     </main>
 
+    <main id="activation-page" class="work" hidden>
+      <header class="title deployments">
+        <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg></span>
+        <div class="name"><p class="kind"><span data-text="log.deployment"></span> <span id="activation-name"></span> <span class="muted">· <span data-project></span></span></p><h2 id="activation-title"></h2></div>
+      </header>
+      <section class="activation">
+        <div class="swap"><div id="activation-now" class="side"></div><svg class="icon arrow" aria-hidden="true"><use href="/console/icons.svg#go"/></svg><div id="activation-next" class="side after"></div></div>
+        <div id="activation-warnings" class="warnings" role="note"><h3 data-text="activation.warnings"></h3><ul></ul></div>
+        <div>
+          <h3 data-text="activation.changes"></h3>
+          <div id="activation-table" class="scroll"><table class="steps">
+            <thead><tr><th data-text="name.label"></th><th></th><th data-text="activation.now"></th><th data-text="activation.then"></th><th data-text="overview.day"></th><th id="activation-trials"></th></tr></thead>
+            <tbody id="activation-changes"></tbody>
+          </table></div>
+          <p id="activation-same" class="muted"></p>
+        </div>
+      </section>
+      <footer class="decide">
+        <span id="activation-back" class="muted"></span><span class="spacer"></span>
+        <button id="activation-cancel"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#cancel"/></svg><span data-text="action.cancel"></span></button>
+        <button id="activation-try"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg><span></span></button>
+        <button id="activation-confirm" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg><span></span></button>
+      </footer>
+    </main>
+
     <main id="dashboard" class="report" hidden>
       <header class="title">
         <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg></span>
@@ -429,7 +454,7 @@
           <span class="spacer"></span>
           <span id="diff-summary" class="muted" role="status"></span>
         </div>
-        <div id="diff" role="region" tabindex="0" data-label="diff.label"></div>
+        <div id="diff" class="diff" role="region" tabindex="0" data-label="diff.label"></div>
       </section>
 
       <section id="result" class="result" data-label="result.label">

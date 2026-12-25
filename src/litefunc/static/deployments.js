@@ -7,6 +7,7 @@ import {
   nameInput, nameOf, noResult, offerToSave, project, queued, readResponse, readTest, renderCalls, renderResult, renderTabs, resolveConflict,
   showPage, t, toast, variablesChip,
 } from "./console.js";
+import { openActivation } from "./activation.js";
 import { showProject } from "./overview.js";
 
 /** Another project is about to be opened, or the page to be left. */
@@ -140,7 +141,7 @@ async function showDeploymentTab(tab) {
 const versionButton = (version, work, image, label, props = {}) =>
   el("button", { ...props, onclick: queued(() => work(version), false) }, image, label);
 const tryButton = (version) => versionButton(version, tryVersion, icon("run"), t("action.run"));
-const createdOn = (created) => (created ? formatDate(Date.parse(created) / 1000) : "");
+export const createdOn = (created) => (created ? formatDate(Date.parse(created) / 1000) : "");
 
 /** The versions: the active one with what answers now, the others with what would change by activating them. */
 function renderDeploymentVersions() {
@@ -244,20 +245,9 @@ function versionRow({ version, error, created, ...parts }, base) {
       ...(compared ? [changeList(differences(base, parts), base.version), el("details", {}, el("summary", {}, t("deployment.full_contents")), contents)] : [contents])),
     el("td", {}, el("div", { class: "row" },
       error ? "" : tryButton(version),
-      error ? "" : versionButton(version, activateVersion, icon("publish"), t("deployment.activate")),
+      error ? "" : versionButton(version, () => openActivation(deployment.name, version), icon("publish"), t("deployment.activate")),
       versionButton(version, deleteVersion, icon("delete"), t("action.delete"), { class: "quiet" }))),
   );
-}
-
-async function activateVersion(version) {
-  const { name, active } = deployment;
-  const content = [
-    el("p", {}, t("deployment.activate_text", { address: deploymentAddress(), version })),
-    ...(active ? [el("p", {}, t("deployment.activate_instead", { version: active }))] : []),
-  ];
-  if (!(await ask(t("deployment.activate_title", { version }), content, [["ok", t("deployment.activate"), icon("publish")]]))) return;
-  await api("POST", deploymentPath("/activate"), { version, active });
-  await openDeployment(name);
 }
 
 async function deleteVersion(version) {
@@ -367,7 +357,7 @@ function clearTrial() {
   renderResult(deployment.result, "deployment-");
 }
 
-async function tryVersion(version) {
+export async function tryVersion(version) {
   if (!deployment.running) {
     clearTrial();
     await renderTrial(version);
@@ -407,7 +397,7 @@ async function runDeployment() {
   const saved = tests.find((test) => test.name === $("deployment-test").value);
   let test;
   try {
-    test = saved ? readTest(saved.text) : defaultTest(id, settings);
+    test = saved ? readTest(saved.text) : defaultTest(id, settings ?? null); // a chain has none: never those of the open function
   } catch {
     throw new Error(t("test.unreadable", { name: saved.name }));
   }

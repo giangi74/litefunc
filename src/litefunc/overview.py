@@ -60,7 +60,19 @@ def activation(data: Path, name: str, version: str, call_log: CallLog) -> dict:
         "missing": _missing_variables(data, current, release),
         "trials": call_log.trials(name, version, _timestamp(created)),
         "chains": chains,
+        "steps": {"before": _steps(current), "after": _steps(release)},
     }
+
+
+def _steps(release: Release | None) -> dict[str, list[str] | None]:
+    """The functions that each chain runs, or None if it is not valid."""
+    found = {}
+    for name, text in release.chains.items() if release else ():
+        try:
+            found[name] = [step.function for step in parse_chain(text)]
+        except ValueError:  # `problems` has the reason
+            found[name] = None
+    return found
 
 
 def _last_day(call_log: CallLog, project: str, deployments: list[str]) -> dict:

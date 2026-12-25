@@ -710,6 +710,7 @@ def test_what_an_activation_changes(client, data, deploy, project, write_chain):
     found = r.json()
     assert (found["missing"], found["trials"], found["problems"]) == (["B"], {}, {"variables": None, "names": {}})
     assert (found["chains"]["c"]["path"], found["chains"]["c"]["after"]) == ("c.yaml", text) and found["chains"]["c"]["hunks"]
+    assert found["steps"] == {"before": {"c": ["f"]}, "after": {"c": ["f", "f"]}}
     assert "secret" not in r.text
     client.post(f"{url}/run/c")
     trials = client.get(f"{url}/activation").json()["trials"]
@@ -736,7 +737,7 @@ def test_activation_without_something_to_compare(client, data, deploy, project):
     client.get("/d/f")
     assert client.get("/api/deployments/d").json()["calls"] == {"f": {"calls": 1, "errors": 0}}
     create_deployment(data, "p", "new", {"functions": {"f": "0001"}, "chains": {}, "variables": "v"})
-    nothing = {"problems": {"variables": None, "names": {}}, "missing": [], "trials": {}, "chains": {}}
+    nothing = {"problems": {"variables": None, "names": {}}, "missing": [], "trials": {}, "chains": {}, "steps": {"before": {}, "after": {}}}
     assert client.get("/api/deployments/new/versions/0001/activation").json() == nothing
     assert client.get("/api/deployments/new").json()["problems"] is None
     create_version(data, "d", {"functions": {"f": "0001"}, "chains": {}, "variables": None})

@@ -169,6 +169,27 @@ button.chip { max-width: 100%; gap: 5px; white-space: normal; overflow-wrap: any
 .result-body img { max-width: 100%; }
 .result-body p { margin-bottom: 8px; }
 
+.activation { gap: 20px; padding: 14px; border-top: 1px solid var(--line); }
+.activation > * { flex: none; }
+.activation h3 { margin: 0 0 6px; font-size: 14px; }
+.swap { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 14px; max-width: 820px; }
+.side { display: grid; align-content: start; gap: 2px; height: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+.side.after { border-color: var(--deployments); background: color-mix(in srgb, var(--deployments) 7%, transparent); }
+.side h3 { margin: 0; font-size: 20px; }
+.arrow { color: var(--muted); }
+.warnings { padding: 10px 14px; border: 1px solid var(--variables); border-radius: 8px; background: color-mix(in srgb, var(--variables) 9%, transparent); }
+.warnings ul { display: grid; gap: 4px; padding-left: 18px; list-style: disc; overflow-wrap: anywhere; }
+.steps > tbody > tr > td, .steps th { white-space: nowrap; vertical-align: middle; }
+.steps > tbody > tr:has(+ .more) > td { border-bottom: 0; }
+.steps > tbody > .more > td { padding-top: 0; white-space: normal; }
+.steps summary { cursor: pointer; }
+.steps .diff { margin-top: 8px; }
+.steps .diff summary { position: static; }
+.what.variables .icon { color: var(--variables); }
+#activation-same { margin-top: 10px; overflow-wrap: anywhere; }
+.decide { display: flex; flex-wrap: wrap; flex: none; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--side); }
+@media (max-width: 1000px) { #activation-back { flex-basis: 100%; } }
+
 .report { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .report .bar { gap: 16px; padding: 6px 14px; }
 .report .content { overflow: auto; padding: 16px 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-content: start; }
@@ -261,18 +282,18 @@ tr[aria-current=true] { background: var(--hover); }
 #diff-bar { gap: 14px; min-height: 46px; border-top: 1px solid var(--line); margin-top: -1px; }
 #diff { flex: 1; min-height: 0; overflow: auto; padding: 14px; }
 #diff:focus-visible { outline-offset: -2px; }
-#diff details { border: 1px solid var(--line); border-radius: 6px; }
-#diff details + details { margin-top: 14px; }
-#diff summary { position: sticky; top: -14px; padding: 8px 12px; border-radius: 6px; background: var(--side); cursor: pointer; }
-#diff details[open] summary { border-bottom: 1px solid var(--line); border-radius: 6px 6px 0 0; }
-#diff summary strong { margin-right: 8px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
-#diff td { padding: 0 10px; border: 0; font: 13px/1.6 ui-monospace, Menlo, Consolas, monospace; }
-#diff .number, #diff .sign { width: 1%; color: var(--muted); text-align: right; user-select: none; }
-#diff .sign { padding: 0; }
-#diff .line { white-space: pre-wrap; overflow-wrap: anywhere; }
-#diff .hunk { background: var(--side); color: var(--muted); }
-#diff .added { background: var(--added); }
-#diff .removed { background: var(--removed); }
+.diff details { border: 1px solid var(--line); border-radius: 6px; }
+.diff details + details { margin-top: 14px; }
+.diff summary { position: sticky; top: -14px; padding: 8px 12px; border-radius: 6px; background: var(--side); cursor: pointer; }
+.diff details[open] summary { border-bottom: 1px solid var(--line); border-radius: 6px 6px 0 0; }
+.diff summary strong { margin-right: 8px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
+.diff td { padding: 0 10px; border: 0; font: 13px/1.6 ui-monospace, Menlo, Consolas, monospace; }
+.diff .number, .diff .sign { width: 1%; color: var(--muted); text-align: right; user-select: none; }
+.diff .sign { padding: 0; }
+.diff .line { white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff .hunk { background: var(--side); color: var(--muted); }
+.diff .added { background: var(--added); }
+.diff .removed { background: var(--removed); }
 
 dialog { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); width: min(460px, 90vw); padding: 20px; }
 dialog::backdrop { background: rgb(0 0 0 / .4); }
