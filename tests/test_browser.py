@@ -11,6 +11,7 @@ import zipfile
 
 import pytest
 import uvicorn
+import yaml
 
 from litefunc import monitor
 from litefunc.call_log import CallLog
@@ -2119,3 +2120,94 @@ def test_project_page_never_shows_old_data(console, shop):
     console.click("#open-project")
     expect(console.locator("#overview-deployments")).to_contain_text("0001")
     expect(console.locator("#overview-error")).to_have_text("")
+
+
+def test_put_a_new_version_in_a_deployment(console, shop, data):
+    answer = lambda: console.request.get(f"{console.base}/shop/alfa").text()  # noqa: E731
+    before = answer()
+    console.click("#service .put-in")
+    expect(console.locator("#activation-title")).to_contain_text("0003")
+    found = yaml.safe_load((data / "deployments/shop/versions/0003.yaml").read_text())
+    assert found["functions"] == {"alfa": "0002", "beta": "0001"} and found["variables"] == "prod" and "gamma" not in found["chains"]["festa"]
+    assert answer() == before and active_version(data, "shop") == "0001"
+    console.click("#activation-cancel")
+    console.click("#functions >> text=alfa")
+    console.click("#service .put-in")  # the same one again: no duplicates
+    expect(console.locator("#activation-title")).to_contain_text("0003")
+    assert not (data / "deployments/shop/versions/0004.yaml").exists()
+
+    console.click("#functions >> text=alfa")
+    expect(console.locator("#service .put-in")).to_have_text("Metti in shop")
+    activate(data, "shop", "0002")  # by someone else, while this page is open: it already has alfa 0002
+    console.click("#service .put-in")
+    expect(console.locator("#deployment-title")).to_have_text("shop")
+    assert not (data / "deployments/shop/versions/0004.yaml").exists()
+
+
+def test_put_in_never_goes_back(console, shop, data, project):
+    """Someone else has published and activated something newer while this page was open."""
+    publish(project, "alfa")
+    activate(data, "shop", create_version(data, "shop", {"functions": {"alfa": "0003"}, "chains": {}, "variables": None}))
+    console.click("#service .put-in")
+    expect(console.locator("#deployment-title")).to_have_text("shop")
+    assert not (data / "deployments/shop/versions/0004.yaml").exists()
+
+
+def test_put_in_starts_from_what_is_active_now(console, shop, data):
+    third = create_version(data, "shop", {"functions": {"alfa": "0001", "gamma": "0001"}, "chains": {}, "variables": "prova"})
+    activate(data, "shop", third)
+    console.click("#service .put-in")
+    expect(console.locator("#activation-title")).to_contain_text("0004")
+    found = yaml.safe_load((data / "deployments/shop/versions/0004.yaml").read_text())
+    assert found["functions"] == {"alfa": "0002", "gamma": "0001"} and found["variables"] == "prova"
+
+
+def test_chain_put_in_asks_for_what_is_missing(console, shop, data, project):
+    console.click("#chains >> text=festa")
+    console.click("#service .put-in")  # it uses gamma, which is not in the active version
+    expect(console.locator("#dialog-content .error")).to_contain_text("gamma")
+    expect(console.locator("[data-function=alfa]")).to_have_value("0001")
+    expect(console.locator("[data-chain=festa]")).to_have_value("now")
+    console.select_option("[data-function=gamma]", "0001")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#activation-title")).to_contain_text("0003")
+    found = yaml.safe_load((data / "deployments/shop/versions/0003.yaml").read_text())
+    assert found["chains"]["festa"] == (project / "chains/festa.yaml").read_text() and found["functions"]["gamma"] == "0001"
+
+
+def test_publishing_says_who_still_has_the_old_version(console, shop):
+    console.click("#publish")
+    expect(console.locator("#toast")).to_have_text("«alfa»: creata la versione 0003. Chi chiama usa ancora quella di prima.")
+    expect(console.locator("#service .put-in")).to_have_count(1)
+
+
+def test_put_in_for_each_deployment_that_is_behind(console, shop, data):
+    for name, version in (("vecchio", "0001"), ("nuovo", "0002"), ("rotto", "0001")):
+        create_deployment(data, "p", name, {"functions": {"alfa": version}, "chains": {}, "variables": "prova" if name == "rotto" else None})
+        activate(data, name, "0001")
+    group_file(data / "projects/p", "prova").unlink()
+    console.reload()
+    expect(console.locator("#service .put-in")).to_have_text(["Metti in rotto", "Metti in shop", "Metti in vecchio"])
+    expect(console.locator("#service")).to_contain_text("rotto · non risponde")
+    console.click("text=Metti in rotto")  # its group is gone: the service refuses the version, and the user chooses another one
+    expect(console.locator("#dialog-content .error")).to_contain_text("prova")
+    expect(console.locator("[data-function=alfa]")).to_have_value("0002")
+    console.click("#dialog-buttons .primary")  # nothing chosen: refused again, never without variables in silence
+    expect(console.locator("#dialog-content .error")).to_contain_text("prova")
+    console.select_option("[data-group]", "prod")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#activation-title")).to_contain_text("0002")
+    assert yaml.safe_load((data / "deployments/rotto/versions/0002.yaml").read_text())["variables"] == "prod"
+    assert active_version(data, "rotto") == "0001"
+
+
+def test_put_in_saves_the_chain_first(console, shop, data, project):
+    create_version(data, "shop", {"functions": {"alfa": "0001", "gamma": "0001"}, "chains": {"festa": "steps:\n- function: alfa\n"}, "variables": "prod"})
+    activate(data, "shop", "0003")
+    console.click("#chains >> text=festa")
+    edit_chain(console, "steps:\n- function: gamma\n")
+    console.click("#service .put-in")
+    expect(console.locator("#activation-title")).to_contain_text("0004")
+    saved = (project / "chains/festa.yaml").read_text()
+    assert "gamma" in saved and "alfa" not in saved
+    assert yaml.safe_load((data / "deployments/shop/versions/0004.yaml").read_text())["chains"]["festa"] == saved

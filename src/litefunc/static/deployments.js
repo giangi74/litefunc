@@ -197,30 +197,58 @@ async function newVersion() {
   const { versions } = await api("GET", deploymentPath());
   const readable = versions.filter((v) => !v.error);
   const base = readable.find((v) => v.active) ?? readable[0];
-  const first = base ? [el("p", { class: "muted" }, t("deployment.starts_from", { version: base.version }))] : [];
-  const created = await askParts(t("deployment.new_version_title", { name }), first, base, (parts) => api("POST", deploymentPath("/versions"), parts));
+  const created = await askParts(t("deployment.new_version_title", { name }), base ? startsFrom(base) : [], base, (parts) => api("POST", deploymentPath("/versions"), parts));
   if (!created) return;
   await openDeployment(name);
   toast(t("deployment.version_created", created));
 }
 
 /**
- * Asks what a new version is made of, with the choices of `base` already made, and sends it. If the service refuses it,
- * asks again: the choices stay, with the reason above them. Resolves to the answer of the service, or to null if the user stopped.
+ * Prepares a version of a deployment that differs from the active one in a function or in a chain, and opens the page to activate it.
+ * Until then nothing changes for the callers. If there is already one like that, it is used again.
  */
-async function askParts(title, first, base, send) {
+export async function putIn(name, kind, item, value) {
+  const { versions } = await api("GET", `/deployments/${name}`);
+  const active = versions.find((v) => v.active);
+  const inService = active?.[kind]?.[item]; // it can have changed since the button was shown
+  if (!active || active.error || inService === value || (kind === "functions" && Number(inService) > Number(value))) return await openDeployment(name);
+  const wanted = { ...active, [kind]: { ...active[kind], [item]: value } };
+  const ready = versions.find((v) => !v.error && !differences(wanted, v).length);
+  if (ready) return await openActivation(name, ready.version);
+  const create = ({ functions, chains, variables }) => api("POST", `/deployments/${name}/versions`, { functions, chains, variables });
+  let created;
+  try {
+    created = await create(wanted);
+  } catch (e) {
+    if (!isRefusal(e)) throw e;
+    created = await askParts(t("deployment.new_version_title", { name }), startsFrom(active), active, create, wanted, e.message);
+  }
+  if (created) await openActivation(name, created.version);
+}
+
+const startsFrom = ({ version }) => [el("p", { class: "muted" }, t("deployment.starts_from", { version }))];
+const isRefusal = (e) => e.status === 409 || e.status === 422;
+
+/**
+ * Asks what a new version is made of and sends it. `base` is the version it comes from, `start` has the choices already made.
+ * If the service refuses it, asks again: the choices stay, with the `reason` above them. Resolves to the answer of the service,
+ * or to null if the user stopped.
+ */
+async function askParts(title, first, base, send, start = base, reason = "") {
   const found = await api("GET", `/projects/${project}/parts`);
   const choice = (props, options, value, change = () => {}) => {
-    const select = el("select", { ...props, onchange: change }, ...options.map(([key, text]) => el("option", { value: key }, text)));
+    // what is gone stays in the menu, for the service to refuse it: it must not be left out without saying so
+    const all = options.some(([key]) => key === value) ? options : [...options, [value, value]];
+    const select = el("select", { ...props, onchange: change }, ...all.map(([key, text]) => el("option", { value: key }, text)));
     select.value = value;
     return select;
   };
   const row = (name, select, note) => el("label", {}, el("span", {}, name), select, note);
   const same = (name) => [name, name];
 
-  const group = choice({ "data-group": "" }, [["", t("run.no_variables")], ...found.variables.map(same)], base?.variables ?? "");
+  const group = choice({ "data-group": "" }, [["", t("run.no_variables")], ...found.variables.map(same)], start?.variables ?? "");
 
-  const included = new Map(Object.entries(base?.functions ?? {}));
+  const included = new Map(Object.entries(start?.functions ?? {}));
   const functions = found.functions.map(({ name, versions }) => {
     const note = el("span", { class: "muted" });
     const explain = () => {
@@ -240,11 +268,13 @@ async function askParts(title, first, base, send) {
     if (now.has(name)) options.push(["now", t("deployment.current")]);
     const changed = before.has(name) && before.get(name) !== now.get(name);
     const note = !changed ? "" : now.has(name) ? t("deployment.modified") : t("deployment.gone");
-    return { name, select: choice({ "data-chain": name }, options, before.has(name) ? "before" : ""), note: el("span", { class: "muted" }, note) };
+    const wanted = start?.chains[name];
+    const chosen = wanted === undefined ? "" : wanted === before.get(name) ? "before" : "now";
+    return { name, select: choice({ "data-chain": name }, options, chosen), note: el("span", { class: "muted" }, note) };
   });
 
   const list = (heading, rows) => (rows.length ? [el("h3", {}, heading), ...rows.map(({ name, select, note }) => row(name, select, note))] : []);
-  const problem = el("p", { class: "error", role: "alert", hidden: true });
+  const problem = el("p", { class: "error", role: "alert", hidden: !reason }, reason);
   const choices = el("div", { class: "choices" },
     row(t("sidebar.variables"), group, ""), ...list(t("sidebar.functions"), functions), ...list(t("sidebar.chains"), chains));
   for (;;) {
@@ -257,7 +287,7 @@ async function askParts(title, first, base, send) {
         variables: group.value || null,
       });
     } catch (e) {
-      if (e.status !== 409 && e.status !== 422) throw e;
+      if (!isRefusal(e)) throw e;
       problem.textContent = e.message;
       problem.hidden = false;
     }

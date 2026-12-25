@@ -1,5 +1,5 @@
 import { openActivation } from "./activation.js";
-import { closePages, connectPages, openDeployment } from "./deployments.js";
+import { closePages, connectPages, openDeployment, putIn } from "./deployments.js";
 import { canLeaveGroup, connectGroupPage, groupHasUnsaved, openGroup } from "./group.js";
 import { showProject } from "./overview.js";
 
@@ -513,7 +513,23 @@ function renderHeader() {
   const used = deployments.length > 0;
   if (isChain(fn.id)) $("latest").textContent = used ? "" : t("header.chain");
   else $("latest").textContent = latest ? t("header.latest", { version: latest }) : t("header.never");
-  $("service").replaceChildren(...(used ? [deployments.some((use) => !use.problem) ? t("service.label") : t("service.none"), ...serviceChips(deployments, latest)] : [latest ? t("service.none") : ""]));
+  const chips = serviceChips(deployments, latest);
+  const uses = deployments.map((use, i) => el("span", { class: "use" }, chips[i], ...(isBehind(use, latest) ? [putInButton(use.deployment)] : [])));
+  $("service").replaceChildren(...(used ? [deployments.some((use) => !use.problem) ? t("service.label") : t("service.none"), ...uses] : [latest ? t("service.none") : ""]));
+}
+
+/** True if a deployment uses a version of the function older than the latest, or another text of the chain. */
+const isBehind = ({ version, changed }, latest) => (version ? Number(latest) > Number(version) : changed);
+
+const putInButton = (deployment) =>
+  el("button", { class: "put-in", onclick: queued(() => putOpenIn(deployment)) }, icon("deployments"), t("service.put_in", { name: deployment }));
+
+/** Puts in a deployment the latest version of the open function, or the open chain, saved first. */
+async function putOpenIn(deployment) {
+  if (!isChain(fn.id)) return await putIn(deployment, "functions", fn.name, fn.latest);
+  if (!(await saveAll())) return;
+  const { chains } = await api("GET", `/projects/${project}/parts`);
+  await putIn(deployment, "chains", fn.name, chains[fn.name]);
 }
 
 /** The name of something in the sidebar, which opens its page. */
@@ -543,12 +559,13 @@ function address(path) {
 
 /** A button for each deployment that has something in service, as the service lists them. `latest` is the newest version of a function. */
 function serviceChips(uses, latest = null) {
-  return uses.map(({ deployment, version, changed, problem }) => {
+  return uses.map((use) => {
+    const { deployment, version, changed, problem } = use;
     const notes = problem
       ? [deployment, t("service.stopped")]
       : [
           version ? `${deployment} ${version}` : deployment,
-          version && Number(latest) > Number(version) && t("deployment.available", { version: latest }),
+          version && isBehind(use, latest) && t("deployment.available", { version: latest }),
           changed && t("deployment.modified"),
         ];
     const open = queued(() => openItem(`deployments/${deployment}`), false);
@@ -1472,6 +1489,7 @@ function renderResult(result = fn.result, prefix = "") {
 
 const publish = () =>
   withBusy("publish", async (path) => {
+    const inService = fn.deployments.some((use) => !use.problem);
     if (!(await inTurn(saveAll))) return;
     let version;
     try {
@@ -1486,7 +1504,8 @@ const publish = () =>
       }
       throw e;
     }
-    toast(t("publish.done", { name: nameOf(path), version }));
+    const done = { name: nameOf(path), version };
+    toast(inService ? t("publish.done_in_service", done) : t("publish.done", done));
     if (isOpen(path)) await inTurn(refreshVersions);
   });
 
