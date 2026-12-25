@@ -46,7 +46,7 @@
 <p>Un progetto tiene insieme ciò che serve a un lavoro: funzioni, catene, variabili e deployment. Le funzioni di progetti diversi non si vedono tra loro, e possono avere lo stesso nome.</p>
 <ul>
   <li>Il menu in alto a sinistra sceglie il progetto aperto. Accanto, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuovo progetto</b> ne crea un altro.</li>
-  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg> <b>Progetto</b> apre la sua pagina, dove <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Elimina progetto</b> lo cancella con tutto il contenuto. Se ha dei deployment, prima elimina quelli.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg> <b>Progetto</b> apre la sua pagina: per ogni deployment dice quale versione risponde, a quale indirizzo e quante chiamate ha avuto, per ogni funzione dove è in servizio. Se il progetto è vuoto, dice da dove cominciare. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Elimina progetto</b> lo cancella con tutto il contenuto. Se ha dei deployment, prima elimina quelli.</li>
 </ul>
 <p>Il percorso è sempre lo stesso: scrivi una funzione, la provi, la pubblichi e la metti in un deployment. Solo il deployment risponde alle chiamate.</p>
 
@@ -86,20 +86,23 @@ def handler(event, context):
 
 <h2 id="publish">Pubblicarla</h2>
 <p>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Pubblica</b>. La console crea una versione numerata, che non cambia più. Le modifiche che fai dopo restano nella bozza finché non pubblichi di nuovo.</p>
-<p>Pubblicare non cambia ciò che risponde a chi chiama: per quello serve un deployment.</p>
+<p>Pubblicare non cambia ciò che risponde a chi chiama: per quello serve un deployment. In alto, nella pagina della funzione, leggi in quali deployment è in servizio e con quale versione. «disponibile 0002» accanto a un deployment vuol dire che lì risponde ancora una versione più vecchia.</p>
 
 <h2 id="deployments">Metterla in un deployment</h2>
 <p>Un deployment è un elenco di versioni precise: quali funzioni, quali catene e quali variabili. Il suo nome è la prima parte degli indirizzi ed è unico fra tutti i progetti; <code>api</code>, <code>console</code> e <code>health</code> sono riservati.</p>
 <ol>
   <li>Accanto a <b>Deployment</b> premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuovo deployment</b> e scrivi il nome, per esempio <code>negozio</code>.</li>
   <li>Scegli una versione per ogni funzione da includere e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Crea versione</b>.</li>
-  <li>Nella riga della versione premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Attiva</b>: da quel momento risponde alle chiamate.</li>
+  <li>Nella riga della versione premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Attiva</b>. Si apre una pagina che dice che cosa cambia: niente è ancora attivo.</li>
+  <li>Leggi <b>Da controllare prima</b>, se c'è, e conferma in basso con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> «Attiva la 0001»: da quel momento la versione risponde alle chiamate.</li>
 </ol>
+<p>Prima di attivare, la pagina avvisa se un indirizzo smetterà di rispondere, se una funzione torna a una versione più vecchia, se mancheranno delle variabili e se qualcosa non è mai stato provato o ha fallito l'ultima prova. <b>Vedi le modifiche</b> mostra le righe cambiate. Una versione che non può rispondere non si può attivare, e la pagina dice perché.</p>
+<p>Nella scheda <b>Versioni</b> del deployment, in alto c'è la versione che risponde adesso, con gli indirizzi. Sotto, per ognuna delle altre, che cosa cambierebbe attivandola.</p>
 <p>Una versione di deployment non si modifica. Per aggiornare, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova versione</b>: le scelte partono da quelle della versione attiva, e accanto a ogni funzione leggi se ce n'è una più recente. Con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b> la esegui prima di attivarla, mentre chi chiama usa ancora quella di prima.</p>
 <p>La scheda <b>Log</b> del deployment elenca le chiamate vere, senza le prove.</p>
 
 <h2 id="restore">Tornare a una versione precedente</h2>
-<p>Apri il deployment e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Attiva</b> nella riga della versione che andava bene. Le altre restano in elenco. Tornano funzioni e catene di allora; le variabili invece sono quelle di adesso.</p>
+<p>Apri il deployment e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Attiva</b> nella riga della versione che andava bene, poi conferma nella pagina che si apre. Le altre restano in elenco. Tornano funzioni e catene di allora; le variabili invece sono quelle di adesso.</p>
 
 <h2 id="stash">Confrontare e riprendere una versione</h2>
 <p>Nella scheda <b>Versioni</b> di una funzione, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#compare"/></svg> <b>Confronta</b> mostra che cosa cambia tra quella versione e la bozza. Con <b>Da</b> e <b>A</b> puoi confrontare anche due versioni tra loro. Le differenze sono in basso, un file sotto l'altro: in rosso le righe tolte, in verde quelle aggiunte.</p>
@@ -117,6 +120,7 @@ data = json.dumps({"name": "Anna"}).encode()
 with urllib.request.urlopen("http://localhost:8080/negozio/saluti", data) as response:
     print(json.load(response))
 </code></pre>
+<p>L'indirizzo intero è nella pagina del deployment, accanto al nome della funzione: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#copy"/></svg> <b>Copia</b> lo mette negli appunti.</p>
 <p>Gli indirizzi funzionano solo da questo computer. La risposta contiene anche l'intestazione <code>x-deployment</code>, con nome e versione del deployment, per esempio <code>negozio/0002</code>.</p>
 
 <h2 id="settings">Impostazioni</h2>
@@ -178,6 +182,7 @@ with urllib.request.urlopen("http://localhost:8080/negozio/saluti", data) as res
   <thead><tr><th>Che cosa vedi</th><th>Che cosa fare</th></tr></thead>
   <tbody>
     <tr><td>404, il deployment non ha nessuna versione attiva</td><td>Apri il deployment e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Attiva</b> nella riga della versione che vuoi.</td></tr>
+    <tr><td>Nella console un deployment «non risponde»</td><td>Alla sua versione attiva manca qualcosa, per esempio il gruppo di variabili o una versione di una funzione. Il motivo è scritto nella pagina del deployment: rimetti ciò che manca, o attiva un'altra versione.</td></tr>
     <tr><td>404, il deployment non contiene quel nome</td><td>Crea una <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova versione</b> che includa la funzione o la catena, poi attivala.</td></tr>
     <tr><td>Ho pubblicato, ma la risposta è quella di prima</td><td>Il deployment usa ancora la versione precedente: crea una <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova versione</b> con quella appena pubblicata e attivala.</td></tr>
     <tr><td>Non pubblica: serve la versione esatta di una libreria</td><td>Copia in <b>Librerie, una per riga</b> la riga suggerita dall'errore.</td></tr>
