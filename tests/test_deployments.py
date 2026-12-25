@@ -1,0 +1,185 @@
+import pytest
+
+from litefunc import drafts
+from litefunc.deployments import (
+    Release,
+    activate,
+    active_release,
+    create_deployment,
+    create_version,
+    delete_deployment,
+    delete_version,
+    deployments_using,
+    describe,
+    list_deployments,
+    read_release,
+)
+from litefunc.functions import EngineError, publish
+from litefunc.projects import create_group, create_project, group_file
+
+
+@pytest.fixture
+def project(data):
+    return data / "projects/p"
+
+
+@pytest.fixture(autouse=True)
+def published(make, project):
+    make("a")
+    publish(project, "a")
+
+
+def parts(**changes):
+    return {"functions": {"a": "0001"}, "chains": {}, "variables": None} | changes
+
+
+def fails(code, work, *arguments):
+    with pytest.raises(EngineError) as e:
+        work(*arguments)
+    assert e.value.code == code, e.value.message
+    return e.value.message
+
+
+def test_versions_are_immutable_and_one_is_active(data):
+    assert create_deployment(data, "p", "shop", parts()) == "0001"
+    assert "nessuna versione attiva" in fails(404, active_release, data, "shop")
+    activate(data, "shop", "0001")
+    assert active_release(data, "shop") == Release("p", {"a": "0001"}, {}, None, "shop", "0001")
+    assert not (data / "deployments/shop/versions/0001.yaml").stat().st_mode & 0o222
+    assert create_version(data, "shop", parts()) == "0002" and active_release(data, "shop").version == "0001"
+    activate(data, "shop", "0002")
+    assert active_release(data, "shop").version == "0002"
+    activate(data, "shop", "0001")
+    assert active_release(data, "shop").version == "0001"
+    fails(404, activate, data, "shop", "0009")
+    fails(404, activate, data, "shop", "../../x")
+
+
+def test_numbers_are_never_reused(data):
+    create_deployment(data, "p", "shop", parts())
+    create_version(data, "shop", parts())
+    delete_version(data, "shop", "0002")
+    assert create_version(data, "shop", parts()) == "0003"
+
+
+def test_what_cannot_be_deleted(data):
+    create_deployment(data, "p", "shop", parts())
+    fails(409, delete_version, data, "shop", "0001")  # the only one
+    create_version(data, "shop", parts())
+    activate(data, "shop", "0002")
+    fails(409, delete_version, data, "shop", "0002")  # active
+    fails(404, delete_version, data, "shop", "0009")
+    delete_version(data, "shop", "0001")
+    delete_deployment(data, "shop")
+    fails(404, delete_deployment, data, "shop")
+    assert list((data / "deployments").iterdir()) == [] and create_deployment(data, "p", "shop", parts()) == "0001"
+
+
+@pytest.mark.parametrize("change, expected", [
+    ({"functions": {}}, "almeno una funzione"),
+    ({"functions": {"a": "0009"}}, "0009"),
+    ({"functions": {"a": "draft"}}, "draft"),
+    ({"functions": {"a": 1}}, "functions"),
+    ({"functions": {"../a": "0001"}}, "non esiste"),
+    ({"variables": "prod"}, "prod"),
+    ({"chains": {"c": "steps: ["}}, "«c».*YAML"),
+    ({"chains": {"c": ["x"]}}, "chains"),
+    ({"chains": {"c": "steps: [{function: a}, {function: b}]"}}, "«c».*passo 2.*«b»"),
+    ({"chains": {"a": "steps: [{function: a}]"}}, "«a»"),
+    ({"chains": {"../c": "steps: [{function: a}]"}}, "nome"),
+])  # fmt: skip
+def test_wrong_parts_are_refused(data, change, expected):
+    with pytest.raises(EngineError, match=expected) as e:
+        create_deployment(data, "p", "shop", parts(**change))
+    assert e.value.code == 422 and not (data / "deployments").exists()
+    create_deployment(data, "p", "shop", parts())
+    with pytest.raises(EngineError, match=expected):
+        create_version(data, "shop", parts(**change))
+    assert [v["version"] for v in describe(data, "shop")["versions"]] == ["0001"]
+
+
+def test_names_of_deployments(data):
+    for name in ("api", "console", "health", "../x", "", "A"):
+        fails(422, create_deployment, data, "p", name, parts())
+    create_project(data, "q")
+    create_deployment(data, "p", "shop", parts())
+    fails(409, create_deployment, data, "p", "shop", parts())  # one name for all the projects
+    assert list_deployments(data, "p") == [{"name": "shop", "active": None}] and list_deployments(data, "q") == []
+    for name in ("missing", "..", "../projects"):
+        fails(404, active_release, data, name)
+        fails(404, describe, data, name)
+
+
+def test_names_and_texts_survive_yaml(data, make, project):
+    for name in ("yes", "123", "1e3"):
+        make(name)
+        publish(project, name)
+    text = "steps:  \r\n  - { function: yes }\r\n# perché\n\n"
+    functions = {"yes": "0001", "123": "0001", "1e3": "0001"}
+    create_deployment(data, "p", "null", parts(functions=functions, chains={"on": text}))
+    release = read_release(data, "null", "0001")
+    assert release.functions == functions and release.chains == {"on": text}
+
+
+def test_chain_is_readable_in_the_file(data):
+    create_deployment(data, "p", "shop", parts(chains={"c": "steps:\n  - { function: a }  # why\n"}))
+    assert "steps:\n      - { function: a }  # why\n" in (data / "deployments/shop/versions/0001.yaml").read_text()
+
+
+def test_describe_and_who_uses_what(data, project):
+    create_group(project, "prod")
+    create_deployment(data, "p", "shop", parts(variables="prod"))
+    activate(data, "shop", "0001")
+    create_version(data, "shop", parts(chains={"c": "steps: [{function: a}]"}))
+    found = describe(data, "shop")
+    assert (found["name"], found["project"], found["active"]) == ("shop", "p", "0001")
+    second, first = found["versions"]
+    assert first["created"].endswith("Z") and first | {"created": None} == {
+        "version": "0001", "created": None, "active": True, "variables": "prod", "functions": {"a": "0001"}, "chains": {},
+    }  # fmt: skip
+    assert (second["version"], second["active"], second["variables"], second["chains"]) == ("0002", False, None, {"c": "steps: [{function: a}]"})
+    assert deployments_using(data, "p", function="a") == [
+        {"name": "shop", "version": "0002", "active": False}, {"name": "shop", "version": "0001", "active": True},
+    ]  # fmt: skip
+    assert deployments_using(data, "p", group="prod") == [{"name": "shop", "version": "0001", "active": True}]
+    assert deployments_using(data, "p", function="b") == deployments_using(data, "q", function="a") == []
+
+
+def test_activating_checks_again(data, project):
+    create_group(project, "prod")
+    create_deployment(data, "p", "shop", parts(variables="prod"))
+    group_file(project, "prod").unlink()  # by hand
+    assert "prod" in fails(422, activate, data, "shop", "0001")
+    fails(404, active_release, data, "shop")
+
+
+@pytest.mark.parametrize("content", ["project: [", "", "project: p\nfunctions: [a]", "functions: {a: '0001'}", "\x00"])
+def test_unreadable_version_does_not_block_the_others(data, content):
+    create_deployment(data, "p", "shop", parts())
+    create_version(data, "shop", parts())
+    file = data / "deployments/shop/versions/0002.yaml"
+    file.chmod(0o644)
+    file.write_text(content)
+    fails(500, read_release, data, "shop", "0002")
+    broken, good = describe(data, "shop")["versions"]
+    assert (broken["version"], broken["active"], good["functions"]) == ("0002", False, {"a": "0001"}) and "0002" in broken["error"]
+    assert list_deployments(data, "p") == [{"name": "shop", "active": None}]
+    activate(data, "shop", "0001")
+    assert create_version(data, "shop", parts()) == "0003"
+    delete_version(data, "shop", "0002")
+
+
+def test_active_version_deleted_by_hand(data):
+    create_deployment(data, "p", "shop", parts())
+    create_version(data, "shop", parts())
+    activate(data, "shop", "0002")
+    (data / "deployments/shop/versions/0002.yaml").unlink()
+    assert "0002" in fails(500, active_release, data, "shop")
+
+
+def test_published_versions_can_still_grow(data, project, make):
+    """A new version of a function changes nothing in the deployments."""
+    create_deployment(data, "p", "shop", parts())
+    activate(data, "shop", "0001")
+    publish(project, "a")
+    assert len(drafts.list_versions(project, "a")) == 2 and active_release(data, "shop").functions == {"a": "0001"}

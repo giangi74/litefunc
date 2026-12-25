@@ -1,0 +1,258 @@
+"""Deployments: numbered versions that never change, each with the exact functions, chains and variables to use."""
+
+import os
+import shutil
+import uuid
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+
+import yaml
+
+from litefunc.chains import parse_chain
+from litefunc.drafts import version_folder
+from litefunc.functions import EngineError, is_valid_name
+from litefunc.i18n import t
+from litefunc.projects import group_file, project_folder
+
+RESERVED = {"api", "console", "health"}  # the other addresses of the service
+
+
+@dataclass(frozen=True)
+class Release:
+    """What a call can run, and with which variables."""
+
+    project: str
+    functions: dict[str, str]  # name -> version number, or "draft"
+    chains: dict[str, str] = field(default_factory=dict)  # name -> text of the file
+    variables: str | None = None
+    deployment: str | None = None
+    version: str | None = None
+    test: bool = False
+
+
+class _Dumper(yaml.SafeDumper):
+    """Writes texts of several lines as such, so that a chain can be read in the file."""
+
+
+_Dumper.add_representer(str, lambda dumper, text: dumper.represent_scalar("tag:yaml.org,2002:str", text, style="|" if "\n" in text else None))
+
+
+def _folder(data: Path, name: str) -> Path:
+    folder = data / "deployments" / name
+    if not is_valid_name(name) or not folder.is_dir():
+        raise EngineError(404, t("deployment.not_found", name=name))
+    return folder
+
+
+def _numbers(folder: Path) -> list[str]:
+    """The latest first."""
+    return sorted((f.stem for f in (folder / "versions").glob("*.yaml") if f.stem.isdigit()), key=int, reverse=True)
+
+
+def _active(folder: Path) -> str | None:
+    file = folder / "active"
+    return file.read_text().strip() if file.exists() else None
+
+
+def _release(parts: dict, name: str, version: str | None = None) -> Release:
+    """ValueError if something is missing or has the wrong type."""
+    project, functions, chains, variables = (parts.get(key) for key in ("project", "functions", "chains", "variables"))
+    for key, value in (("functions", functions), ("chains", chains)):
+        if not isinstance(value, dict) or not all(isinstance(text, str) for pair in value.items() for text in pair):
+            raise ValueError(t("request.field", name=key))
+    for key, valid in (("project", isinstance(project, str)), ("variables", variables is None or isinstance(variables, str))):
+        if not valid:
+            raise ValueError(t("request.field", name=key))
+    return Release(project, functions, chains, variables, name, version)
+
+
+def _check(data: Path, release: Release) -> None:
+    """EngineError 422 if the parts do not exist in the project, or do not fit together."""
+    try:
+        project = project_folder(data, release.project)
+        if not release.functions:
+            raise ValueError(t("deployment.empty"))
+        for name, version in release.functions.items():
+            version_folder(project, name, version)
+        if release.variables is not None:
+            group_file(project, release.variables)
+        for name, text in release.chains.items():
+            _check_chain(release, name, text)
+    except (EngineError, ValueError) as e:
+        raise EngineError(422, str(e)) from e
+
+
+def _check_chain(release: Release, name: str, text: str) -> None:
+    if not is_valid_name(name):
+        raise ValueError(t("name.invalid"))
+    if name in release.functions:
+        raise ValueError(t("deployment.same_name", name=name))
+    try:
+        for number, step in enumerate(parse_chain(text), 1):
+            if step.function not in release.functions:
+                raise ValueError(t("chain.step", number=number, message=t("deployment.not_included", name=step.function)))
+    except ValueError as e:
+        raise ValueError(t("deployment.chain", name=name, reason=e)) from e
+
+
+def _write(folder: Path, release: Release, number: str) -> None:
+    content = {"project": release.project, "created": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    if release.variables is not None:
+        content["variables"] = release.variables
+    content |= {"functions": release.functions, "chains": release.chains}
+    text = yaml.dump(content, Dumper=_Dumper, sort_keys=False, allow_unicode=True)
+    _replace(folder / "versions" / f"{number}.yaml", text, read_only=True)
+    _replace(folder / "last", number)
+
+
+def _replace(file: Path, text: str, read_only: bool = False) -> None:
+    temporary = file.with_name(f".tmp-{uuid.uuid4().hex}")
+    try:
+        temporary.write_bytes(text.encode())
+        if read_only:
+            temporary.chmod(0o444)
+        os.replace(temporary, file)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def create_deployment(data: Path, project: str, name: str, parts: dict) -> str:
+    """`parts` holds "functions" (name: version), "chains" (name: text) and "variables" (a group, or None)."""
+    if not is_valid_name(name):
+        raise EngineError(422, t("name.invalid"))
+    if name in RESERVED:
+        raise EngineError(422, t("deployment.reserved", name=name))
+    folder = data / "deployments" / name
+    if folder.exists():
+        raise EngineError(409, t("deployment.exists", name=name))
+    release = _checked(data, parts | {"project": project}, name)
+    copy = folder.with_name(f".tmp-{uuid.uuid4().hex}")
+    try:
+        (copy / "versions").mkdir(parents=True)
+        _write(copy, release, "0001")
+        copy.rename(folder)
+    finally:
+        shutil.rmtree(copy, ignore_errors=True)
+    return "0001"
+
+
+def create_version(data: Path, name: str, parts: dict) -> str:
+    folder = _folder(data, name)
+    release = _checked(data, parts | {"project": _project(data, name)}, name)
+    last = int((folder / "last").read_text()) if (folder / "last").exists() else 0
+    number = f"{max([last, *map(int, _numbers(folder))]) + 1:04d}"
+    _write(folder, release, number)
+    return number
+
+
+def _checked(data: Path, parts: dict, name: str) -> Release:
+    try:
+        release = _release(parts, name)
+    except ValueError as e:
+        raise EngineError(422, str(e)) from e
+    _check(data, release)
+    return release
+
+
+def _project(data: Path, name: str) -> str:
+    """Every version belongs to the same project."""
+    folder = _folder(data, name)
+    problem = EngineError(500, t("deployment.not_active", name=name))
+    for number in _numbers(folder):
+        try:
+            return read_release(data, name, number).project
+        except EngineError as e:
+            problem = e
+    raise problem
+
+
+def read_release(data: Path, name: str, version: str) -> Release:
+    folder = _folder(data, name)
+    if version not in _numbers(folder):
+        raise EngineError(404, t("deployment.no_version", name=name, version=version))
+    try:
+        # BaseLoader keeps every value as text: a function can be called "yes" or "123"
+        content = yaml.load((folder / "versions" / f"{version}.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+        return _release(content if isinstance(content, dict) else {}, name, version)
+    except (yaml.YAMLError, RecursionError, ValueError) as e:
+        raise EngineError(500, t("deployment.unreadable", name=name, version=version, reason=e)) from e
+
+
+def active_release(data: Path, name: str) -> Release:
+    version = _active(_folder(data, name))
+    if version is None:
+        raise EngineError(404, t("deployment.not_active", name=name))
+    try:
+        return read_release(data, name, version)
+    except EngineError as e:  # deleted by hand: it is not the caller who asked for something wrong
+        raise EngineError(500, e.message) from e
+
+
+def activate(data: Path, name: str, version: str) -> None:
+    _check(data, read_release(data, name, version))
+    _replace(_folder(data, name) / "active", version)
+
+
+def list_deployments(data: Path, project: str) -> list[dict]:
+    found = []
+    for folder in sorted((data / "deployments").glob("*")):
+        if not is_valid_name(folder.name) or not folder.is_dir():
+            continue
+        try:
+            owner = _project(data, folder.name)
+        except EngineError:  # nothing in it can be read
+            continue
+        if owner == project:
+            found.append({"name": folder.name, "active": _active(folder)})
+    return found
+
+
+def describe(data: Path, name: str) -> dict:
+    """The latest version first. One that cannot be read has only its error."""
+    folder = _folder(data, name)
+    active, versions = _active(folder), []
+    for number in _numbers(folder):
+        version = {"version": number, "active": number == active}
+        try:
+            release = read_release(data, name, number)
+        except EngineError as e:
+            versions.append(version | {"error": e.message})
+            continue
+        created = yaml.load((folder / "versions" / f"{number}.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader).get("created")
+        versions.append(version | {
+            "created": created, "variables": release.variables, "functions": release.functions, "chains": release.chains,
+        })  # fmt: skip
+    return {"name": name, "project": _project(data, name), "active": active, "versions": versions}
+
+
+def deployments_using(data: Path, project: str, *, function: str | None = None, group: str | None = None) -> list[dict]:
+    """The versions of the deployments, active or not, that include the function or use the group."""
+    found = []
+    for deployment in list_deployments(data, project):
+        for version in describe(data, deployment["name"])["versions"]:
+            if "error" in version:
+                continue
+            if (function is not None and function in version["functions"]) or (group is not None and group == version["variables"]):
+                found.append({"name": deployment["name"], "version": version["version"], "active": version["active"]})
+    return found
+
+
+def delete_version(data: Path, name: str, version: str) -> None:
+    folder = _folder(data, name)
+    numbers = _numbers(folder)
+    if version not in numbers:
+        raise EngineError(404, t("deployment.no_version", name=name, version=version))
+    if version == _active(folder):
+        raise EngineError(409, t("deployment.version_active", version=version))
+    if len(numbers) == 1:
+        raise EngineError(409, t("deployment.last_version", version=version))
+    (folder / "versions" / f"{version}.yaml").unlink()
+
+
+def delete_deployment(data: Path, name: str) -> None:
+    folder = _folder(data, name)
+    # moved aside first: if deleting stops halfway, no broken deployment is left in use
+    aside = folder.with_name(f".tmp-{uuid.uuid4().hex}")
+    folder.rename(aside)
+    shutil.rmtree(aside)
