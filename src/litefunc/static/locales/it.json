@@ -23,6 +23,7 @@
   "run.no_result": "il processo è terminato senza un risultato (codice {code})",
   "libraries.no_uv": "manca il programma uv, che installa le librerie delle funzioni",
   "libraries.failed": "librerie non installate:\n{output}",
+  "libraries.unpinned": "indica la versione esatta di ogni libreria in requirements.txt, per esempio requests==2.32.5:\n{lines}",
   "adapter.status": "stato della risposta non valido: {value}",
   "adapter.type": "il tipo della risposta deve essere un testo, non {value}",
   "adapter.result": "il risultato non si può convertire in JSON: {reason}",

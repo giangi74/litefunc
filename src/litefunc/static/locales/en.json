@@ -23,6 +23,7 @@
   "run.no_result": "the process ended without a result (code {code})",
   "libraries.no_uv": "the uv program, which installs the libraries of the functions, is missing",
   "libraries.failed": "libraries not installed:\n{output}",
+  "libraries.unpinned": "give the exact version of each library in requirements.txt, for example requests==2.32.5:\n{lines}",
   "adapter.status": "invalid response status: {value}",
   "adapter.type": "the response type must be text, not {value}",
   "adapter.result": "the result cannot be converted to JSON: {reason}",

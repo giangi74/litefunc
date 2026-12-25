@@ -31,7 +31,7 @@ from litefunc.chains import (
     duplicate_chain,
     list_chains,
 )
-from litefunc.environments import prepare
+from litefunc.environments import publish_draft
 from litefunc.functions import (
     EngineError,
     Settings,
@@ -39,7 +39,6 @@ from litefunc.functions import (
     function_folder,
     parse_settings,
     parse_variables,
-    publish,
 )
 from litefunc.i18n import LANGUAGES, choose_language, language, t
 from litefunc.server import Engine, error_response, is_external, save_body
@@ -374,10 +373,8 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
         return await engine.handle(request, request.path_params["name"], path, draft=True)
 
     @api("POST", "/functions/{name}/publish")
-    async def publish_draft(request):
-        name = request.path_params["name"]
-        await prepare(engine.executor.environments, draft_folder(data, name))
-        return {"version": publish(data, name)}
+    async def publish(request):
+        return {"version": await publish_draft(engine.executor.environments, data, request.path_params["name"])}
 
     @api("POST", "/functions/{name}/restore")
     async def restore(request):

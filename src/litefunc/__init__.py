@@ -29,11 +29,10 @@ def main(arguments: list[str] | None = None) -> None:
         uvicorn.run(create_app(data, environments), host=host, port=port, access_log=False)
         return
 
-    from litefunc.environments import prepare
-    from litefunc.functions import EngineError, function_folder, publish
+    from litefunc.environments import publish_draft
+    from litefunc.functions import EngineError
 
     try:
-        asyncio.run(prepare(environments, function_folder(data, choice.name) / "draft"))
-        print(choice.name, publish(data, choice.name))
+        print(choice.name, asyncio.run(publish_draft(environments, data, choice.name)))
     except (EngineError, ValueError) as e:
         raise SystemExit(t("cli.not_published", name=choice.name, reason=e)) from None

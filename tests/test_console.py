@@ -245,6 +245,13 @@ def test_saved_tests(client, make, data):
     assert client.get("/api/functions/f").json()["tests"] == []
 
 
+def test_publishing_needs_exact_library_versions(client, make, data):
+    make("f", "import six\ndef handler(event, context): return 'ok'", requirements="six")
+    assert client.get("/api/functions/f/run").text == "ok"
+    assert "six==" in error(client.post("/api/functions/f/publish"), 422)["message"]
+    assert not (data / "functions/f/versions").exists()
+
+
 def test_calls(client, make):
     make("f", ECHO)
     id = client.get("/api/functions/f/run").headers["x-call-id"]

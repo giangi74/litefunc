@@ -128,7 +128,8 @@ def active_version(data: Path, name: str) -> tuple[str, Path]:
     return version, folder / "versions" / version
 
 
-def publish(data: Path, name: str) -> str:
+def publish(data: Path, name: str, lock: str | None = None) -> str:
+    """`lock` is the list of the libraries to install for this version, dependencies included."""
     folder = function_folder(data, name)
     draft, versions = folder / "draft", folder / "versions"
     read_settings(draft)
@@ -144,6 +145,11 @@ def publish(data: Path, name: str) -> str:
                 file.chmod(file.stat().st_mode & ~0o222)
         latest = max((int(v.name) for v in versions.iterdir() if v.name.isdigit()), default=0)
         number = f"{latest + 1:04d}"
+        if lock is not None:
+            file = versions / f"{copy.name}.lock"
+            file.write_text(lock, encoding="utf-8")
+            file.chmod(0o444)
+            file.rename(versions / f"{number}.lock")
         os.utime(copy)  # the folder date is the publication date
         copy.rename(versions / number)
     finally:
