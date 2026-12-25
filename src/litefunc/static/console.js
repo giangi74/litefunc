@@ -1,0 +1,1714 @@
+const $ = (id) => document.getElementById(id);
+const TABS = { code: "tab.code", test: "tab.test", settings: "tab.settings", log: "tab.log", versions: "tab.versions" };
+const RESULT_TABS = { result: "result.result", log: "result.log", errors: "result.errors" };
+const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+const FORM = "multipart/form-data";
+const NAME = "[a-z0-9][a-z0-9\\-]{0,62}";
+
+let monaco, editor;
+/*
+ * The open function or chain: server detail plus the state of the page. `id` is the name of a function,
+ * or "chains/<name>". A chain is like a function with one file, without settings, draft and versions.
+ */
+let fn = null;
+let tab = "code";
+const busy = new Map(); // id -> "run" or "publish"
+
+/* ---------- language ---------- */
+
+const LANGUAGE_KEY = "litefunc-language";
+const DEFAULT_LANGUAGE = "it";
+let language = DEFAULT_LANGUAGE;
+let texts = {};
+
+const t = (key, values = {}) => (texts[key] ?? key).replace(/\{(\w+)\}/g, (found, name) => values[name] ?? found);
+
+/** Loads the texts and writes them in the page. Without a choice, follows the languages of the browser. */
+async function loadLanguage() {
+  const available = await api("GET", "/languages");
+  const wanted = [localStorage.getItem(LANGUAGE_KEY), ...navigator.languages].map((l) => l?.toLowerCase());
+  language = wanted.flatMap((l) => [l, l?.split("-")[0]]).find((l) => l in available) ?? DEFAULT_LANGUAGE;
+  const response = await fetch(`/console/locales/${language}.json`);
+  if (!response.ok) throw new Error(`${response.status} ${response.url}`);
+  texts = await response.json();
+
+  document.documentElement.lang = language;
+  for (const node of document.querySelectorAll("[data-text]")) node.textContent = t(node.dataset.text);
+  for (const [data, attribute] of [["placeholder", "placeholder"], ["label", "aria-label"], ["tip", "aria-label"]]) {
+    for (const node of document.querySelectorAll(`[data-${data}]`)) node.setAttribute(attribute, t(node.dataset[data]));
+  }
+  for (const link of document.querySelectorAll("a.guide")) link.href = `/console/guide/${t("guide.file")}`;
+  for (const select of document.querySelectorAll("select.language")) {
+    select.replaceChildren(...Object.entries(available).map(([code, name]) => el("option", { value: code, lang: code }, name)));
+    select.value = language;
+    select.onchange = queued(() => changeLanguage(select), false);
+  }
+}
+
+/** The page starts again, because the editor cannot change language while it is open. */
+async function changeLanguage(select) {
+  if (hasUnsaved() && !(await ask(t("language.change_title"), el("p", {}, t("unsaved.lost")), [["ok", t("language.change"), icon("confirm")]]))) {
+    select.value = language;
+    return;
+  }
+  localStorage.setItem(LANGUAGE_KEY, select.value);
+  fn = null; // nothing left to protect
+  location.reload();
+}
+
+/* ---------- helpers ---------- */
+
+/** Creates an element. Text always goes through text nodes, never through HTML. */
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (key in node && typeof value !== "string") node[key] = value;
+    else if (value != null) node.setAttribute(key, value);
+  }
+  node.append(...children);
+  return node;
+}
+
+/** One of the icons in icons.svg. */
+function icon(name) {
+  const [svg, use] = ["svg", "use"].map((tag) => document.createElementNS("http://www.w3.org/2000/svg", tag));
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("aria-hidden", "true");
+  use.setAttribute("href", `/console/icons.svg#${name}`);
+  svg.append(use);
+  return svg;
+}
+
+class ApiError extends Error {
+  constructor(status, error) {
+    super(error?.message ?? t("error.status", { status }));
+    this.status = status;
+    this.current = error?.current;
+  }
+}
+
+/** Calls the service. The body is a file, sent as it is, or a value, sent as JSON. */
+async function request(method, path, body) {
+  const json = body && !(body instanceof Blob);
+  const response = await fetch(`/api${path}`, {
+    method,
+    headers: { "Accept-Language": language, ...(json && { "Content-Type": "application/json" }) },
+    body: json ? JSON.stringify(body) : body,
+  });
+  if (response.ok) return response;
+  const data = await response.json().catch(() => null);
+  if (response.status === 401 && path !== "/login") showLogin(true);
+  throw new ApiError(response.status, data?.error);
+}
+
+async function api(method, path, body) {
+  const response = await request(method, path, body);
+  return response.status === 204 ? null : await response.json().catch(() => null);
+}
+
+/** Saves a file produced by the service on the user's computer. */
+async function download(path, name) {
+  const href = URL.createObjectURL(await (await request("GET", path)).blob());
+  el("a", { href, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(href), 60_000);
+}
+
+const encodePath = (path) => path.split("/").map(encodeURIComponent).join("/");
+const isChain = (id) => id.startsWith("chains/");
+const nameOf = (id) => id.replace("chains/", "");
+const functionPath = (rest = "", id = fn.id) => `/${isChain(id) ? id : `functions/${id}`}${rest}`;
+const formatDate = (seconds) => new Date(seconds * 1000).toLocaleString(language, { dateStyle: "short", timeStyle: "medium" });
+
+let toastTimer;
+function toast(text) {
+  $("toast").textContent = text;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => ($("toast").textContent = ""), 5000);
+}
+
+const errorText = (e) => (e instanceof TypeError && /fetch|load/i.test(e.message) ? t("error.offline") : e.message);
+
+/** Runs an action started by the user and shows its errors. */
+function action(work) {
+  return async (...args) => {
+    if (args[0] instanceof Event) args[0].preventDefault();
+    try {
+      await work(...args);
+    } catch (e) {
+      if (!(e instanceof ApiError)) console.error(e);
+      if (e.status !== 401) toast(errorText(e));
+    }
+  };
+}
+
+let turn = Promise.resolve();
+/**
+ * Runs one piece of work at a time, so that the open function cannot change halfway through.
+ * Work requested for a function that is no longer open is dropped. Never call it from inside other queued work.
+ */
+function inTurn(work, sameFunction = true) {
+  const owner = fn;
+  const result = turn.then(() => (sameFunction && owner !== fn ? undefined : work()));
+  turn = result.catch(() => {});
+  return result;
+}
+const queued = (work, sameFunction) => action((...args) => inTurn(() => work(...args), sameFunction));
+
+/** Shows a dialog with buttons [value, label, icon]. Resolves to the value of the chosen one, or to "" if it is closed. */
+function ask(title, content, buttons) {
+  const dialog = $("dialog");
+  if (dialog.open) return Promise.resolve("");
+  $("dialog-title").textContent = title;
+  $("dialog-content").replaceChildren(...[content].flat());
+  $("dialog-buttons").replaceChildren(
+    el("button", { value: "", formnovalidate: "" }, icon("cancel"), t("action.cancel")),
+    ...buttons.map(([value, label, image], i) => el("button", { value, class: i === buttons.length - 1 ? "primary" : "" }, image, label)),
+  );
+  // Enter in a field must confirm, not press the first button, which is Cancel
+  dialog.onkeydown = (e) => {
+    if (e.key === "Enter" && e.target.matches("input, select")) {
+      e.preventDefault();
+      $("dialog-buttons").lastChild.click();
+    }
+  };
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise((resolve) => dialog.addEventListener("close", () => resolve(dialog.returnValue), { once: true }));
+}
+
+/** Shows the name of the icons, and the keys of the commands that have them, on hover and on keyboard focus. */
+function connectTooltips() {
+  const tooltip = $("tooltip");
+  const hide = () => (tooltip.hidden = true);
+  const show = (e) => {
+    const target = e.target.closest("[data-tip], [data-keys]");
+    if (!target || (e.type === "focusin" && !target.matches(":focus-visible"))) return hide();
+    const { tip, keys } = target.dataset;
+    const text = [tip && !target.innerText.trim() && t(tip), keys && t(keys)].filter(Boolean).join(" · ");
+    if (!text) return hide();
+    tooltip.textContent = text;
+    tooltip.hidden = false;
+    const box = target.getBoundingClientRect();
+    const { offsetWidth: width, offsetHeight: height } = tooltip;
+    const below = box.bottom + 6;
+    tooltip.style.left = `${Math.max(6, Math.min(box.left + (box.width - width) / 2, innerWidth - width - 6))}px`;
+    tooltip.style.top = `${below + height > innerHeight ? box.top - height - 6 : below}px`;
+  };
+  document.addEventListener("pointerover", show);
+  document.addEventListener("focusin", show);
+  for (const event of ["focusout", "pointerdown", "scroll"]) document.addEventListener(event, hide, true);
+  document.addEventListener("keydown", hide, true);
+}
+
+/** Builds accessible tabs: arrows move, only the selected one is reached with Tab. */
+function renderTabs(container, items, selected, choose) {
+  const hadFocus = container.contains(document.activeElement);
+  const keys = items.map((i) => i.key);
+  container.replaceChildren(
+    ...items.map(({ key, label, unsaved }) =>
+      el(
+        "button",
+        {
+          type: "button",
+          role: "tab",
+          class: unsaved ? "unsaved" : "",
+          "aria-selected": String(key === selected),
+          tabIndex: key === selected ? 0 : -1,
+          onclick: () => choose(key),
+          onkeydown: (e) => {
+            const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+            if (step) choose(keys[(keys.indexOf(key) + step + keys.length) % keys.length]);
+          },
+        },
+        label,
+      ),
+    ),
+  );
+  if (hadFocus) container.querySelector("[aria-selected=true]")?.focus();
+}
+
+/* ---------- login ---------- */
+
+async function showLogin(configured) {
+  $("app").hidden = true;
+  $("login").hidden = false;
+  $("login-text").textContent = configured
+    ? t("login.ask")
+    : t("login.first");
+  $("password").autocomplete = configured ? "current-password" : "new-password";
+  $("login-form").onsubmit = async (event) => {
+    event.preventDefault();
+    try {
+      await api("POST", configured ? "/login" : "/password", { password: $("password").value });
+    } catch (e) {
+      $("login-error").textContent = e.message;
+      return;
+    }
+    $("password").value = $("login-error").textContent = "";
+    $("login").hidden = true;
+    await start();
+  };
+  $("password").focus();
+}
+
+async function start() {
+  $("app").hidden = false;
+  if (fn) return; // the session had expired: unsaved work is still open
+  await loadFunctions();
+  if (location.hash === "#dashboard") return await showDashboard();
+  if (location.hash === "#monitor") return await showMonitor();
+  const [, id, wanted] = /^#\/((?:chains\/)?[^/]+)\/?(.*)$/.exec(location.hash) ?? [];
+  if (wanted in TABS) tab = wanted;
+  if (sidebarButtons().some((b) => b.dataset.id === id)) await inTurn(() => openFunction(id), false);
+}
+
+/* ---------- functions ---------- */
+
+const sidebarButtons = () => [...$("sidebar").querySelectorAll("li button")];
+let functions = []; // all of them, as last read from the service
+let chosenTag = null;
+
+const sidebarItem = (id) =>
+  el("li", {}, el("button", { "data-id": id, title: nameOf(id), onclick: queued(() => openFunction(id), false) }, nameOf(id)));
+
+async function loadFunctions() {
+  const [found, chains] = await Promise.all([api("GET", "/functions"), api("GET", "/chains")]);
+  functions = found;
+  $("chains").replaceChildren(...chains.map(({ name }) => sidebarItem(`chains/${name}`)));
+  $("chains-count").textContent = chains.length;
+  renderFunctions();
+}
+
+/** The list of the functions, with the tags in use above it. */
+function renderFunctions() {
+  const tags = [...new Set(functions.flatMap((f) => f.tags))].sort((a, b) => a.localeCompare(b, language));
+  if (!tags.includes(chosenTag)) chosenTag = null;
+  const choose = (tag) => {
+    chosenTag = tag === chosenTag ? null : tag;
+    renderFunctions();
+    $("tag-filter").children[tags.indexOf(tag)].focus();
+  };
+  $("tag-filter").replaceChildren(
+    ...tags.map((tag) => el("button", { "aria-pressed": String(tag === chosenTag), title: tag, onclick: () => choose(tag) }, tag)),
+  );
+  const shown = functions.filter((f) => !chosenTag || f.tags.includes(chosenTag));
+  $("functions").replaceChildren(...shown.map(({ name }) => sidebarItem(name)));
+  $("functions-count").textContent = chosenTag ? `${shown.length}/${functions.length}` : functions.length;
+  markCurrent();
+}
+
+const NARROW_KEY = "litefunc-narrow-sidebar";
+
+/** Reduces the sidebar to its icons, or opens it again; the browser remembers it. */
+function showSidebar(open) {
+  $("app").classList.toggle("narrow-sidebar", !open);
+  const button = $("toggle-sidebar");
+  button.dataset.tip = open ? "sidebar.close" : "sidebar.open";
+  button.setAttribute("aria-label", t(button.dataset.tip));
+  button.setAttribute("aria-expanded", String(open));
+  if (open) localStorage.removeItem(NARROW_KEY);
+  else localStorage.setItem(NARROW_KEY, "1");
+}
+
+/** The sections of the sidebar open and close; the browser remembers it. */
+function connectGroup(group) {
+  const key = `litefunc-closed-${group}`;
+  const toggle = $(`${group}-toggle`);
+  const show = (open) => {
+    toggle.setAttribute("aria-expanded", String(open));
+    $(`${group}-body`).hidden = !open;
+  };
+  const choose = (open) => {
+    show(open);
+    if (open) localStorage.removeItem(key);
+    else localStorage.setItem(key, "1");
+  };
+  show(!localStorage.getItem(key));
+  toggle.onclick = () => choose(toggle.getAttribute("aria-expanded") !== "true");
+  $(`${group}-shortcut`).onclick = () => {
+    showSidebar(true);
+    choose(true);
+    toggle.focus(); // the icon that had the focus is gone
+    toggle.scrollIntoView({ block: "nearest" });
+  };
+}
+
+function markCurrent() {
+  for (const page of ["dashboard", "monitor"]) $(`open-${page}`).setAttribute("aria-current", String(!$(page).hidden));
+  for (const button of sidebarButtons()) button.setAttribute("aria-current", String(!$("work").hidden && button.dataset.id === fn?.id));
+}
+
+/** Shows "work", "dashboard" or "monitor". The open function stays open behind the others, with its unsaved edits. */
+function showPage(page) {
+  for (const id of ["empty", "work", "dashboard", "monitor"]) $(id).hidden = id !== page;
+  markCurrent();
+}
+
+const isDirty = (file) => file.model && file.model.getAlternativeVersionId() !== file.savedVersion;
+const hasUnsaved = () => Boolean(fn && (changedFields().length || fn.testDirty || [...fn.files.values()].some(isDirty)));
+
+async function openFunction(id, wanted = tab) {
+  if (id === fn?.id) return await showTab(wanted);
+  if (hasUnsaved()) {
+    const answer = await ask(t("unsaved.title"), t("unsaved.text", { name: fn.name }), [
+      ["discard", t("unsaved.discard"), icon("delete")],
+      ["save", t("action.save"), icon("save")],
+    ]);
+    if (!answer) return;
+    if (answer === "save" && !(await saveEverything())) return;
+  }
+  const detail = await api("GET", functionPath("", id));
+  for (const file of fn?.files.values() ?? []) file.model?.dispose();
+  editor.setModel(null);
+  closeDiff();
+  fn = { ...detail, id, files: new Map(), path: null, form: {}, testDirty: false, test: "", testFiles: [] };
+  for (const file of detail.files) fn.files.set(file.path, { ...file });
+
+  if (!sidebarButtons().some((b) => b.dataset.id === id)) {
+    chosenTag = null; // the filter was hiding it
+    renderFunctions();
+  }
+  showPage("work");
+  $("title").textContent = fn.name;
+  for (const control of ["publish", "download", "new-file", "delete-file", "test-path-label"]) $(control).hidden = isChain(id);
+  tab = wanted in tabs() ? wanted : "code";
+  clearResult();
+  renderHeader();
+  renderBusy();
+  chooseTest(fn.tests[0]?.name ?? "");
+  await refreshForm();
+  await openFile(fn.files.has("handler.py") ? "handler.py" : [...fn.files.keys()][0]);
+  await showTab(tab);
+}
+
+function renderHeader() {
+  if (isChain(fn.id)) $("active").textContent = t("header.chain");
+  else $("active").textContent = fn.active ? t("header.active", { version: fn.active }) : t("header.never");
+}
+
+const nameInput = () => el("input", { required: true, pattern: NAME, autocomplete: "off", title: t("name.hint") });
+
+async function newFunction() {
+  const name = nameInput();
+  const template = el(
+    "select",
+    {},
+    el("option", { value: "json" }, t("new_function.json")),
+    el("option", { value: "file" }, t("new_function.file")),
+    el("option", { value: "site" }, t("new_function.site")),
+  );
+  const content = [el("label", {}, t("name.label"), name), el("label", {}, t("new_function.template"), template)];
+  if (!(await ask(t("new_function.title"), content, [["ok", t("action.create"), icon("add")]]))) return;
+  await api("POST", "/functions", { name: name.value, template: template.value });
+  await loadFunctions();
+  tab = "code";
+  await openFunction(name.value);
+}
+
+async function uploadPackage() {
+  const input = el("input", { type: "file", accept: ".zip,application/zip", required: true });
+  const getTemplate = action(() => download("/packages/template", `${t("package.example")}.zip`));
+  const content = [
+    el("p", {}, t("package.upload_text")),
+    el("button", { type: "button", onclick: getTemplate }, icon("download"), t("package.get_template")),
+    el("label", {}, t("package.file"), input),
+  ];
+  if (!(await ask(t("package.upload"), content, [["ok", t("package.continue"), icon("go")]]))) return;
+
+  const file = input.files[0];
+  const found = await api("POST", "/packages/inspect", file);
+  const count = found.filter((f) => f.state === "new").length;
+  const list = el("ul", {}, ...found.map((f) => el("li", {}, el("strong", {}, f.name), ...describePackage(f).map((text) => el("p", { class: "muted" }, text)))));
+  const notes = found.some((f) => f.extra) ? [el("p", {}, t("package.extra"))] : [];
+  if (!(await ask(file.name, [list, ...notes], count ? [["ok", t("package.confirm", { count }), icon("upload")]] : []))) return;
+
+  const created = await api("POST", "/packages", file);
+  await loadFunctions();
+  toast(t("package.done", { names: created.join(", ") || "0" }));
+  if (created.length) await openFunction(created[0]);
+}
+
+function describePackage({ state, files, version, variables }) {
+  if (state === "exists") return [t("package.exists")];
+  if (state === "invalid") return [t("package.invalid")];
+  if (state === "empty") return [t("package.empty")];
+  const texts = [version ? t("package.new_published", { files, version }) : t("package.new_draft", { files })];
+  if (variables.length) texts.push(t("package.fill_in", { names: variables.join(", ") }));
+  return texts;
+}
+
+/** For work done on the copy on disk: offers to save first. False if the user stopped. */
+async function savedFirst() {
+  if (!hasUnsaved()) return true;
+  if (!(await ask(t("unsaved.title"), t("unsaved.text", { name: fn.name }), [["save", t("action.save"), icon("save")]]))) return false;
+  return await saveEverything();
+}
+
+async function downloadFunction() {
+  if (!(await savedFirst())) return;
+  const option = (type, label, props = {}) => {
+    const input = el("input", { type, name: "option", ...props });
+    return [input, el("label", {}, input, el("span", {}, label))];
+  };
+  const [, names] = option("radio", t("package.names_only"), { checked: true });
+  const [values, withValues] = option("radio", t("package.with_values"));
+  const [logs, withLogs] = option("checkbox", t("package.logs"));
+  const [history, withHistory] = option("checkbox", t("package.history"));
+  const content = [el("p", {}, fn.active ? t("package.contains_version", { version: fn.active }) : t("package.contains_draft"))];
+  if (fn.variables.text !== "") content.push(el("fieldset", {}, el("legend", {}, t("package.variables")), names, withValues));
+  content.push(withLogs, withHistory);
+  if (!(await ask(t("package.download"), content, [["ok", t("package.get"), icon("download")]]))) return;
+
+  const query = new URLSearchParams(Object.entries({ values, logs, history }).filter(([, input]) => input.checked).map(([key]) => [key, "1"]));
+  await download(`${functionPath("/package")}?${query}`, `${fn.name}.zip`);
+}
+
+async function newChain() {
+  const name = nameInput();
+  if (!(await ask(t("new_chain.title"), el("label", {}, t("name.label"), name), [["ok", t("action.create"), icon("add")]]))) return;
+  await api("POST", "/chains", { name: name.value });
+  await loadFunctions();
+  tab = "code";
+  await openFunction(`chains/${name.value}`);
+}
+
+async function duplicate() {
+  if (!(await savedFirst())) return;
+  const name = nameInput();
+  const text = t(isChain(fn.id) ? "duplicate.chain" : "duplicate.function");
+  const content = [el("p", {}, text), el("label", {}, t("name.label"), name)];
+  if (!(await ask(t("duplicate.title", { name: fn.name }), content, [["ok", t("action.duplicate"), icon("duplicate")]]))) return;
+  await api("POST", functionPath("/duplicate"), { name: name.value });
+  await loadFunctions();
+  await openFunction(isChain(fn.id) ? `chains/${name.value}` : name.value);
+}
+
+/** Deletes the open function or chain. The page then starts again, with nothing open. */
+async function deleteOpen() {
+  const { id, name } = fn;
+  const text = t(isChain(id) ? "delete.chain" : "delete.function", { name });
+  const zip = isChain(id) ? [] : [["zip", t("package.download"), icon("download")]];
+  const answer = await ask(t("delete.title"), el("p", {}, text), [...zip, ["ok", t("action.delete"), icon("delete")]]);
+  if (answer === "zip") return await downloadFunction();
+  if (!answer) return;
+  await api("DELETE", functionPath());
+  fn = null; // nothing left to protect
+  history.replaceState(null, "", location.pathname);
+  location.reload();
+}
+
+/* ---------- tabs ---------- */
+
+function tabs() {
+  if (!isChain(fn.id)) return TABS;
+  const { code, test, log } = TABS;
+  return { code, test, log };
+}
+
+async function showTab(key) {
+  showPage("work");
+  tab = key;
+  history.replaceState(null, "", `#/${fn.id}/${tab}`);
+  renderTabs($("tabs"), Object.entries(tabs()).map(([k, label]) => ({ key: k, label: t(label) })), tab, queued(showTab));
+  for (const k of Object.keys(TABS)) $(`tab-${k}`).hidden = k !== tab;
+  $("result").hidden = tab !== "code" && tab !== "test";
+  if (tab === "settings") await refreshForm();
+  if (tab === "log") await loadCalls();
+  if (tab === "versions") renderVersions();
+}
+
+/* ---------- dashboard ---------- */
+
+const formatNumber = (number, options) => number.toLocaleString(language, options);
+
+/** When each column of the chart starts, in local time: the last 24 hours, or the last days, today included. */
+function chartEdges(days) {
+  const now = new Date();
+  if (days > 1) return Array.from({ length: days }, (_, i) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1 + i));
+  const hour = now.setMinutes(0, 0, 0);
+  return Array.from({ length: 24 }, (_, i) => new Date(hour - (23 - i) * 3_600_000));
+}
+
+async function showDashboard() {
+  const days = Number($("period").value);
+  const edges = chartEdges(days);
+  const query = new URLSearchParams(edges.map((edge) => ["edge", edge / 1000]));
+  if ($("with-tests").checked) query.set("tests", "1");
+  const { totals, functions, chains, timeline } = await api("GET", `/dashboard?${query}`);
+
+  showPage("dashboard");
+  history.replaceState(null, "", "#dashboard");
+  $("total-calls").textContent = formatNumber(totals.calls);
+  $("total-errors").textContent = formatErrors(totals);
+  $("total-typical").textContent = totals.calls ? formatDuration(totals.typical) : "–";
+  $("stats-functions").replaceChildren(...functions.map(statsRow));
+  if (!functions.length) $("stats-functions").append(el("tr", {}, el("td", { colSpan: 6, class: "muted" }, t("dashboard.empty"))));
+  $("stats-chains").replaceChildren(...chains.map(statsRow));
+  $("chain-stats").hidden = !chains.length;
+  renderChart(edges, timeline, days);
+}
+
+const formatDuration = (ms) => `${formatNumber(ms)} ms`;
+const formatErrors = ({ calls, errors }) =>
+  errors ? `${formatNumber(errors)} (${formatNumber(errors / calls, { style: "percent", maximumFractionDigits: 1 })})` : "0";
+
+function statsRow(stats) {
+  const open = queued(() => openFunction(stats.name, "log"), false);
+  return el("tr", { onclick: open }, // the click on the button arrives here too
+    el("td", {}, el("button", { class: "quiet", title: t("dashboard.open_log") }, nameOf(stats.name))),
+    el("td", {}, formatNumber(stats.calls)),
+    el("td", { class: stats.errors ? "error" : "" }, formatErrors(stats)),
+    el("td", {}, formatDuration(stats.typical)),
+    el("td", {}, formatDuration(stats.slow)),
+    el("td", {}, formatDate(stats.last)),
+  );
+}
+
+/** The top of the scale: 2, 4, 10, 20, 40, 100…, so that its half is a round number too. */
+function chartTop(values) {
+  const highest = Math.max(...values);
+  let top = 2;
+  while (top < highest) top *= String(top).startsWith("4") ? 2.5 : 2;
+  return top;
+}
+
+const gridLines = (top, format) =>
+  [0, top / 2, top].map((value) => {
+    const line = el("div", { class: "grid" }, el("span", {}, format(value)));
+    line.style.bottom = `${(value / top) * 100}%`;
+    return line;
+  });
+
+function renderChart(edges, timeline, days) {
+  const format = days > 1 ? { day: "numeric", month: "short" } : { hour: "2-digit", minute: "2-digit" };
+  const names = edges.map((edge) => edge.toLocaleString(language, format));
+  const top = chartTop(timeline.map(({ calls }) => calls));
+
+  const part = (kind, count) => {
+    const node = el("div", { class: kind });
+    node.style.height = `${(count / top) * 100}%`;
+    return node;
+  };
+  const every = { 1: 4, 7: 1, 30: 5 }[days];
+  const bands = timeline.map(({ calls, errors }, i) =>
+    el("div",
+      {
+        class: "band",
+        onmouseenter: () => ($("chart-detail").textContent = t("dashboard.detail", { when: names[i], calls: formatNumber(calls), errors: formatNumber(errors) })),
+        onmouseleave: () => ($("chart-detail").textContent = ""),
+      },
+      ...(errors ? [part("errors", errors)] : []),
+      ...(calls > errors ? [part("calls", calls - errors)] : []),
+      ...((timeline.length - 1 - i) % every ? [] : [el("span", {}, names[i])]),
+    ),
+  );
+  $("chart-detail").textContent = "";
+  $("chart").replaceChildren(...gridLines(top, formatNumber), ...bands);
+  $("chart-data").replaceChildren(
+    ...timeline.map(({ calls, errors }, i) => el("tr", {}, el("td", {}, names[i]), el("td", {}, formatNumber(calls)), el("td", {}, formatNumber(errors)))),
+  );
+}
+
+/* ---------- monitor ---------- */
+
+const HOUR = 3600;
+const REFRESH = 10; // seconds, like the samples of the service
+const MB = 1024 ** 2;
+const DISK_PARTS = { functions: "monitor.disk_functions", log: "monitor.disk_log", libraries: "monitor.disk_libraries" };
+const formatPercent = (value) => formatNumber(value / 100, { style: "percent", maximumFractionDigits: 1 });
+const formatTime = (seconds, options = {}) => new Date(seconds * 1000).toLocaleTimeString(language, options);
+
+function formatSize(bytes) {
+  if (!bytes) return "0 MB";
+  const [unit, name] = [[MB * MB, "TB"], [MB * 1024, "GB"], [MB, "MB"]].find(([size]) => bytes >= size) ?? [1024, "KB"];
+  return `${formatNumber(bytes / unit, { maximumFractionDigits: unit <= MB && bytes >= 10 * unit ? 0 : 1 })} ${name}`;
+}
+
+async function showMonitor() {
+  const live = await api("GET", "/monitor");
+  showPage("monitor");
+  history.replaceState(null, "", "#monitor");
+  renderMonitor(live);
+  action(loadDisk)(); // it can take a while: the rest of the page must not wait
+}
+
+let monitorTimer;
+/** Reads the new samples, then again after a while, as long as the page is open. */
+async function refreshMonitor() {
+  if ($("monitor").hidden) return;
+  if ($("app").hidden || document.hidden) return scheduleMonitor();
+  try {
+    renderMonitor(await api("GET", "/monitor"));
+  } catch (e) {
+    scheduleMonitor();
+    throw e;
+  }
+}
+
+function scheduleMonitor() {
+  clearTimeout(monitorTimer);
+  monitorTimer = setTimeout(action(refreshMonitor), REFRESH * 1000);
+}
+
+function renderMonitor({ available, samples, cores, memory_limit }) {
+  scheduleMonitor();
+  $("monitor-unavailable").hidden = available;
+  for (const node of document.querySelectorAll("#monitor .usage")) node.hidden = !available;
+  if (!available) return;
+  const last = samples.at(-1);
+  $("cpu-now").textContent = last ? formatPercent(last.cpu) : "–";
+  $("memory-now").textContent = last ? formatSize(last.memory) : "–";
+  $("cpu-limit").textContent = t("monitor.cores", { count: formatNumber(cores) });
+  $("memory-limit").textContent = t("monitor.of", { size: formatSize(memory_limit) });
+  renderUsage("cpu", samples.map(({ time, cpu }) => [time, cpu]), formatPercent);
+  renderUsage("memory", samples.map(({ time, memory }) => [time, memory / MB]), (value) => formatSize(value * MB));
+  $("usage-data").replaceChildren(
+    ...samples.toReversed().map(({ time, cpu, memory }) => el("tr", {}, el("td", {}, formatTime(time)), el("td", {}, formatPercent(cpu)), el("td", {}, formatSize(memory)))),
+  );
+}
+
+/** Draws the last hour. `points` holds pairs of time and value. */
+function renderUsage(id, points, format) {
+  const end = points.at(-1)?.[0] ?? Date.now() / 1000;
+  const top = chartTop(points.map(([, value]) => value));
+  const x = (time) => (1 - (end - time) / HOUR) * 100;
+  const svg = (tag, props, ...children) => {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [key, value] of Object.entries(props)) node.setAttribute(key, value);
+    node.append(...children);
+    return node;
+  };
+  // a new stretch after an interruption, for example while the computer was asleep
+  const stretches = [];
+  points.forEach(([time, value], i) => {
+    if (!i || time - points[i - 1][0] > 3 * REFRESH) stretches.push([]);
+    stretches.at(-1).push([x(time), 100 - (value / top) * 100]);
+  });
+  const shapes = stretches.flatMap((stretch) => {
+    const line = `M${stretch.map((point) => point.join(" ")).join("L")}`;
+    return [svg("path", { class: "area", d: `${line}L${stretch.at(-1)[0]} 100L${stretch[0][0]} 100Z` }), svg("path", { d: line })];
+  });
+  const hours = [0, 25, 50, 75, 100].map((position) => {
+    const label = el("span", { class: "hour" }, formatTime(end - (1 - position / 100) * HOUR, { hour: "2-digit", minute: "2-digit" }));
+    label.style.left = `${position}%`;
+    return label;
+  });
+  const cursor = el("div", { class: "cursor", hidden: true });
+  const plot = el("div",
+    {
+      class: "plot",
+      onpointermove: (e) => {
+        if (!points.length) return;
+        const box = plot.getBoundingClientRect();
+        const wanted = end - (1 - (e.clientX - box.left) / box.width) * HOUR;
+        const [time, value] = points.reduce((best, point) => (Math.abs(point[0] - wanted) < Math.abs(best[0] - wanted) ? point : best));
+        cursor.hidden = false;
+        cursor.style.left = `${x(time)}%`;
+        $(`${id}-detail`).textContent = `${formatTime(time)} · ${format(value)}`;
+      },
+      onpointerleave: () => {
+        cursor.hidden = true;
+        $(`${id}-detail`).textContent = "";
+      },
+    },
+    svg("svg", { viewBox: "0 0 100 100", preserveAspectRatio: "none" }, ...shapes), cursor, ...hours,
+  );
+  $(`${id}-detail`).textContent = "";
+  $(`${id}-chart`).replaceChildren(...gridLines(top, format), plot);
+}
+
+async function loadDisk() {
+  const parts = await api("GET", "/monitor/disk");
+  $("disk").replaceChildren(
+    ...parts.map(({ name, used, free, total }) => el("tr", {}, el("td", {}, t(DISK_PARTS[name])), ...[used, free, total].map((size) => el("td", {}, formatSize(size))))),
+  );
+}
+
+/* ---------- files ---------- */
+
+function renderFiles() {
+  const items = [...fn.files.entries()].sort(([a], [b]) => (a < b ? -1 : 1));
+  renderTabs($("files"), items.map(([path, file]) => ({ key: path, label: path, unsaved: isDirty(file) })), fn.path, queued(openFile));
+  $("delete-file").disabled = !fn.path;
+}
+
+/** Replaces the text of an open file, keeping the undo history. */
+function replaceText({ model }, text) {
+  model.pushEditOperations([], [{ range: model.getFullModelRange(), text }], () => null);
+}
+
+/** Puts the content read from the server into the file, keeping the undo history if it is open. */
+function setContent(file, { text, fingerprint }) {
+  file.fingerprint = fingerprint;
+  if (text === null) {
+    file.model?.dispose();
+    file.model = null;
+    file.editable = false;
+    return;
+  }
+  file.editable = true;
+  if (!file.model) {
+    const uri = monaco.Uri.from({ scheme: "draft", path: `/${fn.id}/${file.path}` });
+    file.model = monaco.editor.createModel(text, undefined, uri);
+    file.model.onDidChangeContent(() => {
+      renderFiles();
+      checkSyntax(file);
+    });
+    checkSyntax(file);
+  } else if (file.model.getValue(undefined, true) !== text) {
+    replaceText(file, text);
+  }
+  file.savedVersion = file.model.getAlternativeVersionId();
+}
+
+async function loadFile(path) {
+  const owner = fn;
+  const file = owner.files.get(path);
+  if (file.editable === undefined) {
+    const content = await api("GET", functionPath(`/files/${encodePath(path)}`));
+    if (owner === fn && file.editable === undefined) setContent(file, content);
+  }
+  return file;
+}
+
+async function openFile(path) {
+  if (!path) {
+    fn.path = null;
+    editor.setModel(null);
+    return renderFiles();
+  }
+  const owner = fn;
+  const file = await loadFile(path);
+  if (owner !== fn) return;
+  if (fn.path) fn.files.get(fn.path) && (fn.files.get(fn.path).view = editor.saveViewState());
+  fn.path = path;
+  $("editor").hidden = !file.editable;
+  $("not-editable").hidden = file.editable;
+  editor.setModel(file.model ?? null);
+  if (file.view) editor.restoreViewState(file.view);
+  renderFiles();
+}
+
+function forgetFile(path) {
+  fn.files.get(path)?.model?.dispose();
+  fn.files.delete(path);
+}
+
+/** Brings a file to the state found on disk: null if it is gone. */
+async function applyDisk(path, current) {
+  if (current) {
+    if (!fn.files.has(path)) fn.files.set(path, { path });
+    setContent(fn.files.get(path), current);
+  } else forgetFile(path);
+  if (fn.path === path) await openFile(current ? path : [...fn.files.keys()][0]);
+  renderFiles();
+}
+
+/** Asks which copy to keep. Resolves to the content to continue from, or null to stop. */
+async function resolveConflict(what, current, mine) {
+  const text = current ? t("conflict.changed", { name: what }) : t("conflict.deleted", { name: what });
+  const answer = await ask(t("conflict.title"), el("p", {}, text), [
+    ["disk", current ? t("conflict.disk") : t("conflict.accept"), icon("restore")],
+    ["mine", t("conflict.mine"), icon("save")],
+  ]);
+  if (!answer) return null;
+  return { text: answer === "mine" ? mine : (current?.text ?? null), fingerprint: current?.fingerprint ?? null, mine: answer === "mine" };
+}
+
+/** Saves one file. False if the user stopped at a conflict. */
+async function saveFile(path) {
+  const file = fn.files.get(path);
+  if (!isDirty(file)) return true;
+  for (;;) {
+    const text = file.model.getValue(undefined, true);
+    const version = file.model.getAlternativeVersionId();
+    try {
+      const saved = await api("PUT", functionPath(`/files/${encodePath(path)}`), { text, fingerprint: file.fingerprint });
+      file.fingerprint = saved.fingerprint;
+      file.savedVersion = version;
+      renderFiles();
+      if (path === "function.yaml") await refreshSettings();
+      return true;
+    } catch (e) {
+      if (e.status !== 409) throw e;
+      if (!(await applyConflict(path, e.current, text))) return false;
+      if (!fn.files.has(path) || !isDirty(file)) return true;
+    }
+  }
+}
+
+async function applyConflict(path, current, text) {
+  const choice = await resolveConflict(path, current, text);
+  if (!choice) return false;
+  if (choice.mine) fn.files.get(path).fingerprint = choice.fingerprint;
+  else {
+    await applyDisk(path, current);
+    await (path === "function.yaml" ? refreshSettings() : refreshForm());
+  }
+  return true;
+}
+
+/** Saves files and settings. False if something was not saved. */
+async function saveAll() {
+  for (const [path, file] of [...fn.files]) if (isDirty(file) && !(await saveFile(path))) return false;
+  return await saveSettings();
+}
+
+/** The open test too, which running and publishing do not need. */
+const saveEverything = async () => (await saveAll()) && (!fn.testDirty || (await saveTest()));
+
+async function newFile() {
+  const name = el("input", { required: true, autocomplete: "off", placeholder: t("files.example") });
+  if (!(await ask(t("files.new"), el("label", {}, t("files.name"), name), [["ok", t("action.create"), icon("add")]]))) return;
+  const path = name.value.trim();
+  if (fn.files.has(path)) return openFile(path);
+  const saved = await api("PUT", functionPath(`/files/${encodePath(path)}`), { text: "", fingerprint: null });
+  const file = { path };
+  fn.files.set(path, file);
+  setContent(file, saved);
+  await openFile(path);
+  editor.focus();
+}
+
+async function deleteFile() {
+  const path = fn.path;
+  const file = fn.files.get(path);
+  const text = t("files.delete_text", { path });
+  if (!(await ask(t("files.delete_title"), el("p", {}, text), [["ok", t("action.delete"), icon("delete")]]))) return;
+  if (file.fingerprint !== null) await api("DELETE", functionPath(`/files/${encodePath(path)}`), { fingerprint: file.fingerprint });
+  await applyDisk(path, null);
+  if (path === "function.yaml") await refreshSettings();
+}
+
+/** Looks for changes made with other editors: refreshes untouched files, asks about the others. */
+async function syncWithDisk() {
+  if (!fn || $("app").hidden) return;
+  const detail = await api("GET", functionPath());
+  const onDisk = new Map(detail.files.map((f) => [f.path, f]));
+  Object.assign(fn, { active: detail.active, versions: detail.versions, stash: detail.stash, settings: detail.settings, variables: detail.variables });
+  renderHeader();
+  for (const [path, found] of onDisk) {
+    const file = fn.files.get(path);
+    if (!file) fn.files.set(path, { ...found });
+    else if (file.editable === undefined) file.fingerprint = found.fingerprint;
+    else if (file.fingerprint !== found.fingerprint) {
+      const current = await api("GET", functionPath(`/files/${encodePath(path)}`));
+      if (isDirty(file)) await applyConflict(path, current, file.model.getValue(undefined, true));
+      else setContent(file, current);
+    }
+  }
+  for (const [path, file] of [...fn.files]) {
+    if (onDisk.has(path)) continue;
+    if (isDirty(file)) {
+      if (file.fingerprint !== null) await applyConflict(path, null, file.model.getValue(undefined, true));
+    } else forgetFile(path);
+  }
+  await refreshForm();
+  await openFile(fn.files.has(fn.path) ? fn.path : [...fn.files.keys()][0]);
+}
+
+const syntaxTimers = new WeakMap();
+function checkSyntax(file) {
+  if (!file.path.endsWith(".py")) return;
+  clearTimeout(syntaxTimers.get(file));
+  syntaxTimers.set(
+    file,
+    setTimeout(async () => {
+      const { model } = file;
+      if (!model || model.isDisposed()) return;
+      const version = model.getVersionId();
+      const { error } = await api("POST", "/syntax", { text: model.getValue() }).catch(() => ({ error: null }));
+      if (model.isDisposed() || model.getVersionId() !== version) return;
+      mark(model, "syntax", error && { line: error.line, column: error.column, message: error.message });
+    }, 500),
+  );
+}
+
+function mark(model, owner, error) {
+  if (!error) return monaco.editor.setModelMarkers(model, owner, []);
+  const line = Math.min(error.line, model.getLineCount());
+  const column = Math.min(error.column ?? model.getLineFirstNonWhitespaceColumn(line) ?? 1, model.getLineMaxColumn(line));
+  monaco.editor.setModelMarkers(model, owner, [
+    {
+      severity: monaco.MarkerSeverity.Error,
+      message: error.message,
+      startLineNumber: line,
+      startColumn: column || 1,
+      endLineNumber: line,
+      endColumn: model.getLineMaxColumn(line),
+    },
+  ]);
+}
+
+/* ---------- tests ---------- */
+
+const parsePairs = (text) =>
+  text.split("\n").filter((l) => l.trim()).map((line) => {
+    const at = line.indexOf("=");
+    return at < 0 ? [line.trim(), ""] : [line.slice(0, at).trim(), line.slice(at + 1)];
+  });
+const formatPairs = (pairs) => pairs.map(([k, v]) => `${k}=${v}`).join("\n");
+
+function defaultTest() {
+  const methods = isChain(fn.id) ? ["POST"] : fn.settings.values.methods;
+  const method = methods.includes("POST") ? "POST" : methods[0];
+  const empty = method === "GET";
+  return { method, path: "", params: [], type: empty ? "" : "application/json", body: empty ? "" : "{}", fields: [], files: [] };
+}
+
+/** Reads a saved test. Tests can be written by hand: params and fields may be objects, the body may be JSON. */
+function readTest(text) {
+  const test = JSON.parse(text);
+  const pairs = (value) => (Array.isArray(value) ? value : Object.entries(value ?? {})).map(([k, v]) => [String(k), String(v)]);
+  const files = test.files ?? [];
+  if (Array.isArray(test) || !files.every((f) => typeof f.base64 === "string")) throw new TypeError("not a test");
+  const body = test.body ?? "";
+  return {
+    method: String(test.method ?? "GET"),
+    path: String(test.path ?? ""),
+    params: pairs(test.params),
+    type: String(test.type ?? (body === "" ? "" : "application/json")),
+    body: typeof body === "string" ? body : JSON.stringify(body, null, 2),
+    fields: pairs(test.fields),
+    files,
+  };
+}
+
+function chooseTest(name) {
+  const saved = fn.tests.find((t) => t.name === name);
+  let test;
+  try {
+    test = saved ? readTest(saved.text) : defaultTest();
+  } catch {
+    test = defaultTest();
+    toast(t("test.unreadable", { name }));
+  }
+  fn.test = saved ? name : "";
+  fn.testDirty = false;
+  $("test-choice").replaceChildren(
+    ...fn.tests.map((t) => el("option", { value: t.name }, t.name)),
+    el("option", { value: "" }, fn.tests.length ? t("test.new") : t("test.unnamed")),
+  );
+  $("test-choice").value = fn.test;
+  $("test-name").value = fn.test;
+  const methods = [...new Set([...(isChain(fn.id) ? ["POST"] : METHODS), test.method])];
+  $("test-method").replaceChildren(...methods.map((m) => el("option", {}, m)));
+  $("test-method").value = test.method;
+  $("test-path").value = test.path;
+  $("test-params").value = formatPairs(test.params);
+  if ([...$("test-type").options].every((o) => o.value !== test.type)) $("test-type").append(el("option", { value: test.type }, test.type));
+  $("test-type").value = test.type;
+  $("test-body").value = test.type === FORM ? formatPairs(test.fields) : test.body;
+  fn.testFiles = test.files;
+  $("delete-test").disabled = !saved;
+  renderTestBody();
+}
+
+function renderTestBody() {
+  const type = $("test-type").value;
+  $("test-body-label").hidden = !type;
+  $("test-body-title").textContent = type === FORM ? t("test.fields") : t("test.body");
+  $("test-files-box").hidden = type !== FORM;
+  $("test-files").replaceChildren(
+    ...fn.testFiles.map((file, i) =>
+      el("li", {}, `${file.field}: ${file.name}`,
+        el("button", { type: "button", class: "quiet", "aria-label": t("test.remove_file", { name: file.name }), onclick: () => {
+          fn.testFiles = fn.testFiles.filter((_, j) => j !== i);
+          fn.testDirty = true;
+          renderTestBody();
+        } }, icon("delete"), t("test.remove"))),
+    ),
+  );
+}
+
+function currentTest() {
+  const type = $("test-type").value;
+  const test = { method: $("test-method").value, path: $("test-path").value.trim(), params: parsePairs($("test-params").value), type };
+  if (type === FORM) return { ...test, fields: parsePairs($("test-body").value), files: fn.testFiles };
+  return { ...test, body: type ? $("test-body").value : "" };
+}
+
+async function addTestFile() {
+  const file = $("test-file").files[0];
+  if (!file) return;
+  const url = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error(t("test.file_unreadable", { name: file.name })));
+    reader.readAsDataURL(file);
+  });
+  const base64 = url.slice(url.indexOf(",") + 1);
+  fn.testFiles = [...fn.testFiles, { field: $("test-file-field").value || "file", name: file.name, type: file.type, base64 }];
+  fn.testDirty = true;
+  $("test-file").value = "";
+  renderTestBody();
+}
+
+/** Saves the open test. False if the user stopped. */
+async function saveTest() {
+  const name = $("test-name").value.trim() || t("test.default_name");
+  if (name.includes("/")) throw new Error(t("test.slash"));
+  let fingerprint = fn.tests.find((t) => t.name === name)?.fingerprint ?? null;
+  if (fingerprint && name !== fn.test) {
+    if (!(await ask(t("test.replace_title"), el("p", {}, t("test.replace_text", { name })), [["ok", t("test.replace"), icon("save")]]))) return false;
+  }
+  let text = JSON.stringify(currentTest(), null, 2);
+  for (;;) {
+    try {
+      const saved = await api("PUT", functionPath(`/tests/${encodeURIComponent(name)}`), { text, fingerprint });
+      fn.tests = [...fn.tests.filter((t) => t.name !== name), { name, text, fingerprint: saved.fingerprint }].sort((a, b) => (a.name < b.name ? -1 : 1));
+      break;
+    } catch (e) {
+      if (e.status !== 409) throw e;
+      const choice = await resolveConflict(`${name}.json`, e.current, text);
+      if (!choice || choice.text === null) return false;
+      ({ text, fingerprint } = choice);
+    }
+  }
+  chooseTest(name);
+  toast(t("test.saved", { name }));
+  return true;
+}
+
+async function deleteTest() {
+  const test = fn.tests.find((t) => t.name === fn.test);
+  if (!(await ask(t("test.delete_title"), el("p", {}, t("test.delete_text", { name: test.name })), [["ok", t("action.delete"), icon("delete")]]))) return;
+  await api("DELETE", functionPath(`/tests/${encodeURIComponent(test.name)}`), { fingerprint: test.fingerprint });
+  fn.tests = fn.tests.filter((t) => t !== test);
+  chooseTest(fn.tests[0]?.name ?? "");
+}
+
+/* ---------- run and publish ---------- */
+
+function renderBusy() {
+  const work = busy.get(fn.id);
+  for (const id of ["save", "run", "publish", "delete"]) $(id).disabled = Boolean(work);
+  for (const button of document.querySelectorAll("#versions-box .load")) button.disabled = Boolean(work);
+  $("run").lastElementChild.textContent = work === "run" ? t("action.busy") : t("action.run");
+  $("publish").lastElementChild.textContent = work === "publish" ? t("action.publishing") : t("action.publish");
+}
+
+/** Runs or publishes the open function. Meanwhile the user can open another one: messages then name the first. */
+async function withBusy(kind, work) {
+  const id = fn?.id;
+  if (!id || busy.has(id)) return;
+  busy.set(id, kind);
+  renderBusy();
+  try {
+    await work(id);
+  } catch (e) {
+    if (fn.id === id || e.status === 401) throw e;
+    toast(t("result.other", { name: nameOf(id), message: errorText(e) }));
+  } finally {
+    busy.delete(id);
+    renderBusy();
+  }
+}
+
+function buildRequest(test) {
+  if (test.path && !test.path.startsWith("/")) throw new Error(t("test.path_start"));
+  if (test.path.split("/").some((p) => p === "." || p === "..")) throw new Error(t("test.path_dots"));
+  const query = new URLSearchParams(test.params).toString();
+  const url = `/api${functionPath("/run")}${encodePath(test.path)}${query && `?${query}`}`;
+  const options = { method: test.method, headers: { "Accept-Language": language }, redirect: "manual" };
+  if (test.method === "GET" || test.method === "HEAD" || !test.type) return [url, options];
+  if (test.type === FORM) {
+    options.body = new FormData();
+    for (const [name, value] of test.fields) options.body.append(name, value);
+    for (const f of test.files) {
+      const bytes = Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0));
+      options.body.append(f.field, new Blob([bytes], { type: f.type }), f.name);
+    }
+  } else {
+    options.headers["Content-Type"] = test.type;
+    options.body = test.body;
+  }
+  return [url, options];
+}
+
+function clearResult() {
+  $("outcome").textContent = "";
+  fn.result = { shown: "result", result: [el("p", { class: "muted" }, t("result.hint"))], log: [], errors: [] };
+  renderResult();
+}
+
+const run = () =>
+  withBusy("run", async (id) => {
+    const request = await inTurn(async () => {
+      clearResult(); // the previous result must not pass for the one of this run
+      let built;
+      try {
+        if (!(await saveAll())) return null;
+        built = buildRequest(currentTest());
+      } catch (e) {
+        if (e.status === 401) throw e;
+        $("outcome").textContent = t("result.failed");
+        $("outcome").className = "error";
+        Object.assign(fn.result, { shown: "errors", result: [el("p", { class: "muted" }, t("result.see_errors"))], errors: [el("pre", { class: "error" }, errorText(e))] });
+        renderResult();
+        throw e;
+      }
+      $("outcome").textContent = t("action.busy");
+      $("outcome").className = "muted";
+      for (const file of fn.files.values()) if (file.model) mark(file.model, "run", null);
+      if (tab !== "code" && tab !== "test") await showTab("code");
+      return built;
+    });
+    if (!request) return;
+    try {
+      await showResponse(await fetch(...request), id);
+    } catch (e) {
+      if (fn.id === id) $("outcome").textContent = "";
+      throw e;
+    }
+  });
+
+async function showResponse(response, id) {
+  const redirect = response.type === "opaqueredirect";
+  const callId = response.headers.get("x-call-id");
+  if (response.status === 401 && !callId) return showLogin(true);
+  const type = response.headers.get("content-type") ?? "";
+  const blob = await response.blob();
+  const call = callId && (await api("GET", `/calls/${callId}`).catch(() => null)); // calls refused before starting are not logged
+  let error = null;
+  if (!response.ok && type.startsWith("application/json")) {
+    const body = await blob.text().then(JSON.parse).catch(() => null);
+    if (body?.error?.call && body.error.call === callId) error = body.error; // an engine error, not a response of the function
+    else if (!callId) error = body?.error;
+  }
+  let result;
+  if (redirect) result = [el("p", {}, t("result.redirect_text"))];
+  else if (error) result = [el("p", { class: "muted" }, t("result.see_errors"))];
+  else result = await renderBody(blob, type, nameOf(id));
+
+  const ok = response.ok || redirect;
+  const outcome = redirect ? t("result.redirect") : `${ok ? t("result.ok") : t("result.failed")} ${response.status}${call ? `, ${call.duration_ms} ms` : ""}`;
+  if (fn.id !== id) return toast(t("result.other", { name: nameOf(id), message: outcome })); // the user has opened another function
+  $("outcome").textContent = outcome;
+  $("outcome").className = ok ? "" : "error";
+  fn.result = {
+    shown: error ? "errors" : "result",
+    result,
+    log: call?.log ? [el("pre", {}, call.log)] : [el("p", { class: "muted" }, t("result.no_messages"))],
+    errors: error ? renderError(error) : [el("p", { class: "muted" }, t("result.no_errors"))],
+  };
+  renderResult();
+}
+
+async function renderBody(blob, type, name) {
+  const kind = type.split(";")[0].trim();
+  if (!blob.size) return [el("p", { class: "muted" }, t("result.empty"))];
+  if (kind.startsWith("image/") && kind !== "image/svg+xml") return [el("img", { src: URL.createObjectURL(blob), alt: t("result.image") })];
+  if (/^text\/|json$|xml$|javascript$/.test(kind) && blob.size < 2_000_000) {
+    const charset = /charset=([^;]+)/i.exec(type)?.[1].trim() ?? "utf-8";
+    let text = await blob.arrayBuffer().then((b) => new TextDecoder(charset).decode(b)).catch(() => blob.text());
+    if (kind.endsWith("json")) {
+      try {
+        text = JSON.stringify(JSON.parse(text), null, 2);
+      } catch { /* shown as it is */ }
+    }
+    return [el("p", { class: "muted" }, type), el("pre", {}, text)];
+  }
+  const text = t("result.size", { type: kind || t("result.no_type"), size: blob.size.toLocaleString(language) });
+  return [el("p", {}, text), el("a", { href: URL.createObjectURL(blob), download: t("result.file_name", { name }) }, icon("download"), " ", t("result.download"))];
+}
+
+function renderError(error) {
+  const nodes = [el("pre", { class: "error" }, error.step ? t("result.step", error) : error.message)];
+  const [, path, line] = /\(([^()]+), \S+ (\d+)\)$/.exec(error.message) ?? [];
+  const file = fn.files.get(path);
+  if (!file) return nodes;
+  const show = async (reveal) => {
+    const { model } = await loadFile(path);
+    if (!model) return;
+    mark(model, "run", { line: Number(line), message: error.message });
+    if (!reveal) return;
+    await showTab("code");
+    await openFile(path);
+    editor.revealLineInCenter(Number(line));
+    editor.setPosition({ lineNumber: Number(line), column: model.getLineFirstNonWhitespaceColumn(Number(line)) || 1 });
+    editor.focus();
+  };
+  queued(() => show(false))();
+  return [...nodes, el("p", {}, el("button", { type: "button", onclick: queued(() => show(true)) }, icon("go"), t("result.go_to", { path, line })))];
+}
+
+function renderResult() {
+  const { shown } = fn.result;
+  renderTabs($("result-tabs"), Object.entries(RESULT_TABS).map(([key, label]) => ({ key, label: t(label) })), shown, (key) => {
+    fn.result.shown = key;
+    renderResult();
+  });
+  $("result-body").replaceChildren(...fn.result[shown]);
+}
+
+const publish = () =>
+  withBusy("publish", async (id) => {
+    if (!(await inTurn(saveAll))) return;
+    const { version } = await api("POST", functionPath("/publish", id));
+    toast(t("publish.done", { name: id, version }));
+    if (fn.id === id) await inTurn(refreshVersions);
+  });
+
+/* ---------- settings ---------- */
+
+const SETTINGS = ["timeout", "memory", "max_request", "methods", "tags"];
+
+/*
+ * fn.form holds, for each field, the value on disk when the field was last filled. A field that differs
+ * from it was changed by the user; a value on disk that differs from it was changed elsewhere.
+ * Libraries need none of this: the field edits the open requirements.txt directly.
+ */
+
+function formValues() {
+  const methods = [...$("methods").querySelectorAll(":checked")].map((c) => c.value);
+  return {
+    timeout: $("timeout").value,
+    memory: $("memory").value,
+    max_request: $("max_request").value,
+    methods: methods.sort().join(" "),
+    tags: $("tags").value,
+    variables: $("variables").value,
+  };
+}
+
+/** The same values as last read from disk. null: not readable as text. */
+function diskValues() {
+  const { timeout, memory, max_request, methods, tags } = fn.settings.values;
+  return {
+    timeout: String(timeout),
+    memory: String(memory),
+    max_request: String(max_request),
+    methods: [...methods].sort().join(" "),
+    tags: tags.join(", "),
+    variables: fn.variables.text?.replace(/\r\n?/g, "\n") ?? null,
+  };
+}
+
+function changedFields() {
+  const now = formValues();
+  return Object.keys(now).filter((key) => fn.form[key] !== undefined && now[key] !== fn.form[key]);
+}
+
+function showField(key, value) {
+  if (key === "variables") $(key).disabled = value === null;
+  if (fn.form[key] === (value ?? "") && !changedFields().includes(key)) return;
+  fn.form[key] = value ?? "";
+  if (key !== "methods") {
+    $(key).value = value ?? "";
+    return;
+  }
+  const chosen = value.split(" ").filter(Boolean);
+  $("methods").replaceChildren(
+    ...[...new Set([...METHODS, ...chosen])].map((m) => el("label", {}, el("input", { type: "checkbox", value: m, checked: chosen.includes(m) }), m)),
+  );
+}
+
+/** Shows what is on disk, except in the fields changed by the user. */
+async function refreshForm() {
+  if (isChain(fn.id)) return;
+  const listed = functions.find((f) => f.name === fn.id);
+  if (listed && String(listed.tags) !== String(fn.settings.values.tags)) {
+    listed.tags = fn.settings.values.tags;
+    renderFunctions();
+  }
+  const requirements = fn.files.has("requirements.txt") ? await loadFile("requirements.txt") : null;
+  const text = requirements?.model?.getValue(monaco.editor.EndOfLinePreference.LF) ?? "";
+  if ($("requirements").value !== text) $("requirements").value = text;
+  $("requirements").disabled = Boolean(requirements && !requirements.model);
+
+  const { error } = fn.settings;
+  $("settings-error").textContent = error ? t("form.rewrite", { error }) : "";
+  const now = formValues();
+  const changed = changedFields();
+  for (const [key, value] of Object.entries(diskValues())) if (!changed.includes(key) || now[key] === value) showField(key, value);
+}
+
+async function refreshSettings() {
+  const { settings, variables } = await api("GET", functionPath());
+  Object.assign(fn, { settings, variables });
+  await refreshForm();
+}
+
+function editRequirements() {
+  const path = "requirements.txt";
+  if (!fn.files.has(path)) {
+    fn.files.set(path, { path });
+    setContent(fn.files.get(path), { text: "", fingerprint: null });
+  }
+  const file = fn.files.get(path);
+  if (file.model) replaceText(file, $("requirements").value);
+}
+
+/** Asks about the fields changed both here and on disk. False if the user stopped. */
+async function settle(what, keys) {
+  const now = formValues();
+  const disk = diskValues();
+  const both = changedFields().filter((k) => keys.includes(k) && disk[k] !== fn.form[k] && disk[k] !== now[k]);
+  if (!both.length) return true;
+  const choice = await resolveConflict(what, {}, "");
+  if (!choice) return false;
+  for (const key of both) {
+    if (choice.mine) fn.form[key] = disk[key];
+    else showField(key, disk[key]);
+  }
+  return true;
+}
+
+/** Saves the fields changed by the user. `repair` rewrites an unreadable function.yaml. False if the user stopped. */
+async function saveSettings(repair = false) {
+  repair &&= Boolean(fn.settings.error);
+  if (!repair && !changedFields().length) return true;
+  if (!$("settings-form").checkValidity()) {
+    await showTab("settings"); // the explanation shows only on a visible field
+    $("settings-form").reportValidity();
+    return false;
+  }
+
+  while (repair || changedFields().some((k) => k !== "variables")) {
+    if (fn.settings.error && !repair) throw new Error(t("form.broken"));
+    if (!(await settle("function.yaml", SETTINGS))) return false;
+    const now = formValues();
+    const keys = SETTINGS.filter((k) => repair || now[k] !== fn.form[k]);
+    if (!keys.length) break;
+    const separators = { methods: " ", tags: "," };
+    const list = (k) => now[k].split(separators[k]).map((v) => v.trim()).filter(Boolean);
+    const values = Object.fromEntries(keys.map((k) => [k, k in separators ? list(k) : Number(now[k])]));
+    const fingerprint = fn.files.get("function.yaml")?.fingerprint ?? null;
+    let current;
+    let conflict = false;
+    try {
+      current = await api("PUT", functionPath("/settings"), { values, fingerprint });
+      for (const key of keys) fn.form[key] = now[key];
+    } catch (e) {
+      if (e.status !== 409) throw e;
+      conflict = true;
+      ({ current } = e);
+    }
+    await applyDisk("function.yaml", current);
+    await refreshSettings();
+    if (conflict && repair) throw new Error(t("form.changed"));
+    repair = false;
+  }
+
+  while (changedFields().includes("variables")) {
+    if (!(await settle("variables.env", ["variables"]))) return false;
+    const text = $("variables").value;
+    if (text === fn.form.variables) break;
+    try {
+      fn.variables = await api("PUT", functionPath("/variables"), { text, fingerprint: fn.variables.fingerprint });
+      fn.form.variables = text;
+    } catch (e) {
+      if (e.status !== 409) throw e;
+      fn.variables = e.current ?? { text: "", fingerprint: null };
+    }
+  }
+  return true;
+}
+
+/* ---------- log ---------- */
+
+async function loadCalls() {
+  const owner = fn;
+  const calls = await api("GET", functionPath("/calls"));
+  if (owner !== fn) return;
+  $("call-log").textContent = t("log.choose");
+  $("calls").replaceChildren(
+    ...calls.map((call) => {
+      const show = action(async () => {
+        const { log } = await api("GET", `/calls/${call.id}`);
+        for (const other of $("calls").children) other.setAttribute("aria-current", String(other === row));
+        $("call-log").textContent = log || t("result.no_messages");
+      });
+      const row = el("tr", {},
+        el("td", {}, el("button", { onclick: show }, formatDate(call.start))),
+        el("td", {}, call.version === "draft" ? t("log.draft") : call.version),
+        el("td", { class: call.status >= 400 ? "error" : "" }, String(call.status)),
+        el("td", {}, `${call.duration_ms} ms`),
+        el("td", {}, call.cpu_ms === null ? "–" : `${call.cpu_ms} ms`),
+        el("td", {}, call.memory === null ? "–" : formatSize(call.memory)),
+        el("td", {}, call.error ?? ""),
+      );
+      return row;
+    }),
+  );
+  if (!calls.length) $("calls").replaceChildren(el("tr", {}, el("td", { colSpan: 7, class: "muted" }, t("log.empty"))));
+}
+
+/* ---------- versions ---------- */
+
+async function refreshVersions() {
+  const { active, versions, stash } = await api("GET", functionPath());
+  Object.assign(fn, { active, versions, stash });
+  renderHeader();
+  if (tab === "versions") renderVersions();
+}
+
+/** The buttons of a version, or of a draft kept aside. */
+const sideButtons = (side, ...others) =>
+  el("div", { class: "row" },
+    el("button", { class: "square", "data-tip": "versions.compare", "aria-label": t("versions.compare"), onclick: queued(() => showDiff(side, "draft")) }, icon("compare")),
+    el("button", { class: "load", disabled: busy.has(fn.id), onclick: queued(() => loadDraft(side)) }, icon("edit"), t("stash.load")),
+    ...others,
+  );
+
+function renderVersions() {
+  $("versions").replaceChildren(
+    ...fn.versions.map(({ version, date, active }) =>
+      el("tr", {},
+        el("td", {}, version, active ? el("strong", {}, ` ${t("versions.active")}`) : ""),
+        el("td", {}, formatDate(date)),
+        el("td", {}, sideButtons(version,
+          active ? "" : el("button", { onclick: queued(() => restore(version)) }, icon("restore"), t("versions.restore")))),
+      ),
+    ),
+  );
+  if (!fn.versions.length) $("versions").replaceChildren(el("tr", {}, el("td", { colSpan: 3, class: "muted" }, t("versions.never"))));
+
+  $("stash-title").hidden = !fn.stash.length;
+  $("stashes").replaceChildren(
+    ...fn.stash.map((stash) =>
+      el("tr", {},
+        el("td", {}, stashName(stash)),
+        el("td", {}, formatDate(stash.date)),
+        el("td", {}, sideButtons(stash.id, el("button", { onclick: queued(() => deleteStash(stash)) }, icon("delete"), t("action.delete")))),
+      ),
+    ),
+  );
+
+  const sides = ["draft", ...fn.versions.map((v) => v.version), ...fn.stash.map((s) => s.id)];
+  $("diff-bar").hidden = $("diff").hidden = sides.length < 2;
+  for (const [id, initial] of [["diff-from", fn.active ?? sides[1]], ["diff-to", "draft"]]) {
+    const chosen = $(id).value;
+    $(id).replaceChildren(...sides.map((side) => el("option", { value: side }, sideName(side))));
+    $(id).value = sides.includes(chosen) ? chosen : initial;
+  }
+}
+
+const stashName = ({ name, version }) => name || (version ? t("stash.before", { version }) : t("stash.unnamed"));
+
+function sideName(side) {
+  if (side === "draft") return t("log.draft");
+  const stash = fn.stash.find((s) => s.id === side);
+  if (stash) return `${stashName(stash)}, ${formatDate(stash.date)}`;
+  return side === fn.active ? `${side} (${t("versions.active")})` : side;
+}
+
+async function stashDraft() {
+  if (!(await savedFirst())) return;
+  const name = el("input", { maxlength: 60, autocomplete: "off" });
+  const content = [el("p", {}, t("stash.text")), el("label", {}, t("stash.name"), name)];
+  if (!(await ask(t("stash.action"), content, [["ok", t("stash.save"), icon("stash")]]))) return;
+  await api("POST", functionPath("/stash"), { label: name.value });
+  await refreshVersions();
+  toast(t("stash.done"));
+}
+
+/** Puts a version, or a draft kept aside, in the draft. No question: the service keeps the current draft aside. */
+async function loadDraft(side) {
+  if (!(await savedFirst())) return;
+  const name = fn.stash.some((s) => s.id === side) ? stashName(fn.stash.find((s) => s.id === side)) : side;
+  const { changed, stashed } = await api("POST", functionPath("/load"), { side });
+  await syncWithDisk();
+  closeDiff(); // it may show the draft of before
+  renderVersions();
+  toast(changed ? t(stashed ? "stash.loaded_kept" : "stash.loaded", { name }) : t("stash.already", { name }));
+}
+
+async function deleteStash(stash) {
+  const text = t("stash.delete_text", { name: stashName(stash) });
+  if (!(await ask(t("stash.delete_title"), el("p", {}, text), [["ok", t("action.delete"), icon("delete")]]))) return;
+  await api("DELETE", functionPath(`/stash/${stash.id}`));
+  if (compared && [compared.before, compared.after].includes(stash.id)) closeDiff();
+  await refreshVersions();
+}
+
+async function restore(version) {
+  const text = t("versions.restore_text", { version });
+  if (!(await ask(t("versions.restore_title", { version }), el("p", {}, text), [["ok", t("versions.restore"), icon("restore")]]))) return;
+  await api("POST", functionPath("/restore"), { version });
+  await refreshVersions();
+  toast(t("versions.restored", { version }));
+}
+
+let compared = null; // the comparison on the page: { before, after, found }
+
+function closeDiff() {
+  for (const id of ["diff-from", "diff-to"]) $(id).replaceChildren();
+  compared = null;
+  $("diff-summary").textContent = "";
+  $("diff").replaceChildren(el("p", { class: "muted" }, t("diff.choose")));
+}
+
+/** Compares two versions, or a version and the draft. */
+async function showDiff(before = $("diff-from").value, after = $("diff-to").value) {
+  // before any waiting: the user may choose again in the meantime
+  $("diff-from").value = before;
+  $("diff-to").value = after;
+  if ([before, after].includes("draft") && !(await saveAll())) return;
+  compared = { before, after, found: await api("GET", functionPath(`/diff/${before}/${after}`)) };
+  await renderDiff();
+  $("diff").scrollTop = 0;
+}
+
+/** One file under the other, over the whole width. */
+async function renderDiff() {
+  if (!compared) return;
+  const { before, after, found } = compared;
+  const files = await Promise.all(found.map(diffFile));
+  const count = (kind) => files.reduce((sum, file) => sum + file.querySelectorAll(`tr.${kind}`).length, 0);
+  $("diff-summary").textContent = files.length ? t("diff.summary", { files: files.length, added: count("added"), removed: count("removed") }) : "";
+  const same = el("p", { class: "muted" }, t("diff.same", { before: sideName(before), after: sideName(after) }));
+  $("diff").replaceChildren(...(files.length ? files : [same]));
+}
+
+/** The lines of a file as HTML, with the colours of the editor. */
+async function colouredLines(text, path) {
+  const language = monaco.languages.getLanguages().find((l) => l.extensions?.some((x) => path.endsWith(x)))?.id;
+  return (await monaco.editor.colorize(text, language ?? "plaintext", { tabSize: 4 })).split("<br/>");
+}
+
+async function diffFile({ path, state, before, after, hunks }) {
+  const states = { added: t("diff.added"), removed: t("diff.removed"), changed: t("diff.changed") };
+  const title = el("summary", {}, el("strong", {}, path), el("span", { class: "muted" }, states[state]));
+  if (!hunks?.length) {
+    const why = hunks === null ? t("diff.not_text") : state === "changed" ? t("diff.endings") : t("diff.empty");
+    return el("details", { open: true }, title, el("p", { class: "notice" }, why));
+  }
+  const [old, now] = await Promise.all([colouredLines(before, path), colouredLines(after, path)]);
+  const row = (kind, sign, oldNumber, newNumber, html) => {
+    const line = el("td", { class: "line" });
+    line.innerHTML = html; // the only HTML written by the page: the editor made it, and it escapes the text of the file
+    return el("tr", { class: kind }, el("td", { class: "number" }, oldNumber), el("td", { class: "number" }, newNumber), el("td", { class: "sign" }, sign), line);
+  };
+  const range = (from, to) => `${to > from ? from + 1 : from},${to - from}`;
+  const rows = [];
+  for (const hunk of hunks) {
+    const [[, i1, , j1], [, , i2, , j2]] = [hunk[0], hunk.at(-1)]; // the tag, then i1, i2, j1, j2
+    rows.push(el("tr", { class: "hunk" }, el("td", { colSpan: 4 }, `@@ -${range(i1, i2)} +${range(j1, j2)} @@`)));
+    for (const [tag, fromOld, toOld, fromNew, toNew] of hunk) {
+      if (tag === "equal") {
+        for (let i = 0; i < toOld - fromOld; i++) rows.push(row("", "", fromOld + i + 1, fromNew + i + 1, now[fromNew + i]));
+        continue;
+      }
+      for (let i = fromOld; i < toOld; i++) rows.push(row("removed", "−", i + 1, "", old[i]));
+      for (let i = fromNew; i < toNew; i++) rows.push(row("added", "+", "", i + 1, now[i]));
+    }
+  }
+  return el("details", { open: true }, title, el("table", {}, el("tbody", {}, ...rows)));
+}
+
+/* ---------- startup ---------- */
+
+const loadScript = (src) =>
+  new Promise((resolve, reject) => document.head.append(el("script", { src, onload: resolve, onerror: () => reject(new Error(t("editor.missing"))) })));
+
+async function loadMonaco() {
+  const base = "/console/monaco/min/vs";
+  // the language file is a plain script and must come before the editor; without it the editor is in English
+  if (language !== "en") await loadScript(`${base}/nls/lang/${language}.js`).catch(console.warn);
+  await loadScript(`${base}/loader.js`);
+  window.require.config({ paths: { vs: base } });
+  return await new Promise((resolve, reject) =>
+    window.require(["vs/editor/editor.main"], (loaded) => resolve(loaded?.editor ? loaded : window.monaco), reject),
+  );
+}
+
+const save = action(async () => {
+  if (!fn || busy.has(fn.id)) return;
+  if (await inTurn(saveAll)) toast(isChain(fn.id) ? t("files.chain_saved") : t("files.saved"));
+});
+
+function connect() {
+  $("save").onclick = save;
+  $("run").onclick = action(run);
+  $("publish").onclick = action(publish);
+  for (const id of ["open-dashboard", "refresh-dashboard"]) $(id).onclick = queued(showDashboard, false);
+  for (const id of ["open-monitor", "refresh-monitor"]) $(id).onclick = queued(showMonitor, false);
+  for (const id of ["period", "with-tests"]) $(id).onchange = queued(showDashboard, false);
+  connectTooltips();
+  showSidebar(!localStorage.getItem(NARROW_KEY));
+  $("toggle-sidebar").onclick = () => showSidebar($("app").classList.contains("narrow-sidebar"));
+  for (const group of ["functions", "chains"]) connectGroup(group);
+  $("new-function").onclick = queued(newFunction);
+  $("upload").onclick = queued(uploadPackage);
+  $("download").onclick = queued(downloadFunction);
+  $("duplicate").onclick = queued(duplicate);
+  $("delete").onclick = queued(deleteOpen);
+  $("new-chain").onclick = queued(newChain);
+  $("new-file").onclick = queued(newFile);
+  $("delete-file").onclick = queued(deleteFile);
+  $("refresh-log").onclick = queued(loadCalls);
+  $("logout").onclick = queued(async () => {
+    if (hasUnsaved() && !(await ask(t("logout.title"), el("p", {}, t("unsaved.lost")), [["ok", t("logout.button"), icon("logout")]]))) return;
+    await api("POST", "/logout");
+    fn = null;
+    location.reload();
+  });
+
+  $("test-form").onsubmit = queued(saveTest);
+  $("delete-test").onclick = queued(deleteTest);
+  $("test-form").oninput = (e) => {
+    if (e.target.id !== "test-file" && e.target.id !== "test-file-field") fn.testDirty = true;
+  };
+  $("test-type").onchange = renderTestBody;
+  $("test-file").onchange = queued(addTestFile);
+  $("test-choice").onchange = queued(async () => {
+    const name = $("test-choice").value;
+    if (fn.testDirty && !(await ask(t("test.change_title"), el("p", {}, t("test.change_text")), [["ok", t("test.change"), icon("confirm")]]))) {
+      $("test-choice").value = fn.test;
+      return;
+    }
+    chooseTest(name);
+    if (!name) await showTab("test");
+  });
+
+  $("stash").onclick = queued(stashDraft);
+  for (const id of ["diff-from", "diff-to"]) $(id).onchange = queued(() => showDiff());
+
+  $("requirements").oninput = editRequirements;
+  $("settings-form").onsubmit = queued(async () => {
+    const repair = Boolean(fn.settings.error); // the form was showing the warning
+    for (const path of ["function.yaml", "requirements.txt"]) if (fn.files.has(path) && !(await saveFile(path))) return;
+    if (await saveSettings(repair)) toast(t("form.saved"));
+  });
+
+  window.addEventListener("focus", queued(syncWithDisk));
+  window.addEventListener("beforeunload", (e) => hasUnsaved() && e.preventDefault());
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || $("app").hidden || $("work").hidden || $("dialog").open) return;
+      const command = { s: save, Enter: action(run) }[e.key];
+      if (!command) return;
+      e.preventDefault();
+      e.stopPropagation();
+      command();
+    },
+    true, // before the editor, which also uses Ctrl+Enter
+  );
+}
+
+async function boot() {
+  const dark = matchMedia("(prefers-color-scheme: dark)");
+  await loadLanguage();
+  try {
+    monaco = await loadMonaco();
+  } catch (e) {
+    console.error(e);
+    return toast(e.message ?? t("editor.failed"));
+  }
+  const setTheme = () => monaco.editor.setTheme(dark.matches ? "vs-dark" : "vs");
+  dark.addEventListener("change", setTheme);
+  dark.addEventListener("change", queued(renderDiff)); // its colours are those of the theme it was made with
+  setTheme();
+  editor = monaco.editor.create($("editor"), { model: null, automaticLayout: true, minimap: { enabled: false }, scrollBeyondLastLine: false, fontSize: 13 });
+  connect();
+  const status = await api("GET", "/status");
+  $("version").textContent = `v${status.version}`;
+  if (status.logged_in) await start();
+  else await showLogin(status.configured);
+}
+
+action(boot)();

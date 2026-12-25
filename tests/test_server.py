@@ -7,10 +7,10 @@ import httpx2
 import pytest
 from starlette.testclient import TestClient
 
-from openlambda.executor import Outcome
-from openlambda.functions import publish
-from openlambda.call_log import CallLog
-from openlambda.server import create_app
+from litefunc.executor import Outcome
+from litefunc.functions import publish
+from litefunc.call_log import CallLog
+from litefunc.server import create_app
 
 BASE = "http://localhost:8080"
 SUM = "def handler(event, context):\n    d = event.json()\n    return d['a'] + d['b']\n"
@@ -157,7 +157,7 @@ def test_variables_env(client, deploy, data):
 
 def test_response_and_headers(client, deploy):
     deploy("f", """
-        from openlambda import Response
+        from litefunc import Response
         def handler(event, context):
             return Response("<a/>", "application/xml", 201, {"X-Test": "1", "Content-Length": "99"})
     """)
@@ -168,7 +168,7 @@ def test_response_and_headers(client, deploy):
 
 def test_content_type_in_headers_is_not_duplicated(client, deploy):
     deploy("f", """
-        from openlambda import Response
+        from litefunc import Response
         def handler(event, context): return Response("a", headers={"Content-Type": "text/csv"})
     """)
     assert client.get("/f").headers.get_list("content-type") == ["text/csv"]
@@ -177,7 +177,7 @@ def test_content_type_in_headers_is_not_duplicated(client, deploy):
 @pytest.mark.parametrize("value", ["a\\r\\nX-Altro: b", "€"])
 def test_invalid_header(client, deploy, value):
     deploy("f", f"""
-        from openlambda import Response
+        from litefunc import Response
         def handler(event, context): return Response("a", headers={{"X-A": "{value}"}})
     """)
     assert "X-A".lower() in error(client.get("/f"), 500)["message"].lower()
@@ -186,14 +186,14 @@ def test_invalid_header(client, deploy, value):
 def test_spaces_around_a_header(client, deploy):
     # a real server would close the connection without responding
     deploy("f", """
-        from openlambda import Response
+        from litefunc import Response
         def handler(event, context): return Response("a", headers={"X-A": " b "})
     """)
     assert client.get("/f").headers.raw.count((b"x-a", b"b")) == 1
 
 
 def test_204_has_no_body(client, deploy):
-    deploy("f", "from openlambda import Response\ndef handler(event, context): return Response('x', status=204)")
+    deploy("f", "from litefunc import Response\ndef handler(event, context): return Response('x', status=204)")
     r = client.get("/f")
     assert (r.status_code, r.content) == (204, b"")
 

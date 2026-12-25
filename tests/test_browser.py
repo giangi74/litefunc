@@ -10,11 +10,11 @@ import zipfile
 import pytest
 import uvicorn
 
-from openlambda import monitor
-from openlambda.chains import Step, read_chain
-from openlambda.console import STATIC
-from openlambda.functions import publish
-from openlambda.server import create_app
+from litefunc import monitor
+from litefunc.chains import Step, read_chain
+from litefunc.console import STATIC
+from litefunc.functions import publish
+from litefunc.server import create_app
 
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect

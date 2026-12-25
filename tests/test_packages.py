@@ -9,12 +9,12 @@ import zipfile
 import pytest
 from starlette.testclient import TestClient
 
-from openlambda import drafts, packages
-from openlambda.call_log import CallLog
-from openlambda.executor import Outcome
-from openlambda.functions import is_valid_name, publish
-from openlambda.i18n import LANGUAGES, language
-from openlambda.server import create_app
+from litefunc import drafts, packages
+from litefunc.call_log import CallLog
+from litefunc.executor import Outcome
+from litefunc.functions import is_valid_name, publish
+from litefunc.i18n import LANGUAGES, language
+from litefunc.server import create_app
 
 BASE = "http://localhost:8080"
 HANDLER = "def handler(event, context):\n    print('=riga')\n    return context.env.get('KEY', 'none')\n"

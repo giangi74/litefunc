@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from openlambda import drafts
-from openlambda.drafts import Conflict
-from openlambda.functions import EngineError, Settings, read_settings, publish, active_version
+from litefunc import drafts
+from litefunc.drafts import Conflict
+from litefunc.functions import EngineError, Settings, read_settings, publish, active_version
 
 
 @pytest.mark.parametrize("template", ["json", "file", "site"])

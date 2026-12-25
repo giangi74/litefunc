@@ -8,9 +8,9 @@ import time
 
 import pytest
 
-from openlambda.environments import prepare
-from openlambda.executor import ADAPTER, Executor, FunctionRequest
-from openlambda.functions import EngineError, read_settings
+from litefunc.environments import prepare
+from litefunc.executor import ADAPTER, Executor, FunctionRequest
+from litefunc.functions import EngineError, read_settings
 
 
 @pytest.fixture
@@ -52,7 +52,7 @@ def test_results(run, value, status, type, body):
 
 def test_response_controls_every_detail(run):
     e = run("""
-        from openlambda import Response
+        from litefunc import Response
         def handler(event, context):
             return Response("<a/>", "application/xml", 201, {"X-Test": "1"})
     """)
@@ -61,7 +61,7 @@ def test_response_controls_every_detail(run):
 
 def test_response_defaults(run):
     e = run("""
-        from openlambda import Response
+        from litefunc import Response
         def handler(event, context): return Response({"a": 1}, status=404)
     """)
     assert (e.status, e.type, e.body) == (404, "application/json", b'{"a": 1}')
@@ -69,7 +69,7 @@ def test_response_defaults(run):
 
 def test_text_with_type_declares_charset(run):
     e = run("""
-        from openlambda import Response
+        from litefunc import Response
         def handler(event, context): return Response("è", "text/html")
     """)
     assert e.type == "text/html; charset=utf-8"
@@ -77,7 +77,7 @@ def test_text_with_type_declares_charset(run):
 
 def test_bytes_with_type_stay_as_declared(run):
     e = run("""
-        from openlambda import Response
+        from litefunc import Response
         def handler(event, context): return Response(b"x", "text/html")
     """)
     assert e.type == "text/html"
@@ -86,7 +86,7 @@ def test_bytes_with_type_stay_as_declared(run):
 @pytest.mark.parametrize("status", ["'200'", "99", "1000", "True"])
 def test_response_with_invalid_status(run, status):
     e = run(f"""
-        from openlambda import Response
+        from litefunc import Response
         def handler(event, context): return Response("x", status={status})
     """)
     assert e.status == 500 and "stato" in e.error
@@ -191,7 +191,7 @@ def test_sys_exit_is_an_error(run):
 
 def test_invalid_data(run):
     e = run("""
-        from openlambda import InvalidData
+        from litefunc import InvalidData
         def handler(event, context): raise InvalidData("missing a")
     """)
     assert (e.status, e.error) == (422, "missing a")
@@ -290,7 +290,7 @@ def test_temporary_files_do_not_mix_with_the_exchange(run):
 
 def test_message_with_unencodable_characters(run):
     e = run("""
-        from openlambda import InvalidData
+        from litefunc import InvalidData
         def handler(event, context): raise InvalidData("name " + event.json())
     """, b'"\\ud83d"')
     assert (e.status, e.error) == (422, "name ?")
@@ -298,7 +298,7 @@ def test_message_with_unencodable_characters(run):
 
 def test_response_with_invalid_type(run):
     e = run("""
-        from openlambda import Response
+        from litefunc import Response
         def handler(event, context): return Response(b"x", 200)
     """)
     assert e.status == 500 and "tipo" in e.error

@@ -2,7 +2,7 @@ import textwrap
 
 import pytest
 
-from openlambda.i18n import DEFAULT, language
+from litefunc.i18n import DEFAULT, language
 
 
 @pytest.fixture(autouse=True)

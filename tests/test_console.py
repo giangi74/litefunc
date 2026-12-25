@@ -9,10 +9,10 @@ import pytest
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from openlambda.call_log import CallLog
-from openlambda.executor import Outcome
-from openlambda.functions import publish
-from openlambda.server import create_app
+from litefunc.call_log import CallLog
+from litefunc.executor import Outcome
+from litefunc.functions import publish
+from litefunc.server import create_app
 
 VERSION = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text())["project"]["version"]
 BASE = "http://localhost:8080"
@@ -108,13 +108,13 @@ def test_external_pages_cannot_use_the_api(client, headers):
 
 
 def test_function_pages_are_sandboxed(client, make):
-    make("f", "from openlambda import Response\ndef handler(event, context): return Response('<b>x</b>', 'text/html')")
+    make("f", "from litefunc import Response\ndef handler(event, context): return Response('<b>x</b>', 'text/html')")
     client.post("/api/functions/f/publish")
     for url in ("/f", "/api/functions/f/run"):
         policy = client.get(url).headers["content-security-policy"]
         assert policy.startswith("sandbox ") and "allow-same-origin" not in policy
     make("g", """
-        from openlambda import Response
+        from litefunc import Response
         def handler(event, context):
             return Response('x', 'text/html', headers={"Content-Security-Policy": "default-src 'self'"})
     """)

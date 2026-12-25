@@ -13,4 +13,4 @@ data/console.json
 data/.environments
 data/functions/*/versions
 data/functions/*/active
-src/openlambda/static/monaco
+src/litefunc/static/monaco

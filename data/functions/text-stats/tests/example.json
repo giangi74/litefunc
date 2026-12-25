@@ -1,0 +1,7 @@
+{
+  "method": "POST",
+  "path": "",
+  "params": {},
+  "type": "application/json",
+  "body": { "text": "Light as a feather" }
+}

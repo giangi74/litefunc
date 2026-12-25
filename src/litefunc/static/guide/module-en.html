@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The litefunc module</title>
+  <link rel="icon" href="/console/icon.svg">
+  <link rel="stylesheet" href="/console/console.css">
+  <link rel="stylesheet" href="/console/guide/guide.css">
+</head>
+<!-- In <b> only labels of the console, exactly as in locales/: a test checks them -->
+<body>
+<p><a href="/console/guide/en.html">LiteFunc Guide</a></p>
+<h1>The litefunc module</h1>
+<p>Every function receives two objects, <code>event</code> (the request) and <code>context</code> (what it needs to work), and can import <code>Response</code> and <code>InvalidData</code> to decide the response. This page describes them in full.</p>
+
+<nav aria-label="Contents"><ol>
+  <li><a href="#import">Import the module</a></li>
+  <li><a href="#event">event: the request</a></li>
+  <li><a href="#files">event.files: the received files</a></li>
+  <li><a href="#context">context: folder, variables and log</a></li>
+  <li><a href="#return">What to return</a></li>
+  <li><a href="#response">Response: choose the response</a></li>
+  <li><a href="#errors">InvalidData and other errors</a></li>
+  <li><a href="#chains">Inside a chain</a></li>
+</ol></nav>
+
+<h2 id="import">Import the module</h2>
+<pre><code class="python">from litefunc import InvalidData, Response
+
+
+def handler(event, context):
+    if "name" not in event.params:
+        raise InvalidData("the name parameter is missing")
+    return Response("&lt;h1&gt;Hello&lt;/h1&gt;", "text/html")
+</code></pre>
+<p>The module is always there: do not list it among the libraries. Import only what you use; <code>event</code> and <code>context</code> arrive by themselves and are not imported.</p>
+
+<h2 id="event">event: the request</h2>
+<table>
+  <thead><tr><th>What</th><th>Content</th></tr></thead>
+  <tbody>
+    <tr><td><code>event.method</code></td><td>The HTTP method, for example <code>GET</code>.</td></tr>
+    <tr><td><code>event.path</code></td><td>The part of the address after the name: <code>/a/b</code> for <code>/greetings/a/b</code>. Empty if missing.</td></tr>
+    <tr><td><code>event.params</code></td><td>A dictionary with the parameters of the address and the form fields. Values are always text; when a name is repeated, a list of texts.</td></tr>
+    <tr><td><code>event.headers</code></td><td>A dictionary with the headers. Names are lowercase: <code>event.headers.get("user-agent")</code>.</td></tr>
+    <tr><td><code>event.body</code></td><td>The body as it arrived, in bytes.</td></tr>
+    <tr><td><code>event.text</code></td><td>The body as text. If it is unreadable, the caller gets a 422 error.</td></tr>
+    <tr><td><code>event.json()</code></td><td>The body converted from JSON. If it is empty or wrong, the caller gets a 422 error. It is a method: the parentheses are needed.</td></tr>
+    <tr><td><code>event.files</code></td><td>The files received from a form, by field name.</td></tr>
+  </tbody>
+</table>
+<p>Parameters are text even when they look like numbers, so convert them:</p>
+<pre><code class="python">from litefunc import InvalidData
+
+
+def handler(event, context):
+    try:
+        quantity = int(event.params.get("quantity", "1"))
+    except (TypeError, ValueError):  # TypeError: the parameter is repeated
+        raise InvalidData("quantity must be a whole number")
+    return {"double": quantity * 2}
+</code></pre>
+<p><code>event.json()</code> only checks that the JSON is valid: it can also return a list or a number. Check yourself that it contains what you need.</p>
+
+<h2 id="files">event.files: the received files</h2>
+<p>Each file has <code>path</code>, where its copy is on disk, <code>name</code>, the original name, and <code>type</code>, the type declared by the sender. If the same field contains several files, you find a list.</p>
+<pre><code class="python">from pathlib import Path
+
+from litefunc import InvalidData
+
+
+def handler(event, context):
+    file = event.files.get("file")
+    if file is None or isinstance(file, list):
+        raise InvalidData("exactly one file is required, in the field file")
+    return {"name": file.name, "bytes": len(Path(file.path).read_bytes())}
+</code></pre>
+<pre><code>curl -F file=@photo.jpg http://localhost:8080/measure</code></pre>
+<p>The files are deleted when the call ends. The sender chooses name and type: do not use the name as a path, and do not trust the type without checking the content.</p>
+
+<h2 id="context">context: folder, variables and log</h2>
+<table>
+  <thead><tr><th>What</th><th>Content</th></tr></thead>
+  <tbody>
+    <tr><td><code>context.folder</code></td><td>The folder of the running code, as a <code>Path</code>. Use it to read the files that come with <code>handler.py</code>; to write, use <code>tempfile</code>.</td></tr>
+    <tr><td><code>context.env</code></td><td>A dictionary with the variables of the <b>Settings</b> tab. Values are text.</td></tr>
+    <tr><td><code>context.log</code></td><td>Writes to the log of the call: <code>info</code>, <code>warning</code>, <code>error</code> and <code>exception</code>. <code>debug</code> messages do not appear.</td></tr>
+  </tbody>
+</table>
+<pre><code class="python">def handler(event, context):
+    files = sorted(file.name for file in context.folder.iterdir())
+    if "API_KEY" not in context.env:
+        context.log.warning("API_KEY is not set")
+    context.log.info("%s files in the folder", len(files))
+    return files
+</code></pre>
+<p>The first 256 KB of the log of each call are kept. Do not write passwords there: they stay readable for 30 days.</p>
+
+<h2 id="return">What to return</h2>
+<p>Often you do not need <code>Response</code>: the response follows from what you return.</p>
+<table>
+  <thead><tr><th>You return</th><th>The caller gets</th></tr></thead>
+  <tbody>
+    <tr><td>Text</td><td>200, <code>text/plain; charset=utf-8</code></td></tr>
+    <tr><td>Bytes</td><td>200, <code>application/octet-stream</code></td></tr>
+    <tr><td>A dictionary, a list, a number, <code>True</code> or <code>False</code></td><td>200, <code>application/json</code></td></tr>
+    <tr><td><code>None</code>, or no <code>return</code></td><td>204, without content</td></tr>
+    <tr><td>A <code>Response</code></td><td>What you specified</td></tr>
+  </tbody>
+</table>
+<p>Dates, sets and objects of your own do not convert to JSON and give a 500 error: transform them first, for example with <code>str(date)</code> or <code>list(names)</code>.</p>
+
+<h2 id="response">Response: choose the response</h2>
+<p><code>Response(body, type, status, headers)</code>: you can leave out any value or pass it by name.</p>
+<table>
+  <thead><tr><th>Value</th><th>Meaning</th></tr></thead>
+  <tbody>
+    <tr><td><code>body</code></td><td>The content: text, bytes or any value that converts to JSON. If missing, the response is empty.</td></tr>
+    <tr><td><code>type</code></td><td>The type, for example <code>text/html</code> or <code>image/png</code>. If missing, it follows from the content as in the previous table.</td></tr>
+    <tr><td><code>status</code></td><td>A whole number from 200 to 599. If missing, 200. With 204 and 304 the content is not sent.</td></tr>
+    <tr><td><code>headers</code></td><td>A dictionary of other headers. <code>Content-Length</code>, <code>Transfer-Encoding</code> and <code>Connection</code> are ignored: the service decides them.</td></tr>
+  </tbody>
+</table>
+<p>A file to download:</p>
+<pre><code class="python">from litefunc import Response
+
+
+def handler(event, context):
+    rows = "name;quantity\napples;3\n"
+    headers = {"Content-Disposition": 'attachment; filename="orders.csv"'}
+    return Response(rows, "text/csv", headers=headers)
+</code></pre>
+<p>Another address to go to, or an error with content of your choice:</p>
+<pre><code class="python">from litefunc import Response
+
+
+def handler(event, context):
+    if event.path == "/old":
+        return Response(status=302, headers={"Location": "https://example.com"})
+    return Response({"error": "unknown page"}, status=404)
+</code></pre>
+<p>HTML pages are isolated from the console: their scripts work, but cannot call the functions.</p>
+
+<h2 id="errors">InvalidData and other errors</h2>
+<p><code>raise InvalidData("reason")</code> stops the function and tells the caller that the data sent is not right. Use a message that helps to correct it:</p>
+<pre><code>{"error": {"code": 422, "message": "the name parameter is missing",
+           "function": "greetings", "call": "…"}}</code></pre>
+<table>
+  <thead><tr><th>What happens</th><th>The caller gets</th></tr></thead>
+  <tbody>
+    <tr><td><code>raise InvalidData("reason")</code></td><td>422, with your message</td></tr>
+    <tr><td>Any other Python error</td><td>500, with the error message, the file and the line</td></tr>
+    <tr><td><code>return Response(…, status=404)</code></td><td>404, with your content, without the format above</td></tr>
+  </tbody>
+</table>
+<p>In the first two cases the log also contains the full details of the error. Since the message reaches the caller, do not put passwords in it.</p>
+
+<h2 id="chains">Inside a chain</h2>
+<p>You write the function in the same way, but what it receives changes:</p>
+<ul>
+  <li>The first step receives the whole request, files included. The others find the result of the previous step in <code>event.body</code>, <code>event.text</code> and <code>event.json()</code>; <code>event.files</code> is empty and <code>event.headers</code> has only <code>content-type</code>.</li>
+  <li><code>event.params</code> contains the parameters written in the chain, always as text. In the first step they are added to those of the request and, when the name is the same, they win.</li>
+  <li><code>event.path</code> is empty.</li>
+  <li>An error, or a <code>Response</code> with a status outside 200-299, stops the chain.</li>
+</ul>
+</body>
+</html>

@@ -1,6 +1,6 @@
 import pytest
 
-from openlambda.functions import (
+from litefunc.functions import (
     EngineError,
     Settings,
     function_folder,

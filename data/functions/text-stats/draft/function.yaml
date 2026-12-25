@@ -1,0 +1,5 @@
+timeout: 10      # seconds, then the call is stopped
+memory: 256      # MB
+max_request: 1   # MB
+methods: [POST]  # other methods are rejected
+tags: [example]  # labels that filter the list in the console

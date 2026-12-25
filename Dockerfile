@@ -11,7 +11,7 @@ ENV UV_PYTHON_DOWNLOADS=never PATH=/app/.venv/bin:$PATH
 COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --no-cache --locked --no-dev --no-install-project
 COPY src src
-COPY --from=monaco /monaco src/openlambda/static/monaco
+COPY --from=monaco /monaco src/litefunc/static/monaco
 RUN uv sync --no-cache --locked --no-dev
 # writable by anyone: the container user can be changed in compose.yaml
 RUN install -d -m 777 /environments
@@ -26,6 +26,6 @@ USER 1000:1000
 CMD ["pytest", "-q", "-p", "no:cacheprovider", "--ignore=tests/test_browser.py"]
 
 FROM base AS service
-ENV OPENLAMBDA_DATA=/data OPENLAMBDA_ENVIRONMENTS=/environments OPENLAMBDA_HOST=0.0.0.0
+ENV LITEFUNC_DATA=/data LITEFUNC_ENVIRONMENTS=/environments LITEFUNC_HOST=0.0.0.0
 USER 1000:1000
-CMD ["openlambda", "serve"]
+CMD ["litefunc", "serve"]

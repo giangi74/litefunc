@@ -1,0 +1,1 @@
+# one library per line, for example: requests==2.32.5

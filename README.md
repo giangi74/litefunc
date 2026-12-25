@@ -1,4 +1,4 @@
-# OpenLambda
+# LiteFunc
 
 [Italiano](#italiano) · [English](#english)
 
@@ -16,7 +16,7 @@ docker compose up -d --build --wait
 
 Apri <http://localhost:8080/console> e scegli la password. Per cambiarla, cancella `data/console.json` e ricarica la pagina.
 
-Su Linux, se il proprio utente non ha numero 1000, avviare con `OPENLAMBDA_UID=$(id -u) OPENLAMBDA_GID=$(id -g)`.
+Su Linux, se il proprio utente non ha numero 1000, avviare con `LITEFUNC_UID=$(id -u) LITEFUNC_GID=$(id -g)`.
 
 ### Console
 
@@ -36,7 +36,7 @@ L'icona **Guida** (?), in basso a sinistra, spiega le basi passo per passo, comp
 - `Ctrl`/`Cmd`+`S` salva, `Ctrl`/`Cmd`+`Invio` prova.
 - La lingua è quella del browser, se è italiano o inglese; si cambia dal menu in basso a sinistra.
 
-Dal terminale si pubblica con `docker compose exec openlambda openlambda publish <nome>`.
+Dal terminale si pubblica con `docker compose exec litefunc litefunc publish <nome>`.
 
 ### Funzioni
 
@@ -55,7 +55,7 @@ data/functions/<nome>/
 Il nome usa lettere minuscole, cifre e trattini. `api`, `chains`, `console` e `health` sono riservati.
 
 ```python
-from openlambda import InvalidData, Response
+from litefunc import InvalidData, Response
 
 def handler(event, context):
     if "name" not in event.params:
@@ -72,7 +72,7 @@ def handler(event, context):
 | `body`, `text`, `json()` | Byte, testo, JSON; se illeggibile, 422 |
 | `files["campo"]` | `.path` su disco, `.name` originale, `.type` |
 
-`context` contiene `folder`, `env` e `log`. Una funzione può restituire testo, byte, `None` (204), qualsiasi valore convertibile in JSON oppure una `Response`. La descrizione completa, con esempi, è nella console: **Guida**, poi **Il modulo openlambda**.
+`context` contiene `folder`, `env` e `log`. Una funzione può restituire testo, byte, `None` (204), qualsiasi valore convertibile in JSON oppure una `Response`. La descrizione completa, con esempi, è nella console: **Guida**, poi **Il modulo litefunc**.
 
 Impostazioni di `function.yaml`, con i valori iniziali:
 
@@ -89,13 +89,12 @@ I file temporanei (`tempfile`) vengono cancellati a fine chiamata. Thread e proc
 
 ### Funzioni incluse
 
-Vanno pubblicate una volta, dalla console o dal terminale.
+Due esempi commentati da cui partire. Vanno pubblicati una volta, dalla console o dal terminale.
 
 | Funzione | Esempio |
 | --- | --- |
-| `sum` | `curl -d '{"a": 2, "b": 3}' localhost:8080/sum` |
-| `resize` | `curl -F file=@foto.jpg -F width=800 localhost:8080/resize -o piccola.jpg` |
-| `page-title` | `curl "localhost:8080/page-title?url=https://example.com"` |
+| `hello` | `curl "localhost:8080/hello?name=Ada"` |
+| `text-stats` | `curl -d '{"text": "Light as a feather"}' localhost:8080/text-stats` |
 
 ### Catene
 
@@ -138,7 +137,7 @@ Uno zip contiene codice che verrà eseguito: carica solo quelli di cui ti fidi.
 
 ### Lingue
 
-I testi della console e i messaggi d'errore sono in `src/openlambda/static/locales/`, un file per lingua. Per aggiungerne una, copia `en.json` con il codice della nuova lingua in minuscolo (per esempio `fr.json` o `pt-br.json`), traduci i valori lasciando invariati i segnaposto come `{name}` e lancia `uv run pytest tests/test_i18n.py`, che segnala testi mancanti o errati. La guida resta in inglese finché non traduci anche `static/guide/en.html` e `module-en.html` in due nuovi file (per esempio `fr.html` e `module-fr.html`) e indichi il primo in `guide.file`. Con Docker, ricostruisci poi l'immagine con il comando di avvio.
+I testi della console e i messaggi d'errore sono in `src/litefunc/static/locales/`, un file per lingua. Per aggiungerne una, copia `en.json` con il codice della nuova lingua in minuscolo (per esempio `fr.json` o `pt-br.json`), traduci i valori lasciando invariati i segnaposto come `{name}` e lancia `uv run pytest tests/test_i18n.py`, che segnala testi mancanti o errati. La guida resta in inglese finché non traduci anche `static/guide/en.html` e `module-en.html` in due nuovi file (per esempio `fr.html` e `module-fr.html`) e indichi il primo in `guide.file`. Con Docker, ricostruisci poi l'immagine con il comando di avvio.
 
 Le chiamate dirette alle funzioni ricevono gli errori nella lingua indicata da `Accept-Language`; senza, in italiano. Il terminale segue `LANG`. I messaggi scritti dentro una funzione restano come sono.
 
@@ -146,15 +145,15 @@ Le chiamate dirette alle funzioni ricevono gli errori nella lingua indicata da `
 
 ```bash
 uv run pytest                                                                                # sul computer
-docker build --target test -t openlambda-test . && docker run --rm --init openlambda-test    # come in produzione
+docker build --target test -t litefunc-test . && docker run --rm --init litefunc-test    # come in produzione
 ```
 
 Per usare la console senza Docker serve l'editor Monaco, che l'immagine Docker scarica da sola:
 
 ```bash
-mkdir -p src/openlambda/static/monaco
-curl -fsSL https://registry.npmjs.org/monaco-editor/-/monaco-editor-0.58.0.tgz | tar xz -C src/openlambda/static/monaco --strip-components=1 package/min package/LICENSE package/ThirdPartyNotices.txt
-uv run openlambda serve
+mkdir -p src/litefunc/static/monaco
+curl -fsSL https://registry.npmjs.org/monaco-editor/-/monaco-editor-0.58.0.tgz | tar xz -C src/litefunc/static/monaco --strip-components=1 package/min package/LICENSE package/ThirdPartyNotices.txt
+uv run litefunc serve
 ```
 
 Con l'editor e Google Chrome installati, `uv run pytest` prova la console anche in un browser vero; altrimenti salta quei test.
@@ -182,7 +181,7 @@ docker compose up -d --build --wait
 
 Open <http://localhost:8080/console> and choose the password. To change it, delete `data/console.json` and reload the page.
 
-On Linux, if your user is not number 1000, start it with `OPENLAMBDA_UID=$(id -u) OPENLAMBDA_GID=$(id -g)`.
+On Linux, if your user is not number 1000, start it with `LITEFUNC_UID=$(id -u) LITEFUNC_GID=$(id -g)`.
 
 ### Console
 
@@ -202,7 +201,7 @@ The **Guide** icon (?), at the bottom left, explains the basics step by step, th
 - `Ctrl`/`Cmd`+`S` saves, `Ctrl`/`Cmd`+`Enter` runs.
 - The language is the one of the browser, if it is Italian or English; change it from the menu at the bottom left.
 
-From the terminal, publish with `docker compose exec openlambda openlambda publish <name>`.
+From the terminal, publish with `docker compose exec litefunc litefunc publish <name>`.
 
 ### Functions
 
@@ -221,7 +220,7 @@ data/functions/<name>/
 Names use lowercase letters, digits and hyphens. `api`, `chains`, `console` and `health` are reserved.
 
 ```python
-from openlambda import InvalidData, Response
+from litefunc import InvalidData, Response
 
 def handler(event, context):
     if "name" not in event.params:
@@ -238,7 +237,7 @@ def handler(event, context):
 | `body`, `text`, `json()` | Bytes, text, JSON; 422 if unreadable |
 | `files["field"]` | `.path` on disk, original `.name`, `.type` |
 
-`context` holds `folder`, `env` and `log`. A function can return text, bytes, `None` (204), any value that converts to JSON, or a `Response`. The full description, with examples, is in the console: **Guide**, then **The openlambda module**.
+`context` holds `folder`, `env` and `log`. A function can return text, bytes, `None` (204), any value that converts to JSON, or a `Response`. The full description, with examples, is in the console: **Guide**, then **The litefunc module**.
 
 Settings in `function.yaml`, with their defaults:
 
@@ -255,13 +254,12 @@ Temporary files (`tempfile`) are deleted when the call ends. Threads and process
 
 ### Included functions
 
-Publish them once, from the console or the terminal.
+Two commented examples to start from. Publish them once, from the console or the terminal.
 
 | Function | Example |
 | --- | --- |
-| `sum` | `curl -d '{"a": 2, "b": 3}' localhost:8080/sum` |
-| `resize` | `curl -F file=@photo.jpg -F width=800 localhost:8080/resize -o small.jpg` |
-| `page-title` | `curl "localhost:8080/page-title?url=https://example.com"` |
+| `hello` | `curl "localhost:8080/hello?name=Ada"` |
+| `text-stats` | `curl -d '{"text": "Light as a feather"}' localhost:8080/text-stats` |
 
 ### Chains
 
@@ -304,23 +302,23 @@ A zip contains code that will run: upload only those you trust.
 
 ### Languages
 
-The texts of the console and the error messages are in `src/openlambda/static/locales/`, one file per language. To add one, copy `en.json` to the code of the new language in lowercase (for example `fr.json` or `pt-br.json`), translate the values leaving placeholders such as `{name}` unchanged, and run `uv run pytest tests/test_i18n.py`, which reports missing or wrong texts. The guide stays in English until you also translate `static/guide/en.html` and `module-en.html` into two new files (for example `fr.html` and `module-fr.html`) and name the first in `guide.file`. With Docker, then rebuild the image with the start command.
+The texts of the console and the error messages are in `src/litefunc/static/locales/`, one file per language. To add one, copy `en.json` to the code of the new language in lowercase (for example `fr.json` or `pt-br.json`), translate the values leaving placeholders such as `{name}` unchanged, and run `uv run pytest tests/test_i18n.py`, which reports missing or wrong texts. The guide stays in English until you also translate `static/guide/en.html` and `module-en.html` into two new files (for example `fr.html` and `module-fr.html`) and name the first in `guide.file`. With Docker, then rebuild the image with the start command.
 
-Direct calls to the functions get errors in the language given by `Accept-Language`; without it, in Italian. The terminal follows `LANG`: with Docker, `docker compose exec -e LANG=en openlambda openlambda publish <name>`. Messages written inside a function stay as they are.
+Direct calls to the functions get errors in the language given by `Accept-Language`; without it, in Italian. The terminal follows `LANG`: with Docker, `docker compose exec -e LANG=en litefunc litefunc publish <name>`. Messages written inside a function stay as they are.
 
 ### Development
 
 ```bash
 uv run pytest                                                                                # on your computer
-docker build --target test -t openlambda-test . && docker run --rm --init openlambda-test    # as in production
+docker build --target test -t litefunc-test . && docker run --rm --init litefunc-test    # as in production
 ```
 
 To use the console without Docker you need the Monaco editor, which the Docker image downloads by itself:
 
 ```bash
-mkdir -p src/openlambda/static/monaco
-curl -fsSL https://registry.npmjs.org/monaco-editor/-/monaco-editor-0.58.0.tgz | tar xz -C src/openlambda/static/monaco --strip-components=1 package/min package/LICENSE package/ThirdPartyNotices.txt
-uv run openlambda serve
+mkdir -p src/litefunc/static/monaco
+curl -fsSL https://registry.npmjs.org/monaco-editor/-/monaco-editor-0.58.0.tgz | tar xz -C src/litefunc/static/monaco --strip-components=1 package/min package/LICENSE package/ThirdPartyNotices.txt
+uv run litefunc serve
 ```
 
 With the editor and Google Chrome installed, `uv run pytest` also tests the console in a real browser; otherwise it skips those tests.

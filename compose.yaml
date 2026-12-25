@@ -1,5 +1,6 @@
+name: litefunc
 services:
-  openlambda:
+  litefunc:
     build:
       context: .
       target: service
@@ -9,7 +10,7 @@ services:
       - ./data:/data
       - environments:/environments
     # on Linux it must match the owner of the data folder
-    user: "${OPENLAMBDA_UID:-1000}:${OPENLAMBDA_GID:-1000}"
+    user: "${LITEFUNC_UID:-1000}:${LITEFUNC_GID:-1000}"
     init: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

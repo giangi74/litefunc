@@ -8,14 +8,14 @@ import httpx2
 import pytest
 from starlette.testclient import TestClient
 
-import openlambda
-from openlambda import drafts, main
-from openlambda.functions import publish
-from openlambda.i18n import LANGUAGES, choose_language, language, t
-from openlambda.server import create_app
+import litefunc
+from litefunc import drafts, main
+from litefunc.functions import publish
+from litefunc.i18n import LANGUAGES, choose_language, language, t
+from litefunc.server import create_app
 
 BASE = "http://localhost:8080"
-PACKAGE = Path(openlambda.__file__).parent
+PACKAGE = Path(litefunc.__file__).parent
 EN = {"accept-language": "en-GB,en;q=0.9,it;q=0.5"}
 
 
@@ -134,7 +134,7 @@ def test_templates_in_every_language(data, code):
 
 
 def test_command_line(monkeypatch, data):
-    monkeypatch.setenv("OPENLAMBDA_DATA", str(data))
+    monkeypatch.setenv("LITEFUNC_DATA", str(data))
     monkeypatch.setenv("LANG", "en_US.UTF-8")
     with pytest.raises(SystemExit, match="missing not published: the function “missing” does not exist"):
         main(["publish", "missing"])

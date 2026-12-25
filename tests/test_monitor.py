@@ -3,9 +3,9 @@ import os
 import pytest
 from starlette.testclient import TestClient
 
-from openlambda import monitor
-from openlambda.monitor import Monitor
-from openlambda.server import create_app
+from litefunc import monitor
+from litefunc.monitor import Monitor
+from litefunc.server import create_app
 
 MB = 1024 * 1024
 

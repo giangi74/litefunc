@@ -4,11 +4,11 @@ import time
 import pytest
 from starlette.testclient import TestClient
 
-from openlambda.call_log import CallLog
-from openlambda.chains import Step, check_chain, create_chain, list_chains, parse_chain, read_chain
-from openlambda.executor import Executor
-from openlambda.functions import EngineError, publish
-from openlambda.server import create_app
+from litefunc.call_log import CallLog
+from litefunc.chains import Step, check_chain, create_chain, list_chains, parse_chain, read_chain
+from litefunc.executor import Executor
+from litefunc.functions import EngineError, publish
+from litefunc.server import create_app
 
 BASE = "http://localhost:8080"
 
@@ -138,7 +138,7 @@ def test_three_functions_in_a_row(client, deploy, data):
 
 def test_binary_output_and_type_reach_the_next_step(client, deploy, data):
     content = bytes(range(256))
-    deploy("make", f"from openlambda import Response\ndef handler(e, c): return Response({content!r}, 'image/x-test', headers={{'X-Own': '1'}})")
+    deploy("make", f"from litefunc import Response\ndef handler(e, c): return Response({content!r}, 'image/x-test', headers={{'X-Own': '1'}})")
     deploy("check", f"def handler(e, c): return [e.body == {content!r}, e.headers, e.method, e.path, e.params]")
     write_chain(data, "c", "make", "check")
     same, headers, *rest = client.post("/chains/c?a=1", headers={"x-caller": "1"}).json()
@@ -167,10 +167,10 @@ def test_a_step_without_output(client, deploy, data):
 
 @pytest.mark.parametrize("code, yaml, status, message", [
     ("def handler(e, c): return 1 / 0", "", 500, "ZeroDivisionError"),
-    ("from openlambda import InvalidData\ndef handler(e, c): raise InvalidData('no')", "", 422, "no"),
-    ("from openlambda import Response\ndef handler(e, c): return Response('gone', status=404)", "", 404, "gone"),
-    ("from openlambda import Response\ndef handler(e, c): return Response(b'\\xff', status=503)", "", 503, "503"),
-    ("from openlambda import Response\ndef handler(e, c): return Response(status=302, headers={'Location': '/x'})", "", 500, "302"),
+    ("from litefunc import InvalidData\ndef handler(e, c): raise InvalidData('no')", "", 422, "no"),
+    ("from litefunc import Response\ndef handler(e, c): return Response('gone', status=404)", "", 404, "gone"),
+    ("from litefunc import Response\ndef handler(e, c): return Response(b'\\xff', status=503)", "", 503, "503"),
+    ("from litefunc import Response\ndef handler(e, c): return Response(status=302, headers={'Location': '/x'})", "", 500, "302"),
     ("import time\ndef handler(e, c): time.sleep(20)", "timeout: 0.5", 504, "tempo"),
 ])  # fmt: skip
 @pytest.mark.parametrize("position", [1, 2])
