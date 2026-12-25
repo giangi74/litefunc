@@ -8,9 +8,9 @@ import httpx2
 import pytest
 from starlette.testclient import TestClient
 
-from litefunc.deployments import activate, create_deployment
+from litefunc.deployments import activate, active_release, create_deployment, problems
 from litefunc.executor import Outcome
-from litefunc.functions import publish
+from litefunc.functions import EngineError, publish
 from litefunc.call_log import CallLog
 from litefunc.projects import create_group, group_file
 from litefunc.server import create_app
@@ -338,3 +338,39 @@ def test_older_call_log_gets_the_new_columns(tmp_path):
     assert [r["id"] for r in call_log.recent(project="p")] == ["b", "a"]  # the older calls belong to no project
     assert [r["id"] for r in call_log.recent(project="p", deployment="d")] == ["a"]  # only the real ones
     assert [r["id"] for r in call_log.all("f", project="p")] == ["a", "b"]
+
+
+def written(path, content):
+    """Damages a file by hand, even a read-only one."""
+
+    def damage(project):
+        (project / path).chmod(0o644)
+        (project / path).write_bytes(content)
+
+    return damage
+
+
+@pytest.mark.parametrize("damage, where", [
+    (lambda project: shutil.rmtree(project / "functions/f"), "names"),
+    (lambda project: shutil.rmtree(project / "functions/f/versions/0001"), "names"),
+    (written("functions/f/versions/0001/function.yaml", b"timeout: ["), "names"),
+    (lambda project: (project / "variables/v.env").unlink(), "variables"),
+    (written("variables/v.env", b"secret-without-equals"), "variables"),
+    (written("variables/v.env", b"A=secret\xff"), "variables"),
+])  # fmt: skip
+def test_problems_are_those_of_a_real_call(client, data, project, deploy, write_chain, damage, where):
+    create_group(project, "v")
+    deploy("g")
+    write_chain("c", "g", "f")  # it needs both
+    deploy("f")
+    release = active_release(data, "d")
+    assert problems(data, release) == {"variables": None, "names": {}} and client.get("/d/f").status_code == 200
+    damage(project)
+    found = problems(data, release)
+    assert client.get("/d/f").status_code == client.post("/d/c").status_code == 500
+    assert found[where] and "secret" not in str(found)
+    if where == "names":
+        assert set(found["names"]) == {"f", "c"} and client.get("/d/g").status_code == 200
+    with pytest.raises(EngineError) as e:
+        activate(data, "d", release.version)
+    assert e.value.code == 422

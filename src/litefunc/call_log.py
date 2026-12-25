@@ -130,6 +130,15 @@ class CallLog:
             "timeline": timeline,
         }
 
+    def trials(self, deployment: str, version: str, since: float) -> dict[str, dict]:
+        """The last trial of each function and chain in this version of a deployment."""
+        rows = self.db.execute(  # with MAX, SQLite takes the other columns from the same row
+            "SELECT function, MAX(start), status FROM calls"
+            " WHERE deployment = ? AND deployment_version = ? AND test AND start >= ? GROUP BY function",
+            (deployment, version, since),
+        )
+        return {name: {"start": start, "status": status} for name, start, status in rows}
+
     def get(self, id: str) -> dict | None:
         row = self.db.execute("SELECT * FROM calls WHERE id = ?", (id,)).fetchone()
         return dict(row) if row else None

@@ -3,6 +3,7 @@
 import os
 import shutil
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,9 +12,9 @@ import yaml
 
 from litefunc.chains import parse_chain
 from litefunc.drafts import version_folder
-from litefunc.functions import EngineError, is_valid_name
+from litefunc.functions import EngineError, is_valid_name, read_settings
 from litefunc.i18n import t
-from litefunc.projects import group_file, project_folder
+from litefunc.projects import project_folder, read_group
 
 RESERVED = {"api", "console", "health"}  # the other addresses of the service
 
@@ -74,9 +75,8 @@ def _check(data: Path, release: Release) -> None:
         if not release.functions:
             raise ValueError(t("deployment.empty"))
         for name, version in release.functions.items():
-            version_folder(project, name, version)
-        if release.variables is not None:
-            group_file(project, release.variables)
+            read_settings(version_folder(project, name, version))
+        read_group(project, release.variables)
         for name, text in release.chains.items():
             _check_chain(release, name, text)
     except (EngineError, ValueError) as e:
@@ -94,6 +94,37 @@ def _check_chain(release: Release, name: str, text: str) -> None:
                 raise ValueError(t("chain.step", number=number, message=t("deployment.not_included", name=step.function)))
     except ValueError as e:
         raise ValueError(t("deployment.chain", name=name, reason=e)) from e
+
+
+def problems(data: Path, release: Release) -> dict:
+    """
+    Why calls to this release would stop before running anything: "variables" is the reason that stops all of them,
+    or None; "names" has the reason of each function or chain that has one. The checks are those of a call.
+    """
+
+    def reason(check: Callable) -> str | None:
+        try:
+            check(project_folder(data, release.project))
+        except (EngineError, ValueError, OSError) as e:
+            return str(e)
+
+    variables = reason(lambda project: read_group(project, release.variables))
+    found = {name: reason(lambda project: read_settings(version_folder(project, name, release.functions[name]))) for name in release.functions}
+    for name, text in release.chains.items():
+        found[name] = _chain_problem(text, found, release)
+    return {"variables": variables, "names": {name: text for name, text in found.items() if text}}
+
+
+def _chain_problem(text: str, found: dict[str, str | None], release: Release) -> str | None:
+    """`found` has the problems of the functions."""
+    try:
+        steps = parse_chain(text)
+    except ValueError as e:
+        return str(e)
+    for number, step in enumerate(steps, 1):
+        included = step.function in release.functions
+        if message := found[step.function] if included else t("deployment.not_included", name=step.function):
+            return t("chain.step", number=number, message=message)
 
 
 def _write(folder: Path, release: Release, number: str) -> None:
@@ -189,6 +220,10 @@ def active_release(data: Path, name: str) -> Release:
         raise EngineError(500, e.message) from e
 
 
+def active_version(data: Path, name: str) -> str | None:
+    return _active(_folder(data, name))
+
+
 def activate(data: Path, name: str, version: str) -> None:
     _check(data, read_release(data, name, version))
     _replace(_folder(data, name) / "active", version)
@@ -205,6 +240,23 @@ def list_deployments(data: Path, project: str) -> list[dict]:
             continue
         if owner == project:
             found.append({"name": folder.name, "active": _active(folder)})
+    return found
+
+
+def in_service(data: Path, project: str) -> list[dict]:
+    """The deployments with an active version: its release and its problems, or the error if it cannot be read."""
+    found = []
+    for deployment in list_deployments(data, project):
+        name, version = deployment["name"], deployment["active"]
+        if version is None:
+            continue
+        service = {"name": name, "version": version, "release": None, "problems": None, "error": None}
+        try:
+            release = read_release(data, name, version)
+            service |= {"release": release, "problems": problems(data, release)}
+        except EngineError as e:
+            service["error"] = e.message
+        found.append(service)
     return found
 
 

@@ -1,19 +1,25 @@
+import time
+
 import pytest
 
 from litefunc import drafts
+from litefunc.call_log import CallLog
 from litefunc.deployments import (
     Release,
     activate,
     active_release,
+    active_version,
     create_deployment,
     create_version,
     delete_deployment,
     delete_version,
     deployments_using,
     describe,
+    in_service,
     list_deployments,
     read_release,
 )
+from litefunc.executor import Outcome
 from litefunc.functions import EngineError, publish
 from litefunc.projects import create_group, create_project, group_file
 
@@ -178,3 +184,34 @@ def test_published_versions_can_still_grow(data, project, make):
     activate(data, "shop", "0001")
     publish(project, "a")
     assert len(drafts.list_versions(project, "a")) == 2 and active_release(data, "shop").functions == {"a": "0001"}
+
+
+def test_in_service(data):
+    create_deployment(data, "p", "never", parts())
+    create_deployment(data, "p", "shop", parts())
+    activate(data, "shop", "0001")
+    create_version(data, "shop", parts())
+    [shop] = in_service(data, "p")
+    assert (shop["name"], shop["version"], shop["release"].functions, shop["error"]) == ("shop", "0001", {"a": "0001"}, None)
+    assert shop["problems"] == {"variables": None, "names": {}}
+    file = data / "deployments/shop/versions/0001.yaml"
+    file.chmod(0o644)
+    file.write_text("project: [")
+    [shop] = in_service(data, "p")
+    assert (shop["release"], shop["problems"]) == (None, None) and "0001" in shop["error"]
+    assert (active_version(data, "never"), active_version(data, "shop")) == (None, "0001")
+    fails(404, active_version, data, "missing")
+
+
+def test_trials_of_a_recreated_deployment(data):
+    """Numbers start again from 0001: the trials of the old one do not count."""
+    log, now = CallLog(data / "calls.db"), time.time()  # recent times: what is older than 30 days is deleted
+    for name, ago, status, version, test in (
+        ("f", 100, 200, "0001", True), ("f", 50, 500, "0001", True), ("chains/c", 80, 200, "0001", True),
+        ("f", 20, 200, "0001", False), ("f", 10, 200, "0002", True),
+    ):  # fmt: skip
+        outcome = Outcome(status, None, {}, b"", None, "", 5)
+        log.add(str(ago), name, "0001", now - ago, outcome, project="p", deployment="shop", deployment_version=version, test=test)
+    f, c = {"start": now - 50, "status": 500}, {"start": now - 80, "status": 200}
+    assert log.trials("shop", "0001", 0) == {"f": f, "chains/c": c}
+    assert log.trials("shop", "0001", now - 60) == {"f": f}
