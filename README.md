@@ -1,10 +1,12 @@
 # LiteFunc
 
+**Light functions. Your server.** · **Funzioni leggere. Il tuo server.**
+
 [Italiano](#italiano) · [English](#english)
 
 ## Italiano
 
-Una piattaforma in stile AWS Lambda che gira sul proprio computer. Ogni funzione è una cartella con del codice Python; il motore la esegue in un processo separato a ogni chiamata HTTP. Una console web permette di scrivere, provare e pubblicare le funzioni.
+Funzioni Python leggere sul proprio server, o sul proprio computer. Ogni funzione è una cartella con del codice Python; il motore la esegue in un processo separato a ogni chiamata HTTP. Una console web permette di scrivere, provare e pubblicare le funzioni.
 
 ### Avvio
 
@@ -169,7 +171,7 @@ La 1.0 arriverà quando `event`, `context`, `function.yaml` e il formato degli z
 
 ## English
 
-An AWS Lambda-style platform that runs on your own computer. Each function is a folder with Python code; the engine runs it in a separate process for every HTTP call. A web console lets you write, try and publish functions. The console and the error messages are in Italian and English.
+Lightweight Python functions on your own server, or on your own computer. Each function is a folder with Python code; the engine runs it in a separate process for every HTTP call. A web console lets you write, try and publish functions. The console and the error messages are in Italian and English.
 
 ### Getting started
 

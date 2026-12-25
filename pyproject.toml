@@ -1,7 +1,7 @@
 [project]
 name = "litefunc"
 version = "0.4.0"
-description = "Piattaforma locale di funzioni in stile AWS Lambda"
+description = "Lightweight Python functions on your own server"
 readme = "README.md"
 authors = [
     { name = "Gian Andrea Casavecchia" }
