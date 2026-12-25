@@ -510,7 +510,7 @@ function renderHeader() {
   const used = deployments.length > 0;
   if (isChain(fn.id)) $("latest").textContent = used ? "" : t("header.chain");
   else $("latest").textContent = latest ? t("header.latest", { version: latest }) : t("header.never");
-  $("service").replaceChildren(...(used ? [t("service.label"), ...serviceChips(deployments, latest)] : [latest ? t("service.none") : ""]));
+  $("service").replaceChildren(...(used ? [deployments.some((use) => !use.problem) ? t("service.label") : t("service.none"), ...serviceChips(deployments, latest)] : [latest ? t("service.none") : ""]));
 }
 
 /** The name of something in the sidebar, which opens its page. */

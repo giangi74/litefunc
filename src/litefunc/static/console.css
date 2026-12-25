@@ -138,11 +138,31 @@ button.chip { max-width: 100%; gap: 5px; white-space: normal; overflow-wrap: any
 .result { display: flex; flex-direction: column; }
 #deployment-result { flex: 1; min-height: 0; }
 #deployment-trial { flex-wrap: wrap; gap: 8px 16px; margin: 0; padding: 8px 14px; border-width: 0 0 1px; }
-#deployment-address { flex-basis: 100%; overflow-wrap: anywhere; }
-#deployment-versions td:first-child, #deployment-versions td:nth-child(2) { white-space: nowrap; }
-#deployment-versions td:last-child { width: 1%; }
-#deployment-versions td:last-child .row { justify-content: end; }
-@media (max-width: 1000px) { #deployment-versions td:last-child .row { flex-wrap: wrap; } }
+.work > .versions { gap: 18px; padding: 14px; }
+.versions > * { flex: none; }
+.versions h3 { margin: 0; font-size: 14px; }
+.service { border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
+.service > header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 10px 14px; background: color-mix(in srgb, var(--deployments) 9%, transparent); }
+.service > header.stopped { background: var(--removed); }
+.service h3 { font-size: 15px; }
+.service > p { padding: 10px 14px; overflow-wrap: anywhere; }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 28px; padding: 10px 14px 6px; }
+.facts > span { display: inline-flex; align-items: center; gap: 6px; }
+.service td { padding: 4px 14px; vertical-align: middle; }
+.service tr:last-child td { border-bottom: 0; }
+.what { display: inline-flex; align-items: center; gap: 7px; min-width: 110px; }
+.what.functions .icon { color: var(--accent); }
+.what.chains .icon { color: var(--chains); }
+.others td:first-child, .others td:nth-child(2) { white-space: nowrap; }
+.others td:last-child { width: 1%; }
+.others td:last-child .row { justify-content: end; }
+.changes { display: flex; flex-wrap: wrap; gap: 6px; }
+.change { padding: 0 8px; border-radius: 5px; background: var(--hover); overflow-wrap: anywhere; }
+.change.added { background: var(--added); }
+.change.removed { background: var(--removed); }
+.others details { margin-top: 4px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.others summary { cursor: pointer; }
+@media (max-width: 1000px) { .others td:last-child .row { flex-wrap: wrap; } }
 #outcome, #deployment-outcome { font-weight: 600; }
 .result-body { flex: 1; overflow: auto; padding: 10px 14px; }
 .result-body pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }

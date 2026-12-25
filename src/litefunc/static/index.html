@@ -163,20 +163,22 @@
       <header class="title deployments">
         <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg></span>
         <div class="name"><p class="kind"><span data-text="log.deployment"></span> <span class="muted">· <span data-project></span></span></p><h2 id="deployment-title"></h2></div>
-        <span id="deployment-active" class="muted"></span>
         <span class="spacer"></span>
         <button id="delete-deployment" class="quiet"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
         <button id="new-version" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="deployment.new_version"></span></button>
-        <p id="deployment-address" class="muted"></p>
       </header>
 
       <div class="tabs"><div id="deployment-tabs" role="tablist" data-label="tab.label"></div></div>
 
-      <section id="deployment-tab-versions" role="tabpanel" data-label="tab.versions">
-        <table>
-          <thead><tr><th data-text="versions.version"></th><th data-text="deployment.created"></th><th data-text="deployment.contents"></th><th></th></tr></thead>
-          <tbody id="deployment-versions"></tbody>
-        </table>
+      <section id="deployment-tab-versions" class="versions" role="tabpanel" data-label="tab.versions">
+        <div id="deployment-service" class="service"></div>
+        <div id="deployment-others" class="others">
+          <h3 id="deployment-others-title"></h3>
+          <table>
+            <thead><tr><th data-text="versions.version"></th><th data-text="deployment.created"></th><th id="deployment-differences"></th><th></th></tr></thead>
+            <tbody id="deployment-versions"></tbody>
+          </table>
+        </div>
       </section>
 
       <section id="deployment-tab-trial" role="tabpanel" data-label="result.label" hidden>

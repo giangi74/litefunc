@@ -3,8 +3,9 @@
  * This module and console.js import each other: use what is imported only inside functions.
  */
 import {
-  $, action, api, ask, buildRequest, defaultTest, el, errorText, formatDate, functionPath, icon, isChain, loadSidebar, nameInput, nameOf, noResult,
-  offerToSave, project, queued, readResponse, readTest, renderCalls, renderResult, renderTabs, resolveConflict, showPage, t, toast,
+  $, action, address, api, ask, buildRequest, callsText, defaultTest, el, errorText, formatDate, functionPath, icon, isChain, link, loadSidebar,
+  nameInput, nameOf, noResult, offerToSave, project, queued, readResponse, readTest, renderCalls, renderResult, renderTabs, resolveConflict,
+  showPage, t, toast, variablesChip,
 } from "./console.js";
 import { showProject } from "./overview.js";
 
@@ -113,16 +114,15 @@ const deploymentPath = (rest = "") => `/deployments/${deployment.name}${rest}`;
 const deploymentAddress = () => `${location.origin}/${deployment.name}/`;
 
 export async function openDeployment(name, tab = "versions") {
-  const found = await api("GET", `/deployments/${name}`);
+  const [found, parts] = await Promise.all([api("GET", `/deployments/${name}`), api("GET", `/projects/${project}/parts`)]);
   if (name !== deployment?.name) {
     deployment = {};
     for (const id of ["deployment-version", "deployment-target", "deployment-test"]) $(id).replaceChildren(); // choices made for another one
     clearTrial();
   }
-  Object.assign(deployment, found);
+  const versions = Object.fromEntries(parts.functions.map((f) => [f.name, f.versions]));
+  Object.assign(deployment, found, { parts: { functions: versions, chains: parts.chains } }); // the parts of the project, to say what is newer there
   $("deployment-title").textContent = name;
-  $("deployment-active").textContent = found.active ? t("deployment.active_version", { version: found.active }) : t("deployment.none_active");
-  $("deployment-address").textContent = t("deployment.address", { address: deploymentAddress() });
   await showDeploymentTab(tab in DEPLOYMENT_TABS ? tab : "versions");
 }
 
@@ -132,26 +132,120 @@ async function showDeploymentTab(tab) {
   const items = Object.entries(DEPLOYMENT_TABS).map(([key, label]) => ({ key, label: t(label) }));
   renderTabs($("deployment-tabs"), items, tab, queued(showDeploymentTab, false));
   for (const key of Object.keys(DEPLOYMENT_TABS)) $(`deployment-tab-${key}`).hidden = key !== tab;
-  if (tab === "versions") $("deployment-versions").replaceChildren(...deployment.versions.map(versionRow));
+  if (tab === "versions") renderDeploymentVersions();
   if (tab === "trial") await renderTrial();
   if (tab === "log") await loadDeploymentCalls();
 }
 
-function versionRow({ version, active, error, created, functions, chains, variables }) {
-  const contents = error ?? [
-    ...Object.entries(functions).map(([name, number]) => `${name} ${number}`),
-    ...Object.keys(chains),
-    ...(variables ? [`${t("sidebar.variables")}: ${variables}`] : []),
-  ].join(" · ");
-  const button = (work, image, label, props = {}) => el("button", { ...props, onclick: queued(() => work(version), false) }, image, label);
+const versionButton = (version, work, image, label, props = {}) =>
+  el("button", { ...props, onclick: queued(() => work(version), false) }, image, label);
+const tryButton = (version) => versionButton(version, tryVersion, icon("run"), t("action.run"));
+const createdOn = (created) => (created ? formatDate(Date.parse(created) / 1000) : "");
+
+/** The versions: the active one with what answers now, the others with what would change by activating them. */
+function renderDeploymentVersions() {
+  const active = deployment.versions.find((v) => v.active);
+  const others = deployment.versions.filter((v) => !v.active);
+  const base = active && !active.error ? active : null; // without it there is nothing to compare with
+  $("deployment-service").replaceChildren(...serviceCard(active));
+  $("deployment-others").hidden = !others.length;
+  $("deployment-others-title").textContent = deployment.active ? t("deployment.others") : t("tab.versions");
+  $("deployment-differences").textContent = base ? t("deployment.differences") : t("deployment.contents");
+  $("deployment-versions").replaceChildren(...others.map((version) => versionRow(version, base)));
+}
+
+function serviceCard(active) {
+  const { name, active: version, problems } = deployment;
+  const title = (text) => el("h3", { id: "deployment-active" }, text);
+  if (!version) {
+    const address = el("p", { id: "deployment-address" }, t("deployment.no_answer", { address: deploymentAddress() }));
+    return [el("header", {}, title(t("deployment.none_active"))), address];
+  }
+  const reason = !active ? t("deployment.no_version", { name, version }) : (active.error ?? problems.variables);
+  if (!active || active.error) return [el("header", {}, title(t("deployment.stopped", { version }))), el("p", { class: "error" }, reason)];
+
+  const names = [...Object.keys(active.functions), ...Object.keys(active.chains)];
+  const stopped = Object.keys(problems.names).length;
+  const state = reason || stopped === names.length ? t("deployment.stopped", { version }) : stopped ? t("deployment.partly_stopped", { version }) : t("deployment.in_service", { version });
+  const day = { calls: 0, errors: 0 };
+  for (const [id, { calls, errors }] of Object.entries(deployment.calls)) {
+    if (isChain(id)) continue; // each of its steps is already a call
+    day.calls += calls;
+    day.errors += errors;
+  }
+  const fact = (label, ...value) => el("span", {}, el("span", { class: "muted" }, `${t(label)}:`), " ", el("span", {}, ...value));
+  return [
+    el("header", { class: reason || stopped ? "stopped" : "" },
+      title(state), el("span", { class: "muted" }, t("deployment.created_on", { date: createdOn(active.created) })), el("span", { class: "spacer" }), tryButton(version)),
+    ...(reason ? [el("p", { class: "error" }, reason)] : []),
+    el("div", { class: "facts" },
+      fact("sidebar.variables", active.variables ? variablesChip(active.variables) : t("run.no_variables")),
+      fact("overview.day", ...callsText(day))),
+    el("table", {}, el("tbody", {}, ...names.map((item) => serviceRow(item, active)))),
+  ];
+}
+
+/** A function or a chain of the active version: what it is, whether it answers and where. */
+function serviceRow(name, { functions, chains }) {
+  const { parts, problems } = deployment;
+  const version = functions[name];
+  const inProject = version ? parts.functions[name] : parts.chains[name];
+  const newer = version && inProject?.[0] !== undefined && Number(inProject[0]) > Number(version);
+  const notes = version
+    ? [newer && t("deployment.available", { version: inProject[0] })]
+    : [t("deployment.post_only"), inProject === undefined ? t("deployment.gone") : inProject !== chains[name] && t("deployment.modified")];
+  const problem = problems.names[name];
   return el("tr", {},
-    el("td", {}, version, active ? el("strong", {}, ` ${t("deployment.active")}`) : ""),
-    el("td", {}, created ? formatDate(Date.parse(created) / 1000) : ""),
-    el("td", { class: error ? "error" : "" }, contents),
+    el("td", {}, el("span", { class: `what ${version ? "functions" : "chains"}` },
+      icon(version ? "functions" : "chains"), inProject === undefined ? el("strong", {}, name) : link(`${version ? "functions" : "chains"}/${name}`))),
+    el("td", {}, version ?? ""),
+    el("td", { class: "muted" }, notes.filter(Boolean).join(" · "), problem ? el("p", { class: "error" }, `${t("service.stopped")}: ${problem}`) : ""),
+    el("td", {}, address(`/${deployment.name}/${name}`)),
+  );
+}
+
+/** What activating `after` changes, given that `before` answers now: functions and chains by name, then the group of variables. */
+export function differences(before, after) {
+  const changes = [];
+  for (const kind of ["functions", "chains"]) {
+    for (const name of [...new Set([...Object.keys(before[kind]), ...Object.keys(after[kind])])].sort()) {
+      const [old, now] = [before, after].map((version) => version[kind][name] ?? null);
+      if (old !== now) changes.push({ kind, name, change: old === null ? "added" : now === null ? "removed" : "changed", before: old, after: now });
+    }
+  }
+  const [old, now] = [before, after].map((version) => version.variables ?? null);
+  if (old !== now) changes.push({ kind: "variables", name: null, change: "changed", before: old, after: now });
+  return changes;
+}
+
+/** The differences from a version, in short. The signs say the same as the colours. */
+export function changeList(changes, version) {
+  const text = ({ kind, name, change, before, after }) => {
+    if (kind === "variables") return t("deployment.variables_change", { before: before ?? t("run.no_variables"), after: after ?? t("run.no_variables") });
+    if (change === "removed") return `− ${name}`;
+    if (change === "added") return kind === "functions" ? `+ ${name} ${after}` : `+ ${name}`;
+    return kind === "functions" ? `${name} ${before} → ${after}` : t("deployment.chain_change", { name });
+  };
+  const items = changes.map((change) => el("span", { class: `change ${change.change}` }, text(change)));
+  return el("div", { class: "changes" }, ...(items.length ? items : [el("span", { class: "muted" }, t("deployment.same_as", { version }))]));
+}
+
+function versionRow({ version, error, created, ...parts }, base) {
+  const contents = error ?? [
+    ...Object.entries(parts.functions).map(([name, number]) => `${name} ${number}`),
+    ...Object.keys(parts.chains),
+    ...(parts.variables ? [`${t("sidebar.variables")}: ${parts.variables}`] : []),
+  ].join(" · ");
+  const compared = base && !error;
+  return el("tr", {},
+    el("td", {}, version),
+    el("td", {}, createdOn(created)),
+    el("td", { class: error ? "error" : "" },
+      ...(compared ? [changeList(differences(base, parts), base.version), el("details", {}, el("summary", {}, t("deployment.full_contents")), contents)] : [contents])),
     el("td", {}, el("div", { class: "row" },
-      error ? "" : button(tryVersion, icon("run"), t("action.run")),
-      error || active ? "" : button(activateVersion, icon("publish"), t("deployment.activate")),
-      active ? "" : button(deleteVersion, icon("delete"), t("action.delete"), { class: "quiet" }))),
+      error ? "" : tryButton(version),
+      error ? "" : versionButton(version, activateVersion, icon("publish"), t("deployment.activate")),
+      versionButton(version, deleteVersion, icon("delete"), t("action.delete"), { class: "quiet" }))),
   );
 }
 

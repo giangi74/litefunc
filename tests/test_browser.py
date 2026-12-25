@@ -1318,8 +1318,8 @@ def test_deployment_from_creation_to_rollback(console, project):
     console.fill("#dialog-content input", "negozio")
     confirm(console)
     expect(console.locator("#deployment-versions tr")).to_have_count(1)
-    expect(console.locator("#deployment-active")).to_have_text("nessuna versione attiva")
-    expect(console.locator("#deployment-address")).to_contain_text(f"{console.base}/negozio/")
+    expect(console.locator("#deployment-active")).to_have_text("Nessuna versione attiva")
+    expect(console.locator("#deployment-address")).to_contain_text(f"{console.base}/negozio/ risponde 404")
 
     def call():
         return console.context.request.get(console.base + "/negozio/alfa")
@@ -1327,8 +1327,9 @@ def test_deployment_from_creation_to_rollback(console, project):
     assert call().status == 404
     console.click("#deployment-versions >> text=Attiva")
     confirm(console)
-    expect(console.locator("#deployment-active")).to_have_text("versione attiva: 0001")
-    expect(console.locator("#deployment-versions button")).to_have_text(["Prova"])
+    expect(console.locator("#deployment-active")).to_have_text("In servizio: versione 0001")
+    expect(console.locator("#deployment-versions tr")).to_have_count(0)
+    expect(console.locator("#deployment-service header button")).to_have_text(["Prova"])
     assert call().text() == "ciao"
 
     draft(project, "handler.py").write_text("def handler(event, context): return 'nuovo'")
@@ -1338,7 +1339,7 @@ def test_deployment_from_creation_to_rollback(console, project):
     console.select_option("[data-function=alfa]", "0002")
     expect(console.locator("#dialog-content")).not_to_contain_text("disponibile 0002")
     confirm(console)
-    expect(console.locator("#deployment-versions tr")).to_have_count(2)
+    expect(console.locator("#deployment-versions tr")).to_have_count(1)
     console.click("#deployment-versions tr:first-child >> text=Prova")
     console.click("#run-deployment")
     expect(console.locator("#deployment-result")).to_contain_text("nuovo")
@@ -1348,11 +1349,11 @@ def test_deployment_from_creation_to_rollback(console, project):
     console.click("#deployment-versions tr:first-child >> text=Attiva")
     expect(console.locator("#dialog-content")).to_contain_text("0001")  # the one it replaces
     confirm(console)
-    expect(console.locator("#deployment-active")).to_have_text("versione attiva: 0002")
+    expect(console.locator("#deployment-active")).to_have_text("In servizio: versione 0002")
     assert call().text() == "nuovo"
     console.click("#deployment-versions tr:last-child >> text=Attiva")
     confirm(console)
-    expect(console.locator("#deployment-active")).to_have_text("versione attiva: 0001")
+    expect(console.locator("#deployment-active")).to_have_text("In servizio: versione 0001")
     assert call().text() == "ciao"
 
 
@@ -1428,12 +1429,13 @@ def test_deployment_log_and_deletion(console, data, project, deployed):
 
     console.click("#new-version")
     confirm(console)
-    expect(console.locator("#deployment-versions tr")).to_have_count(2)
+    expect(console.locator("#deployment-versions tr")).to_have_count(1)
     expect(console.locator("#deployment-versions tr").first).to_contain_text("0002")
+    expect(console.locator("#deployment-versions .changes")).to_have_text("uguale alla 0001")
     console.click("#deployment-versions tr:first-child >> text=Elimina")
     expect(console.locator("#dialog-title")).to_contain_text("0002")
     confirm(console)
-    expect(console.locator("#deployment-versions tr")).to_have_count(1)
+    expect(console.locator("#deployment-versions tr")).to_have_count(0)
     console.click("#delete-deployment")
     expect(console.locator("#dialog-title")).to_contain_text("«negozio»")
     confirm(console)
@@ -1451,7 +1453,18 @@ def test_unreadable_version_shows_why(console, data, deployed):
     console.click("#new-version")  # starts from the active one
     expect(console.locator("[data-function=alfa]")).to_have_value("0001")
     confirm(console)
-    expect(console.locator("#deployment-versions tr")).to_have_count(3)
+    expect(console.locator("#deployment-versions tr")).to_have_count(2)
+
+    file = data / "deployments/negozio/versions/0001.yaml"
+    file.chmod(0o644)
+    file.write_text("functions: [")
+    console.click("#deployments >> text=negozio")
+    expect(console.locator("#deployment-active")).to_have_text("Versione 0001 attiva, ma non risponde")
+    expect(console.locator("#deployment-service")).to_contain_text("non è leggibile")
+    expect(console.locator("#deployment-versions tr").first).to_contain_text("alfa 0001 · Variabili: prod")  # nothing to compare with
+    file.unlink()
+    console.click("#deployments >> text=negozio")
+    expect(console.locator("#deployment-service")).to_contain_text("la versione «0001» del deployment «negozio» non esiste")
 
 
 def test_result_stays_with_its_deployment(console, data, make, project):
@@ -1553,7 +1566,7 @@ def test_function_says_what_is_in_service(console, data, project):
     shutil.rmtree(project / "functions/alfa/versions/0002")
     console.click("#open-monitor")
     console.click("#functions >> text=alfa")
-    expect(service.locator(".chip")).to_have_text("negozio · non risponde")
+    expect(service).to_have_text(re.compile("^non in servizio.*negozio · non risponde"))
 
 
 def test_chain_says_what_is_in_service(chain, deploy):
@@ -1649,3 +1662,63 @@ def test_address_is_copied_only_where_the_browser_allows(console, shop):
     console.reload()
     expect(console.locator("#overview-deployments")).to_contain_text("/shop/")
     expect(console.locator("[data-tip='address.copy']")).to_have_count(0)
+
+
+def test_deployment_page_shows_what_answers(console, shop, project):
+    console.context.request.get(f"{console.base}/shop/beta")
+    console.click("#deployments >> text=shop")
+    card = console.locator("#deployment-service")
+    title = console.locator("#deployment-active")
+    alfa, beta, festa = (card.locator("tr", has_text=name) for name in ("alfa", "beta", "festa"))
+    expect(title).to_have_text("In servizio: versione 0001")
+    expect(card).to_contain_text("1 chiamata")
+    expect(card.locator(".chip")).to_have_text("prod")
+    expect(alfa).to_contain_text("disponibile 0002")
+    expect(alfa).to_contain_text(f"{console.base}/shop/alfa")
+    expect(festa).to_contain_text("modificata nel progetto")
+    expect(festa).to_contain_text("solo POST")
+    other = console.locator("#deployment-versions tr")
+    expect(other).to_have_count(1)
+    expect(other.locator(".change")).to_have_text(["alfa 0001 → 0002", "− beta", "+ gamma 0001", "festa modificata"])
+    expect(other.locator("details")).to_contain_text("alfa 0002 · gamma 0001 · festa · Variabili: prod")
+
+    shutil.rmtree(project / "functions/beta/versions/0001")
+    (project / "chains/festa.yaml").unlink()
+    console.click("#deployments >> text=shop")
+    expect(title).to_have_text("Versione 0001 attiva, ma non tutto risponde")
+    expect(beta).to_contain_text("non risponde: la versione")
+    expect(festa).to_contain_text("non è più nel progetto")
+    group_file(project, "prod").unlink()
+    console.click("#deployments >> text=shop")
+    expect(title).to_have_text("Versione 0001 attiva, ma non risponde")
+    expect(card).to_contain_text("«prod» non esiste")
+
+
+@pytest.mark.parametrize("after, expected", [
+    ({"functions": {"a": "0001"}, "chains": {}, "variables": "x"}, ["uguale alla 0001"]),
+    ({"functions": {"a": "0001"}, "chains": {}, "variables": None}, ["variabili: x → nessuna"]),
+    ({"functions": {"b": "0001"}, "chains": {"a": "steps"}, "variables": "x"}, ["− a", "+ b 0001", "+ a"]),
+])  # fmt: skip
+def test_differences_between_versions(console, after, expected):
+    before = {"version": "0001", "functions": {"a": "0001"}, "chains": {}, "variables": "x"}
+    script = """async ([before, after]) => {
+        const { changeList, differences } = await import("/console/deployments.js");
+        return [...changeList(differences(before, after), before.version).children].map((node) => node.textContent);
+    }"""
+    assert console.evaluate(script, [before, after]) == expected
+
+
+def test_deployment_page_with_long_names(console, data, make, project):
+    name = "a" * 63
+    make(name)
+    publish(project, name)
+    parts = {"functions": {name: "0001"}, "chains": {}, "variables": None}
+    create_deployment(data, "p", name, parts)
+    activate(data, name, "0001")
+    create_version(data, name, parts)
+    console.set_viewport_size({"width": 800, "height": 700})
+    console.goto(f"{console.base}/console#/p/deployments/{name}")
+    console.reload()
+    assert console.evaluate("(() => { const m = document.querySelector('#deployment-page'); return m.scrollWidth <= m.clientWidth; })()")
+    for button in ("#deployment-service [data-tip='address.copy']", "#deployment-service >> text=Prova", *(f"#deployment-versions >> text={x}" for x in ("Prova", "Attiva", "Elimina"))):
+        console.click(button, trial=True)
