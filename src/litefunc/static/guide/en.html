@@ -12,16 +12,18 @@
 <body>
 <h1>LiteFunc Guide</h1>
 <p>Do you already know how to create a function? Go to <a href="/console/guide/module-en.html">The litefunc module</a>: everything about <code>event</code>, <code>context</code>, <code>Response</code> and <code>InvalidData</code>.</p>
-<p>A function is a small Python program that answers at an address. You write it in the console, try it and, when it works, publish it.</p>
+<p>A function is a small Python program that answers at an address. You write it in the console, try it and, when it works, publish it and put it in a deployment, which answers the calls.</p>
 
 <nav aria-label="Contents"><ol>
   <li><a href="#menu">The menu and the icons</a></li>
+  <li><a href="#projects">Projects</a></li>
   <li><a href="#create">Create a function</a></li>
   <li><a href="#run">Run it</a></li>
   <li><a href="#test">Save a test</a></li>
   <li><a href="#publish">Publish it</a></li>
+  <li><a href="#deployments">Put it in a deployment</a></li>
   <li><a href="#restore">Go back to an earlier version</a></li>
-  <li><a href="#stash">Take a version back into the draft</a></li>
+  <li><a href="#stash">Compare versions and take one back</a></li>
   <li><a href="#call">Call it from a program</a></li>
   <li><a href="#settings">Settings</a></li>
   <li><a href="#libraries">Libraries</a></li>
@@ -36,9 +38,17 @@
 </ol></nav>
 
 <h2 id="menu">The menu and the icons</h2>
-<p>The menu is on the left. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#menu"/></svg> reduces it to a column of icons, to leave more room for the editor, and opens it again. When it is reduced, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg> and <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#chains"/></svg> open it again on the functions or on the chains. The browser remembers how you left it.</p>
-<p>Move the mouse over an icon, or reach it with the <code>Tab</code> key, to read its name. In this guide every command has its icon next to it. The buttons that save, run, publish, restore or delete have their text too.</p>
+<p>The menu is on the left. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#menu"/></svg> reduces it to a column of icons, to leave more room for the editor, and opens it again. When it is reduced, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#chains"/></svg> and <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#variables"/></svg> open it again on the deployments, the functions, the chains or the variables. The browser remembers how you left it.</p>
+<p>Move the mouse over an icon, or reach it with the <code>Tab</code> key, to read its name. In this guide every command has its icon next to it. The buttons that save, run, publish, activate or delete have their text too.</p>
 <p>At the bottom of the menu you find <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#guide"/></svg> <b>Guide</b>, the language, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#logout"/></svg> <b>Log out</b> and the version of LiteFunc.</p>
+
+<h2 id="projects">Projects</h2>
+<p>A project keeps together what a piece of work needs: functions, chains, variables and deployments. Functions of different projects do not see each other, and can have the same name.</p>
+<ul>
+  <li>The menu at the top left chooses the open project. Next to it, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New project</b> creates another one.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg> <b>Project</b> opens its page, where <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Delete project</b> deletes it with everything in it. If it has deployments, delete those first.</li>
+</ul>
+<p>The path is always the same: you write a function, run it, publish it and put it in a deployment. Only the deployment answers the calls.</p>
 
 <h2 id="create">Create a function</h2>
 <ol>
@@ -69,92 +79,113 @@ def handler(event, context):
   <li>Press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Run</b>, or <code>Ctrl</code> or <code>Cmd</code> + <code>Enter</code>.</li>
   <li>At the bottom you find <b>Result</b>, <b>Log</b> and <b>Errors</b>.</li>
 </ol>
-<p>This saves the draft and runs it: whoever already uses the published function notices nothing.</p>
+<p>This saves the draft and runs it: whoever calls a deployment notices nothing.</p>
 
 <h2 id="test">Save a test</h2>
 <p>In the <b>Test</b> tab type a name and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save test</b>. You find it in the <b>Test:</b> menu at the bottom. Files attached to the test are saved too.</p>
 
 <h2 id="publish">Publish it</h2>
-<p>Press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Publish</b>. The console creates a numbered version, which answers from the very next call. The changes you make later stay in the draft until you publish again.</p>
+<p>Press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Publish</b>. The console creates a numbered version, which never changes. The changes you make later stay in the draft until you publish again.</p>
+<p>Publishing does not change what callers get: that takes a deployment.</p>
+
+<h2 id="deployments">Put it in a deployment</h2>
+<p>A deployment is a list of exact versions: which functions, which chains and which variables. Its name is the first part of the addresses, and is unique among all the projects.</p>
+<ol>
+  <li>Next to <b>Deployments</b> press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New deployment</b> and type the name, for example <code>shop</code>.</li>
+  <li>Choose a version for each function to include and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Create version</b>.</li>
+  <li>In the row of the version press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Activate</b>: from then on it answers the calls.</li>
+</ol>
+<p>A version of a deployment cannot be edited. To update, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New version</b>: the choices start from those of the active version, and next to each function you read whether there is a more recent one. With <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Run</b> you try it before activating it, while callers still use the earlier one.</p>
+<p>The <b>Log</b> tab of the deployment lists the real calls, without the trials.</p>
 
 <h2 id="restore">Go back to an earlier version</h2>
-<p>In the <b>Versions</b> tab, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#compare"/></svg> <b>Compare</b> shows what changes between that version and the draft. With <b>From</b> and <b>To</b> you can also compare two versions with each other. The differences are at the bottom, one file under the other: removed lines in red, added lines in green.</p>
+<p>Open the deployment and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Activate</b> in the row of the version that worked. The others stay in the list. The functions and the chains of that time come back; the variables, instead, are those of now.</p>
 
-<h2 id="stash">Take a version back into the draft</h2>
-<p>In the <b>Versions</b> tab, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#edit"/></svg> <b>Bring into draft</b> copies a version into the draft, to start again from there. The published versions do not change. The tests stay as they are.</p>
+<h2 id="stash">Compare versions and take one back</h2>
+<p>In the <b>Versions</b> tab of a function, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#compare"/></svg> <b>Compare</b> shows what changes between that version and the draft. With <b>From</b> and <b>To</b> you can also compare two versions with each other. The differences are at the bottom, one file under the other: removed lines in red, added lines in green.</p>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#edit"/></svg> <b>Bring into draft</b> copies a version into the draft, to start again from there. The published versions do not change. The tests stay as they are.</p>
 <p>The earlier draft is not lost: you find it under <b>Set aside</b>, in the same tab. It is not kept only if an identical copy already exists. From there <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#edit"/></svg> <b>Bring into draft</b> takes it back and removes it from the list, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Delete</b> deletes it.</p>
 <p>With <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#stash"/></svg> <b>Set the draft aside</b> you keep a copy whenever you want, for example before an experiment, and go on working. Drafts set aside are not included in zips and in duplicated functions.</p>
 
 <h2 id="call">Call it from a program</h2>
-<p>A published function answers at the address of the console followed by its name:</p>
-<pre><code>curl -d '{"name": "Anna"}' http://localhost:8080/greetings</code></pre>
+<p>A function answers at the address of the console followed by the name of the active deployment that contains it and by its own:</p>
+<pre><code>curl -d '{"name": "Anna"}' http://localhost:8080/shop/greetings</code></pre>
 <pre><code class="python">import json
 import urllib.request
 
 data = json.dumps({"name": "Anna"}).encode()
-with urllib.request.urlopen("http://localhost:8080/greetings", data) as response:
+with urllib.request.urlopen("http://localhost:8080/shop/greetings", data) as response:
     print(json.load(response))
 </code></pre>
-<p>The addresses work only from this computer.</p>
+<p>The addresses work only from this computer. The response also has the header <code>x-deployment</code>, with the name and the version of the deployment, for example <code>shop/0002</code>.</p>
 
 <h2 id="settings">Settings</h2>
-<p>In the <b>Settings</b> tab you choose timeout, memory, request size and HTTP methods. They apply to the draft: to really use them, publish.</p>
+<p>In the <b>Settings</b> tab you choose timeout, memory, request size and HTTP methods. They apply to the draft: as with the code, to really use them publish and update the deployment.</p>
 <p>In <b>Tags, separated by commas</b> you can write labels, for example <code>email, customers</code>. They appear above the list of functions: a click shows only the functions with that tag, another click shows them all again. They apply as soon as you save, without publishing.</p>
 
 <h2 id="libraries">Libraries</h2>
-<p>In <b>Libraries, one per line</b> type for example <code>requests==2.32.5</code>. They are installed at the first run or when you publish: this needs the Internet and can take a while. To really use them, publish.</p>
+<p>In <b>Libraries, one per line</b> type for example <code>requests==2.32.5</code>. They are installed at the first run or when you publish: this needs the Internet and can take a while.</p>
+<p>While you try things out you can leave the version out. To publish you need the exact one, with <code>==</code>: if it is missing, the error suggests the line to write. Together with the version of the function the console also keeps the list of the libraries that those bring along, so that a version always uses the same ones.</p>
+<p>In the same deployment two functions can use different versions of the same library: each has its own.</p>
 
 <h2 id="variables">Variables and passwords</h2>
-<p>Passwords and keys do not belong in the code. Type them in the <b>Settings</b> tab, among the variables, one <code>NAME=value</code> per line, and read them like this:</p>
+<p>Passwords and keys do not belong in the code. Next to <b>Variables</b> press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New group of variables</b>, type one <code>NAME=value</code> per line and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save</b>. You can have several groups, for example <code>production</code> and <code>test</code>. This is how the code reads them:</p>
 <pre><code class="python">def handler(event, context):
     key = context.env["API_KEY"]
     return {"length": len(key)}
 </code></pre>
-<p>Careful: variables are not part of the versions. As soon as you save them, they apply to the published function too.</p>
+<p>Trials use the group chosen in the <b>Variables</b> menu next to <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Run</b>; calls use that of the deployment.</p>
+<p>Careful: a group can be edited while it is in use, and it applies from the next call. In that case, before saving, the console says which deployments change. The earlier values cannot be recovered.</p>
 
 <h2 id="log">Log</h2>
 <p>The <b>Log</b> tab lists the latest 100 calls, test runs included. Choose one to read the messages written with <code>context.log</code> or <code>print</code>. Calls stay in the log for 30 days; the content of requests and responses is not kept.</p>
 <p>For each call you also see the <b>CPU</b> time and the <b>Memory</b> peak. A long duration with little CPU means that the function was waiting, for example for a site. If you choose the memory limit from the peak, leave a good margin: the limit counts the memory reserved, which can be more than the memory used. A dash means that the value is unknown.</p>
 
 <h2 id="chains">Chains</h2>
-<p>A chain runs several published functions in a row: the result of one becomes the request of the next. Next to <b>Chains</b> press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New chain</b> and list the steps:</p>
+<p>A chain runs several functions in a row: the result of one becomes the request of the next. Next to <b>Chains</b> press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New chain</b> and list the steps:</p>
 <pre><code>steps:
   - { function: read-orders, params: { customer: 42 } }
   - { function: send-email }</code></pre>
-<pre><code>curl -X POST http://localhost:8080/chains/orders</code></pre>
-<p>If a step fails, the chain stops and the error says which one. A chain has no draft: what you save applies at once.</p>
+<p>A trial uses the drafts of the functions; in the <b>Test</b> tab you can choose a published version for each of them.</p>
+<p>To use it, include it in a deployment together with all its functions: it will use their versions. The deployment keeps a copy of the chain, so later changes do not touch it until you create a new version. The address has the same form as that of a function:</p>
+<pre><code>curl -X POST http://localhost:8080/shop/orders</code></pre>
+<p>If a step fails, the chain stops and the error says which one.</p>
 
 <h2 id="manage">Duplicate and delete</h2>
 <ul>
-  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#duplicate"/></svg> <b>Duplicate</b> creates a copy with another name, to start from something that already works. Of a function it copies draft, tests and variables with their values; the copy is not published. A duplicated chain applies at once.</li>
-  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Delete</b> removes the open function for good, with its versions, tests and variables. To keep it, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Download zip</b> first: choose the values of the variables and the version history too, if you need them. A function used by a chain cannot be deleted: first remove it from the chain.</li>
-  <li>If you delete a chain, its functions stay. The log of past calls is removed by itself after 30 days.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#duplicate"/></svg> <b>Duplicate</b> creates a copy with another name, to start from something that already works. Of a function it copies draft and tests, not the versions.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Delete</b> removes what is open for good. Of a function it also removes versions and tests: to keep it, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Download zip</b> first.</li>
+  <li>What is in use cannot be deleted, and the error says where: a function used by a chain or by a deployment, a group of variables used by a deployment, the active version of a deployment.</li>
+  <li>A chain can always be deleted: the deployments have a copy of it. The log of past calls is removed by itself after 30 days.</li>
 </ul>
 
 <h2 id="zip">Download and upload zips</h2>
 <ul>
-  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Download zip</b>, in the open function, saves draft, tests and published version. You can add the values of the variables, the logs and the version history. With the values, whoever opens the zip can read the passwords.</li>
-  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg> <b>Upload zip</b>, on the left, creates the functions contained in the zip, for example on another computer. First it shows you what will happen. A function that already exists is not touched; logs and earlier versions are not uploaded. Libraries are not in the zip: they are installed at the first call, which needs the Internet.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Download zip</b>, in the open function, saves draft, tests and latest published version. You can add the logs and the version history. The variables are never there.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg> <b>Upload zip</b>, on the left, creates in the open project the functions contained in the zip. First it shows you what will happen. What already exists is not touched; logs and earlier versions are not uploaded. To use the uploaded functions, include them in a deployment. Libraries are not in the zip: they are installed at the first call, which needs the Internet.</li>
   <li>To prepare a zip by hand, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg> <b>Upload zip</b> and then <b>Download the template</b>.</li>
 </ul>
 <p>A zip contains code that will run: upload only those you trust.</p>
 
 <h2 id="dashboard">Dashboard</h2>
-<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg> <b>Dashboard</b>, at the top left, shows calls, errors and durations of the last 24 hours, 7 or 30 days. A click on a row opens the log of that function. Test runs are not counted, unless you choose <b>Include test runs</b>.</p>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg> <b>Dashboard</b>, at the top left, shows calls, errors and durations of the project in the last 24 hours, 7 or 30 days. A click on a row opens the log of that function. A function that is in several deployments has a row for each. Test runs are not counted, unless you choose <b>Include test runs</b>.</p>
 
 <h2 id="monitor">Monitor</h2>
-<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>, under <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg> <b>Dashboard</b>, shows the CPU and the memory used by LiteFunc in the last hour, functions included, and the disk space of functions, log and libraries. It refreshes by itself; to compute the space again press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg> <b>Refresh</b>. The charts start again at every restart.</p>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>, under <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg> <b>Dashboard</b>, shows the CPU and the memory used by LiteFunc in the last hour, functions included, and the disk space of projects and deployments, log and libraries. It covers all the projects together. It refreshes by itself; to compute the space again press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg> <b>Refresh</b>. The charts start again at every restart.</p>
 
 <h2 id="problems">When something goes wrong</h2>
 <table>
   <thead><tr><th>What you see</th><th>What to do</th></tr></thead>
   <tbody>
-    <tr><td>404, the function is not published</td><td>Press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Publish</b>.</td></tr>
-    <tr><td>405, method not allowed</td><td>Add the method in the <b>Settings</b> tab and publish.</td></tr>
-    <tr><td>413, request too large</td><td>Increase <b>Maximum request size (MB)</b> and publish.</td></tr>
+    <tr><td>404, the deployment has no active version</td><td>Open the deployment and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Activate</b> in the row of the version you want.</td></tr>
+    <tr><td>404, the deployment does not contain that name</td><td>Create a <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New version</b> that includes the function or the chain, then activate it.</td></tr>
+    <tr><td>I published, but the response is still the earlier one</td><td>The deployment still uses the earlier version: create a <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New version</b> with the one just published and activate it.</td></tr>
+    <tr><td>It does not publish: a library needs its exact version</td><td>Copy into <b>Libraries, one per line</b> the line suggested by the error.</td></tr>
+    <tr><td>405, method not allowed</td><td>Add the method in the <b>Settings</b> tab, publish and update the deployment.</td></tr>
+    <tr><td>413, request too large</td><td>Increase <b>Maximum request size (MB)</b>, publish and update the deployment.</td></tr>
     <tr><td>422, invalid data</td><td>The request is not the one the function expects: read the message.</td></tr>
     <tr><td>500, error in the code</td><td>Run it with the same data: <b>Errors</b> gives the file and the line.</td></tr>
-    <tr><td>504, time is up</td><td>Increase <b>Timeout (seconds)</b> and publish, or make the function faster.</td></tr>
+    <tr><td>504, time is up</td><td>Increase <b>Timeout (seconds)</b>, publish and update the deployment, or make the function faster.</td></tr>
     <tr><td>Forgotten password</td><td>Delete the file <code>data/console.json</code> and reload the page: you can choose a new one. The functions do not change.</td></tr>
   </tbody>
 </table>

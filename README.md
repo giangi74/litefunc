@@ -6,7 +6,7 @@
 
 ## Italiano
 
-Funzioni Python leggere sul proprio server, o sul proprio computer. Ogni funzione è una cartella con del codice Python; il motore la esegue in un processo separato a ogni chiamata HTTP. Una console web permette di scrivere, provare e pubblicare le funzioni.
+Funzioni Python leggere sul proprio server, o sul proprio computer. Ogni funzione è una cartella con del codice Python; il motore la esegue in un processo separato a ogni chiamata HTTP. Una console web permette di scrivere, provare e pubblicare le funzioni, raccolte in progetti. Un deployment decide quali versioni rispondono, e si può tornare indietro in ogni momento.
 
 ### Avvio
 
@@ -20,41 +20,76 @@ Apri <http://localhost:8080/console> e scegli la password. Per cambiarla, cancel
 
 Su Linux, se il proprio utente non ha numero 1000, avviare con `LITEFUNC_UID=$(id -u) LITEFUNC_GID=$(id -g)`.
 
+### La prima chiamata
+
+Il progetto `examples` contiene due funzioni commentate da cui partire. Per farle rispondere:
+
+1. Nella console, con il progetto `examples` aperto, apri `hello` e premi **Pubblica**: nasce la versione 0001. Fai lo stesso con `text-stats`.
+2. Accanto a **Deployment** premi **+**, scrivi il nome `demo`, scegli la versione 0001 di entrambe e premi **Crea versione**.
+3. Nella riga della versione premi **Attiva**.
+
+```bash
+curl "localhost:8080/demo/hello?name=Ada"                                       # {"message": "Hello, Ada!"}
+curl -d '{"text": "Light as a feather"}' localhost:8080/demo/text-stats
+```
+
+### Come funziona
+
+| Che cosa | A che cosa serve |
+| --- | --- |
+| **Progetto** | Raccoglie funzioni, catene e gruppi di variabili. Due progetti possono avere funzioni con lo stesso nome |
+| **Funzione** | Ha una bozza, che si modifica e si prova, e versioni numerate che non cambiano più |
+| **Catena** | Esegue più funzioni in fila. Non ha versioni |
+| **Gruppo di variabili** | Password e impostazioni, fuori dal codice |
+| **Deployment** | Un elenco di versioni precise. Risponde a `/<deployment>/<funzione o catena>`; il nome è unico fra tutti i progetti |
+
+Pubblicare una funzione, o modificare una catena, non cambia ciò che risponde a chi chiama. Per quello si crea una nuova versione del deployment, che nasce con le scelte di quella attiva: la si prova mentre risponde ancora la precedente e poi la si attiva. Anche le versioni di un deployment non cambiano più, e per tornare indietro basta riattivarne una.
+
+Un deployment conserva i numeri di versione delle funzioni e una copia del testo delle catene, non del codice: per questo una funzione in uso non si può eliminare. Delle variabili conserva solo il nome del gruppo, che resta modificabile: un valore nuovo vale dalla chiamata successiva, anche per le versioni già create. Prima di salvare, la console avvisa e dice quali deployment cambiano.
+
+Le risposte hanno le intestazioni `x-call-id`, `x-version` e `x-deployment`, per esempio `demo/0002`.
+
 ### Console
 
 L'icona **Guida** (?), in basso a sinistra, spiega le basi passo per passo, comprese le altre icone. Il menu a sinistra si può ridurre a una colonna di icone; passando il mouse su un'icona se ne legge il nome.
 
-- **Prova** salva ed esegue la bozza: la versione in uso non cambia.
-- **Pubblica** crea una versione numerata di codice, file e impostazioni, attiva dalla chiamata successiva.
-- **Ripristina**, nella scheda Versioni, riattiva una versione precedente senza cancellare le altre.
-- **Porta in bozza**, nella stessa scheda, copia una versione nella bozza senza pubblicare nulla. La bozza di prima finisce **Da parte**, da dove si può riprendere; si può metterne da parte una copia anche a mano.
-- **Duplica** copia una funzione (bozza, test e variabili, senza versioni) o una catena con un altro nome.
-- **Elimina** cancella per sempre la funzione o la catena aperta. Una funzione usata da una catena non si può eliminare. Le chiamate già registrate restano fino a 30 giorni, anche se crei un'altra funzione con lo stesso nome.
+- **Prova** salva ed esegue la bozza, con il gruppo di variabili scelto lì accanto: ciò che risponde a chi chiama non cambia.
+- **Pubblica** crea una versione numerata di codice, file, impostazioni e librerie. Per usarla, va inclusa in un deployment.
+- **Nuova versione**, nella pagina di un deployment, ne prepara un'altra a partire da quella attiva. **Prova** la esegue con i test salvati, **Attiva** la fa rispondere.
+- **Porta in bozza**, nella scheda Versioni di una funzione, copia una versione nella bozza senza pubblicare nulla. La bozza di prima finisce **Da parte**, da dove si può riprendere; si può metterne da parte una copia anche a mano.
+- **Duplica** copia una funzione (bozza e test, senza versioni) o una catena con un altro nome.
+- **Elimina** cancella per sempre ciò che è aperto. Ciò che è in uso non si può eliminare: una funzione usata da una catena o da un deployment, un gruppo di variabili usato da un deployment, un progetto che ha dei deployment. Le chiamate già registrate restano fino a 30 giorni, anche se crei un'altra funzione con lo stesso nome.
 - I **tag**, facoltativi, si scrivono nella scheda Impostazioni e filtrano la lista delle funzioni. Valgono appena salvati, senza pubblicare.
-- **Dashboard** mostra chiamate, errori e durate delle ultime 24 ore o degli ultimi 7 o 30 giorni, per ogni funzione e catena che esiste ancora. Non contiene le chiamate rifiutate prima di partire, per esempio per un metodo non ammesso.
+- **Dashboard** mostra chiamate, errori e durate delle ultime 24 ore o degli ultimi 7 o 30 giorni, per le funzioni e le catene del progetto in ogni deployment. Non contiene le chiamate rifiutate prima di partire, per esempio per un metodo non ammesso.
 - **Monitor** mostra CPU e memoria usate dal container nell'ultima ora, funzioni comprese, e lo spazio su disco. I grafici ripartono a ogni riavvio; senza Docker c'è solo lo spazio su disco.
 - La scheda **Log** mostra per ogni chiamata durata, tempo di CPU e picco di memoria. Il picco è quello del processo più grande, non la somma; per una catena è quello del passo più pesante, mentre la CPU è la somma dei passi. Un trattino indica un valore sconosciuto: chiamate precedenti a questa novità, o processi terminati di colpo.
 - Le bozze sono file normali: si possono modificare anche con un altro editor. Se un file cambia mentre è aperto nella console con modifiche non salvate, un avviso chiede quale copia tenere.
 - `Ctrl`/`Cmd`+`S` salva, `Ctrl`/`Cmd`+`Invio` prova.
 - La lingua è quella del browser, se è italiano o inglese; si cambia dal menu in basso a sinistra.
 
-Dal terminale si pubblica con `docker compose exec litefunc litefunc publish <nome>`.
+Dal terminale si pubblica con `docker compose exec litefunc litefunc publish <progetto>/<funzione>`. I deployment si creano e si attivano solo dalla console.
 
 ### Funzioni
 
 ```
-data/functions/<nome>/
-  draft/
-    handler.py         codice (obbligatorio)
-    function.yaml      impostazioni
-    requirements.txt   librerie
-  tests/               richieste di esempio salvate dalla console
-  versions/            copie pubblicate
-  stash/               bozze messe da parte
-  variables.env        variabili e segreti, una riga NOME=valore ciascuno
+data/
+  projects/<progetto>/
+    functions/<nome>/
+      draft/
+        handler.py         codice (obbligatorio)
+        function.yaml      impostazioni
+        requirements.txt   librerie
+      tests/               richieste di esempio salvate dalla console
+      versions/            copie pubblicate, ognuna con l'elenco completo delle sue librerie
+      stash/               bozze messe da parte
+    chains/<nome>.yaml     catene
+    variables/<gruppo>.env variabili e segreti, una riga NOME=valore ciascuno
+  deployments/<nome>/
+    active                 numero della versione attiva
+    versions/<numero>.yaml funzioni, catene e gruppo di variabili di ogni versione
 ```
 
-Il nome usa lettere minuscole, cifre e trattini. `api`, `chains`, `console` e `health` sono riservati.
+I nomi usano lettere minuscole, cifre e trattini. Per i deployment `api`, `console` e `health` sono riservati. Git tiene bozze, test e catene; variabili, versioni e deployment restano solo su questo computer: per conservarli, copia la cartella `data/`.
 
 ```python
 from litefunc import InvalidData, Response
@@ -89,18 +124,15 @@ tags: []             # etichette per filtrare la lista nella console
 
 I file temporanei (`tempfile`) vengono cancellati a fine chiamata. Thread e processi ancora attivi quando `handler` restituisce il risultato vengono chiusi: se il loro lavoro serve, va atteso prima.
 
-### Funzioni incluse
+### Librerie
 
-Due esempi commentati da cui partire. Vanno pubblicati una volta, dalla console o dal terminale.
+In `requirements.txt`, una riga per libreria. Per **Prova** va bene anche solo il nome; per pubblicare serve la versione esatta, per esempio `requests==2.32.5`. Se manca, la pubblicazione viene rifiutata e l'errore suggerisce la riga da scrivere. Non si pubblicano nemmeno `-r`, `-e`, percorsi e indirizzi.
 
-| Funzione | Esempio |
-| --- | --- |
-| `hello` | `curl "localhost:8080/hello?name=Ada"` |
-| `text-stats` | `curl -d '{"text": "Light as a feather"}' localhost:8080/text-stats` |
+Insieme alla versione si conserva l'elenco completo, con le librerie che quelle portano con sé: se l'ambiente viene ricreato, si reinstallano le stesse. Nello stesso deployment due funzioni possono usare versioni diverse di una libreria.
 
 ### Catene
 
-Una catena esegue più funzioni in fila con una sola chiamata: ciò che restituisce una diventa la richiesta della successiva, qualunque sia il contenuto. È un file `data/chains/<nome>.yaml`, che si crea e si prova anche dalla console:
+Una catena esegue più funzioni in fila con una sola chiamata: ciò che restituisce una diventa la richiesta della successiva, qualunque sia il contenuto. È un file `data/projects/<progetto>/chains/<nome>.yaml`, che si crea e si prova anche dalla console:
 
 ```yaml
 steps:
@@ -110,28 +142,41 @@ steps:
 ```
 
 ```bash
-curl -X POST localhost:8080/chains/<nome>
+curl -X POST localhost:8080/<deployment>/<nome>
 ```
 
-- Ogni funzione deve essere pubblicata; `methods` non conta, perché riguarda solo le chiamate dirette. La catena invece non ha bozza: ciò che salvi vale subito.
+- Una catena non dice quali versioni usare: usa quelle del deployment, che deve quindi includere tutte le sue funzioni. In prova usa le bozze, oppure le versioni scelte nella scheda Test. `methods` non conta, perché riguarda solo le chiamate dirette.
+- Il deployment conserva una copia della catena: ciò che salvi dopo vale quando ne crei una nuova versione.
 - La prima funzione riceve la richiesta completa, allegati compresi; le altre solo il risultato precedente, con il suo tipo, e i propri `params`, che arrivano come testo.
-- Se una funzione fallisce, o risponde con un codice diverso da 200-299, la catena si ferma. L'errore indica il passo: `{"error": {"code": 422, "message": "…", "chain": "…", "function": "create-report", "step": 2, "call": "…"}}`.
+- Se una funzione fallisce, o risponde con un codice diverso da 200-299, la catena si ferma. L'errore indica il passo: `{"error": {"code": 422, "message": "…", "deployment": "…", "chain": "…", "function": "create-report", "step": 2, "call": "…"}}`.
 - Tempo massimo, memoria e dimensione della richiesta valgono per ogni passo, secondo le impostazioni della sua funzione.
 
 ### Zip
 
-Per spostare una funzione su un'altra istanza, aprila e premi **Scarica zip**; nell'altra console premi **Carica zip**. Lo zip contiene la bozza salvata, i test e la versione pubblicata, che dopo il caricamento risponde subito. Le librerie non sono nello zip: si installano alla prima chiamata, e lì serve Internet. Allo scarico si può scegliere di aggiungere:
+Per spostare una funzione su un'altra istanza, aprila e premi **Scarica zip**; nell'altra console premi **Carica zip**. Arriva nel progetto aperto. Lo zip contiene la bozza salvata, i test e l'ultima versione pubblicata, da includere poi in un deployment. Le librerie non sono nello zip: si installano alla prima chiamata, e lì serve Internet. Le variabili non ci sono mai: appartengono al progetto. Allo scarico si può scegliere di aggiungere i log di esecuzione, in `logs/calls.csv`, e lo storico delle versioni: servono per l'analisi e non vengono mai ricaricati.
 
-- i valori delle variabili d'ambiente: senza, lo zip contiene solo i nomi, da completare; con, chi lo apre può leggere le password;
-- i log di esecuzione, in `logs/calls.csv`, e lo storico delle versioni: servono per l'analisi e non vengono mai ricaricati.
-
-Per preparare uno zip a mano, parti da **Scarica il modello** nella finestra di caricamento: serve una cartella per funzione, disposta come in `data/functions/`. Prima di caricare, la console mostra che cosa succederà. Una funzione che esiste già non viene toccata. Limiti: 50 MB lo zip; 200 MB e 5000 file una volta estratto, esclusi log e versioni precedenti.
+Per preparare uno zip a mano, parti da **Scarica il modello** nella finestra di caricamento: serve una cartella per funzione, disposta come in `data/projects/<progetto>/functions/`. Prima di caricare, la console mostra che cosa succederà. Ciò che esiste già non viene toccato. Limiti: 50 MB lo zip; 200 MB e 5000 file una volta estratto, esclusi log e versioni precedenti.
 
 Uno zip contiene codice che verrà eseguito: carica solo quelli di cui ti fidi.
+
+### Se hai dati di una versione senza progetti
+
+`data/functions` e `data/chains` non vengono più letti: all'avvio il terminale lo ricorda. Nulla viene cancellato né spostato da solo. A servizio fermo, dopo aver copiato `data/` altrove:
+
+1. crea `data/projects/<progetto>/` e spostaci dentro le cartelle `functions` e `chains`;
+2. copia il contenuto di ogni `variables.env` in un gruppo, cioè in `data/projects/<progetto>/variables/<gruppo>.env`, poi cancella i `variables.env` e i file `active` rimasti nelle funzioni;
+3. riavvia, crea un deployment con le versioni che vuoi e attivalo;
+4. aggiorna chi chiama: gli indirizzi `/<funzione>` e `/chains/<nome>` ora rispondono 404.
+
+Si caricano ancora anche gli zip di allora. Le loro variabili non vengono caricate; l'anteprima ne elenca i nomi.
 
 ### Limiti da conoscere
 
 - Le funzioni non sono protette l'una dall'altra: eseguire solo codice proprio.
+- I deployment non sono isolati: condividono i posti per le chiamate contemporanee e la coda. Uno molto carico rallenta gli altri.
+- Cambiare un valore in un gruppo di variabili cambia subito i deployment che lo usano, e dalla console non si torna al valore di prima.
+- Gli aggiornamenti di sicurezza delle librerie non arrivano da soli: bisogna pubblicare di nuovo la funzione e aggiornare il deployment.
+- La versione di Python e i programmi di sistema sono quelli del container, uguali per tutti: ricostruire l'immagine può cambiarli anche per i deployment esistenti.
 - Il servizio risponde solo da questo computer e rifiuta le richieste che partono da altre pagine web, comprese quelle su altre porte di `localhost`.
 - Le pagine HTML prodotte dalle funzioni sono isolate con `Content-Security-Policy: sandbox`, perché condividono l'indirizzo con la console: i loro script non possono chiamare il servizio. Una funzione che serve un'applicazione web completa può indicare la propria `Content-Security-Policy`, ma allora i suoi script possono usare la console a nome di chi è entrato.
 - Il limite di memoria vale per ogni processo, non per la somma dei processi figli, e solo su Linux (quindi sempre nel container).
@@ -171,7 +216,7 @@ La 1.0 arriverà quando `event`, `context`, `function.yaml` e il formato degli z
 
 ## English
 
-Lightweight Python functions on your own server, or on your own computer. Each function is a folder with Python code; the engine runs it in a separate process for every HTTP call. A web console lets you write, try and publish functions. The console and the error messages are in Italian and English.
+Lightweight Python functions on your own server, or on your own computer. Each function is a folder with Python code; the engine runs it in a separate process for every HTTP call. A web console lets you write, try and publish functions, gathered in projects. A deployment decides which versions answer, and you can go back at any time. The console and the error messages are in Italian and English.
 
 ### Getting started
 
@@ -185,41 +230,76 @@ Open <http://localhost:8080/console> and choose the password. To change it, dele
 
 On Linux, if your user is not number 1000, start it with `LITEFUNC_UID=$(id -u) LITEFUNC_GID=$(id -g)`.
 
+### The first call
+
+The project `examples` contains two commented functions to start from. To make them answer:
+
+1. In the console, with the project `examples` open, open `hello` and press **Publish**: this creates version 0001. Do the same with `text-stats`.
+2. Next to **Deployments** press **+**, type the name `demo`, choose version 0001 of both and press **Create version**.
+3. In the row of the version press **Activate**.
+
+```bash
+curl "localhost:8080/demo/hello?name=Ada"                                       # {"message": "Hello, Ada!"}
+curl -d '{"text": "Light as a feather"}' localhost:8080/demo/text-stats
+```
+
+### How it works
+
+| What | What it is for |
+| --- | --- |
+| **Project** | Holds functions, chains and groups of variables. Two projects can have functions with the same name |
+| **Function** | Has a draft, which you edit and run, and numbered versions that never change |
+| **Chain** | Runs several functions in a row. It has no versions |
+| **Group of variables** | Passwords and settings, outside the code |
+| **Deployment** | A list of exact versions. It answers at `/<deployment>/<function or chain>`; the name is unique among all the projects |
+
+Publishing a function, or editing a chain, does not change what callers get. For that you create a new version of the deployment, which starts with the choices of the active one: you try it while the earlier one still answers, then you activate it. The versions of a deployment never change either, and to go back you just activate an earlier one.
+
+A deployment keeps the version numbers of the functions and a copy of the text of the chains, not of the code: this is why a function in use cannot be deleted. Of the variables it keeps only the name of the group, which can still be edited: a new value applies from the next call, for the versions already created too. Before saving, the console warns you and says which deployments change.
+
+Responses have the headers `x-call-id`, `x-version` and `x-deployment`, for example `demo/0002`.
+
 ### Console
 
 The **Guide** icon (?), at the bottom left, explains the basics step by step, the other icons included. The menu on the left can be reduced to a column of icons; move the mouse over an icon to read its name.
 
-- **Run** saves and runs the draft: the version in use does not change.
-- **Publish** creates a numbered version of code, files and settings, active from the next call.
-- **Restore**, in the Versions tab, reactivates an earlier version without deleting the others.
-- **Bring into draft**, in the same tab, copies a version into the draft without publishing anything. The earlier draft goes to **Set aside**, where you can take it back; you can also set a copy aside yourself.
-- **Duplicate** copies a function (draft, tests and variables, without versions) or a chain under another name.
-- **Delete** removes the open function or chain for good. A function used by a chain cannot be deleted. Calls already logged stay for up to 30 days, even if you create another function with the same name.
+- **Run** saves and runs the draft, with the group of variables chosen next to it: what callers get does not change.
+- **Publish** creates a numbered version of code, files, settings and libraries. To use it, include it in a deployment.
+- **New version**, in the page of a deployment, prepares another one starting from the active one. **Run** tries it with the saved tests, **Activate** makes it answer.
+- **Bring into draft**, in the Versions tab of a function, copies a version into the draft without publishing anything. The earlier draft goes to **Set aside**, where you can take it back; you can also set a copy aside yourself.
+- **Duplicate** copies a function (draft and tests, without versions) or a chain under another name.
+- **Delete** removes what is open for good. What is in use cannot be deleted: a function used by a chain or by a deployment, a group of variables used by a deployment, a project that has deployments. Calls already logged stay for up to 30 days, even if you create another function with the same name.
 - **Tags**, optional, are written in the Settings tab and filter the list of functions. They apply as soon as you save, without publishing.
-- **Dashboard** shows calls, errors and durations of the last 24 hours, 7 or 30 days, for each function and chain that still exists. It does not include calls rejected before starting, for example because of a method that is not allowed.
+- **Dashboard** shows calls, errors and durations of the last 24 hours, 7 or 30 days, for the functions and the chains of the project in each deployment. It does not include calls rejected before starting, for example because of a method that is not allowed.
 - **Monitor** shows the CPU and memory used by the container in the last hour, functions included, and the disk space. The charts start again at every restart; without Docker there is only the disk space.
 - The **Log** tab shows duration, CPU time and memory peak of each call. The peak is that of the largest process, not the sum; for a chain it is that of the heaviest step, while the CPU is the sum of the steps. A dash means that the value is unknown: calls made before this feature, or processes that ended abruptly.
 - Drafts are ordinary files: you can edit them with another editor too. If a file changes while it is open in the console with unsaved edits, a dialog asks which copy to keep.
 - `Ctrl`/`Cmd`+`S` saves, `Ctrl`/`Cmd`+`Enter` runs.
 - The language is the one of the browser, if it is Italian or English; change it from the menu at the bottom left.
 
-From the terminal, publish with `docker compose exec litefunc litefunc publish <name>`.
+From the terminal, publish with `docker compose exec litefunc litefunc publish <project>/<function>`. Deployments are created and activated only from the console.
 
 ### Functions
 
 ```
-data/functions/<name>/
-  draft/
-    handler.py         code (required)
-    function.yaml      settings
-    requirements.txt   libraries
-  tests/               sample requests saved by the console
-  versions/            published copies
-  stash/               drafts set aside
-  variables.env        variables and secrets, one NAME=value per line
+data/
+  projects/<project>/
+    functions/<name>/
+      draft/
+        handler.py         code (required)
+        function.yaml      settings
+        requirements.txt   libraries
+      tests/               sample requests saved by the console
+      versions/            published copies, each with the full list of its libraries
+      stash/               drafts set aside
+    chains/<name>.yaml     chains
+    variables/<group>.env  variables and secrets, one NAME=value per line
+  deployments/<name>/
+    active                 number of the active version
+    versions/<number>.yaml functions, chains and group of variables of each version
 ```
 
-Names use lowercase letters, digits and hyphens. `api`, `chains`, `console` and `health` are reserved.
+Names use lowercase letters, digits and hyphens. For deployments `api`, `console` and `health` are reserved. Git keeps drafts, tests and chains; variables, versions and deployments stay only on this computer: to keep them, copy the `data/` folder.
 
 ```python
 from litefunc import InvalidData, Response
@@ -254,18 +334,15 @@ tags: []             # labels to filter the list in the console
 
 Temporary files (`tempfile`) are deleted when the call ends. Threads and processes still running when `handler` returns are stopped: if you need their work, wait for it first.
 
-### Included functions
+### Libraries
 
-Two commented examples to start from. Publish them once, from the console or the terminal.
+In `requirements.txt`, one line per library. For **Run** the name alone is fine; to publish you need the exact version, for example `requests==2.32.5`. If it is missing, publishing is refused and the error suggests the line to write. `-r`, `-e`, paths and addresses cannot be published either.
 
-| Function | Example |
-| --- | --- |
-| `hello` | `curl "localhost:8080/hello?name=Ada"` |
-| `text-stats` | `curl -d '{"text": "Light as a feather"}' localhost:8080/text-stats` |
+The version is kept together with the full list, which includes the libraries that those bring along: if the environment is created again, the same ones are installed. In the same deployment two functions can use different versions of a library.
 
 ### Chains
 
-A chain runs several functions in a row with a single call: what one returns becomes the request of the next, whatever the content. It is a `data/chains/<name>.yaml` file, which you can also create and try from the console:
+A chain runs several functions in a row with a single call: what one returns becomes the request of the next, whatever the content. It is a `data/projects/<project>/chains/<name>.yaml` file, which you can also create and try from the console:
 
 ```yaml
 steps:
@@ -275,28 +352,41 @@ steps:
 ```
 
 ```bash
-curl -X POST localhost:8080/chains/<name>
+curl -X POST localhost:8080/<deployment>/<name>
 ```
 
-- Every function must be published; `methods` does not matter, because it concerns direct calls only. The chain itself has no draft: what you save applies at once.
+- A chain does not say which versions to use: it uses those of the deployment, which must therefore include all its functions. In a trial it uses the drafts, or the versions chosen in the Test tab. `methods` does not matter, because it concerns direct calls only.
+- The deployment keeps a copy of the chain: what you save later applies when you create a new version of it.
 - The first function receives the whole request, attachments included; the others only the previous result, with its type, and their own `params`, which arrive as text.
-- If a function fails, or answers with a code outside 200-299, the chain stops. The error names the step: `{"error": {"code": 422, "message": "…", "chain": "…", "function": "create-report", "step": 2, "call": "…"}}`.
+- If a function fails, or answers with a code outside 200-299, the chain stops. The error names the step: `{"error": {"code": 422, "message": "…", "deployment": "…", "chain": "…", "function": "create-report", "step": 2, "call": "…"}}`.
 - Timeout, memory and request size apply to each step, with the settings of its function.
 
 ### Zip files
 
-To move a function to another instance, open it and press **Download zip**; in the other console press **Upload zip**. The zip contains the saved draft, the tests and the published version, which answers right after the upload. Libraries are not in the zip: they are installed at the first call, which needs the Internet. When downloading you can choose to add:
+To move a function to another instance, open it and press **Download zip**; in the other console press **Upload zip**. It goes into the open project. The zip contains the saved draft, the tests and the latest published version, to be included in a deployment. Libraries are not in the zip: they are installed at the first call, which needs the Internet. The variables are never there: they belong to the project. When downloading you can choose to add the execution logs, in `logs/calls.csv`, and the version history: they are there for analysis and are never uploaded back.
 
-- the values of the environment variables: without them the zip contains only the names, to fill in; with them, whoever opens it can read the passwords;
-- the execution logs, in `logs/calls.csv`, and the version history: they are there for analysis and are never uploaded back.
-
-To prepare a zip by hand, start from **Download the template** in the upload dialog: it needs one folder per function, laid out as in `data/functions/`. Before uploading, the console shows what will happen. A function that already exists is not touched. Limits: 50 MB for the zip; 200 MB and 5000 files once extracted, not counting logs and earlier versions.
+To prepare a zip by hand, start from **Download the template** in the upload dialog: it needs one folder per function, laid out as in `data/projects/<project>/functions/`. Before uploading, the console shows what will happen. What already exists is not touched. Limits: 50 MB for the zip; 200 MB and 5000 files once extracted, not counting logs and earlier versions.
 
 A zip contains code that will run: upload only those you trust.
+
+### If you have data from a release without projects
+
+`data/functions` and `data/chains` are no longer read: the terminal says so at start. Nothing is deleted or moved by itself. With the service stopped, after copying `data/` elsewhere:
+
+1. create `data/projects/<project>/` and move the folders `functions` and `chains` into it;
+2. copy the content of each `variables.env` into a group, that is `data/projects/<project>/variables/<group>.env`, then delete the `variables.env` and `active` files left in the functions;
+3. start again, create a deployment with the versions you want and activate it;
+4. update whoever calls: the addresses `/<function>` and `/chains/<name>` now answer 404.
+
+Zips of that time can still be uploaded. Their variables are not uploaded; the preview lists their names.
 
 ### Known limits
 
 - Functions are not protected from each other: run only your own code.
+- Deployments are not isolated: they share the slots for concurrent calls and the queue. A very busy one slows down the others.
+- Changing a value in a group of variables immediately changes the deployments that use it, and the console cannot go back to the earlier value.
+- Security updates of the libraries do not arrive by themselves: you have to publish the function again and update the deployment.
+- The version of Python and the system programs are those of the container, the same for everyone: building the image again can change them for existing deployments too.
 - The service answers only from this computer and rejects requests coming from other web pages, including those on other `localhost` ports.
 - HTML pages produced by functions are isolated with `Content-Security-Policy: sandbox`, because they share their address with the console: their scripts cannot call the service. A function that serves a complete web app can set its own `Content-Security-Policy`, but then its scripts can use the console on behalf of whoever is logged in.
 - The memory limit applies to each process, not to the sum of its children, and only on Linux (so always in the container).
@@ -306,7 +396,7 @@ A zip contains code that will run: upload only those you trust.
 
 The texts of the console and the error messages are in `src/litefunc/static/locales/`, one file per language. To add one, copy `en.json` to the code of the new language in lowercase (for example `fr.json` or `pt-br.json`), translate the values leaving placeholders such as `{name}` unchanged, and run `uv run pytest tests/test_i18n.py`, which reports missing or wrong texts. The guide stays in English until you also translate `static/guide/en.html` and `module-en.html` into two new files (for example `fr.html` and `module-fr.html`) and name the first in `guide.file`. With Docker, then rebuild the image with the start command.
 
-Direct calls to the functions get errors in the language given by `Accept-Language`; without it, in Italian. The terminal follows `LANG`: with Docker, `docker compose exec -e LANG=en litefunc litefunc publish <name>`. Messages written inside a function stay as they are.
+Direct calls to the functions get errors in the language given by `Accept-Language`; without it, in Italian. The terminal follows `LANG`: with Docker, `docker compose exec -e LANG=en litefunc litefunc publish <project>/<function>`. Messages written inside a function stay as they are.
 
 ### Development
 

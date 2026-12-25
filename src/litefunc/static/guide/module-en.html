@@ -76,7 +76,7 @@ def handler(event, context):
         raise InvalidData("exactly one file is required, in the field file")
     return {"name": file.name, "bytes": len(Path(file.path).read_bytes())}
 </code></pre>
-<pre><code>curl -F file=@photo.jpg http://localhost:8080/measure</code></pre>
+<pre><code>curl -F file=@photo.jpg http://localhost:8080/shop/measure</code></pre>
 <p>The files are deleted when the call ends. The sender chooses name and type: do not use the name as a path, and do not trust the type without checking the content.</p>
 
 <h2 id="context">context: folder, variables and log</h2>
@@ -84,7 +84,7 @@ def handler(event, context):
   <thead><tr><th>What</th><th>Content</th></tr></thead>
   <tbody>
     <tr><td><code>context.folder</code></td><td>The folder of the running code, as a <code>Path</code>. Use it to read the files that come with <code>handler.py</code>; to write, use <code>tempfile</code>.</td></tr>
-    <tr><td><code>context.env</code></td><td>A dictionary with the variables of the <b>Settings</b> tab. Values are text.</td></tr>
+    <tr><td><code>context.env</code></td><td>A dictionary with the variables of the group in use: that of the deployment or, in trials, the one chosen next to <b>Run</b>. Values are text.</td></tr>
     <tr><td><code>context.log</code></td><td>Writes to the log of the call: <code>info</code>, <code>warning</code>, <code>error</code> and <code>exception</code>. <code>debug</code> messages do not appear.</td></tr>
   </tbody>
 </table>
@@ -145,7 +145,7 @@ def handler(event, context):
 <h2 id="errors">InvalidData and other errors</h2>
 <p><code>raise InvalidData("reason")</code> stops the function and tells the caller that the data sent is not right. Use a message that helps to correct it:</p>
 <pre><code>{"error": {"code": 422, "message": "the name parameter is missing",
-           "function": "greetings", "call": "…"}}</code></pre>
+           "deployment": "shop", "function": "greetings", "call": "…"}}</code></pre>
 <table>
   <thead><tr><th>What happens</th><th>The caller gets</th></tr></thead>
   <tbody>

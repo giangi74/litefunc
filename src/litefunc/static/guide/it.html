@@ -12,16 +12,18 @@
 <body>
 <h1>Guida di LiteFunc</h1>
 <p>Sai già come si crea una funzione? Vai a <a href="/console/guide/module-it.html">Il modulo litefunc</a>: tutto su <code>event</code>, <code>context</code>, <code>Response</code> e <code>InvalidData</code>.</p>
-<p>Una funzione è un piccolo programma Python che risponde a un indirizzo. La scrivi nella console, la provi e, quando va bene, la pubblichi.</p>
+<p>Una funzione è un piccolo programma Python che risponde a un indirizzo. La scrivi nella console, la provi e, quando va bene, la pubblichi e la metti in un deployment, che risponde alle chiamate.</p>
 
 <nav aria-label="Indice"><ol>
   <li><a href="#menu">Il menu e le icone</a></li>
+  <li><a href="#projects">Progetti</a></li>
   <li><a href="#create">Creare una funzione</a></li>
   <li><a href="#run">Provarla</a></li>
   <li><a href="#test">Salvare un test</a></li>
   <li><a href="#publish">Pubblicarla</a></li>
+  <li><a href="#deployments">Metterla in un deployment</a></li>
   <li><a href="#restore">Tornare a una versione precedente</a></li>
-  <li><a href="#stash">Riprendere una versione nella bozza</a></li>
+  <li><a href="#stash">Confrontare e riprendere una versione</a></li>
   <li><a href="#call">Chiamarla da un programma</a></li>
   <li><a href="#settings">Impostazioni</a></li>
   <li><a href="#libraries">Librerie</a></li>
@@ -36,9 +38,17 @@
 </ol></nav>
 
 <h2 id="menu">Il menu e le icone</h2>
-<p>Il menu è a sinistra. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#menu"/></svg> lo riduce a una colonna di icone, per lasciare più spazio all'editor, e lo riapre. Da ridotto, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg> e <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#chains"/></svg> lo riaprono sulle funzioni o sulle catene. Il browser ricorda come l'hai lasciato.</p>
-<p>Passa il mouse su un'icona, o raggiungila con il tasto <code>Tab</code>, per leggerne il nome. In questa guida ogni comando ha accanto la sua icona. I pulsanti che salvano, eseguono, pubblicano, ripristinano o cancellano hanno anche il testo.</p>
+<p>Il menu è a sinistra. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#menu"/></svg> lo riduce a una colonna di icone, per lasciare più spazio all'editor, e lo riapre. Da ridotto, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#chains"/></svg> e <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#variables"/></svg> lo riaprono sui deployment, sulle funzioni, sulle catene o sulle variabili. Il browser ricorda come l'hai lasciato.</p>
+<p>Passa il mouse su un'icona, o raggiungila con il tasto <code>Tab</code>, per leggerne il nome. In questa guida ogni comando ha accanto la sua icona. I pulsanti che salvano, eseguono, pubblicano, attivano o cancellano hanno anche il testo.</p>
 <p>In fondo al menu trovi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#guide"/></svg> <b>Guida</b>, la lingua, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#logout"/></svg> <b>Esci</b> e la versione di LiteFunc.</p>
+
+<h2 id="projects">Progetti</h2>
+<p>Un progetto tiene insieme ciò che serve a un lavoro: funzioni, catene, variabili e deployment. Le funzioni di progetti diversi non si vedono tra loro, e possono avere lo stesso nome.</p>
+<ul>
+  <li>Il menu in alto a sinistra sceglie il progetto aperto. Accanto, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuovo progetto</b> ne crea un altro.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg> <b>Progetto</b> apre la sua pagina, dove <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Elimina progetto</b> lo cancella con tutto il contenuto. Se ha dei deployment, prima elimina quelli.</li>
+</ul>
+<p>Il percorso è sempre lo stesso: scrivi una funzione, la provi, la pubblichi e la metti in un deployment. Solo il deployment risponde alle chiamate.</p>
 
 <h2 id="create">Creare una funzione</h2>
 <ol>
@@ -69,92 +79,113 @@ def handler(event, context):
   <li>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b>, oppure <code>Ctrl</code> o <code>Cmd</code> + <code>Invio</code>.</li>
   <li>In basso trovi <b>Risultato</b>, <b>Log</b> ed <b>Errori</b>.</li>
 </ol>
-<p>La prova salva la bozza ed esegue quella: chi usa già la funzione pubblicata non se ne accorge.</p>
+<p>La prova salva la bozza ed esegue quella: chi chiama un deployment non se ne accorge.</p>
 
 <h2 id="test">Salvare un test</h2>
 <p>Nella scheda <b>Test</b> scrivi un nome e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva test</b>. Lo ritrovi nel menu <b>Test:</b>, in basso. Anche i file allegati al test vengono salvati.</p>
 
 <h2 id="publish">Pubblicarla</h2>
-<p>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Pubblica</b>. La console crea una versione numerata, che risponde già dalla chiamata successiva. Le modifiche che fai dopo restano nella bozza finché non pubblichi di nuovo.</p>
+<p>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Pubblica</b>. La console crea una versione numerata, che non cambia più. Le modifiche che fai dopo restano nella bozza finché non pubblichi di nuovo.</p>
+<p>Pubblicare non cambia ciò che risponde a chi chiama: per quello serve un deployment.</p>
+
+<h2 id="deployments">Metterla in un deployment</h2>
+<p>Un deployment è un elenco di versioni precise: quali funzioni, quali catene e quali variabili. Il suo nome è la prima parte degli indirizzi ed è unico fra tutti i progetti.</p>
+<ol>
+  <li>Accanto a <b>Deployment</b> premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuovo deployment</b> e scrivi il nome, per esempio <code>negozio</code>.</li>
+  <li>Scegli una versione per ogni funzione da includere e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Crea versione</b>.</li>
+  <li>Nella riga della versione premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Attiva</b>: da quel momento risponde alle chiamate.</li>
+</ol>
+<p>Una versione di deployment non si modifica. Per aggiornare, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova versione</b>: le scelte partono da quelle della versione attiva, e accanto a ogni funzione leggi se ce n'è una più recente. Con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b> la esegui prima di attivarla, mentre chi chiama usa ancora quella di prima.</p>
+<p>La scheda <b>Log</b> del deployment elenca le chiamate vere, senza le prove.</p>
 
 <h2 id="restore">Tornare a una versione precedente</h2>
-<p>Nella scheda <b>Versioni</b>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#compare"/></svg> <b>Confronta</b> mostra che cosa cambia tra quella versione e la bozza. Con <b>Da</b> e <b>A</b> puoi confrontare anche due versioni tra loro. Le differenze sono in basso, un file sotto l'altro: in rosso le righe tolte, in verde quelle aggiunte.</p>
+<p>Apri il deployment e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Attiva</b> nella riga della versione che andava bene. Le altre restano in elenco. Tornano funzioni e catene di allora; le variabili invece sono quelle di adesso.</p>
 
-<h2 id="stash">Riprendere una versione nella bozza</h2>
-<p>Nella scheda <b>Versioni</b>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#edit"/></svg> <b>Porta in bozza</b> copia una versione nella bozza, per ripartire da lì. Le versioni pubblicate non cambiano. I test restano come sono.</p>
+<h2 id="stash">Confrontare e riprendere una versione</h2>
+<p>Nella scheda <b>Versioni</b> di una funzione, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#compare"/></svg> <b>Confronta</b> mostra che cosa cambia tra quella versione e la bozza. Con <b>Da</b> e <b>A</b> puoi confrontare anche due versioni tra loro. Le differenze sono in basso, un file sotto l'altro: in rosso le righe tolte, in verde quelle aggiunte.</p>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#edit"/></svg> <b>Porta in bozza</b> copia una versione nella bozza, per ripartire da lì. Le versioni pubblicate non cambiano. I test restano come sono.</p>
 <p>La bozza di prima non va persa: la trovi sotto <b>Da parte</b>, nella stessa scheda. Non viene conservata solo se ne esiste già una copia identica. Da lì <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#edit"/></svg> <b>Porta in bozza</b> la riprende e la toglie dall'elenco, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Elimina</b> la cancella.</p>
 <p>Con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#stash"/></svg> <b>Metti da parte la bozza</b> ne conservi una copia quando vuoi, per esempio prima di una prova, e continui a lavorare. Le bozze da parte non entrano negli zip e nelle copie della funzione.</p>
 
 <h2 id="call">Chiamarla da un programma</h2>
-<p>Una funzione pubblicata risponde all'indirizzo della console seguito dal suo nome:</p>
-<pre><code>curl -d '{"name": "Anna"}' http://localhost:8080/saluti</code></pre>
+<p>Una funzione risponde all'indirizzo della console seguito dal nome del deployment attivo che la contiene e dal suo:</p>
+<pre><code>curl -d '{"name": "Anna"}' http://localhost:8080/negozio/saluti</code></pre>
 <pre><code class="python">import json
 import urllib.request
 
 data = json.dumps({"name": "Anna"}).encode()
-with urllib.request.urlopen("http://localhost:8080/saluti", data) as response:
+with urllib.request.urlopen("http://localhost:8080/negozio/saluti", data) as response:
     print(json.load(response))
 </code></pre>
-<p>Gli indirizzi funzionano solo da questo computer.</p>
+<p>Gli indirizzi funzionano solo da questo computer. La risposta contiene anche l'intestazione <code>x-deployment</code>, con nome e versione del deployment, per esempio <code>negozio/0002</code>.</p>
 
 <h2 id="settings">Impostazioni</h2>
-<p>Nella scheda <b>Impostazioni</b> scegli tempo massimo, memoria, dimensione delle richieste e metodi HTTP. Valgono per la bozza: per usarli davvero, pubblica.</p>
+<p>Nella scheda <b>Impostazioni</b> scegli tempo massimo, memoria, dimensione delle richieste e metodi HTTP. Valgono per la bozza: come per il codice, per usarli davvero pubblica e aggiorna il deployment.</p>
 <p>In <b>Tag, separati da virgole</b> puoi scrivere delle etichette, per esempio <code>email, clienti</code>. Compaiono sopra la lista delle funzioni: un clic mostra solo quelle con quel tag, un altro clic le mostra di nuovo tutte. Valgono appena salvi, senza pubblicare.</p>
 
 <h2 id="libraries">Librerie</h2>
-<p>In <b>Librerie, una per riga</b> scrivi per esempio <code>requests==2.32.5</code>. Vengono installate alla prima prova o alla pubblicazione: serve Internet e può volerci un po'. Per usarle davvero, pubblica.</p>
+<p>In <b>Librerie, una per riga</b> scrivi per esempio <code>requests==2.32.5</code>. Vengono installate alla prima prova o alla pubblicazione: serve Internet e può volerci un po'.</p>
+<p>Durante le prove la versione si può omettere. Per pubblicare serve quella esatta, con <code>==</code>: se manca, l'errore suggerisce la riga da scrivere. Insieme alla versione della funzione la console conserva anche l'elenco delle librerie che quelle portano con sé, così una versione usa sempre le stesse.</p>
+<p>Nello stesso deployment due funzioni possono usare versioni diverse della stessa libreria: ognuna ha le sue.</p>
 
 <h2 id="variables">Variabili e password</h2>
-<p>Password e chiavi non vanno nel codice. Scrivile nella scheda <b>Impostazioni</b>, tra le variabili, una riga <code>NOME=valore</code> ciascuna, e leggile così:</p>
+<p>Password e chiavi non vanno nel codice. Accanto a <b>Variabili</b> premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuovo gruppo di variabili</b>, scrivi una riga <code>NOME=valore</code> per ciascuna e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva</b>. Puoi avere più gruppi, per esempio <code>produzione</code> e <code>prova</code>. Nel codice si leggono così:</p>
 <pre><code class="python">def handler(event, context):
     key = context.env["API_KEY"]
     return {"length": len(key)}
 </code></pre>
-<p>Attenzione: le variabili non fanno parte delle versioni. Appena le salvi valgono anche per la funzione pubblicata.</p>
+<p>Nelle prove si usa il gruppo scelto nel menu <b>Variabili</b> accanto a <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b>; nelle chiamate, quello del deployment.</p>
+<p>Attenzione: un gruppo si può modificare anche quando è in uso, e vale dalla chiamata successiva. In quel caso, prima di salvare, la console dice quali deployment cambiano. I valori di prima non si recuperano.</p>
 
 <h2 id="log">Log</h2>
 <p>La scheda <b>Log</b> elenca le ultime 100 chiamate, prove comprese. Scegline una per leggere i messaggi scritti con <code>context.log</code> o <code>print</code>. Le chiamate restano nel registro per 30 giorni; il contenuto di richieste e risposte non viene conservato.</p>
 <p>Per ogni chiamata vedi anche il tempo di <b>CPU</b> e il picco di <b>Memoria</b>. Una durata lunga con poca CPU vuol dire che la funzione ha aspettato, per esempio un sito. Se scegli il limite di memoria guardando il picco, lascia un buon margine: il limite conta la memoria prenotata, che può essere più di quella usata. Un trattino indica un valore sconosciuto.</p>
 
 <h2 id="chains">Catene</h2>
-<p>Una catena esegue più funzioni pubblicate in fila: il risultato di una diventa la richiesta della successiva. Accanto a <b>Catene</b> premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova catena</b> ed elenca i passi:</p>
+<p>Una catena esegue più funzioni in fila: il risultato di una diventa la richiesta della successiva. Accanto a <b>Catene</b> premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova catena</b> ed elenca i passi:</p>
 <pre><code>steps:
   - { function: read-orders, params: { customer: 42 } }
   - { function: send-email }</code></pre>
-<pre><code>curl -X POST http://localhost:8080/chains/ordini</code></pre>
-<p>Se un passo fallisce, la catena si ferma e l'errore dice quale. Una catena non ha bozza: ciò che salvi vale subito.</p>
+<p>La prova usa le bozze delle funzioni; nella scheda <b>Test</b> puoi scegliere, per ognuna, una versione pubblicata.</p>
+<p>Per usarla, includila in un deployment insieme a tutte le sue funzioni: ne userà le versioni. Il deployment conserva una copia della catena, quindi le modifiche che fai dopo non lo toccano finché non crei una nuova versione. L'indirizzo ha la stessa forma di quello di una funzione:</p>
+<pre><code>curl -X POST http://localhost:8080/negozio/ordini</code></pre>
+<p>Se un passo fallisce, la catena si ferma e l'errore dice quale.</p>
 
 <h2 id="manage">Duplicare ed eliminare</h2>
 <ul>
-  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#duplicate"/></svg> <b>Duplica</b> crea una copia con un altro nome, per partire da qualcosa che funziona già. Di una funzione copia bozza, test e variabili con i loro valori; la copia non è pubblicata. Una catena duplicata vale subito.</li>
-  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Elimina</b> cancella per sempre la funzione aperta, con versioni, test e variabili. Per conservarla, premi prima <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Scarica zip</b>: scegli anche i valori delle variabili e lo storico delle versioni, se ti servono. Una funzione usata da una catena non si può eliminare: prima toglila dalla catena.</li>
-  <li>Se elimini una catena, le sue funzioni restano. Il log delle chiamate già fatte si cancella da solo dopo 30 giorni.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#duplicate"/></svg> <b>Duplica</b> crea una copia con un altro nome, per partire da qualcosa che funziona già. Di una funzione copia bozza e test, non le versioni.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Elimina</b> cancella per sempre ciò che è aperto. Di una funzione toglie anche versioni e test: per conservarla, premi prima <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Scarica zip</b>.</li>
+  <li>Ciò che è in uso non si elimina, e l'errore dice dove: una funzione usata da una catena o da un deployment, un gruppo di variabili usato da un deployment, la versione attiva di un deployment.</li>
+  <li>Una catena si può sempre eliminare: i deployment ne hanno una copia. Il log delle chiamate già fatte si cancella da solo dopo 30 giorni.</li>
 </ul>
 
 <h2 id="zip">Scaricare e caricare zip</h2>
 <ul>
-  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Scarica zip</b>, nella funzione aperta, salva bozza, test e versione pubblicata. Puoi aggiungere i valori delle variabili, i log e lo storico delle versioni. Con i valori, chi apre lo zip può leggere le password.</li>
-  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg> <b>Carica zip</b>, a sinistra, crea le funzioni contenute nello zip, per esempio su un altro computer. Prima ti mostra che cosa succederà. Una funzione che esiste già non viene toccata; log e versioni precedenti non si caricano. Le librerie non sono nello zip: si installano alla prima chiamata, e lì serve Internet.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Scarica zip</b>, nella funzione aperta, salva bozza, test e ultima versione pubblicata. Puoi aggiungere i log e lo storico delle versioni. Le variabili non ci sono mai.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg> <b>Carica zip</b>, a sinistra, crea nel progetto aperto le funzioni contenute nello zip. Prima ti mostra che cosa succederà. Ciò che esiste già non viene toccato; log e versioni precedenti non si caricano. Per usare le funzioni caricate, includile in un deployment. Le librerie non sono nello zip: si installano alla prima chiamata, e lì serve Internet.</li>
   <li>Per preparare uno zip a mano, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg> <b>Carica zip</b> e poi <b>Scarica il modello</b>.</li>
 </ul>
 <p>Uno zip contiene codice che verrà eseguito: carica solo quelli di cui ti fidi.</p>
 
 <h2 id="dashboard">Dashboard</h2>
-<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg> <b>Dashboard</b>, in alto a sinistra, mostra chiamate, errori e durate delle ultime 24 ore o degli ultimi 7 o 30 giorni. Un clic su una riga apre il log di quella funzione. Le prove non sono contate, a meno di scegliere <b>Includi le prove</b>.</p>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg> <b>Dashboard</b>, in alto a sinistra, mostra chiamate, errori e durate del progetto nelle ultime 24 ore o negli ultimi 7 o 30 giorni. Un clic su una riga apre il log di quella funzione. Se una funzione è in più deployment, ha una riga per ciascuno. Le prove non sono contate, a meno di scegliere <b>Includi le prove</b>.</p>
 
 <h2 id="monitor">Monitor</h2>
-<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>, sotto <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg> <b>Dashboard</b>, mostra la CPU e la memoria usate da LiteFunc nell'ultima ora, funzioni comprese, e lo spazio su disco di funzioni, registro e librerie. Si aggiorna da solo; per ricalcolare lo spazio premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg> <b>Aggiorna</b>. I grafici ripartono da zero a ogni riavvio.</p>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>, sotto <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg> <b>Dashboard</b>, mostra la CPU e la memoria usate da LiteFunc nell'ultima ora, funzioni comprese, e lo spazio su disco di progetti e deployment, registro e librerie. Vale per tutti i progetti insieme. Si aggiorna da solo; per ricalcolare lo spazio premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg> <b>Aggiorna</b>. I grafici ripartono da zero a ogni riavvio.</p>
 
 <h2 id="problems">Se qualcosa non va</h2>
 <table>
   <thead><tr><th>Che cosa vedi</th><th>Che cosa fare</th></tr></thead>
   <tbody>
-    <tr><td>404, la funzione non è pubblicata</td><td>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Pubblica</b>.</td></tr>
-    <tr><td>405, metodo non ammesso</td><td>Aggiungi il metodo nella scheda <b>Impostazioni</b> e pubblica.</td></tr>
-    <tr><td>413, richiesta troppo grande</td><td>Aumenta <b>Richiesta massima (MB)</b> e pubblica.</td></tr>
+    <tr><td>404, il deployment non ha nessuna versione attiva</td><td>Apri il deployment e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Attiva</b> nella riga della versione che vuoi.</td></tr>
+    <tr><td>404, il deployment non contiene quel nome</td><td>Crea una <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova versione</b> che includa la funzione o la catena, poi attivala.</td></tr>
+    <tr><td>Ho pubblicato, ma la risposta è quella di prima</td><td>Il deployment usa ancora la versione precedente: crea una <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova versione</b> con quella appena pubblicata e attivala.</td></tr>
+    <tr><td>Non pubblica: serve la versione esatta di una libreria</td><td>Copia in <b>Librerie, una per riga</b> la riga suggerita dall'errore.</td></tr>
+    <tr><td>405, metodo non ammesso</td><td>Aggiungi il metodo nella scheda <b>Impostazioni</b>, pubblica e aggiorna il deployment.</td></tr>
+    <tr><td>413, richiesta troppo grande</td><td>Aumenta <b>Richiesta massima (MB)</b>, pubblica e aggiorna il deployment.</td></tr>
     <tr><td>422, dati non validi</td><td>La richiesta non è quella che la funzione si aspetta: leggi il messaggio.</td></tr>
     <tr><td>500, errore nel codice</td><td>Fai una prova con gli stessi dati: <b>Errori</b> indica il file e la riga.</td></tr>
-    <tr><td>504, tempo scaduto</td><td>Aumenta <b>Tempo massimo (secondi)</b> e pubblica, oppure rendi la funzione più veloce.</td></tr>
+    <tr><td>504, tempo scaduto</td><td>Aumenta <b>Tempo massimo (secondi)</b>, pubblica e aggiorna il deployment, oppure rendi la funzione più veloce.</td></tr>
     <tr><td>Password dimenticata</td><td>Cancella il file <code>data/console.json</code> e ricarica la pagina: potrai sceglierne una nuova. Le funzioni non cambiano.</td></tr>
   </tbody>
 </table>

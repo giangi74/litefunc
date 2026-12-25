@@ -76,7 +76,7 @@ def handler(event, context):
         raise InvalidData("serve un solo file, nel campo file")
     return {"name": file.name, "bytes": len(Path(file.path).read_bytes())}
 </code></pre>
-<pre><code>curl -F file=@foto.jpg http://localhost:8080/misura</code></pre>
+<pre><code>curl -F file=@foto.jpg http://localhost:8080/negozio/misura</code></pre>
 <p>I file vengono cancellati a fine chiamata. Nome e tipo li decide chi invia: non usarli come percorso e non fidarti del tipo senza controllare il contenuto.</p>
 
 <h2 id="context">context: cartella, variabili e log</h2>
@@ -84,7 +84,7 @@ def handler(event, context):
   <thead><tr><th>Che cosa</th><th>Contenuto</th></tr></thead>
   <tbody>
     <tr><td><code>context.folder</code></td><td>La cartella del codice in esecuzione, come <code>Path</code>. Serve per leggere i file che accompagnano <code>handler.py</code>; per scrivere usa <code>tempfile</code>.</td></tr>
-    <tr><td><code>context.env</code></td><td>Un dizionario con le variabili della scheda <b>Impostazioni</b>. I valori sono testo.</td></tr>
+    <tr><td><code>context.env</code></td><td>Un dizionario con le variabili del gruppo in uso: quello del deployment o, nelle prove, quello scelto accanto a <b>Prova</b>. I valori sono testo.</td></tr>
     <tr><td><code>context.log</code></td><td>Scrive nel log della chiamata: <code>info</code>, <code>warning</code>, <code>error</code> ed <code>exception</code>. I messaggi <code>debug</code> non compaiono.</td></tr>
   </tbody>
 </table>
@@ -145,7 +145,7 @@ def handler(event, context):
 <h2 id="errors">InvalidData e gli altri errori</h2>
 <p><code>raise InvalidData("motivo")</code> ferma la funzione e dice a chi chiama che i dati inviati non vanno bene. Usa un messaggio che aiuti a correggerli:</p>
 <pre><code>{"error": {"code": 422, "message": "manca il parametro name",
-           "function": "saluti", "call": "…"}}</code></pre>
+           "deployment": "negozio", "function": "saluti", "call": "…"}}</code></pre>
 <table>
   <thead><tr><th>Che cosa succede</th><th>Chi chiama riceve</th></tr></thead>
   <tbody>
