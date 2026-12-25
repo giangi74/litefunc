@@ -45,7 +45,8 @@
 <h2 id="projects">Projects</h2>
 <p>A project keeps together what a piece of work needs: functions, chains, variables and deployments. Functions of different projects do not see each other, and can have the same name.</p>
 <ul>
-  <li>The menu at the top left chooses the open project. Next to it, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New project</b> creates another one.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#home"/></svg> <b>Home</b>, at the top of the menu, is the page that opens first. For each project it says which deployments are in service, what it contains and how many calls and errors it had in the last 24 hours. A click opens a project or a deployment; “not answering” next to a deployment means that something is missing, and its page says what. Without projects, the Home says where to start.</li>
+  <li>The menu below <b>Home</b> chooses the open project. Next to it, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New project</b> creates another one.</li>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg> <b>Project</b> opens its page: for each deployment it says which version answers, at which address and how many calls it had, for each function where it is in service. If the project is empty, it says where to start. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Delete project</b> deletes it with everything in it. If it has deployments, delete those first.</li>
 </ul>
 <p>The path is always the same: you write a function, run it, publish it and put it in a deployment. Only the deployment answers the calls.</p>
@@ -87,6 +88,7 @@ def handler(event, context):
 <h2 id="publish">Publish it</h2>
 <p>Press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Publish</b>. The console creates a numbered version, which never changes. The changes you make later stay in the draft until you publish again.</p>
 <p>Publishing does not change what callers get: that takes a deployment. At the top of the page of the function you read in which deployments it is in service, and with which version. “0002 available” next to a deployment means that an older version still answers there.</p>
+<p>Next to it you find <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> “Put in shop”, with the name of the deployment: it prepares a version equal to the active one, but with the updated function, and opens the page to activate it. Until you confirm, callers get the same answer as before. If something is missing, the console says what and lets you choose.</p>
 
 <h2 id="deployments">Put it in a deployment</h2>
 <p>A deployment is a list of exact versions: which functions, which chains and which variables. Its name is the first part of the addresses, and is unique among all the projects; <code>api</code>, <code>console</code> and <code>health</code> are reserved.</p>
@@ -98,7 +100,7 @@ def handler(event, context):
 </ol>
 <p>Before you activate, the page warns you if an address will stop answering, if a function goes back to an older version, if some variables will be missing, and if something was never tried or failed its last trial. <b>See the changes</b> shows the changed lines. A version that cannot answer cannot be activated, and the page says why.</p>
 <p>In the <b>Versions</b> tab of the deployment, at the top is the version that answers now, with the addresses. Below, for each of the others, what activating it would change.</p>
-<p>A version of a deployment cannot be edited. To update, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New version</b>: the choices start from those of the active version, and next to each function you read whether there is a more recent one. With <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Run</b> you try it before activating it, while callers still use the earlier one.</p>
+<p>A version of a deployment cannot be edited. To update a single function, the quickest way is “Put in shop”, in the page of the function. To choose everything, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New version</b>: the choices start from those of the active version, and next to each function you read whether there is a more recent one. With <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Run</b> you try it before activating it, while callers still use the earlier one.</p>
 <p>The <b>Log</b> tab of the deployment lists the real calls, without the trials.</p>
 
 <h2 id="restore">Go back to an earlier version</h2>
@@ -133,12 +135,14 @@ with urllib.request.urlopen("http://localhost:8080/shop/greetings", data) as res
 <p>In the same deployment two functions can use different versions of the same library: each has its own.</p>
 
 <h2 id="variables">Variables and passwords</h2>
-<p>Passwords and keys do not belong in the code. Next to <b>Variables</b> press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New group of variables</b>, type one <code>NAME=value</code> per line and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save</b>. You can have several groups, for example <code>production</code> and <code>test</code>. This is how the code reads them:</p>
+<p>Passwords and keys do not belong in the code. Next to <b>Variables</b> press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New group of variables</b>. In the <b>List</b> tab each variable has a name, a value and, if you like, a description of what it is for; <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Add variable</b> adds a row. Then press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save</b>. You can have several groups, for example <code>production</code> and <code>test</code>. This is how the code reads them:</p>
 <pre><code class="python">def handler(event, context):
     key = context.env["API_KEY"]
     return {"length": len(key)}
 </code></pre>
-<p>Trials use the group chosen in the <b>Variables</b> menu next to <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Run</b>, which is saved with the test; calls use that of the deployment. Trying a version of a deployment uses the group of that version too, even if the test has another one. If the group of a test no longer exists, the trial stops and says so.</p>
+<p>In the list the values are hidden: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#show"/></svg> shows one and lets you edit it. A deleted row stays struck through until you save, and <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg> <b>Restore</b> brings it back.</p>
+<p>The <b>Text</b> tab shows the same group as a file, with visible values: one <code>NAME=value</code> line for each variable. Use it to paste a whole <code>.env</code> file. The description is the comment, a line that starts with <code>#</code>, right above the variable.</p>
+<p>Trials use the group chosen in the <b>Variables</b> menu next to <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Run</b>, which is saved with the test; calls use that of the deployment. Trying a version of a deployment uses the group of that version too, even if the test has another one. If the group of a test no longer exists, the trial stops and says so. At the bottom of the page of a group you read which deployments and which tests use it.</p>
 <p>Careful: a group can be edited while it is in use, and it applies from the next call. In that case, before saving, the console says which deployments change. The earlier values cannot be recovered.</p>
 
 <h2 id="log">Log</h2>
@@ -151,7 +155,7 @@ with urllib.request.urlopen("http://localhost:8080/shop/greetings", data) as res
   - { function: read-orders, params: { customer: 42 } }
   - { function: send-email }</code></pre>
 <p>A trial uses the drafts of the functions; in the <b>Test</b> tab you can choose a published version for each of them.</p>
-<p>To use it, include it in a deployment together with all its functions: it will use their versions. The deployment keeps a copy of the chain, so later changes do not touch it. To use them, create a new version and choose <b>current in the project</b> next to the chain. The address has the same form as that of a function:</p>
+<p>To use it, include it in a deployment together with all its functions: it will use their versions. The deployment keeps a copy of the chain, so later changes do not touch it. To use them, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> “Put in shop” in the page of the chain, or create a new version and choose <b>current in the project</b> next to the chain. The address has the same form as that of a function:</p>
 <pre><code>curl -X POST http://localhost:8080/shop/orders</code></pre>
 <p>If a step fails, the chain stops and the error says which one.</p>
 
@@ -160,6 +164,7 @@ with urllib.request.urlopen("http://localhost:8080/shop/greetings", data) as res
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#duplicate"/></svg> <b>Duplicate</b> creates a copy with another name, to start from something that already works. Of a function it copies draft and tests, not the versions.</li>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Delete</b> removes what is open for good. Of a function it also removes versions and tests: to keep it, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Download zip</b> first.</li>
   <li>What is in use cannot be deleted, and the error says where: a function used by a chain or by a deployment, a group of variables used by a deployment, the active version of a deployment.</li>
+  <li>A group of variables used only by tests can be deleted: before doing it, the console names them.</li>
   <li>A chain can always be deleted: the deployments have a copy of it. The log of past calls is removed by itself after 30 days.</li>
 </ul>
 

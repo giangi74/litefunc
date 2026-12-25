@@ -45,7 +45,8 @@
 <h2 id="projects">Progetti</h2>
 <p>Un progetto tiene insieme ciò che serve a un lavoro: funzioni, catene, variabili e deployment. Le funzioni di progetti diversi non si vedono tra loro, e possono avere lo stesso nome.</p>
 <ul>
-  <li>Il menu in alto a sinistra sceglie il progetto aperto. Accanto, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuovo progetto</b> ne crea un altro.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#home"/></svg> <b>Home</b>, in cima al menu, è la pagina che si apre per prima. Per ogni progetto dice quali deployment sono in servizio, che cosa contiene e quante chiamate ed errori ha avuto nelle ultime 24 ore. Un nome o un deployment si apre con un clic; «non risponde» accanto a un deployment vuol dire che qualcosa gli manca, e la sua pagina dice che cosa. Senza progetti, la Home dice da dove cominciare.</li>
+  <li>Il menu sotto <b>Home</b> sceglie il progetto aperto. Accanto, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuovo progetto</b> ne crea un altro.</li>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg> <b>Progetto</b> apre la sua pagina: per ogni deployment dice quale versione risponde, a quale indirizzo e quante chiamate ha avuto, per ogni funzione dove è in servizio. Se il progetto è vuoto, dice da dove cominciare. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Elimina progetto</b> lo cancella con tutto il contenuto. Se ha dei deployment, prima elimina quelli.</li>
 </ul>
 <p>Il percorso è sempre lo stesso: scrivi una funzione, la provi, la pubblichi e la metti in un deployment. Solo il deployment risponde alle chiamate.</p>
@@ -87,6 +88,7 @@ def handler(event, context):
 <h2 id="publish">Pubblicarla</h2>
 <p>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Pubblica</b>. La console crea una versione numerata, che non cambia più. Le modifiche che fai dopo restano nella bozza finché non pubblichi di nuovo.</p>
 <p>Pubblicare non cambia ciò che risponde a chi chiama: per quello serve un deployment. In alto, nella pagina della funzione, leggi in quali deployment è in servizio e con quale versione. «disponibile 0002» accanto a un deployment vuol dire che lì risponde ancora una versione più vecchia.</p>
+<p>Lì accanto compare <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> «Metti in negozio», con il nome del deployment: ne prepara una versione uguale a quella attiva, ma con la funzione aggiornata, e apre la pagina per attivarla. Finché non confermi, chi chiama riceve la risposta di prima. Se manca qualcosa, la console dice che cosa e ti fa scegliere.</p>
 
 <h2 id="deployments">Metterla in un deployment</h2>
 <p>Un deployment è un elenco di versioni precise: quali funzioni, quali catene e quali variabili. Il suo nome è la prima parte degli indirizzi ed è unico fra tutti i progetti; <code>api</code>, <code>console</code> e <code>health</code> sono riservati.</p>
@@ -98,7 +100,7 @@ def handler(event, context):
 </ol>
 <p>Prima di attivare, la pagina avvisa se un indirizzo smetterà di rispondere, se una funzione torna a una versione più vecchia, se mancheranno delle variabili e se qualcosa non è mai stato provato o ha fallito l'ultima prova. <b>Vedi le modifiche</b> mostra le righe cambiate. Una versione che non può rispondere non si può attivare, e la pagina dice perché.</p>
 <p>Nella scheda <b>Versioni</b> del deployment, in alto c'è la versione che risponde adesso, con gli indirizzi. Sotto, per ognuna delle altre, che cosa cambierebbe attivandola.</p>
-<p>Una versione di deployment non si modifica. Per aggiornare, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova versione</b>: le scelte partono da quelle della versione attiva, e accanto a ogni funzione leggi se ce n'è una più recente. Con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b> la esegui prima di attivarla, mentre chi chiama usa ancora quella di prima.</p>
+<p>Una versione di deployment non si modifica. Per aggiornare una funzione sola il modo più rapido è «Metti in negozio», nella pagina della funzione. Per scegliere tutto, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova versione</b>: le scelte partono da quelle della versione attiva, e accanto a ogni funzione leggi se ce n'è una più recente. Con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b> la esegui prima di attivarla, mentre chi chiama usa ancora quella di prima.</p>
 <p>La scheda <b>Log</b> del deployment elenca le chiamate vere, senza le prove.</p>
 
 <h2 id="restore">Tornare a una versione precedente</h2>
@@ -133,12 +135,14 @@ with urllib.request.urlopen("http://localhost:8080/negozio/saluti", data) as res
 <p>Nello stesso deployment due funzioni possono usare versioni diverse della stessa libreria: ognuna ha le sue.</p>
 
 <h2 id="variables">Variabili e password</h2>
-<p>Password e chiavi non vanno nel codice. Accanto a <b>Variabili</b> premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuovo gruppo di variabili</b>, scrivi una riga <code>NOME=valore</code> per ciascuna e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva</b>. Puoi avere più gruppi, per esempio <code>produzione</code> e <code>prova</code>. Nel codice si leggono così:</p>
+<p>Password e chiavi non vanno nel codice. Accanto a <b>Variabili</b> premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuovo gruppo di variabili</b>. Nella scheda <b>Elenco</b> ogni variabile ha un nome, un valore e, se vuoi, una descrizione di a che cosa serve; <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Aggiungi variabile</b> aggiunge una riga. Poi premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva</b>. Puoi avere più gruppi, per esempio <code>produzione</code> e <code>prova</code>. Nel codice si leggono così:</p>
 <pre><code class="python">def handler(event, context):
     key = context.env["API_KEY"]
     return {"length": len(key)}
 </code></pre>
-<p>Nelle prove si usa il gruppo scelto nel menu <b>Variabili</b> accanto a <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b>, che si salva con il test; nelle chiamate, quello del deployment. Anche la prova di una versione di deployment usa il gruppo di quella versione, pure se il test ne ha un altro. Se il gruppo di un test non esiste più, la prova si ferma e lo dice.</p>
+<p>Nell'elenco i valori sono nascosti: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#show"/></svg> ne mostra uno e permette di modificarlo. Una riga eliminata resta barrata finché non salvi, e <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg> <b>Ripristina</b> la riporta.</p>
+<p>La scheda <b>Testo</b> mostra lo stesso gruppo come file, con i valori visibili: una riga <code>NOME=valore</code> per ogni variabile. Usala per incollare un file <code>.env</code> intero. La descrizione è il commento, una riga che inizia con <code>#</code>, subito sopra la variabile.</p>
+<p>Nelle prove si usa il gruppo scelto nel menu <b>Variabili</b> accanto a <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b>, che si salva con il test; nelle chiamate, quello del deployment. Anche la prova di una versione di deployment usa il gruppo di quella versione, pure se il test ne ha un altro. Se il gruppo di un test non esiste più, la prova si ferma e lo dice. In fondo alla pagina di un gruppo leggi quali deployment e quali test lo usano.</p>
 <p>Attenzione: un gruppo si può modificare anche quando è in uso, e vale dalla chiamata successiva. In quel caso, prima di salvare, la console dice quali deployment cambiano. I valori di prima non si recuperano.</p>
 
 <h2 id="log">Log</h2>
@@ -151,7 +155,7 @@ with urllib.request.urlopen("http://localhost:8080/negozio/saluti", data) as res
   - { function: read-orders, params: { customer: 42 } }
   - { function: send-email }</code></pre>
 <p>La prova usa le bozze delle funzioni; nella scheda <b>Test</b> puoi scegliere, per ognuna, una versione pubblicata.</p>
-<p>Per usarla, includila in un deployment insieme a tutte le sue funzioni: ne userà le versioni. Il deployment conserva una copia della catena, quindi le modifiche che fai dopo non lo toccano. Per usarle, crea una nuova versione e accanto alla catena scegli <b>attuale del progetto</b>. L'indirizzo ha la stessa forma di quello di una funzione:</p>
+<p>Per usarla, includila in un deployment insieme a tutte le sue funzioni: ne userà le versioni. Il deployment conserva una copia della catena, quindi le modifiche che fai dopo non lo toccano. Per usarle, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> «Metti in negozio» nella pagina della catena, oppure crea una nuova versione e accanto alla catena scegli <b>attuale del progetto</b>. L'indirizzo ha la stessa forma di quello di una funzione:</p>
 <pre><code>curl -X POST http://localhost:8080/negozio/ordini</code></pre>
 <p>Se un passo fallisce, la catena si ferma e l'errore dice quale.</p>
 
@@ -160,6 +164,7 @@ with urllib.request.urlopen("http://localhost:8080/negozio/saluti", data) as res
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#duplicate"/></svg> <b>Duplica</b> crea una copia con un altro nome, per partire da qualcosa che funziona già. Di una funzione copia bozza e test, non le versioni.</li>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Elimina</b> cancella per sempre ciò che è aperto. Di una funzione toglie anche versioni e test: per conservarla, premi prima <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Scarica zip</b>.</li>
   <li>Ciò che è in uso non si elimina, e l'errore dice dove: una funzione usata da una catena o da un deployment, un gruppo di variabili usato da un deployment, la versione attiva di un deployment.</li>
+  <li>Un gruppo di variabili usato solo da dei test si può eliminare: prima di farlo, la console li nomina.</li>
   <li>Una catena si può sempre eliminare: i deployment ne hanno una copia. Il log delle chiamate già fatte si cancella da solo dopo 30 giorni.</li>
 </ul>
 

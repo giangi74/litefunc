@@ -53,10 +53,13 @@ Le risposte hanno le intestazioni `x-call-id`, `x-version` e `x-deployment`, per
 
 L'icona **Guida** (?), in basso a sinistra, spiega le basi passo per passo, comprese le altre icone. Il menu a sinistra si può ridurre a una colonna di icone; passando il mouse su un'icona se ne legge il nome.
 
+- **Home** è la pagina che si apre per prima: per ogni progetto mostra i deployment in servizio, il contenuto e le chiamate con gli errori delle ultime 24 ore. Senza progetti dice da dove cominciare.
 - **Prova** salva ed esegue la bozza, con il gruppo di variabili scelto lì accanto, che si salva insieme al test: ciò che risponde a chi chiama non cambia.
 - **Pubblica** crea una versione numerata di codice, file, impostazioni e librerie. Per usarla, va inclusa in un deployment.
+- **Metti in** *nome del deployment*, nella pagina di una funzione o di una catena, compare quando lì risponde ancora la versione di prima. Prepara una versione del deployment uguale a quella attiva, ma aggiornata, e apre la pagina per attivarla: fino alla conferma, per chi chiama non cambia nulla.
 - **Nuova versione**, nella pagina di un deployment, ne prepara un'altra a partire da quella attiva. **Prova** la esegue con i test salvati. **Attiva** apre una pagina che dice che cosa cambia e che cosa controllare, per esempio gli indirizzi che smetteranno di rispondere: la versione risponde solo dopo la conferma.
 - **Porta in bozza**, nella scheda Versioni di una funzione, copia una versione nella bozza senza pubblicare nulla. La bozza di prima finisce **Da parte**, da dove si può riprendere; si può metterne da parte una copia anche a mano.
+- Le **variabili** di un gruppo si scrivono nella scheda **Elenco**, con nome, valore e una descrizione facoltativa; i valori restano nascosti finché non si chiede di vederli. La scheda **Testo** mostra lo stesso gruppo come file `.env`, per incollarne uno intero; la descrizione è il commento sopra la variabile. La pagina dice quali deployment e quali test usano il gruppo.
 - **Duplica** copia una funzione (bozza e test, senza versioni) o una catena con un altro nome.
 - **Elimina** cancella per sempre ciò che è aperto. Ciò che è in uso non si può eliminare: una funzione usata da una catena o da un deployment, un gruppo di variabili usato da un deployment, un progetto che ha dei deployment. Le chiamate già registrate restano fino a 30 giorni, anche se crei un'altra funzione con lo stesso nome.
 - I **tag**, facoltativi, si scrivono nella scheda Impostazioni e filtrano la lista delle funzioni. Valgono appena salvati, senza pubblicare.
@@ -265,10 +268,13 @@ Responses have the headers `x-call-id`, `x-version` and `x-deployment`, for exam
 
 The **Guide** icon (?), at the bottom left, explains the basics step by step, the other icons included. The menu on the left can be reduced to a column of icons; move the mouse over an icon to read its name.
 
+- **Home** is the page that opens first: for each project it shows the deployments in service, the contents and the calls with the errors of the last 24 hours. Without projects it says where to start.
 - **Run** saves and runs the draft, with the group of variables chosen next to it, which is saved with the test: what callers get does not change.
 - **Publish** creates a numbered version of code, files, settings and libraries. To use it, include it in a deployment.
+- **Put in** *name of the deployment*, in the page of a function or a chain, appears when the earlier version still answers there. It prepares a version of the deployment equal to the active one, but updated, and opens the page to activate it: until you confirm, nothing changes for callers.
 - **New version**, in the page of a deployment, prepares another one starting from the active one. **Run** tries it with the saved tests. **Activate** opens a page that says what changes and what to check, for example the addresses that will stop answering: the version answers only after you confirm.
 - **Bring into draft**, in the Versions tab of a function, copies a version into the draft without publishing anything. The earlier draft goes to **Set aside**, where you can take it back; you can also set a copy aside yourself.
+- The **variables** of a group are written in the **List** tab, with name, value and an optional description; the values stay hidden until you ask to see them. The **Text** tab shows the same group as a `.env` file, to paste a whole one; the description is the comment above the variable. The page says which deployments and which tests use the group.
 - **Duplicate** copies a function (draft and tests, without versions) or a chain under another name.
 - **Delete** removes what is open for good. What is in use cannot be deleted: a function used by a chain or by a deployment, a group of variables used by a deployment, a project that has deployments. Calls already logged stay for up to 30 days, even if you create another function with the same name.
 - **Tags**, optional, are written in the Settings tab and filter the list of functions. They apply as soon as you save, without publishing.
