@@ -147,7 +147,7 @@ with urllib.request.urlopen("http://localhost:8080/negozio/saluti", data) as res
   - { function: read-orders, params: { customer: 42 } }
   - { function: send-email }</code></pre>
 <p>La prova usa le bozze delle funzioni; nella scheda <b>Test</b> puoi scegliere, per ognuna, una versione pubblicata.</p>
-<p>Per usarla, includila in un deployment insieme a tutte le sue funzioni: ne userà le versioni. Il deployment conserva una copia della catena, quindi le modifiche che fai dopo non lo toccano finché non crei una nuova versione. L'indirizzo ha la stessa forma di quello di una funzione:</p>
+<p>Per usarla, includila in un deployment insieme a tutte le sue funzioni: ne userà le versioni. Il deployment conserva una copia della catena, quindi le modifiche che fai dopo non lo toccano. Per usarle, crea una nuova versione e accanto alla catena scegli <b>attuale del progetto</b>. L'indirizzo ha la stessa forma di quello di una funzione:</p>
 <pre><code>curl -X POST http://localhost:8080/negozio/ordini</code></pre>
 <p>Se un passo fallisce, la catena si ferma e l'errore dice quale.</p>
 

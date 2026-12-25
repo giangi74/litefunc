@@ -1265,6 +1265,14 @@ function clearResult() {
   renderResult();
 }
 
+/** What prevented the action stays on the page: the message at the bottom goes away after a few seconds. */
+function showFailure(e) {
+  $("outcome").textContent = t("result.failed");
+  $("outcome").className = "error";
+  Object.assign(fn.result, { shown: "errors", result: [el("p", { class: "muted" }, t("result.see_errors"))], errors: [el("pre", { class: "error" }, errorText(e))] });
+  renderResult();
+}
+
 const run = () =>
   withBusy("run", async (path) => {
     const request = await inTurn(async () => {
@@ -1275,10 +1283,7 @@ const run = () =>
         built = buildRequest(currentTest(), functionPath("/run"), trialHeaders());
       } catch (e) {
         if (e.status === 401) throw e;
-        $("outcome").textContent = t("result.failed");
-        $("outcome").className = "error";
-        Object.assign(fn.result, { shown: "errors", result: [el("p", { class: "muted" }, t("result.see_errors"))], errors: [el("pre", { class: "error" }, errorText(e))] });
-        renderResult();
+        showFailure(e);
         throw e;
       }
       $("outcome").textContent = t("action.busy");
@@ -1392,7 +1397,19 @@ function renderResult(result = fn.result, prefix = "") {
 const publish = () =>
   withBusy("publish", async (path) => {
     if (!(await inTurn(saveAll))) return;
-    const { version } = await api("POST", `${path}/publish`);
+    let version;
+    try {
+      ({ version } = await api("POST", `${path}/publish`));
+    } catch (e) {
+      if (isOpen(path) && e.status !== 401) {
+        await inTurn(async () => {
+          clearResult();
+          if (tab !== "code" && tab !== "test") await showTab("code"); // the others do not show the result
+          showFailure(e);
+        });
+      }
+      throw e;
+    }
     toast(t("publish.done", { name: nameOf(path), version }));
     if (isOpen(path)) await inTurn(refreshVersions);
   });

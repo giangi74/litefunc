@@ -1,5 +1,6 @@
 import json
 import textwrap
+import zipfile
 
 import pytest
 
@@ -42,6 +43,26 @@ def make(project):
         return draft
 
     return _make
+
+
+@pytest.fixture
+def add_wheel():
+    """Writes a library in the folder wheels of a draft, to install it without the Internet."""
+
+    def _add_wheel(draft, name, *requires):
+        info = f"{name}-1.0.dist-info"
+        files = {
+            f"{name}.py": "",
+            f"{info}/METADATA": f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n" + "".join(f"Requires-Dist: {r}\n" for r in requires),
+            f"{info}/WHEEL": "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        }
+        (draft / "wheels").mkdir(exist_ok=True)
+        with zipfile.ZipFile(draft / f"wheels/{name}-1.0-py3-none-any.whl", "w") as z:
+            for path, text in files.items():
+                z.writestr(path, text)
+            z.writestr(f"{info}/RECORD", "".join(f"{path},,\n" for path in [*files, f"{info}/RECORD"]))
+
+    return _add_wheel
 
 
 @pytest.fixture

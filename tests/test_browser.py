@@ -108,6 +108,20 @@ def test_run_publish_and_error_line(console, project):
     expect(console.locator("#result-body")).to_contain_text("Vai a handler.py, riga 1")
 
 
+def test_refused_publication_stays_on_the_page(console, project, add_wheel):
+    """The error has the lines to copy: a message that goes away is not enough."""
+    add_wheel(draft(project, ""), "mylib")
+    add_wheel(draft(project, ""), "mydep")
+    section(console, "Impostazioni")
+    console.fill("#requirements", "--no-index\n--find-links wheels\nmylib\nmydep")
+    console.click("#publish")
+    expect(console.locator("#outcome")).to_have_text("Errore")
+    expect(console.locator("#result-body pre")).to_be_visible()
+    lines = console.locator("#result-body pre").inner_text().splitlines()
+    assert lines[1:] == ["mylib → mylib==1.0", "mydep → mydep==1.0"]
+    expect(console.locator("#latest")).to_have_text("mai pubblicata")
+
+
 def test_settings_keep_what_was_saved_in_the_code_tab(console, project):
     edit(console, "requirements.txt", "six==1.17.0")
     edit(console, "function.yaml", "timeout: 30\nmemory: 1024")

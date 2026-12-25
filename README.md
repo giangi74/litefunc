@@ -146,7 +146,7 @@ curl -X POST localhost:8080/<deployment>/<nome>
 ```
 
 - Una catena non dice quali versioni usare: usa quelle del deployment, che deve quindi includere tutte le sue funzioni. In prova usa le bozze, oppure le versioni scelte nella scheda Test. `methods` non conta, perché riguarda solo le chiamate dirette.
-- Il deployment conserva una copia della catena: ciò che salvi dopo vale quando ne crei una nuova versione.
+- Il deployment conserva una copia della catena. Per usare ciò che salvi dopo, crea una nuova versione e accanto alla catena scegli **attuale del progetto**: la scelta iniziale è la copia della versione attiva.
 - La prima funzione riceve la richiesta completa, allegati compresi; le altre solo il risultato precedente, con il suo tipo, e i propri `params`, che arrivano come testo.
 - Se una funzione fallisce, o risponde con un codice diverso da 200-299, la catena si ferma. L'errore indica il passo: `{"error": {"code": 422, "message": "…", "deployment": "…", "chain": "…", "function": "create-report", "step": 2, "call": "…"}}`.
 - Tempo massimo, memoria e dimensione della richiesta valgono per ogni passo, secondo le impostazioni della sua funzione.
@@ -167,6 +167,8 @@ Uno zip contiene codice che verrà eseguito: carica solo quelli di cui ti fidi.
 2. copia il contenuto di ogni `variables.env` in un gruppo, cioè in `data/projects/<progetto>/variables/<gruppo>.env`, poi cancella i `variables.env` e i file `active` rimasti nelle funzioni;
 3. riavvia, crea un deployment con le versioni che vuoi e attivalo;
 4. aggiorna chi chiama: gli indirizzi `/<funzione>` e `/chains/<nome>` ora rispondono 404.
+
+Le versioni pubblicate allora non hanno l'elenco completo delle librerie: se `requirements.txt` non dice la versione esatta, quando l'ambiente viene ricreato può arrivarne una più recente. Per fissarle, pubblica di nuovo.
 
 Si caricano ancora anche gli zip di allora. Le loro variabili non vengono caricate; l'anteprima ne elenca i nomi.
 
@@ -356,7 +358,7 @@ curl -X POST localhost:8080/<deployment>/<name>
 ```
 
 - A chain does not say which versions to use: it uses those of the deployment, which must therefore include all its functions. In a trial it uses the drafts, or the versions chosen in the Test tab. `methods` does not matter, because it concerns direct calls only.
-- The deployment keeps a copy of the chain: what you save later applies when you create a new version of it.
+- The deployment keeps a copy of the chain. To use what you save later, create a new version and choose **current in the project** next to the chain: the initial choice is the copy of the active version.
 - The first function receives the whole request, attachments included; the others only the previous result, with its type, and their own `params`, which arrive as text.
 - If a function fails, or answers with a code outside 200-299, the chain stops. The error names the step: `{"error": {"code": 422, "message": "…", "deployment": "…", "chain": "…", "function": "create-report", "step": 2, "call": "…"}}`.
 - Timeout, memory and request size apply to each step, with the settings of its function.
@@ -377,6 +379,8 @@ A zip contains code that will run: upload only those you trust.
 2. copy the content of each `variables.env` into a group, that is `data/projects/<project>/variables/<group>.env`, then delete the `variables.env` and `active` files left in the functions;
 3. start again, create a deployment with the versions you want and activate it;
 4. update whoever calls: the addresses `/<function>` and `/chains/<name>` now answer 404.
+
+Versions published back then do not have the full list of libraries: if `requirements.txt` does not give the exact version, a newer one may arrive when the environment is created again. To pin them, publish again.
 
 Zips of that time can still be uploaded. Their variables are not uploaded; the preview lists their names.
 

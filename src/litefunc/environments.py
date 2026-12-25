@@ -12,18 +12,20 @@ from litefunc.functions import EngineError, draft_folder, publish
 from litefunc.i18n import t
 
 NAME = r"(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)\s*(?P<extra>\[[^\]]*\])?"
+OPTION = re.compile(r"--(?!requirement\b|editable\b).*")  # those two install libraries, without saying which version
 PINNED = re.compile(rf"{NAME}\s*={{2,3}}\s*[^\s;,*]+\s*(;.*)?")
 LIBRARY = re.compile(rf"{NAME}[^;]*(?P<condition>;.*)?")
 
 
-async def _uv(*arguments: str) -> str:
+async def _uv(*arguments: str, text: bytes = b"", folder: Path | None = None) -> str:
     try:
         process = await asyncio.create_subprocess_exec(
-            "uv", *arguments, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-        )
+            "uv", *arguments, cwd=folder,
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        )  # fmt: skip
     except FileNotFoundError:
         raise EngineError(500, t("libraries.no_uv")) from None
-    output, errors = await process.communicate()
+    output, errors = await process.communicate(text)
     if process.returncode:
         raise EngineError(500, t("libraries.failed", output=(output + errors).decode(errors="replace").strip()))
     return output.decode()
@@ -37,7 +39,11 @@ async def prepare(environments: Path, folder: Path) -> Path:
     requirements = folder.with_name(f"{folder.name}.lock")
     if not requirements.exists():
         requirements = folder / "requirements.txt"
-    content = requirements.read_bytes() if requirements.exists() else b""
+    return await _install(environments, folder, requirements.read_bytes() if requirements.exists() else b"")
+
+
+async def _install(environments: Path, folder: Path, content: bytes) -> Path:
+    """The paths in the content, such as a folder of wheels, start from the folder of the function."""
     digest = hashlib.sha256(sys.version.encode() + b"\0" + content).hexdigest()[:16]
     environment = environments.resolve() / digest
     if not environment.exists():
@@ -49,7 +55,7 @@ async def prepare(environments: Path, folder: Path) -> Path:
             if content.strip():
                 await _uv(
                     "pip", "install", "--quiet", "--compile-bytecode",
-                    "--python", str(copy / "bin/python"), "-r", str(requirements),
+                    "--python", str(copy / "bin/python"), "-r", "-", text=content, folder=folder,
                 )  # fmt: skip
             try:
                 copy.rename(environment)
@@ -68,7 +74,7 @@ def _lines(requirements: str) -> list[str]:
 
 def unpinned(requirements: str) -> list[str]:
     """The lines that do not say exactly which version of a library to install."""
-    return [line for line in _lines(requirements) if not line.startswith("--") and not PINNED.fullmatch(line)]
+    return [line for line in _lines(requirements) if not OPTION.fullmatch(line) and not PINNED.fullmatch(line)]
 
 
 def _suggest(line: str, installed: list[str]) -> str:
@@ -89,11 +95,17 @@ async def publish_draft(environments: Path, project: Path, name: str) -> str:
     """Publishes the draft with the libraries it has been tried with, and returns the number of the version."""
     draft = draft_folder(project, name)
     file = draft / "requirements.txt"
-    requirements = file.read_text(encoding="utf-8") if file.exists() else ""
+
+    def read() -> str:
+        return file.read_text(encoding="utf-8") if file.exists() else ""
+
+    requirements = read()
     installed = (await _uv("pip", "freeze", "--python", str(await prepare(environments, draft)))).splitlines()
     if wrong := unpinned(requirements):
         raise ValueError(t("libraries.unpinned", lines="\n".join(_suggest(line, installed) for line in wrong)))
     options = [line for line in _lines(requirements) if line.startswith("--")]
-    version = publish(project, name, "".join(f"{line}\n" for line in [*options, *installed]))
-    await prepare(environments, draft.with_name("versions") / version)  # so that the first call is not slow
-    return version
+    lock = "".join(f"{line}\n" for line in [*options, *installed])
+    await _install(environments, draft, lock.encode())  # first, because a version that cannot be installed would stay forever
+    if read() != requirements:
+        raise EngineError(409, t("libraries.changed"))
+    return publish(project, name, lock)

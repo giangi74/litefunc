@@ -6,7 +6,7 @@ import subprocess
 import pytest
 
 from litefunc.environments import prepare, publish_draft, unpinned
-from litefunc.functions import publish
+from litefunc.functions import EngineError, publish
 
 
 @pytest.mark.parametrize("text, refused", [
@@ -22,6 +22,8 @@ from litefunc.functions import publish
     ("six==1.16,<2", ["six==1.16,<2"]),
     ("-r other.txt", ["-r other.txt"]),
     ("-e .", ["-e ."]),
+    ("--requirement other.txt\n--requirement=other.txt", ["--requirement other.txt", "--requirement=other.txt"]),
+    ("--editable .", ["--editable ."]),
     ("a @ https://example.org/a.whl", ["a @ https://example.org/a.whl"]),
 ])  # fmt: skip
 def test_unpinned(text, refused):
@@ -59,6 +61,47 @@ def test_version_keeps_its_libraries(make, project, tmp_path):
         found = subprocess.run([python, "-c", "import six; print(six.__version__)"], capture_output=True, text=True)
         assert found.stdout == "1.16.0\n"
         shutil.rmtree(python.parents[1])
+
+
+OFFLINE = "--no-index\n--find-links wheels\nmylib==1.0\n"  # from a folder next to the code
+
+
+def test_version_finds_the_libraries_it_ships(make, add_wheel, project, tmp_path):
+    draft = make("f", requirements=OFFLINE)
+    add_wheel(draft, "mylib", "mydep")
+    add_wheel(draft, "mydep")
+    assert asyncio.run(publish_draft(tmp_path / "env", project, "f")) == "0001"
+    shutil.rmtree(draft / "wheels")  # the version has its own copy
+    shutil.rmtree(tmp_path / "env")
+    python = asyncio.run(prepare(tmp_path / "env", project / "functions/f/versions/0001"))
+    assert subprocess.run([python, "-c", "import mylib, mydep"], capture_output=True).returncode == 0
+
+
+def test_failed_installation_leaves_no_version(make, add_wheel, project, tmp_path):
+    draft = make("f", requirements=OFFLINE)
+    add_wheel(draft, "mylib", "mydep")
+    add_wheel(draft, "mydep")
+    asyncio.run(prepare(tmp_path / "env", draft))  # tried, and then the libraries are no longer reachable
+    shutil.rmtree(draft / "wheels")
+    with pytest.raises(EngineError, match="mydep|mylib|wheels"):
+        asyncio.run(publish_draft(tmp_path / "env", project, "f"))
+    assert not list(project.glob("functions/f/versions/*"))
+
+
+def test_libraries_changed_while_publishing(make, add_wheel, project, tmp_path):
+    draft = make("f", requirements=OFFLINE)
+    add_wheel(draft, "mylib", "mydep")
+    add_wheel(draft, "mydep")
+
+    async def publish_and_save():
+        publication = asyncio.create_task(publish_draft(tmp_path / "env", project, "f"))
+        await asyncio.sleep(0)  # it has read the libraries and is installing them
+        (draft / "requirements.txt").write_text("")
+        await publication
+
+    with pytest.raises(EngineError, match="requirements.txt"):
+        asyncio.run(publish_and_save())
+    assert not list(project.glob("functions/f/versions/*"))
 
 
 def test_broken_draft_is_not_published(make, project, environments):

@@ -147,7 +147,7 @@ with urllib.request.urlopen("http://localhost:8080/shop/greetings", data) as res
   - { function: read-orders, params: { customer: 42 } }
   - { function: send-email }</code></pre>
 <p>A trial uses the drafts of the functions; in the <b>Test</b> tab you can choose a published version for each of them.</p>
-<p>To use it, include it in a deployment together with all its functions: it will use their versions. The deployment keeps a copy of the chain, so later changes do not touch it until you create a new version. The address has the same form as that of a function:</p>
+<p>To use it, include it in a deployment together with all its functions: it will use their versions. The deployment keeps a copy of the chain, so later changes do not touch it. To use them, create a new version and choose <b>current in the project</b> next to the chain. The address has the same form as that of a function:</p>
 <pre><code>curl -X POST http://localhost:8080/shop/orders</code></pre>
 <p>If a step fails, the chain stops and the error says which one.</p>
 
