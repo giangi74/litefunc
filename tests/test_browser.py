@@ -2279,3 +2279,41 @@ def test_home_of_a_project_deleted_elsewhere(console, data):
     console.click("#home-projects >> text=altro")
     expect(console.locator("#home-projects tr")).to_have_count(1)
     expect(console.locator("#project-choice")).to_have_value("p")
+
+
+def test_variables_and_put_in_with_the_keyboard_only(console, shop, data, project):
+    def press(*keys):
+        for key in keys:
+            console.keyboard.press(key)
+
+    focused = console.locator(":focus")
+    console.locator("#variables >> text=prova").focus()
+    press("Enter")
+    expect(console.locator("#group-title")).to_have_text("prova")
+    console.locator("#group-rows [data-field=name]").focus()
+    press("Tab", "Enter")  # the hidden value, that opens to be edited
+    expect(focused).to_have_value("segreto-3")
+    press("ControlOrMeta+a")
+    console.keyboard.type("nuovo")
+    press("Tab", "Enter")  # the eye
+    expect(focused).to_have_attribute("data-field", "value")
+    expect(console.locator("#group-rows")).not_to_contain_text("nuovo")
+    press("Tab", "Tab", "Tab", "Enter")  # past the eye and the description, the bin
+    expect(focused).to_have_text("Ripristina")
+    press("Enter")
+    expect(focused).to_have_attribute("aria-label", "Elimina KEY")
+    press("Tab", "Enter")
+    expect(focused).to_have_attribute("data-field", "name")
+    console.keyboard.type("ALTRO")
+    press("Tab")
+    console.keyboard.type("due")
+    press("ControlOrMeta+s")
+    expect(console.locator("#toast")).to_contain_text("«prova» salvato")
+    assert group_file(project, "prova").read_text().split() == ["KEY=nuovo", "ALTRO=due"]
+
+    console.locator("#functions >> text=alfa").focus()
+    press("Enter")
+    console.locator("#service .put-in").focus()
+    press("Enter")
+    expect(console.locator("#activation-title")).to_contain_text("0003")
+    assert active_version(data, "shop") == "0001"

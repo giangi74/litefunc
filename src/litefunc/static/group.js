@@ -114,10 +114,14 @@ function rowView(row) {
   return view;
 }
 
-/** On leaving a field. A message that appears while a button is being pressed would move it away, and the click would be lost. */
+/**
+ * On leaving a field, but never at once: this also happens while the list is being drawn again, with the field that goes away.
+ * And a message that appears while a button is being pressed would move it, and the click would be lost.
+ */
 function checkAfterClick() {
-  if (!$("group-page").matches(":active")) check();
-  else window.addEventListener("pointerup", () => setTimeout(() => group?.rows && check()), { once: true });
+  const later = () => setTimeout(() => group?.rows && check());
+  if ($("group-page").matches(":active")) window.addEventListener("pointerup", later, { once: true });
+  else later();
 }
 
 /** Writes in each row what is wrong. Returns the first field to put right, if any; one kind of error can be accepted. */
