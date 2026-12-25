@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import os
+import sys
 from pathlib import Path
 
 from litefunc.i18n import choose_language, language, t
@@ -23,6 +24,9 @@ def main(arguments: list[str] | None = None) -> None:
 
         from litefunc.server import create_app
 
+        for old in (data / "functions", data / "chains"):
+            if old.exists():
+                print(t("cli.old_folder", folder=old), file=sys.stderr)
         host = os.environ.get("LITEFUNC_HOST", "127.0.0.1")
         port = int(os.environ.get("LITEFUNC_PORT", "8080"))
         # access_log would write the call params; outcomes and durations are already in the call log

@@ -1,6 +1,7 @@
 # Receives JSON, checks it and counts lines, words and characters.
-# Try it: curl -d '{"text": "Light as a feather"}' localhost:8080/text-stats
-# As CSV:  curl -d '{"text": "Light as a feather"}' "localhost:8080/text-stats?format=csv"
+# Try it, once it is in a deployment called "demo":
+#   curl -d '{"text": "Light as a feather"}' localhost:8080/demo/text-stats
+#   curl -d '{"text": "Light as a feather"}' "localhost:8080/demo/text-stats?format=csv"
 
 from litefunc import InvalidData, Response
 

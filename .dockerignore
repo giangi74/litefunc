@@ -11,6 +11,8 @@ dati
 data/calls.db*
 data/console.json
 data/.environments
-data/functions/*/versions
-data/functions/*/active
+data/deployments
+data/projects/*/variables
+data/projects/*/functions/*/versions
+data/projects/*/functions/*/active
 src/litefunc/static/monaco

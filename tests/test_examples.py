@@ -11,7 +11,7 @@ from litefunc import main
 from litefunc.projects import create_group, group_file
 from litefunc.server import create_app
 
-EXAMPLES = Path(__file__).parent.parent / "data/functions"
+EXAMPLES = Path(__file__).parent.parent / "data/projects/examples/functions"
 
 
 @pytest.fixture
@@ -66,6 +66,21 @@ def test_publish_broken_draft(make, data, environments, monkeypatch, capsys):
         with pytest.raises(SystemExit) as e:
             main(["publish", name])
         assert reason in str(e.value.code)
+
+
+def test_serve_warns_about_the_folders_of_earlier_releases(data, monkeypatch, capsys):
+    monkeypatch.setenv("LITEFUNC_DATA", str(data))
+    monkeypatch.setattr("uvicorn.run", lambda *args, **options: None)
+    (data / "projects").mkdir(parents=True)
+    main(["serve"])
+    assert capsys.readouterr().err == ""
+    for name in ("functions", "chains"):
+        (data / name).mkdir()
+        (data / name / "kept").touch()
+    main(["serve"])
+    warning = capsys.readouterr().err
+    assert str(data / "functions") in warning and str(data / "chains") in warning
+    assert (data / "functions/kept").exists() and (data / "chains/kept").exists()
 
 
 def test_command_without_arguments():

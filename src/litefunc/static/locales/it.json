@@ -92,6 +92,7 @@
   "cli.name_shape": "<progetto>/<funzione>",
   "cli.name": "serve la forma <progetto>/<funzione>",
   "cli.not_published": "{name} non pubblicata: {reason}",
+  "cli.old_folder": "attenzione: {folder} non viene più letta. Le funzioni e le catene ora stanno in data/projects/<progetto>/",
   "template.file.required": "serve un solo file nel campo «file»",
   "template.json.required": "serve un JSON come {\"name\": \"Anna\"}",
   "template.json.log": "saluto %s",

@@ -92,6 +92,7 @@
   "cli.name_shape": "<project>/<function>",
   "cli.name": "it must look like <project>/<function>",
   "cli.not_published": "{name} not published: {reason}",
+  "cli.old_folder": "warning: {folder} is no longer read. Functions and chains are now in data/projects/<project>/",
   "template.file.required": "a single file is required in the field “file”",
   "template.json.required": "a JSON like {\"name\": \"Anna\"} is required",
   "template.json.log": "greeting %s",

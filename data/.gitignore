@@ -1,7 +1,11 @@
 # secrets, data produced by the service and installed libraries: Git keeps the drafts
-variables.env
+/projects/*/variables/
+/deployments/
 calls.db*
 console.json
 .environments/
-versions/
+/projects/*/functions/*/versions/
+
+# left in the functions by earlier releases
+variables.env
 active
