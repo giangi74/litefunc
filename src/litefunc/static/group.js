@@ -212,9 +212,25 @@ async function saveGroup() {
       else setGroup(e.current);
     }
   }
-  if (!groupHasUnsaved()) showContent(group.text, group.tab); // otherwise something was written while saving
+  if (!groupHasUnsaved()) showSaved(); // otherwise something was written while saving
   toast(t("group.saved", { name: group.name }));
   return true;
+}
+
+/** Draws again what has been saved. The focus goes back to its row and field: one can save while writing. */
+function showSaved() {
+  const { activeElement } = document;
+  const index = activeElement.closest("#group-rows tr")?.sectionRowIndex;
+  const row = group.rows?.[index];
+  const before = group.rows?.slice(0, index).filter((r) => !r.deleted && !isBlank(r)).length;
+  showContent(group.text, group.tab);
+  if (!row || row.deleted) return;
+  if (isBlank(row) && !isBlank(group.rows.at(-1))) {
+    addRow(newRow());
+    check();
+  }
+  const view = isBlank(row) ? $("group-rows").lastElementChild : $("group-rows").rows[before];
+  view.querySelector(`[data-field=${activeElement.dataset.field ?? "name"}]`).focus();
 }
 
 async function newGroup() {

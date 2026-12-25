@@ -57,7 +57,7 @@ function homeRow({ name, error, functions, chains, variables, deployments, calls
   if (error) return el("tr", {}, open, el("td", { colSpan: 3, class: "error" }, error));
   const chips = deployments.map(({ name: deployment, version, problem }) =>
     el("button", { class: "chip deployments", ...(problem && { title: problem }), onclick: queued(() => openProject(name, `deployments/${deployment}`), false) },
-      icon("deployments"), `${deployment} ${version}${problem ? ` · ${t("service.stopped")}` : ""}`));
+      icon("deployments"), `${[deployment, version].filter(Boolean).join(" ")}${problem ? ` · ${t("service.stopped")}` : ""}`));
   const empty = !functions && !chains && !variables;
   return el("tr", {}, open,
     el("td", {}, chips.length ? el("div", { class: "chips" }, ...chips) : muted("overview.none")),

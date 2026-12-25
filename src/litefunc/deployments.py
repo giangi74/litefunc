@@ -54,7 +54,10 @@ def _numbers(folder: Path) -> list[str]:
 
 def _active(folder: Path) -> str | None:
     file = folder / "active"
-    return file.read_text().strip() if file.exists() else None
+    try:
+        return file.read_text().strip() if file.exists() else None
+    except (OSError, ValueError) as e:  # the message of an OSError would show the path on the disk
+        raise EngineError(500, t("deployment.active_unreadable", name=folder.name, reason=getattr(e, "strerror", e))) from e
 
 
 def _release(parts: dict, name: str, version: str | None = None) -> Release:
@@ -237,7 +240,7 @@ def activate(data: Path, name: str, version: str) -> None:
 
 
 def deployments_by_project(data: Path) -> dict[str, list[dict]]:
-    """The deployments of all the projects, each with its active version, reading them once."""
+    """The deployments of all the projects, each with its active version, or the error if it cannot be read. They are read once."""
     found = defaultdict(list)
     for folder in sorted((data / "deployments").glob("*")):
         if not is_valid_name(folder.name) or not folder.is_dir():
@@ -246,7 +249,10 @@ def deployments_by_project(data: Path) -> dict[str, list[dict]]:
             owner = _project(data, folder.name)
         except EngineError:  # nothing in it can be read
             continue
-        found[owner].append({"name": folder.name, "active": _active(folder)})
+        try:
+            found[owner].append({"name": folder.name, "active": _active(folder)})
+        except EngineError as e:
+            found[owner].append({"name": folder.name, "active": None, "error": e.message})
     return found
 
 
@@ -261,15 +267,16 @@ def in_service(data: Path, project: str, deployments: list[dict] | None = None) 
     """
     found = []
     for deployment in list_deployments(data, project) if deployments is None else deployments:
-        name, version = deployment["name"], deployment["active"]
-        if version is None:
+        name, version, error = deployment["name"], deployment["active"], deployment.get("error")
+        if version is None and error is None:
             continue
-        service = {"name": name, "version": version, "release": None, "problems": None, "error": None}
-        try:
-            release = read_release(data, name, version)
-            service |= {"release": release, "problems": problems(data, release)}
-        except EngineError as e:
-            service["error"] = e.message
+        service = {"name": name, "version": version, "release": None, "problems": None, "error": error}
+        if version is not None:
+            try:
+                release = read_release(data, name, version)
+                service |= {"release": release, "problems": problems(data, release)}
+            except EngineError as e:
+                service["error"] = e.message
         found.append(service)
     return found
 

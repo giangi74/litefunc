@@ -210,12 +210,13 @@ async function newVersion() {
 export async function putIn(name, kind, item, value) {
   const { versions } = await api("GET", `/deployments/${name}`);
   const active = versions.find((v) => v.active);
-  const inService = active?.[kind]?.[item]; // it can have changed since the button was shown
-  if (!active || active.error || inService === value || (kind === "functions" && Number(inService) > Number(value))) return await openDeployment(name);
+  // it can have changed since the button was shown: never back to an older version
+  if (!active || active.error || (kind === "functions" && Number(active.functions[item]) > Number(value))) return await openDeployment(name);
   const wanted = { ...active, [kind]: { ...active[kind], [item]: value } };
-  const ready = versions.find((v) => !v.error && !differences(wanted, v).length);
-  if (ready) return await openActivation(name, ready.version);
-  const create = ({ functions, chains, variables }) => api("POST", `/deployments/${name}/versions`, { functions, chains, variables });
+  const create = ({ functions, chains, variables }) => {
+    const parts = { functions, chains, variables };
+    return versions.find((v) => !v.error && !differences(parts, v).length) ?? api("POST", `/deployments/${name}/versions`, parts);
+  };
   let created;
   try {
     created = await create(wanted);

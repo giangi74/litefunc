@@ -1,5 +1,6 @@
 import json
 import re
+import shutil
 import stat
 import time
 import tomllib
@@ -11,7 +12,7 @@ from starlette.testclient import TestClient
 
 from litefunc import overview
 from litefunc.call_log import CallLog
-from litefunc.deployments import create_deployment, create_version
+from litefunc.deployments import activate, create_deployment, create_version
 from litefunc.executor import Outcome
 from litefunc.functions import publish
 from litefunc.projects import create_group, group_file
@@ -713,6 +714,25 @@ def test_home_with_a_deployment_that_cannot_be_read(client, data, deploy):
     assert r.status_code == 200 and str(data) not in r.text
     [row] = r.json()
     assert "0001" in row["deployments"][0]["problem"] and row["functions"] == 1
+
+
+@pytest.mark.parametrize("content", [None, b"\xff\xfe"])
+def test_unreadable_active_version_stops_only_its_deployment(client, data, deploy, content):
+    deploy("f")
+    shutil.copytree(data / "projects/p", data / "projects/q")
+    create_deployment(data, "q", "other", {"functions": {"f": "0001"}, "chains": {}, "variables": None})
+    activate(data, "other", "0001")
+    file = data / "deployments/d/active"
+    file.write_bytes(content) if content else file.chmod(0)
+    for path in ("deployments", "overview", "functions/f"):
+        assert client.get(f"/api/projects/q/{path}").status_code == 200, path
+    assert client.get(f"{P}/deployments").status_code == 200  # the menu opens
+    r = client.get("/api/home")
+    p, q = r.json()
+    assert "«d»" in p["deployments"][0]["problem"] and q["deployments"] == [{"name": "other", "version": "0001", "problem": None}]
+    page = client.get("/api/deployments/d")
+    assert page.status_code == 500 and "«d»" in page.json()["error"]["message"]
+    assert str(data) not in r.text + page.text
 
 
 def test_overview_survives_files_broken_by_hand(client, data, deploy, project, tmp_path, write_chain):

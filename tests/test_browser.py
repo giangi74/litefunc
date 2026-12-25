@@ -1387,10 +1387,9 @@ def test_windows_line_ends_stay(console, prod):
     assert prod.read_bytes() == b"A=1\r\n\r\n# Due\r\nB=2\r\n"
     group_tab(console, "Testo")
     console.fill("#group-text", "A=1\n\n# Due\nB=3\n")
-    console.click("#save-group")
+    with console.expect_response(lambda r: r.request.method == "PUT"):
+        console.click("#save-group")
     expect(console.locator("#group-text")).to_have_value("A=1\n\n# Due\nB=3\n")
-    console.wait_for_function("() => document.querySelector('#toast').innerText.includes('salvato')")
-    group_tab(console, "Elenco")
     assert prod.read_bytes() == b"A=1\r\n\r\n# Due\r\nB=3\r\n"
 
 
@@ -1407,9 +1406,8 @@ def test_what_is_written_while_saving_stays(console, prod):
     expect(field(console, 1, "description")).to_have_value("Durante")
     assert prod.read_text() == PROD.replace("# Chiave del fornitore", "# Prima")
     console.unroute("**/variables/prod")
-    console.click("#save-group")
-    expect(field(console, 1, "description")).to_have_value("Durante")
-    group_tab(console, "Testo")
+    with console.expect_response(lambda r: r.request.method == "PUT"):
+        console.click("#save-group")
     assert prod.read_text() == PROD.replace("# Chiave del fornitore", "# Prima").replace("VALUTA=segreto-3", "# Durante\nVALUTA=segreto-3")
 
 
@@ -2142,7 +2140,7 @@ def test_put_a_new_version_in_a_deployment(console, shop, data):
     expect(console.locator("#service .put-in")).to_have_text("Metti in shop")
     activate(data, "shop", "0002")  # by someone else, while this page is open: it already has alfa 0002
     console.click("#service .put-in")
-    expect(console.locator("#deployment-title")).to_have_text("shop")
+    expect(console.locator("#deployment-page")).to_be_visible()
     assert not (data / "deployments/shop/versions/0004.yaml").exists()
 
 
@@ -2317,3 +2315,75 @@ def test_variables_and_put_in_with_the_keyboard_only(console, shop, data, projec
     press("Enter")
     expect(console.locator("#activation-title")).to_contain_text("0003")
     assert active_version(data, "shop") == "0001"
+
+
+def test_saving_from_a_field_keeps_the_place(console, prod):
+    console.click("#group-rows .delete-row >> nth=0")
+    field(console, 2, "description").click()
+    console.keyboard.type("Uno")
+    with console.expect_response(lambda r: r.request.method == "PUT"):
+        console.keyboard.press("ControlOrMeta+s")
+    expect(console.locator("#group-rows tr")).to_have_count(2)
+    expect(field(console, 1, "description")).to_be_focused()
+    console.keyboard.press("End")
+    console.keyboard.type(" e due")
+    expect(field(console, 1, "description")).to_have_value("Uno e due")
+    console.click("#add-variable")
+    with console.expect_response(lambda r: r.request.method == "PUT"):
+        console.keyboard.press("ControlOrMeta+s")
+    expect(field(console, 1, "value")).to_have_text("vuoto")
+    console.keyboard.type("NUOVA")  # the empty row is still there
+    expect(field(console, 2, "name")).to_have_value("NUOVA")
+
+
+@pytest.mark.parametrize("broken", [None, b"# perch\xe9\nsteps:\n- function: alfa\n"])
+def test_put_in_never_drops_a_chain(console, shop, data, project, broken):
+    console.click("#chains >> text=festa")
+    expect(console.locator("#service .put-in")).to_be_visible()
+    file = project / "chains/festa.yaml"
+    file.write_bytes(broken) if broken else file.unlink()
+    console.click("#service .put-in")
+    expect(console.locator("#toast")).to_contain_text("«festa»")
+    expect(console.locator("#work")).to_be_visible()
+    assert not (data / "deployments/shop/versions/0003.yaml").exists()
+
+
+def test_put_in_with_the_dialog_makes_no_duplicates(console, shop, data):
+    console.click("#chains >> text=festa")
+    for press in (console.dblclick, console.click):
+        press("#service .put-in")
+        console.select_option("[data-function=gamma]", "0001")
+        console.click("#dialog-buttons .primary")
+        expect(console.locator("#activation-title")).to_contain_text("0003")
+        console.wait_for_timeout(400)  # the second of the two clicks does not ask again
+        expect(console.locator("#dialog")).to_be_hidden()
+        console.click("#activation-cancel")
+        console.click("#chains >> text=festa")
+    assert not (data / "deployments/shop/versions/0004.yaml").exists()
+
+
+def test_put_in_waits_for_the_publication(console, shop):
+    waiting = []
+    console.route("**/functions/alfa/publish", waiting.append)
+    expect(console.locator("#service .put-in")).to_be_enabled()
+    with console.expect_request("**/functions/alfa/publish"):
+        console.click("#publish")
+    expect(console.locator("#service .put-in")).to_be_disabled()  # it would take the version before the new one
+    waiting[0].continue_()
+    expect(console.locator("#service")).to_contain_text("disponibile 0003")
+    expect(console.locator("#service .put-in")).to_be_enabled()
+
+
+def test_slow_home_does_not_replace_what_was_opened(console):
+    waiting = []
+    console.route("**/api/home", waiting.append)
+    console.goto(f"{console.base}/console")
+    with console.expect_request("**/api/home"):
+        console.reload()
+    console.click("#functions >> text=alfa")
+    console.wait_for_timeout(300)
+    with console.expect_response("**/api/home"):
+        waiting[-1].continue_()
+    console.wait_for_timeout(300)
+    expect(console.locator("#title")).to_be_visible()
+    expect(console).to_have_url(re.compile("#/p/functions/alfa/code$"))

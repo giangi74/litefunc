@@ -270,6 +270,11 @@ async function showLogin(configured) {
 async function start() {
   $("app").hidden = false;
   if (fn) return showTitle(); // the session had expired: unsaved work is still open
+  await inTurn(openAddress, false); // the menu can already be used: what is chosen meanwhile opens after this
+}
+
+/** Opens what the address says or, if it says nothing, the page of all the projects. */
+async function openAddress() {
   const [, wanted, kind, name, wantedTab, version] = /^#\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(location.hash) ?? [];
   await loadSidebar(wanted, localStorage.getItem(PROJECT_KEY));
   if (location.hash === "#monitor") return await showMonitor();
@@ -277,7 +282,7 @@ async function start() {
   if (kind === "dashboard") return await showDashboard();
   const id = `${kind}/${name}`;
   if (!sidebarButtons().some((b) => b.dataset.id === id)) return await showProject();
-  await inTurn(() => openItem(id, wantedTab, version), false);
+  await openItem(id, wantedTab, version);
 }
 
 /* ---------- projects ---------- */
@@ -531,13 +536,15 @@ function renderHeader() {
 const isBehind = ({ version, changed }, latest) => (version ? Number(latest) > Number(version) : changed);
 
 const putInButton = (deployment) =>
-  el("button", { class: "put-in", onclick: queued(() => putOpenIn(deployment)) }, icon("deployments"), t("service.put_in", { name: deployment }));
+  el("button", { class: "put-in", disabled: busy.has(functionPath()), onclick: action(() => withBusy("put", () => inTurn(() => putOpenIn(deployment)))) },
+    icon("deployments"), t("service.put_in", { name: deployment }));
 
 /** Puts in a deployment the latest version of the open function, or the open chain, saved first. */
 async function putOpenIn(deployment) {
   if (!isChain(fn.id)) return await putIn(deployment, "functions", fn.name, fn.latest);
   if (!(await saveAll())) return;
   const { chains } = await api("GET", `/projects/${project}/parts`);
+  if (!Object.hasOwn(chains, fn.name)) throw new Error(t("service.chain_unreadable", { name: fn.name })); // or the version would be without it
   await putIn(deployment, "chains", fn.name, chains[fn.name]);
 }
 
@@ -1316,12 +1323,12 @@ function renderBusy() {
   if (!fn) return;
   const work = busy.get(functionPath());
   for (const id of ["save", "run", "publish", "delete"]) $(id).disabled = Boolean(work);
-  for (const button of document.querySelectorAll("#versions-box .load")) button.disabled = Boolean(work);
+  for (const button of document.querySelectorAll("#versions-box .load, .put-in")) button.disabled = Boolean(work);
   $("run").lastElementChild.textContent = work === "run" ? t("action.busy") : t("action.run");
   $("publish").lastElementChild.textContent = work === "publish" ? t("action.publishing") : t("action.publish");
 }
 
-/** Runs or publishes the open function. Meanwhile the user can open another one: messages then name the first. */
+/** Runs or publishes the open function, or puts it in a deployment. Meanwhile the user can open another one: messages then name the first. */
 async function withBusy(kind, work) {
   const path = fn && functionPath();
   if (!path || busy.has(path)) return;
