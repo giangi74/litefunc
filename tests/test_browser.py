@@ -753,7 +753,7 @@ def test_buttons_with_consequences_have_icon_and_text(console, project):
 
     def check(selector, text):
         expect(console.locator(selector)).to_have_text(text)
-        expect(console.locator(f"{selector} .icon")).to_be_visible()
+        expect(console.locator(selector).locator(".icon")).to_be_visible()
 
     for selector, text in {
         "#delete": "Elimina", "#save": "Salva", "#run": "Prova", "#publish": "Pubblica", "#delete-file": "Elimina file",
@@ -766,6 +766,14 @@ def test_buttons_with_consequences_have_icon_and_text(console, project):
     check("#settings-form button", "Salva impostazioni")
     section(console, "Versioni")
     check("#versions tr:first-child .load", "Porta in bozza")
+    new_deployment(console, "negozio")
+    for selector, text in {
+        "#new-version": "Nuova versione", "#delete-deployment": "Elimina", "#deployment-versions button >> nth=0": "Prova",
+        "#deployment-versions button >> nth=1": "Attiva", "#deployment-versions button >> nth=2": "Elimina",
+    }.items():  # fmt: skip
+        check(selector, text)
+    console.click("#functions >> text=alfa")
+    section(console, "Versioni")
     check("#stash", "Metti da parte la bozza")
 
 
@@ -798,7 +806,7 @@ def test_every_action_has_an_icon(console, project):
         section(console, name)
         expect(console.locator({"Impostazioni": "#timeout", "Log": "#calls tr", "Versioni": "#versions .square"}[name]).first).to_be_visible()
         check(name)
-    for button in ("#new-function", "#new-chain", "#upload", "#delete", "#new-project", "#new-group"):
+    for button in ("#new-function", "#new-chain", "#upload", "#delete", "#new-project", "#new-group", "#new-deployment"):
         console.click(button)
         check(button)
         console.click("#dialog-buttons >> text=Annulla")
@@ -809,6 +817,11 @@ def test_every_action_has_an_icon(console, project):
         check(page)
     new_group(console, "prod")
     check("#group-page")
+    new_deployment(console, "negozio")
+    for name in ("Prova", "Log", "Versioni"):
+        console.click(f"#deployment-tabs >> text={name}")
+        expect(console.locator({"Prova": "#run-deployment", "Log": "#deployment-calls tr", "Versioni": "#deployment-versions tr"}[name])).to_be_visible()
+        check(f"deployment {name}")
     console.click("#logout")
     console.click("#dialog-buttons .primary")
     expect(console.locator("#login")).to_be_visible()
@@ -817,7 +830,7 @@ def test_every_action_has_an_icon(console, project):
 
 def test_dialog_buttons_have_an_icon():
     """Some dialogs are rare, for example a conflict: check them in the code."""
-    buttons = re.findall(r'\["\w+", (?:t\(|current ).*', SCRIPTS)
+    buttons = re.findall(r'(?<!push\()\["\w+", (?:t\(|current ).*', SCRIPTS)
     assert len(buttons) > 15 and [b for b in buttons if 'icon("' not in b] == []
 
 
@@ -1170,7 +1183,7 @@ def test_chain_is_tried_with_the_chosen_versions(chain, make):
     expect(chain.locator("#outcome")).to_contain_text("Errore 500")
     section(chain, "Test")
     expect(chain.locator("#chain-versions label")).to_have_count(2)
-    chain.select_option("#chain-versions [data-function=beta]", "0001")
+    chain.select_option("#chain-versions [data-step=beta]", "0001")
     chain.click("#run")
     expect(chain.locator("#outcome")).to_contain_text("OK 200")
     section(chain, "Log")
@@ -1182,6 +1195,206 @@ def test_chain_is_tried_with_the_chosen_versions(chain, make):
     expect(chain.locator("#toast")).to_have_text("Catena salvata")
     section(chain, "Test")
     expect(chain.locator("#chain-versions label")).to_have_count(1)
-    expect(chain.locator("#chain-versions [data-function=beta]")).to_have_value("0001")
+    expect(chain.locator("#chain-versions [data-step=beta]")).to_have_value("0001")
     chain.click("#functions >> text=alfa")
     expect(chain.locator("#chain-versions")).to_be_hidden()
+
+
+# ---------- deployments ----------
+
+
+def new_deployment(page, name, **versions):
+    """Creates it with the given versions of the functions; without any, with alfa 0001."""
+    page.click("#new-deployment")
+    page.fill("#dialog-content input", name)
+    for function, version in (versions or {"alfa": "0001"}).items():
+        page.select_option(f"[data-function={function}]", version)
+    page.click("#dialog-buttons .primary")
+    expect(page.locator("#deployment-title")).to_have_text(name)
+
+
+def confirm(page):
+    page.click("#dialog-buttons .primary")
+    expect(page.locator("#dialog")).to_be_hidden()
+
+
+def test_deployment_from_creation_to_rollback(console, project):
+    publish(project, "alfa")
+    console.click("#new-deployment")
+    console.fill("#dialog-content input", "negozio")
+    console.click("#dialog-buttons .primary")  # no function chosen
+    expect(console.locator("#dialog-content")).to_contain_text("almeno una funzione")
+    expect(console.locator("#dialog-content input")).to_have_value("negozio")
+    console.fill("#dialog-content input", "api")
+    console.select_option("[data-function=alfa]", "0001")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#dialog-content")).to_contain_text("riservato")
+    expect(console.locator("[data-function=alfa]")).to_have_value("0001")
+    console.fill("#dialog-content input", "negozio")
+    confirm(console)
+    expect(console.locator("#deployment-versions tr")).to_have_count(1)
+    expect(console.locator("#deployment-active")).to_have_text("nessuna versione attiva")
+    expect(console.locator("#deployment-address")).to_contain_text(f"{console.base}/negozio/")
+
+    def call():
+        return console.context.request.get(console.base + "/negozio/alfa")
+
+    assert call().status == 404
+    console.click("#deployment-versions >> text=Attiva")
+    confirm(console)
+    expect(console.locator("#deployment-active")).to_have_text("versione attiva: 0001")
+    expect(console.locator("#deployment-versions button")).to_have_text(["Prova"])
+    assert call().text() == "ciao"
+
+    draft(project, "handler.py").write_text("def handler(event, context): return 'nuovo'")
+    publish(project, "alfa")
+    console.click("#new-version")
+    expect(console.locator("#dialog-content")).to_contain_text("disponibile 0002")
+    console.select_option("[data-function=alfa]", "0002")
+    expect(console.locator("#dialog-content")).not_to_contain_text("disponibile 0002")
+    confirm(console)
+    expect(console.locator("#deployment-versions tr")).to_have_count(2)
+    console.click("#deployment-versions tr:first-child >> text=Prova")
+    console.click("#run-deployment")
+    expect(console.locator("#deployment-result")).to_contain_text("nuovo")
+    expect(console.locator("#deployment-outcome")).to_contain_text("OK 200")
+    assert call().text() == "ciao"
+    console.click("#deployment-tabs >> text=Versioni")
+    console.click("#deployment-versions tr:first-child >> text=Attiva")
+    expect(console.locator("#dialog-content")).to_contain_text("0001")  # the one it replaces
+    confirm(console)
+    expect(console.locator("#deployment-active")).to_have_text("versione attiva: 0002")
+    assert call().text() == "nuovo"
+    console.click("#deployment-versions tr:last-child >> text=Attiva")
+    confirm(console)
+    expect(console.locator("#deployment-active")).to_have_text("versione attiva: 0001")
+    assert call().text() == "ciao"
+
+
+def test_chain_in_a_deployment_keeps_its_text(chain, data, project):
+    edit_chain(chain, "steps:\n- function: alfa\n- function: beta")
+    chain.click("#save")
+    expect(chain.locator("#toast")).to_have_text("Catena salvata")
+    chain.click("#new-deployment")
+    chain.fill("#dialog-content input", "negozio")
+    chain.select_option("[data-function=alfa]", "0001")
+    chain.select_option("[data-chain=festa]", label="attuale del progetto")
+    chain.click("#dialog-buttons .primary")
+    expect(chain.locator("#dialog-content [role=alert]")).to_contain_text("la funzione «beta» non fa parte del deployment")
+    chain.select_option("[data-function=beta]", "0001")
+    confirm(chain)
+    expect(chain.locator("#deployment-versions tr")).to_contain_text("alfa 0001 · beta 0001 · festa")
+
+    (project / "chains/festa.yaml").write_text("steps:\n- function: alfa")
+    chain.click("#new-version")
+    expect(chain.locator("#dialog-content label", has_text="festa")).to_contain_text("modificata nel progetto")
+    expect(chain.locator("[data-chain=festa] option:checked")).to_have_text("come in 0001")
+    confirm(chain)
+    chain.click("#new-version")
+    chain.select_option("[data-chain=festa]", label="attuale del progetto")
+    confirm(chain)
+    expect(chain.locator("#deployment-versions tr")).to_have_count(3)
+    for version, result in {"0001": "ciao!", "0002": "ciao!", "0003": "ciao"}.items():
+        activate(data, "negozio", version)
+        assert chain.context.request.post(f"{chain.base}/negozio/festa").text() == result
+
+
+def test_deployment_is_tried_with_a_saved_test(console, make, project):
+    make("alfa", "def handler(event, context):\n    print('una riga')\n    return event.params['a'] + context.env['KEY']\n")
+    (project / "functions/alfa/tests").mkdir()
+    (project / "functions/alfa/tests/uno.json").write_text('{"params": {"a": "x"}}')
+    publish(project, "alfa")
+    create_group(project, "prod")
+    group_file(project, "prod").write_text("KEY=-prod")
+    console.reload()
+    console.wait_for_selector(".view-line")
+    console.click("#new-deployment")
+    console.fill("#dialog-content input", "negozio")
+    console.select_option("[data-function=alfa]", "0001")
+    console.select_option("#dialog-content [data-group]", "prod")
+    confirm(console)
+    expect(console.locator("#deployment-versions tr")).to_contain_text("Variabili: prod")
+    console.click("#deployment-versions >> text=Prova")
+    expect(console.locator("#deployment-test")).to_have_value("uno")
+    console.click("#run-deployment")
+    expect(console.locator("#deployment-result")).to_contain_text("x-prod")
+    console.click("#deployment-result >> text=Log")
+    expect(console.locator("#deployment-result")).to_contain_text("una riga")
+    console.select_option("#deployment-test", "")
+    expect(console.locator("#deployment-outcome")).to_have_text("")
+    console.click("#run-deployment")
+    expect(console.locator("#deployment-outcome")).to_contain_text("Errore 500")
+    expect(console.locator("#deployment-result")).to_contain_text("KeyError")
+
+
+def test_deployment_log_and_deletion(console, data, project, deployed):
+    console.context.request.get(f"{console.base}/negozio/alfa")
+    console.click("#deployments >> text=negozio")
+    console.click("#deployment-tabs >> text=Prova")
+    console.click("#run-deployment")
+    expect(console.locator("#deployment-outcome")).to_contain_text("OK 200")
+    console.click("#deployment-tabs >> text=Log")
+    expect(console.locator("#deployment-calls tr")).to_have_count(1)  # the real one
+    expect(console.locator("#deployment-calls td:nth-child(-n+4)")).to_have_text([re.compile("."), "alfa", "0001", "200"])
+    console.click("#deployment-calls button")
+    expect(console.locator("#deployment-call-log")).to_have_text("Nessun messaggio.")
+    console.reload()  # the address keeps the page
+    expect(console.locator("#deployment-calls tr")).to_have_count(1)
+
+    console.click("#new-version")
+    confirm(console)
+    expect(console.locator("#deployment-versions tr")).to_have_count(2)
+    expect(console.locator("#deployment-versions tr").first).to_contain_text("0002")
+    console.click("#deployment-versions tr:first-child >> text=Elimina")
+    expect(console.locator("#dialog-title")).to_contain_text("0002")
+    confirm(console)
+    expect(console.locator("#deployment-versions tr")).to_have_count(1)
+    console.click("#delete-deployment")
+    expect(console.locator("#dialog-title")).to_contain_text("«negozio»")
+    confirm(console)
+    expect(console.locator("#project-page")).to_be_visible()
+    expect(console.locator("#deployments li")).to_have_count(0)
+    assert not (data / "deployments/negozio").exists() and (project / "functions/alfa").exists()
+
+
+def test_unreadable_version_shows_why(console, data, deployed):
+    file = data / "deployments/negozio/versions/0002.yaml"
+    file.write_text("functions: [")
+    console.click("#deployments >> text=negozio")
+    expect(console.locator("#deployment-versions tr").first).to_contain_text("non è leggibile")
+    expect(console.locator("#deployment-versions tr:first-child button")).to_have_text(["Elimina"])
+    console.click("#new-version")  # starts from the active one
+    expect(console.locator("[data-function=alfa]")).to_have_value("0001")
+    confirm(console)
+    expect(console.locator("#deployment-versions tr")).to_have_count(3)
+
+
+def test_result_stays_with_its_deployment(console, data, make, project):
+    make("alfa", "import time\ndef handler(event, context):\n    time.sleep(1.5)\n    return 1 / 0\n")
+    publish(project, "alfa")
+    for name in ("uno", "due"):
+        create_deployment(data, "p", name, {"functions": {"alfa": "0001"}, "chains": {}, "variables": None})
+    console.reload()
+    console.wait_for_selector(".view-line")
+    console.click("#deployments >> text=uno")
+    console.click("#deployment-versions >> text=Prova")
+    console.click("#run-deployment")
+    expect(console.locator("#deployment-outcome")).to_have_text("In corso…")
+    console.click("#deployments >> text=due")
+    console.click("#deployment-versions >> text=Prova")
+    expect(console.locator("#run-deployment")).to_be_enabled()
+    expect(console.locator("#toast")).to_contain_text("«uno»: Errore 500")
+    expect(console.locator("#deployment-outcome")).to_have_text("")
+
+
+def test_dashboard_opens_the_log_of_a_chain_that_is_only_deployed(chain, data, project):
+    parts = {"functions": {"alfa": "0001"}, "chains": {"festa": "steps:\n- function: alfa"}, "variables": None}
+    create_deployment(data, "p", "negozio", parts)
+    activate(data, "negozio", "0001")
+    chain.context.request.post(f"{chain.base}/negozio/festa")
+    (project / "chains/festa.yaml").unlink()
+    chain.goto(f"{chain.base}/console#/p/dashboard")
+    chain.reload()
+    chain.click("#stats-chains tr")
+    expect(chain.locator("#deployment-title")).to_have_text("negozio")
+    expect(chain.locator("#deployment-calls tr", has_text="festa")).to_have_count(1)

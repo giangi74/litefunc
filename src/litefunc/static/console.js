@@ -1,6 +1,9 @@
-import { canLeaveGroup, closeGroup, deleteGroup, groupHasUnsaved, newGroup, openGroup, saveGroup } from "./deployments.js";
+import { canLeaveGroup, closePages, connectPages, groupHasUnsaved, openDeployment, openGroup } from "./deployments.js";
 
-export { $, api, ask, el, icon, loadSidebar, offerToSave, project, resolveConflict, showPage, showProject, t, toast };
+export {
+  $, action, api, ask, buildRequest, defaultTest, el, errorText, formatDate, functionPath, icon, isChain, loadSidebar, nameInput, nameOf, noResult,
+  offerToSave, project, queued, readResponse, readTest, renderCalls, renderResult, renderTabs, resolveConflict, showPage, showProject, t, toast,
+};
 
 const $ = (id) => document.getElementById(id);
 const TABS = { code: "tab.code", test: "tab.test", settings: "tab.settings", log: "tab.log", versions: "tab.versions" };
@@ -269,8 +272,7 @@ async function start() {
   if (kind === "dashboard") return await showDashboard();
   const id = `${kind}/${name}`;
   if (!sidebarButtons().some((b) => b.dataset.id === id)) return showProject();
-  if (wantedTab in TABS) tab = wantedTab;
-  await inTurn(() => openItem(id), false);
+  await inTurn(() => openItem(id, wantedTab), false);
 }
 
 /* ---------- projects ---------- */
@@ -279,24 +281,24 @@ async function start() {
 async function loadSidebar(...wanted) {
   const projects = await api("GET", "/projects");
   const chosen = [...wanted, project, projects[0]].find((name) => projects.includes(name)) ?? null;
-  const kinds = ["functions", "chains", "variables"];
-  const [found, chains, groups] = await Promise.all(kinds.map((kind) => (chosen ? api("GET", `/projects/${chosen}/${kind}`) : [])));
+  const kinds = ["functions", "chains", "variables", "deployments"];
+  const [found, chains, groups, deployments] = await Promise.all(kinds.map((kind) => (chosen ? api("GET", `/projects/${chosen}/${kind}`) : [])));
   // only now that everything has been read: what is open must always belong to the open project
   if (chosen !== project) {
     closeFunction();
-    closeGroup();
+    closePages();
     project = chosen;
   }
   if (project) localStorage.setItem(PROJECT_KEY, project);
   $("project-choice").replaceChildren(...projects.map((name) => el("option", {}, name)));
   $("project-choice").value = project ?? "";
-  for (const id of ["project-choice", "open-project", "open-dashboard", "upload", "new-function", "new-chain", "new-group"]) $(id).disabled = !project;
+  for (const id of ["project-choice", "open-project", "open-dashboard", "upload", "new-function", "new-chain", "new-group", "new-deployment"]) $(id).disabled = !project;
 
   functions = found;
-  $("chains").replaceChildren(...chains.map(({ name }) => sidebarItem(`chains/${name}`)));
-  $("chains-count").textContent = chains.length;
-  $("variables").replaceChildren(...groups.map((name) => sidebarItem(`variables/${name}`)));
-  $("variables-count").textContent = groups.length;
+  for (const [kind, names] of [["deployments", deployments.map((d) => d.name)], ["chains", chains.map((c) => c.name)], ["variables", groups]]) {
+    $(kind).replaceChildren(...names.map((name) => sidebarItem(`${kind}/${name}`)));
+    $(`${kind}-count`).textContent = names.length;
+  }
   $("group-choice").replaceChildren(el("option", { value: "" }, t("run.no_variables")), ...groups.map((name) => el("option", {}, name)));
   const remembered = localStorage.getItem(groupKey());
   $("group-choice").value = groups.includes(remembered) ? remembered : "";
@@ -345,7 +347,12 @@ const sidebarButtons = () => [...$("sidebar").querySelectorAll("li button")];
 let functions = []; // all of them, as last read from the service
 let chosenTag = null;
 
-const openItem = (id) => (id.startsWith("variables/") ? openGroup(nameOf(id)) : openFunction(id));
+function openItem(id, tab) {
+  const [kind, name] = id.split("/");
+  if (kind === "deployments") return openDeployment(name, tab);
+  return kind === "variables" ? openGroup(name) : openFunction(id, tab);
+}
+
 const sidebarItem = (id) =>
   el("li", {}, el("button", { "data-id": id, title: nameOf(id), onclick: queued(() => openItem(id), false) }, nameOf(id)));
 
@@ -414,7 +421,7 @@ let shown = null; // the item of the sidebar that the page belongs to
 /** Shows one of the pages. The open function and group stay open behind the others, with their unsaved edits. */
 function showPage(page, id = null) {
   shown = id;
-  for (const other of ["empty", "project-page", "group-page", "work", "dashboard", "monitor"]) $(other).hidden = other !== page;
+  for (const other of ["empty", "project-page", "group-page", "deployment-page", "work", "dashboard", "monitor"]) $(other).hidden = other !== page;
   markCurrent();
 }
 
@@ -426,7 +433,7 @@ const hasUnsaved = () => functionHasUnsaved() || groupHasUnsaved();
 /** The user has chosen to lose the edits: the page can be left. */
 function forgetUnsaved() {
   fn = null;
-  closeGroup();
+  closePages();
 }
 
 /** Before leaving something with unsaved edits: they can be saved or discarded. False if the user stopped. */
@@ -552,12 +559,6 @@ async function downloadFunction() {
   await download(`${functionPath("/package")}?${query}`, `${fn.name}.zip`);
 }
 
-async function askNewGroup() {
-  const name = nameInput();
-  const content = [el("p", {}, t("group.text")), el("label", {}, t("name.label"), name)];
-  if (await ask(t("new_group.title"), content, [["ok", t("action.create"), icon("add")]])) await newGroup(name.value);
-}
-
 async function newChain() {
   const name = nameInput();
   if (!(await ask(t("new_chain.title"), el("label", {}, t("name.label"), name), [["ok", t("action.create"), icon("add")]]))) return;
@@ -648,7 +649,12 @@ const formatErrors = ({ calls, errors }) =>
   errors ? `${formatNumber(errors)} (${formatNumber(errors / calls, { style: "percent", maximumFractionDigits: 1 })})` : "0";
 
 function statsRow(stats) {
-  const open = queued(() => openFunction(isChain(stats.name) ? stats.name : `functions/${stats.name}`, "log"), false);
+  const id = isChain(stats.name) ? stats.name : `functions/${stats.name}`;
+  const open = queued(() => {
+    // a chain can be only in the deployment, no longer in the project
+    const gone = isChain(id) && !sidebarButtons().some((b) => b.dataset.id === id);
+    return gone && stats.deployment ? openDeployment(stats.deployment, "log") : openFunction(id, "log");
+  }, false);
   return el("tr", { onclick: open }, // the click on the button arrives here too
     el("td", {}, el("button", { class: "quiet", title: t("dashboard.open_log") }, nameOf(stats.name))),
     el("td", { class: "name" }, stats.deployment ?? t("log.trial")),
@@ -904,7 +910,7 @@ async function applyDisk(path, current) {
 async function resolveConflict(what, current, mine) {
   const text = current ? t("conflict.changed", { name: what }) : t("conflict.deleted", { name: what });
   const answer = await ask(t("conflict.title"), el("p", {}, text), [
-    ["disk", current ? t("conflict.disk") : t("conflict.accept"), icon("restore")],
+    ["disk", current ? t("conflict.disk") : t("conflict.accept"), icon("refresh")],
     ["mine", t("conflict.mine"), icon("save")],
   ]);
   if (!answer) return null;
@@ -1047,8 +1053,8 @@ const parsePairs = (text) =>
   });
 const formatPairs = (pairs) => pairs.map(([k, v]) => `${k}=${v}`).join("\n");
 
-function defaultTest() {
-  const methods = isChain(fn.id) ? ["POST"] : fn.settings.values.methods;
+function defaultTest(id = fn.id, settings = fn.settings) {
+  const methods = isChain(id) ? ["POST"] : (settings?.values.methods ?? METHODS);
   const method = methods.includes("POST") ? "POST" : methods[0];
   const empty = method === "GET";
   return { method, path: "", params: [], type: empty ? "" : "application/json", body: empty ? "" : "{}", fields: [], files: [] };
@@ -1182,7 +1188,7 @@ function renderChainVersions() {
   $("chain-versions").hidden = !used.length;
   $("chain-versions").lastElementChild.replaceChildren(
     ...used.map(({ name, versions }) => {
-      const select = el("select", { "data-function": name, onchange: () => (fn.chosen[name] = select.value) },
+      const select = el("select", { "data-step": name, onchange: () => (fn.chosen[name] = select.value) },
         el("option", { value: "draft" }, t("log.draft")), ...versions.map((version) => el("option", {}, version)));
       select.value = versions.includes(fn.chosen[name]) ? fn.chosen[name] : "draft";
       return el("label", {}, el("span", {}, name), " ", select);
@@ -1197,7 +1203,7 @@ async function refreshChain() {
 
 /** The headers that say what a trial must use. */
 function trialHeaders() {
-  const versions = [...$("chain-versions").querySelectorAll("select")].map((select) => `${select.dataset.function}=${select.value}`);
+  const versions = [...$("chain-versions").querySelectorAll("select")].map((select) => `${select.dataset.step}=${select.value}`);
   const group = $("group-choice").value;
   return { ...(group && { "x-litefunc-variables": group }), ...(versions.length && { "x-litefunc-versions": versions.join(",") }) };
 }
@@ -1230,12 +1236,12 @@ async function withBusy(kind, work) {
   }
 }
 
-function buildRequest(test) {
+function buildRequest(test, path, headers = {}) {
   if (test.path && !test.path.startsWith("/")) throw new Error(t("test.path_start"));
   if (test.path.split("/").some((p) => p === "." || p === "..")) throw new Error(t("test.path_dots"));
   const query = new URLSearchParams(test.params).toString();
-  const url = `/api${functionPath("/run")}${encodePath(test.path)}${query && `?${query}`}`;
-  const options = { method: test.method, headers: { "Accept-Language": language, ...trialHeaders() }, redirect: "manual" };
+  const url = `/api${path}${encodePath(test.path)}${query && `?${query}`}`;
+  const options = { method: test.method, headers: { "Accept-Language": language, ...headers }, redirect: "manual" };
   if (test.method === "GET" || test.method === "HEAD" || !test.type) return [url, options];
   if (test.type === FORM) {
     options.body = new FormData();
@@ -1251,9 +1257,11 @@ function buildRequest(test) {
   return [url, options];
 }
 
+const noResult = () => ({ shown: "result", result: [el("p", { class: "muted" }, t("result.hint"))], log: [], errors: [] });
+
 function clearResult() {
   $("outcome").textContent = "";
-  fn.result = { shown: "result", result: [el("p", { class: "muted" }, t("result.hint"))], log: [], errors: [] };
+  fn.result = noResult();
   renderResult();
 }
 
@@ -1264,7 +1272,7 @@ const run = () =>
       let built;
       try {
         if (!(await saveAll())) return null;
-        built = buildRequest(currentTest());
+        built = buildRequest(currentTest(), functionPath("/run"), trialHeaders());
       } catch (e) {
         if (e.status === 401) throw e;
         $("outcome").textContent = t("result.failed");
@@ -1288,10 +1296,14 @@ const run = () =>
     }
   });
 
-async function showResponse(response, path) {
+/** Reads the response of a trial, ready to be shown by renderResult. Null if the session has expired. */
+async function readResponse(response, name) {
   const redirect = response.type === "opaqueredirect";
   const callId = response.headers.get("x-call-id");
-  if (response.status === 401 && !callId) return showLogin(true);
+  if (response.status === 401 && !callId) {
+    showLogin(true);
+    return null;
+  }
   const type = response.headers.get("content-type") ?? "";
   const blob = await response.blob();
   const call = callId && (await api("GET", `/calls/${callId}`).catch(() => null)); // calls refused before starting are not logged
@@ -1304,19 +1316,29 @@ async function showResponse(response, path) {
   let result;
   if (redirect) result = [el("p", {}, t("result.redirect_text"))];
   else if (error) result = [el("p", { class: "muted" }, t("result.see_errors"))];
-  else result = await renderBody(blob, type, nameOf(path));
+  else result = await renderBody(blob, type, name);
 
   const ok = response.ok || redirect;
   const outcome = redirect ? t("result.redirect") : `${ok ? t("result.ok") : t("result.failed")} ${response.status}${call ? `, ${call.duration_ms} ms` : ""}`;
-  if (!isOpen(path)) return toast(t("result.other", { name: nameOf(path), message: outcome })); // the user has opened another function
-  $("outcome").textContent = outcome;
-  $("outcome").className = ok ? "" : "error";
-  fn.result = {
+  return {
+    ok,
+    outcome,
+    error,
     shown: error ? "errors" : "result",
     result,
     log: call?.log ? [el("pre", {}, call.log)] : [el("p", { class: "muted" }, t("result.no_messages"))],
-    errors: error ? renderError(error) : [el("p", { class: "muted" }, t("result.no_errors"))],
+    errors: error ? [el("pre", { class: "error" }, error.step ? t("result.step", error) : error.message)] : [el("p", { class: "muted" }, t("result.no_errors"))],
   };
+}
+
+async function showResponse(response, path) {
+  const read = await readResponse(response, nameOf(path));
+  if (!read) return;
+  if (!isOpen(path)) return toast(t("result.other", { name: nameOf(path), message: read.outcome })); // the user has opened another function
+  $("outcome").textContent = read.outcome;
+  $("outcome").className = read.ok ? "" : "error";
+  if (read.error) read.errors.push(...linkToLine(read.error));
+  fn.result = read;
   renderResult();
 }
 
@@ -1338,11 +1360,11 @@ async function renderBody(blob, type, name) {
   return [el("p", {}, text), el("a", { href: URL.createObjectURL(blob), download: t("result.file_name", { name }) }, icon("download"), " ", t("result.download"))];
 }
 
-function renderError(error) {
-  const nodes = [el("pre", { class: "error" }, error.step ? t("result.step", error) : error.message)];
+/** Marks the line of the draft where the error happened, and offers to go there. */
+function linkToLine(error) {
   const [, path, line] = /\(([^()]+), \S+ (\d+)\)$/.exec(error.message) ?? [];
   const file = fn.files.get(path);
-  if (!file) return nodes;
+  if (!file) return [];
   const show = async (reveal) => {
     const { model } = await loadFile(path);
     if (!model) return;
@@ -1355,16 +1377,16 @@ function renderError(error) {
     editor.focus();
   };
   queued(() => show(false))();
-  return [...nodes, el("p", {}, el("button", { type: "button", onclick: queued(() => show(true)) }, icon("go"), t("result.go_to", { path, line })))];
+  return [el("p", {}, el("button", { type: "button", onclick: queued(() => show(true)) }, icon("go"), t("result.go_to", { path, line })))];
 }
 
-function renderResult() {
-  const { shown } = fn.result;
-  renderTabs($("result-tabs"), Object.entries(RESULT_TABS).map(([key, label]) => ({ key, label: t(label) })), shown, (key) => {
-    fn.result.shown = key;
-    renderResult();
+/** Shows a result in the page of the functions, or in another one, whose elements have a prefix. */
+function renderResult(result = fn.result, prefix = "") {
+  renderTabs($(`${prefix}result-tabs`), Object.entries(RESULT_TABS).map(([key, label]) => ({ key, label: t(label) })), result.shown, (key) => {
+    result.shown = key;
+    renderResult(result, prefix);
   });
-  $("result-body").replaceChildren(...fn.result[shown]);
+  $(`${prefix}result-body`).replaceChildren(...result[result.shown]);
 }
 
 const publish = () =>
@@ -1523,18 +1545,22 @@ async function loadCalls() {
   const owner = fn;
   const calls = await api("GET", functionPath("/calls"));
   if (owner !== fn) return;
-  $("call-log").textContent = t("log.choose");
-  $("calls").replaceChildren(
+  renderCalls(calls, $("calls"), $("call-log"), (call) => [usedDeployment(call), call.version.replaceAll("draft", t("log.draft"))]);
+}
+
+/** Fills a table of calls. `who` gives the texts of the second and third column. A click on a call shows its log. */
+function renderCalls(calls, table, text, who) {
+  text.textContent = t("log.choose");
+  table.replaceChildren(
     ...calls.map((call) => {
       const show = action(async () => {
         const { log } = await api("GET", `/calls/${call.id}`);
-        for (const other of $("calls").children) other.setAttribute("aria-current", String(other === row));
-        $("call-log").textContent = log || t("result.no_messages");
+        for (const other of table.children) other.setAttribute("aria-current", String(other === row));
+        text.textContent = log || t("result.no_messages");
       });
       const row = el("tr", {},
         el("td", {}, el("button", { onclick: show }, formatDate(call.start))),
-        el("td", {}, usedDeployment(call)),
-        el("td", {}, call.version.replaceAll("draft", t("log.draft"))),
+        ...who(call).map((value) => el("td", {}, value)),
         el("td", { class: call.status >= 400 ? "error" : "" }, String(call.status)),
         el("td", {}, `${call.duration_ms} ms`),
         el("td", {}, call.cpu_ms === null ? "–" : `${call.cpu_ms} ms`),
@@ -1544,7 +1570,7 @@ async function loadCalls() {
       return row;
     }),
   );
-  if (!calls.length) $("calls").replaceChildren(el("tr", {}, el("td", { colSpan: 8, class: "muted" }, t("log.empty"))));
+  if (!calls.length) table.replaceChildren(el("tr", {}, el("td", { colSpan: 8, class: "muted" }, t("log.empty"))));
 }
 
 /* ---------- versions ---------- */
@@ -1729,16 +1755,14 @@ function connect() {
   connectTooltips();
   showSidebar(!localStorage.getItem(NARROW_KEY));
   $("toggle-sidebar").onclick = () => showSidebar($("app").classList.contains("narrow-sidebar"));
-  for (const group of ["functions", "chains", "variables"]) connectGroup(group);
+  for (const group of ["deployments", "functions", "chains", "variables"]) connectGroup(group);
   $("new-function").onclick = queued(newFunction);
   $("upload").onclick = queued(uploadPackage);
   $("download").onclick = queued(downloadFunction);
   $("duplicate").onclick = queued(duplicate);
   $("delete").onclick = queued(deleteOpen);
   $("new-chain").onclick = queued(newChain);
-  $("new-group").onclick = queued(askNewGroup, false);
-  $("save-group").onclick = queued(saveGroup, false);
-  $("delete-group").onclick = queued(deleteGroup, false);
+  connectPages();
   $("group-choice").onchange = () => localStorage.setItem(groupKey(), $("group-choice").value);
   $("new-file").onclick = queued(newFile);
   $("delete-file").onclick = queued(deleteFile);

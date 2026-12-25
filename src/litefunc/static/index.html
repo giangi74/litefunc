@@ -36,10 +36,21 @@
       <button id="open-project" class="page" data-tip="project.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg><span class="wide" data-text="project.title"></span></button>
       <button id="open-dashboard" class="page" data-tip="dashboard.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg><span class="wide" data-text="dashboard.title"></span></button>
       <button id="open-monitor" class="page" data-tip="monitor.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg><span class="wide" data-text="monitor.title"></span></button>
+      <button id="deployments-shortcut" class="page narrow" data-tip="sidebar.deployments"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg></button>
       <button id="functions-shortcut" class="page narrow" data-tip="sidebar.functions"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg></button>
       <button id="chains-shortcut" class="page narrow" data-tip="sidebar.chains"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#chains"/></svg></button>
       <button id="variables-shortcut" class="page narrow" data-tip="sidebar.variables"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#variables"/></svg></button>
       <div id="groups" class="wide">
+        <section class="group deployments">
+          <header>
+            <h1><button id="deployments-toggle" aria-controls="deployments-body">
+              <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg>
+              <span data-text="sidebar.deployments"></span> <span id="deployments-count" class="count"></span>
+            </button></h1>
+            <button id="new-deployment" class="quiet square" data-tip="new_deployment.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg></button>
+          </header>
+          <div id="deployments-body"><ul id="deployments"></ul></div>
+        </section>
         <section class="group functions">
           <header>
             <h1><button id="functions-toggle" aria-controls="functions-body">
@@ -117,6 +128,58 @@
           <ul id="group-deployments"></ul>
         </section>
       </div>
+    </main>
+
+    <main id="deployment-page" class="work" hidden>
+      <header>
+        <h2 id="deployment-title"></h2>
+        <span id="deployment-active" class="muted"></span>
+        <span class="spacer"></span>
+        <button id="delete-deployment" class="quiet"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
+        <button id="new-version" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="deployment.new_version"></span></button>
+        <p id="deployment-address" class="muted"></p>
+      </header>
+
+      <div id="deployment-tabs" class="tabs" role="tablist" data-label="tab.label"></div>
+
+      <section id="deployment-tab-versions" role="tabpanel" data-label="tab.versions">
+        <table>
+          <thead><tr><th data-text="versions.version"></th><th data-text="deployment.created"></th><th data-text="deployment.contents"></th><th></th></tr></thead>
+          <tbody id="deployment-versions"></tbody>
+        </table>
+      </section>
+
+      <section id="deployment-tab-trial" role="tabpanel" data-label="result.label" hidden>
+        <fieldset id="deployment-trial" class="bar">
+          <label><span data-text="versions.version"></span> <select id="deployment-version"></select></label>
+          <label><span data-text="deployment.target"></span> <select id="deployment-target"></select></label>
+          <label><span data-text="deployment.test"></span> <select id="deployment-test"></select></label>
+          <button id="run-deployment"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg><span data-text="action.run"></span></button>
+        </fieldset>
+        <div id="deployment-result" class="result">
+          <div class="bar">
+            <span id="deployment-outcome" role="status"></span>
+            <span class="spacer"></span>
+            <div id="deployment-result-tabs" role="tablist" data-label="result.tabs"></div>
+          </div>
+          <div id="deployment-result-body" class="result-body" tabindex="0"></div>
+        </div>
+      </section>
+
+      <section id="deployment-tab-log" role="tabpanel" data-label="tab.log" hidden>
+        <div class="bar"><span class="muted" data-text="deployment.log_caption"></span><span class="spacer"></span>
+          <button id="refresh-deployment-log" class="quiet square" data-tip="log.refresh"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg></button></div>
+        <div class="split calls">
+          <div class="scroll"><table>
+            <thead><tr>
+              <th data-text="log.when"></th><th data-text="deployment.target"></th><th data-text="log.version"></th><th data-text="log.status"></th>
+              <th data-text="log.duration"></th><th data-text="monitor.cpu"></th><th data-text="monitor.memory"></th>
+              <th data-text="log.error"></th>
+            </tr></thead>
+            <tbody id="deployment-calls"></tbody></table></div>
+          <pre id="deployment-call-log" class="call-log" tabindex="0" data-label="log.call"></pre>
+        </div>
+      </section>
     </main>
 
     <main id="dashboard" class="report" hidden>
@@ -219,7 +282,7 @@
       </div>
     </main>
 
-    <main id="work" hidden>
+    <main id="work" class="work" hidden>
       <header>
         <h2 id="title"></h2>
         <span id="latest" class="muted"></span>
@@ -233,7 +296,7 @@
         <button id="publish" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg><span></span></button>
       </header>
 
-      <div id="tabs" role="tablist" data-label="tab.label"></div>
+      <div id="tabs" class="tabs" role="tablist" data-label="tab.label"></div>
 
       <section id="tab-code" role="tabpanel" data-label="tab.code">
         <div class="bar">
@@ -300,7 +363,7 @@
       <section id="tab-log" role="tabpanel" data-label="tab.log" hidden>
         <div class="bar"><span class="muted" data-text="log.caption"></span><span class="spacer"></span>
           <button id="refresh-log" class="quiet square" data-tip="log.refresh"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg></button></div>
-        <div class="split">
+        <div class="split calls">
           <div class="scroll"><table>
             <thead><tr>
               <th data-text="log.when"></th><th data-text="log.deployment"></th><th data-text="log.version"></th><th data-text="log.status"></th>
@@ -308,7 +371,7 @@
               <th data-text="log.error"></th>
             </tr></thead>
             <tbody id="calls"></tbody></table></div>
-          <pre id="call-log" tabindex="0" data-label="log.call"></pre>
+          <pre id="call-log" class="call-log" tabindex="0" data-label="log.call"></pre>
         </div>
       </section>
 
@@ -328,14 +391,14 @@
         <div id="diff" role="region" tabindex="0" data-label="diff.label"></div>
       </section>
 
-      <section id="result" data-label="result.label">
+      <section id="result" class="result" data-label="result.label">
         <div class="bar">
           <label><span data-text="test.choice"></span> <select id="test-choice"></select></label>
           <span id="outcome" role="status"></span>
           <span class="spacer"></span>
           <div id="result-tabs" role="tablist" data-label="result.tabs"></div>
         </div>
-        <div id="result-body" tabindex="0"></div>
+        <div id="result-body" class="result-body" tabindex="0"></div>
       </section>
     </main>
   </div>
