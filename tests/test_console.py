@@ -123,7 +123,7 @@ def test_function_pages_are_sandboxed(client, make, deploy):
 
 def test_full_cycle(client, deploy):
     assert client.post("/api/projects/p/functions", json={"name": "saluta", "template": "json"}).status_code == 201
-    assert client.get("/api/projects/p/functions").json() == [{"name": "saluta", "active": None, "tags": []}]
+    assert client.get("/api/projects/p/functions").json() == [{"name": "saluta", "latest": None, "tags": []}]
     body = {"name": "Anna"}
     r = client.post("/api/projects/p/functions/saluta/run", json=body)
     assert (r.json(), r.headers["x-version"]) == ({"message": "Ciao Anna!"}, "draft")
@@ -154,10 +154,8 @@ def test_full_cycle(client, deploy):
     assert client.delete(f"/api/projects/p/functions/saluta/stash/{id}").status_code == 204
     error(client.delete(f"/api/projects/p/functions/saluta/stash/{id}"), 404)
     error(client.get("/api/projects/p/functions/saluta/diff/0001/0009"), 404)
-
-    assert client.post("/api/projects/p/functions/saluta/restore", json={"version": "0001"}).status_code == 204
-    versions = client.get("/api/projects/p/functions/saluta").json()["versions"]
-    assert [(v["version"], v["active"]) for v in versions] == [("0002", False), ("0001", True)]
+    detail = client.get("/api/projects/p/functions/saluta").json()
+    assert (detail["latest"], [v["version"] for v in detail["versions"]]) == ("0002", ["0002", "0001"])
 
 
 def test_run_behaves_like_a_real_call(client, deploy):
@@ -192,13 +190,12 @@ def test_broken_draft_can_still_be_fixed(client, make):
     assert settings["error"] is None and settings["values"]["timeout"] == 5
 
 
-def test_function_detail(client, make, project):
+def test_function_detail(client, make):
     make("f")
-    (project / "functions/f/variables.env").write_text("A=1")
     detail = client.get("/api/projects/p/functions/f").json()
-    assert detail["name"] == "f" and detail["active"] is None and detail["versions"] == [] and detail["tests"] == []
+    assert detail["name"] == "f" and detail["latest"] is None and detail["versions"] == [] and detail["tests"] == []
     assert [f["path"] for f in detail["files"]] == ["function.yaml", "handler.py", "requirements.txt"]
-    assert detail["variables"]["text"] == "A=1" and detail["variables"]["fingerprint"]
+    assert "variables" not in detail and "active" not in detail  # they belong to the project, and to the deployments
     error(client.get("/api/projects/p/functions/missing"), 404)
 
 
@@ -221,14 +218,7 @@ def test_new_file_and_delete(client, make):
     assert (draft / "rules/città.txt").read_text() == "è"
     r = client.request("DELETE", "/api/projects/p/functions/f/files/rules/città.txt", json={"fingerprint": saved["fingerprint"]})
     assert r.status_code == 204 and not (draft / "rules/città.txt").exists()
-    error(client.get("/api/projects/p/functions/f/files/..%2Fvariables.env"), 422)
-
-
-def test_variables(client, make):
-    make("f", "def handler(event, context): return context.env['A']")
-    url = "/api/projects/p/functions/f/variables"
-    assert "riga 1" in error(client.put(url, json={"text": "rotto", "fingerprint": None}), 422)["message"]
-    assert client.put(url, json={"text": "A=uno", "fingerprint": None}).status_code == 200
+    error(client.get("/api/projects/p/functions/f/files/..%2Ftests%2Fa.json"), 422)
 
 
 def test_run_with_the_chosen_group(client, make, project):
@@ -322,13 +312,6 @@ def test_deleting_the_password_closes_the_sessions(client, data):
     error(client.get("/api/projects/p/functions"), 401)
     assert TestClient(client.app, base_url=BASE).post("/api/password", json={"password": "nuova password"}).status_code == 204
     error(client.get("/api/projects/p/functions"), 401)
-
-
-def test_variables_linked_outside_do_not_block_the_function(client, make, tmp_path, project):
-    make("f")
-    (tmp_path / "shared.env").write_text("A=1")
-    (project / "functions/f/variables.env").symlink_to(tmp_path / "shared.env")
-    assert client.get("/api/projects/p/functions/f").json()["variables"]["text"] is None
 
 
 # ---------- chains ----------

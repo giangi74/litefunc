@@ -4,10 +4,9 @@ from litefunc.functions import (
     EngineError,
     Settings,
     function_folder,
-    read_variables,
+    parse_variables,
     read_settings,
     publish,
-    active_version,
 )
 
 
@@ -71,24 +70,10 @@ def test_rejected_names(project, name):
     assert e.value.code == 404
 
 
-def test_never_published(make, project):
-    make("f")
-    with pytest.raises(EngineError) as e:
-        active_version(project, "f")
-    assert e.value.code == 404
-
-
 def test_publish_numbers_versions(make, project):
     make("f")
     assert [publish(project, "f"), publish(project, "f")] == ["0001", "0002"]
-    assert active_version(project, "f") == ("0002", project / "functions/f/versions/0002")
-
-
-def test_numbers_after_the_highest_even_if_not_active(make, project):
-    make("f")
-    publish(project, "f"), publish(project, "f")
-    (project / "functions/f/active").write_text("0001")
-    assert publish(project, "f") == "0003"
+    assert sorted(p.name for p in (project / "functions/f").iterdir()) == ["draft", "versions"]  # nothing says which one is in use
 
 
 def test_version_does_not_follow_the_draft(make, project):
@@ -111,20 +96,15 @@ def test_broken_draft_leaves_the_version_alone(make, project):
     (draft / "handler.py").unlink()
     with pytest.raises(ValueError, match="handler.py"):
         publish(project, "f")
-    assert active_version(project, "f")[0] == "0001"
     assert [c.name for c in (project / "functions/f/versions").iterdir()] == ["0001"]
 
 
-def test_variables_env(tmp_path):
-    file = tmp_path / "variables.env"
-    assert read_variables(file) == {}
-    file.write_text('A=1\n# note\n\nB="two words"\nC=x=y\n D = \'è\' \n', encoding="utf-8")
-    assert read_variables(file) == {"A": "1", "B": "two words", "C": "x=y", "D": "è"}
+def test_variables():
+    assert parse_variables("") == {}
+    assert parse_variables('A=1\n# note\n\nB="two words"\nC=x=y\n D = \'è\' \n') == {"A": "1", "B": "two words", "C": "x=y", "D": "è"}
 
 
-def test_variables_env_invalid_line(tmp_path):
-    file = tmp_path / "variables.env"
-    file.write_text("A=1\nsecret\n")
+def test_variables_invalid_line():
     with pytest.raises(ValueError, match="riga 2") as e:
-        read_variables(file)
+        parse_variables("A=1\nsecret\n")
     assert "secret" not in str(e.value)

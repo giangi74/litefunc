@@ -11,7 +11,6 @@ from starlette.testclient import TestClient
 
 from litefunc import drafts, packages
 from litefunc.call_log import CallLog
-from litefunc.deployments import activate, create_deployment
 from litefunc.executor import Outcome
 from litefunc.functions import is_valid_name, publish
 from litefunc.i18n import LANGUAGES, language
@@ -47,12 +46,11 @@ def client(data, project, environments):
 
 
 @pytest.fixture
-def function(client, make, data, project):
-    """Three versions, the second one in use, a draft that differs, a test, variables and calls."""
+def function(client, make, deploy, project):
+    """Three versions, the latest in use and with its libraries, a draft that differs, a test and calls."""
     for text in ("1", "2", "3"):
         draft = make("f", HANDLER + f"# {text}\n")
-        publish(project, "f")
-    drafts.restore(project, "f", "0002")
+        publish(project, "f", "six==1.17.0\n" if text == "3" else None)
     make("f", HANDLER + "# draft\n")
     (draft / "rules").mkdir()
     (draft / "rules/logo.bin").write_bytes(bytes(range(256)))
@@ -61,12 +59,10 @@ def function(client, make, data, project):
     folder = project / "functions/f"
     (folder / "tests").mkdir()
     (folder / "tests/uno.json").write_text("{}")
-    (folder / "variables.env").write_text("# old key: segreto-1\nKEY=segreto-2\nURL='http://x'\n")
     create_group(project, "v")
-    group_file(project, "v").write_text("KEY=segreto-2")
-    create_deployment(data, "p", "d", {"functions": {"f": "0002"}, "chains": {}, "variables": "v"})
-    activate(data, "d", "0001")
-    assert client.get("/d/f").text == "segreto-2"
+    group_file(project, "v").write_text("KEY=segreto")
+    deploy()
+    assert client.get("/d/f").text == "segreto"
     drafts.stash_draft(project, "f")  # never in a zip
     return folder
 
@@ -79,21 +75,20 @@ def download(client, query=""):
 
 
 ALWAYS = {"f/draft/handler.py", "f/draft/function.yaml", "f/draft/requirements.txt", "f/draft/rules/logo.bin",
-          "f/tests/uno.json", "f/active", "f/variables.env",
-          "f/versions/0002/handler.py", "f/versions/0002/function.yaml", "f/versions/0002/requirements.txt"}  # fmt: skip
+          "f/tests/uno.json", "f/versions/0003/handler.py", "f/versions/0003/function.yaml", "f/versions/0003/requirements.txt",
+          "f/versions/0003.lock"}  # fmt: skip
 
 
 def test_export_without_options(client, function):
     z = download(client)
     assert set(z.namelist()) == ALWAYS
-    assert z.read("f/variables.env").decode() == "KEY=\nURL=\n"
+    assert z.read("f/versions/0003/handler.py").endswith(b"# 3\n") and z.read("f/draft/handler.py").endswith(b"# draft\n")
     assert b"segreto" not in b"".join(z.read(n) for n in z.namelist())
 
 
-def test_export_options(client, function):
-    z = download(client, "?history=1&values=1")
-    assert {n.split("/")[2] for n in z.namelist() if n.startswith("f/versions/")} == {"0001", "0002", "0003"}
-    assert z.read("f/variables.env") == (function / "variables.env").read_bytes()
+def test_export_history(client, function):
+    z = download(client, "?history=1")
+    assert {n.split("/")[2] for n in z.namelist() if n.startswith("f/versions/")} == {"0001", "0002", "0003", "0003.lock"}
 
 
 @pytest.mark.parametrize("code, delimiter", [("it", ";"), ("en", ",")])
@@ -103,7 +98,7 @@ def test_export_logs(client, function, code, delimiter):
     text = download(client, "?logs=1").read("f/logs/calls.csv").decode("utf-8-sig")
     rows = list(csv.DictReader(io.StringIO(text), delimiter=delimiter))
     assert list(rows[0]) == ["id", "date_utc", "version", "status", "duration_ms", "cpu_ms", "memory_bytes", "error", "log"]
-    assert [(r["version"], r["status"]) for r in rows] == [("0002", "200"), ("draft", "200")]
+    assert [(r["version"], r["status"]) for r in rows] == [("0003", "200"), ("draft", "200")]
     assert rows[0]["log"] == "'=riga\n"  # a spreadsheet would run it as a formula
     assert len(rows[0]["date_utc"]) == len("2026-12-24 10:00:00")
 
@@ -115,31 +110,51 @@ def test_export_of_a_draft_never_published(client, make, project):
 
 
 def test_round_trip_on_another_instance(client, function, tmp_path, environments):
-    content = client.get("/api/projects/p/functions/f/package?logs=1&history=1&values=1").content
+    content = client.get("/api/projects/p/functions/f/package?logs=1&history=1").content
     elsewhere = tmp_path / "other"
     c = TestClient(create_app(elsewhere, environments), base_url=BASE)
     other = elsewhere / "projects/p"
     other.mkdir(parents=True)
     c.post("/api/password", json={"password": "una password lunga"})
     assert c.post("/api/projects/p/packages/inspect", content=content).json() == [
-        {"name": "f", "state": "new", "files": 4, "version": "0002", "variables": [], "extra": True}
+        {"name": "f", "state": "new", "files": 4, "version": "0003", "variables": [], "extra": True}
     ]
     assert not (other / "functions").exists()
     assert c.post("/api/projects/p/packages", content=content).json() == ["f"]
     copy = other / "functions/f"
-    expected = {k: v for k, v in tree(function).items() if "__pycache__" not in k and not k.startswith(("versions/0001", "versions/0003", "stash/"))}
+    expected = {k: v for k, v in tree(function).items() if "__pycache__" not in k and not k.startswith(("versions/0001", "versions/0002", "stash/"))}
     assert tree(copy) == expected
-    assert not (copy / "versions/0002/handler.py").stat().st_mode & 0o222
-    assert publish(other, "f") == "0003"
+    assert not (copy / "versions/0003/handler.py").stat().st_mode & 0o222 and not (copy / "versions/0003.lock").stat().st_mode & 0o222
+    assert publish(other, "f") == "0004"
     assert list((other / "functions").iterdir()) == [copy]
 
 
-def test_variables_to_fill_in(client, function, tmp_path):
-    file = io.BytesIO(client.get("/api/projects/p/functions/f/package").content)
+def test_zip_of_an_earlier_release(tmp_path):
+    """It names the version in use, and holds variables that now belong to the project."""
+    file = pack({
+        "f/draft/handler.py": "", "f/active": "0001", "f/versions/0001/handler.py": "1", "f/versions/0002/handler.py": "2",
+        "f/variables.env": "# old: secret-1\nKEY=secret-2\nURL=",
+    })  # fmt: skip
     [found] = packages.inspect_package(tmp_path, file)
-    assert (found["variables"], found["extra"]) == (["KEY", "URL"], False)
+    assert (found["version"], found["variables"], found["extra"]) == ("0001", ["KEY", "URL"], True) and "secret" not in str(found)
     packages.import_package(tmp_path, file)
-    assert (tmp_path / "functions/f/variables.env").read_text() == "KEY=\nURL=\n"
+    assert set(tree(tmp_path / "functions/f")) == {"draft/handler.py", "versions/0001/handler.py"}
+
+
+def test_only_the_libraries_of_the_loaded_version(tmp_path):
+    files = {f"f/versions/{n}/handler.py": n for n in ("0002", "0010", "0009")} | {"f/versions/0009.lock": "six==1", "f/versions/0011.lock": "six==2"}
+    file = pack({"f/draft/handler.py": "", "f/variables.env": "wrong", **files})
+    [found] = packages.inspect_package(tmp_path, file)
+    assert (found["version"], found["variables"]) == ("0010", [])
+    packages.import_package(tmp_path, file)
+    assert set(tree(tmp_path / "functions/f")) == {"draft/handler.py", "versions/0010/handler.py"}
+
+
+def test_name_of_an_existing_chain(project, write_chain):
+    write_chain("c", "f")
+    file = pack({"c/draft/handler.py": ""})
+    assert packages.inspect_package(project, file)[0]["state"] == "exists"
+    assert packages.import_package(project, file) == [] and not (project / "functions/c").exists()
 
 
 def test_existing_function_is_never_touched(client, function, project):
@@ -160,11 +175,12 @@ def test_states(project):
     })  # fmt: skip
     assert {p["name"]: (p["state"], p["files"], p["version"]) for p in packages.inspect_package(project, file)} == {
         "Wrong!": ("invalid", 0, None), "Chains": ("invalid", 0, None), "handler-only": ("empty", 0, None),
-        "a": ("new", 2, None), "b": ("new", 1, None), "c": ("new", 1, None), "d": ("new", 1, None),
+        "a": ("new", 2, None), "b": ("new", 1, None), "c": ("new", 1, None), "d": ("new", 1, "0001"),
     }  # fmt: skip
     assert packages.import_package(project, file) == ["a", "b", "c", "d"]
     assert tree(project / "functions") == {
         "a/draft/handler.py": b"1", "a/draft/deep/x.txt": b"2", "b/draft/handler.py": b"3", "c/draft/handler.py": b"", "d/draft/handler.py": b"",
+        "d/versions/0001/handler.py": b"",
     }  # fmt: skip
 
 
@@ -287,7 +303,7 @@ def test_large_logs_are_exported_a_little_at_a_time(project, make):
     file = io.BytesIO()
     tracemalloc.start()
     try:
-        packages.export_function(project, "f", file, log.all("f"), history=False, values=False)
+        packages.export_function(project, "f", file, log.all("f"), history=False)
         peak = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()

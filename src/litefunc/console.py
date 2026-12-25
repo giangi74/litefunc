@@ -41,7 +41,6 @@ from litefunc.functions import (
     draft_folder,
     function_folder,
     parse_settings,
-    parse_variables,
 )
 from litefunc.i18n import LANGUAGES, choose_language, language, t
 from litefunc.projects import project_folder
@@ -286,8 +285,7 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
         name, options = request.path_params["name"], request.query_params
         function_folder(project(request), name)
         calls = engine.call_log.all(name, request.path_params["project"]) if "logs" in options else None
-        history, values = "history" in options, "values" in options
-        return await zip_response(name, lambda file: packages.export_function(project(request), name, file, calls, history, values))
+        return await zip_response(name, lambda file: packages.export_function(project(request), name, file, calls, "history" in options))
 
     @api("GET", "/packages/template")
     async def download_template(request):
@@ -312,24 +310,18 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
             settings, error = Settings(), None
         except ValueError as e:
             settings, error = Settings(), str(e)
-        variables = {"text": "", "fingerprint": None}
-        if (folder / "variables.env").exists():
-            try:
-                variables = drafts.read(folder, "variables.env")
-            except EngineError:  # a link to the outside: the function can use it, the console cannot edit it
-                variables = {"text": None, "fingerprint": None}
+        versions = drafts.list_versions(project(request), name)
         return {
             "name": name,
-            "active": next((v["version"] for v in drafts.list_versions(project(request), name) if v["active"]), None),
+            "latest": versions[0]["version"] if versions else None,
             "files": files,
             "settings": {
                 "values": asdict(settings),
                 "error": error,
                 "fingerprint": next((f["fingerprint"] for f in files if f["path"] == "function.yaml"), None),
             },
-            "variables": variables,
             "tests": saved_tests(folder / "tests"),
-            "versions": drafts.list_versions(project(request), name),
+            "versions": versions,
             "stash": drafts.list_stash(project(request), name),
         }
 
@@ -352,12 +344,6 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
     async def write_settings(request):
         values, fingerprint = await fields(request, values=dict, fingerprint=str | None)
         return drafts.update_settings(draft_folder(project(request), request.path_params["name"]), values, fingerprint)
-
-    @api("PUT", "/projects/{project}/functions/{name}/variables")
-    async def write_variables(request):
-        text, fingerprint = await fields(request, text=str, fingerprint=str | None)
-        parse_variables(text)
-        return drafts.write(function_folder(project(request), request.path_params["name"]), "variables.env", text, fingerprint)
 
     @api("PUT", "/projects/{project}/functions/{name}/tests/{test}")
     @api("PUT", "/projects/{project}/chains/{name}/tests/{test}")
@@ -384,11 +370,6 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
     @api("POST", "/projects/{project}/functions/{name}/publish")
     async def publish(request):
         return {"version": await publish_draft(engine.executor.environments, project(request), request.path_params["name"])}
-
-    @api("POST", "/projects/{project}/functions/{name}/restore")
-    async def restore(request):
-        [version] = await fields(request, version=str)
-        drafts.restore(project(request), request.path_params["name"], version)
 
     @api("POST", "/projects/{project}/functions/{name}/load")
     async def load_draft(request):
@@ -463,7 +444,7 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
         state = drafts.read(file.parent, file.name)
         return {
             "name": file.stem,
-            "active": None,
+            "latest": None,
             "files": [{"path": file.name, "fingerprint": state["fingerprint"]}],
             "tests": saved_tests(tests_folder(request)),
             "versions": [],

@@ -1,4 +1,4 @@
-"""Zip files with one or more functions, laid out like data/functions. They come from outside: nothing in them is trusted."""
+"""Zip files with one or more functions, laid out like the folder of the functions in a project. They come from outside: nothing in them is trusted."""
 
 import csv
 import errno
@@ -37,22 +37,17 @@ def _new_zip(file: BinaryIO) -> zipfile.ZipFile:
     return zipfile.ZipFile(file, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False)
 
 
-def export_function(data: Path, name: str, file: BinaryIO, calls: Iterable[dict] | None, history: bool, values: bool) -> None:
-    """The draft, the tests and the published version; the rest only if requested."""
-    folder = function_folder(data, name)
-    active = (folder / "active").read_text().strip() if (folder / "active").exists() else None
-    versions = [v["version"] for v in drafts.list_versions(data, name) if history or v["active"]]
+def export_function(project: Path, name: str, file: BinaryIO, calls: Iterable[dict] | None, history: bool) -> None:
+    """The draft, the tests and the latest version; the rest only if requested."""
+    folder = function_folder(project, name)
+    versions = [v["version"] for v in drafts.list_versions(project, name)][: None if history else 1]
     with _new_zip(file) as z:
         for part in ("draft", "tests", *(f"versions/{v}" for v in versions)):
             for found in drafts.list_files(folder / part):
                 z.write(folder / part / found["path"], f"{name}/{part}/{found['path']}")
-        if active in versions:
-            z.writestr(f"{name}/active", active)
-        if (folder / "variables.env").exists():
-            text = (folder / "variables.env").read_text(encoding="utf-8")
-            if not values:  # rebuilt from the names: a comment may hold an old password
-                text = "".join(f"{key}=\n" for key in parse_variables(text))
-            z.writestr(f"{name}/variables.env", text)
+        for lock in (f"versions/{v}.lock" for v in versions):
+            if (folder / lock).exists():  # not for versions published before the locks
+                z.write(folder / lock, f"{name}/{lock}")
         if calls is not None:
             with z.open(f"{name}/logs/calls.csv", "w", force_zip64=True) as output:
                 _write_csv(output, calls)
@@ -108,7 +103,7 @@ def _open(file: BinaryIO) -> Iterator[tuple[zipfile.ZipFile, dict[str, dict[str,
             if not functions:
                 raise ValueError(t("package.no_functions"))
             # the declared sizes can be trusted as a limit: zipfile never reads beyond them
-            wanted = [entry for files in functions.values() for entry in _wanted(files, _active(z, files)).values()]
+            wanted = [entry for files in functions.values() for entry in _wanted(files, _version(z, files)).values()]
             if len(wanted) > MAX_FILES or sum(e.file_size for e in wanted) > MAX_UNPACKED:
                 raise ValueError(t("package.too_large", files=MAX_FILES, max=MAX_UNPACKED // 1024 // 1024))
             yield z, dict(sorted(functions.items()))
@@ -130,42 +125,46 @@ def _name(entry: zipfile.ZipInfo) -> str:
         return entry.filename
 
 
-def _active(z: zipfile.ZipFile, files: dict[str, zipfile.ZipInfo]) -> str | None:
-    """The published version, if the zip really contains it."""
-    if "active" not in files or files["active"].file_size > 20:
-        return None
-    version = z.read(files["active"]).decode(errors="replace").strip()
-    return version if re.fullmatch("[0-9]+", version) and f"versions/{version}/handler.py" in files else None
+def _version(z: zipfile.ZipFile, files: dict[str, zipfile.ZipInfo]) -> str | None:
+    """The version to load: the latest, or the one that a zip of an earlier release says was in use."""
+    versions = {found[1] for path in files if (found := re.fullmatch(r"versions/([0-9]{1,9})/handler\.py", path))}
+    if "active" in files and files["active"].file_size <= 20:
+        active = z.read(files["active"]).decode(errors="replace").strip()
+        if active in versions:
+            return active
+    return max(versions, key=int, default=None)
 
 
 def _wanted(files: dict[str, zipfile.ZipInfo], version: str | None) -> dict[str, zipfile.ZipInfo]:
     """Not the logs nor the earlier versions, which are there to be analysed."""
     folders = ("draft/", "tests/", *([f"versions/{version}/"] if version else []))
-    single = {"variables.env", *(["active"] if version else [])}
-    return {path: entry for path, entry in files.items() if path in single or path.startswith(folders)}
+    return {path: entry for path, entry in files.items() if path.startswith(folders) or path == f"versions/{version}.lock"}
 
 
-def _state(data: Path, name: str, files: dict[str, zipfile.ZipInfo]) -> str:
+def _taken(project: Path, name: str) -> bool:
+    return (project / "functions" / name).exists() or (project / "chains" / f"{name}.yaml").exists()
+
+
+def _state(project: Path, name: str, files: dict[str, zipfile.ZipInfo]) -> str:
     if not is_valid_name(name):
         return "invalid"
     if not any(path.startswith("draft/") for path in files):
         return "empty"
-    return "exists" if (data / "functions" / name).exists() else "new"
+    return "exists" if _taken(project, name) else "new"
 
 
-def inspect_package(data: Path, file: BinaryIO) -> list[dict]:
+def inspect_package(project: Path, file: BinaryIO) -> list[dict]:
     """What import_package would do, function by function."""
     found = []
     with _open(file) as (z, functions):
         for name, files in functions.items():
-            state, version, variables = _state(data, name, files), None, []
+            state, version, variables = _state(project, name, files), None, []
             if state == "new":
-                version = _active(z, files)
-                if "variables.env" in files:
-                    try:
-                        values = parse_variables(z.read(files["variables.env"]).decode())
-                        variables = [key for key, value in values.items() if not value]
-                    except ValueError:  # it can be corrected in the console
+                version = _version(z, files)
+                if "variables.env" in files and files["variables.env"].file_size <= drafts.MAX_TEXT:
+                    try:  # zips of earlier releases: the variables are not loaded, whoever loads the zip must know it
+                        variables = list(parse_variables(z.read(files["variables.env"]).decode()))
+                    except ValueError:
                         pass
             found.append({
                 "name": name,
@@ -178,21 +177,21 @@ def inspect_package(data: Path, file: BinaryIO) -> list[dict]:
     return found
 
 
-def import_package(data: Path, file: BinaryIO) -> list[str]:
+def import_package(project: Path, file: BinaryIO) -> list[str]:
     """Creates the new functions and returns their names. Those that already exist are never touched."""
     with _open(file) as (z, functions):
-        temporary = data / "functions" / f".tmp-{uuid.uuid4().hex}"
+        temporary = project / "functions" / f".tmp-{uuid.uuid4().hex}"
         temporary.mkdir(parents=True)
         try:
-            names = [name for name, files in functions.items() if _state(data, name, files) == "new"]
+            names = [name for name, files in functions.items() if _state(project, name, files) == "new"]
             for name in names:
-                version = _active(z, functions[name])
+                version = _version(z, functions[name])
                 for path, entry in _wanted(functions[name], version).items():
                     _extract(z, entry, temporary / name / path, read_only=path.startswith("versions/"))
             created = []
             for name in names:  # only now that everything has been read
-                if not (data / "functions" / name).exists():
-                    os.rename(temporary / name, data / "functions" / name)
+                if not _taken(project, name):
+                    os.rename(temporary / name, project / "functions" / name)
                     created.append(name)
             return created
         finally:

@@ -1,4 +1,4 @@
-"""Functions on disk: names, settings, environment variables and versions."""
+"""Functions on disk: names, settings and versions."""
 
 import math
 import os
@@ -77,10 +77,6 @@ def settings_from(data: dict) -> Settings:
     return Settings(**data)
 
 
-def read_variables(file: Path) -> dict[str, str]:
-    return parse_variables(file.read_text(encoding="utf-8")) if file.exists() else {}
-
-
 def parse_variables(text: str) -> dict[str, str]:
     variables = {}
     for number, line in enumerate(text.splitlines(), 1):
@@ -111,34 +107,23 @@ def check_free_name(project: Path, name: str) -> None:
             raise EngineError(409, t(key, name=name))
 
 
-def function_folder(data: Path, name: str) -> Path:
-    folder = data / "functions" / name
+def function_folder(project: Path, name: str) -> Path:
+    folder = project / "functions" / name
     if not is_valid_name(name) or not folder.is_dir():
         raise EngineError(404, t("function.not_found", name=name))
     return folder
 
 
-def draft_folder(data: Path, name: str) -> Path:
-    folder = function_folder(data, name) / "draft"
+def draft_folder(project: Path, name: str) -> Path:
+    folder = function_folder(project, name) / "draft"
     if not folder.is_dir():
         raise EngineError(404, t("function.no_draft", name=name))
     return folder
 
 
-def active_version(data: Path, name: str) -> tuple[str, Path]:
-    folder = function_folder(data, name)
-    try:
-        version = (folder / "active").read_text().strip()
-    except FileNotFoundError:
-        raise EngineError(404, t("function.never_published", name=name)) from None
-    if not (folder / "versions" / version).is_dir():
-        raise EngineError(404, t("version.not_found", version=version, name=name))
-    return version, folder / "versions" / version
-
-
-def publish(data: Path, name: str, lock: str | None = None) -> str:
+def publish(project: Path, name: str, lock: str | None = None) -> str:
     """`lock` is the list of the libraries to install for this version, dependencies included."""
-    folder = function_folder(data, name)
+    folder = function_folder(project, name)
     draft, versions = folder / "draft", folder / "versions"
     read_settings(draft)
     if not (draft / "handler.py").is_file():
@@ -162,11 +147,4 @@ def publish(data: Path, name: str, lock: str | None = None) -> str:
         copy.rename(versions / number)
     finally:
         shutil.rmtree(copy, ignore_errors=True)
-    activate(folder, number)
     return number
-
-
-def activate(folder: Path, version: str) -> None:
-    temporary = folder / f".active-{uuid.uuid4().hex}"
-    temporary.write_text(version)
-    os.replace(temporary, folder / "active")

@@ -1,4 +1,4 @@
-"""Console operations: draft files, settings, comparison and restore.
+"""Console operations: draft files, settings, versions and comparison.
 
 Drafts can also be edited with another editor. That is why every file read comes with a
 fingerprint, and whoever saves or deletes must state the one of the content they were seeing.
@@ -19,7 +19,6 @@ import yaml
 
 from litefunc.functions import (
     EngineError,
-    activate,
     check_free_name,
     draft_folder,
     function_folder,
@@ -43,16 +42,15 @@ class Conflict(Exception):
         self.current = current
 
 
-def list_functions(data: Path) -> list[dict]:
+def list_functions(project: Path) -> list[dict]:
     found = []
-    for draft in sorted((data / "functions").glob("*/draft")):
+    for draft in sorted((project / "functions").glob("*/draft")):
         if is_valid_name(draft.parent.name):
-            file = draft.parent / "active"
             try:
                 tags = read_settings(draft).tags
             except (ValueError, OSError):  # the open function shows what is wrong
                 tags = ()
-            found.append({"name": draft.parent.name, "active": file.read_text().strip() if file.exists() else None, "tags": tags})
+            found.append({"name": draft.parent.name, "latest": max(_version_folders(draft.parent), key=int, default=None), "tags": tags})
     return found
 
 
@@ -61,37 +59,35 @@ def translate(template: str) -> str:
     return re.sub(r"@@([\w.]+)@@", lambda m: t(m[1]), template)
 
 
-def create(data: Path, name: str, template: str) -> None:
-    check_free_name(data, name)
+def create(project: Path, name: str, template: str) -> None:
+    check_free_name(project, name)
     if template not in {t.name for t in TEMPLATES.iterdir()}:
         raise EngineError(422, t("template.not_found", name=template))
-    folder = data / "functions" / name
+    folder = project / "functions" / name
     folder.mkdir(parents=True)
     shutil.copytree(TEMPLATES / template, folder / "draft", ignore=shutil.ignore_patterns(*EXCLUDED))
     handler = folder / "draft/handler.py"
     handler.write_text(translate(handler.read_text(encoding="utf-8")), encoding="utf-8")
 
 
-def delete_function(data: Path, name: str) -> None:
-    folder = function_folder(data, name)
+def delete_function(project: Path, name: str) -> None:
+    folder = function_folder(project, name)
     # moved aside first: if deleting stops halfway, no broken function is left in use
     aside = folder.with_name(f".tmp-{uuid.uuid4().hex}")
     folder.rename(aside)
     shutil.rmtree(aside)
 
 
-def duplicate_function(data: Path, name: str, new: str) -> None:
-    """Copies draft, tests and variables. Not the versions: the copy has never been published."""
-    source = draft_folder(data, name).parent
-    check_free_name(data, new)
+def duplicate_function(project: Path, name: str, new: str) -> None:
+    """Copies draft and tests. Not the versions: the copy has never been published."""
+    source = draft_folder(project, name).parent
+    check_free_name(project, new)
     copy = source.with_name(f".tmp-{uuid.uuid4().hex}")
     try:
         # links stay links: the copy must work like the original
         for part in ("draft", "tests"):
             if (source / part).is_dir():
                 shutil.copytree(source / part, copy / part, symlinks=True, ignore=shutil.ignore_patterns(*EXCLUDED))
-        if (source / "variables.env").exists():
-            shutil.copy2(source / "variables.env", copy, follow_symlinks=False)
         copy.rename(source.with_name(new))
     finally:
         shutil.rmtree(copy, ignore_errors=True)
@@ -232,23 +228,22 @@ def _version_folders(folder: Path) -> dict[str, Path]:
     return {v.name: v for v in (folder / "versions").glob("*") if v.name.isdigit()}
 
 
-def list_versions(data: Path, name: str) -> list[dict]:
-    folder = function_folder(data, name)
-    active = (folder / "active").read_text().strip() if (folder / "active").exists() else None
-    found = sorted(_version_folders(folder).items(), key=lambda v: int(v[0]), reverse=True)
-    return [{"version": n, "date": f.stat().st_mtime, "active": n == active} for n, f in found]
+def list_versions(project: Path, name: str) -> list[dict]:
+    """The latest first."""
+    found = sorted(_version_folders(function_folder(project, name)).items(), key=lambda v: int(v[0]), reverse=True)
+    return [{"version": n, "date": f.stat().st_mtime} for n, f in found]
 
 
-def version_folder(data: Path, name: str, version: str) -> Path:
-    found = _version_folders(function_folder(data, name)).get(version)
+def version_folder(project: Path, name: str, version: str) -> Path:
+    found = _version_folders(function_folder(project, name)).get(version)
     if found is None:
         raise EngineError(404, t("version.not_found", version=version, name=name))
     return found
 
 
-def stash_draft(data: Path, name: str, label: str = "", version: str | None = None) -> str:
+def stash_draft(project: Path, name: str, label: str = "", version: str | None = None) -> str:
     """Keeps a copy of the draft aside. `version` is the one about to replace it, if any."""
-    draft = draft_folder(data, name)
+    draft = draft_folder(project, name)
     id = f"stash-{uuid.uuid4().hex[:12]}"
     stash = draft.with_name("stash")
     copy = stash / f".tmp-{uuid.uuid4().hex}"
@@ -262,31 +257,31 @@ def stash_draft(data: Path, name: str, label: str = "", version: str | None = No
     return id
 
 
-def list_stash(data: Path, name: str) -> list[dict]:
+def list_stash(project: Path, name: str) -> list[dict]:
     """The drafts kept aside, the latest first."""
     found = []
-    for folder in (function_folder(data, name) / "stash").glob("stash-*/draft"):
+    for folder in (function_folder(project, name) / "stash").glob("stash-*/draft"):
         info = json.loads((folder.parent / "info.json").read_text(encoding="utf-8"))
         found.append({"id": folder.parent.name, "name": info["name"], "date": info["date"], "version": info["version"]})
     return sorted(found, key=lambda s: s["date"], reverse=True)
 
 
-def _stash_folder(data: Path, name: str, id: str) -> Path:
-    folder = function_folder(data, name) / "stash" / id
+def _stash_folder(project: Path, name: str, id: str) -> Path:
+    folder = function_folder(project, name) / "stash" / id
     if not re.fullmatch("stash-[0-9a-f]+", id) or not folder.is_dir():
         raise EngineError(404, t("stash.not_found"))
     return folder
 
 
-def delete_stash(data: Path, name: str, id: str) -> None:
-    shutil.rmtree(_stash_folder(data, name, id))
+def delete_stash(project: Path, name: str, id: str) -> None:
+    shutil.rmtree(_stash_folder(project, name, id))
 
 
-def side_folder(data: Path, name: str, side: str) -> Path:
+def side_folder(project: Path, name: str, side: str) -> Path:
     """The files of the draft, for the side "draft", of a draft kept aside or of a version."""
     if side == "draft":
-        return draft_folder(data, name)
-    return _stash_folder(data, name, side) / "draft" if side.startswith("stash-") else version_folder(data, name, side)
+        return draft_folder(project, name)
+    return _stash_folder(project, name, side) / "draft" if side.startswith("stash-") else version_folder(project, name, side)
 
 
 def _entries(folder: Path) -> dict[str, Path]:
@@ -299,19 +294,19 @@ def _snapshot(folder: Path) -> dict[str, str]:
     return {k: f"-> {os.readlink(p)}" if p.is_symlink() else _fingerprint(p.read_bytes()) for k, p in _entries(folder).items()}
 
 
-def load_draft(data: Path, name: str, side: str) -> dict:
+def load_draft(project: Path, name: str, side: str) -> dict:
     """Copies a version, or a draft kept aside, into the draft. The current draft is first kept aside, unless a copy exists."""
-    source, draft = side_folder(data, name, side), draft_folder(data, name)
+    source, draft = side_folder(project, name, side), draft_folder(project, name)
     is_stash = side.startswith("stash-")
     current = _snapshot(draft)
     changed, stashed = current != _snapshot(source), False
     if changed:
         others = [*_version_folders(draft.parent).values(), *draft.parent.glob("stash/stash-*/draft")]
         if stashed := all(current != _snapshot(other) for other in others):
-            stash_draft(data, name, version=None if is_stash else side)
+            stash_draft(project, name, version=None if is_stash else side)
         _copy_into(source, draft)
     if is_stash:
-        delete_stash(data, name, side)
+        delete_stash(project, name, side)
     return {"changed": changed, "stashed": stashed}
 
 
@@ -336,8 +331,3 @@ def _copy_into(source: Path, draft: Path) -> None:
             os.replace(temporary, target)
         finally:
             temporary.unlink(missing_ok=True)
-
-
-def restore(data: Path, name: str, version: str) -> None:
-    version_folder(data, name, version)
-    activate(function_folder(data, name), version)

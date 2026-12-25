@@ -6,7 +6,7 @@ import pytest
 
 from litefunc import drafts
 from litefunc.drafts import Conflict
-from litefunc.functions import EngineError, Settings, read_settings, publish, active_version
+from litefunc.functions import EngineError, Settings, read_settings, publish
 
 
 @pytest.mark.parametrize("template", ["json", "file", "site"])
@@ -15,7 +15,7 @@ def test_create_from_template(project, template):
     draft = project / "functions/f/draft"
     read_settings(draft)
     compile((draft / "handler.py").read_text(), "handler.py", "exec")
-    assert drafts.list_functions(project) == [{"name": "f", "active": None, "tags": ()}]
+    assert drafts.list_functions(project) == [{"name": "f", "latest": None, "tags": ()}]
     with pytest.raises(EngineError) as e:
         drafts.create(project, "f", template)
     assert e.value.code == 409
@@ -34,7 +34,7 @@ def test_list_functions(make, project):
     publish(project, "a")
     (project / "functions/Non Valida/draft").mkdir(parents=True)
     (project / "functions/senza-draft").mkdir()
-    assert drafts.list_functions(project) == [{"name": "a", "active": "0001", "tags": ("email",)}, {"name": "b", "active": None, "tags": ()}]
+    assert drafts.list_functions(project) == [{"name": "a", "latest": "0001", "tags": ("email",)}, {"name": "b", "latest": None, "tags": ()}]
 
 
 def test_read_and_write(make):
@@ -168,7 +168,7 @@ def test_update_settings_repairs_broken_or_missing_file(make):
 def test_compare(make, project):
     draft = make("f", "one")
     publish(project, "f")
-    version = active_version(project, "f")[1]
+    version = drafts.version_folder(project, "f", "0001")
     assert drafts.compare(version, draft) == []
     (draft / "handler.py").write_text("two")
     (draft / "new.txt").write_text("n")
@@ -240,18 +240,17 @@ def test_stash(make, project):
         assert e.value.code == 404
 
 
-def test_restore(make, project):
+def test_versions(make, project):
     make("f")
+    assert drafts.list_versions(project, "f") == []
     for _ in range(3):
         publish(project, "f")
-    drafts.restore(project, "f", "0001")
-    assert active_version(project, "f")[0] == "0001"
-    assert [(v["version"], v["active"]) for v in drafts.list_versions(project, "f")] == [("0003", False), ("0002", False), ("0001", True)]  # fmt: skip
-    for invalid in ("0009", "../draft", "", "1"):
+    assert [v["version"] for v in drafts.list_versions(project, "f")] == ["0003", "0002", "0001"]
+    assert set(drafts.list_versions(project, "f")[0]) == {"version", "date"} and drafts.list_functions(project)[0]["latest"] == "0003"
+    for invalid in ("0009", "../draft", "", "1", "draft"):
         with pytest.raises(EngineError) as e:
-            drafts.restore(project, "f", invalid)
+            drafts.version_folder(project, "f", invalid)
         assert e.value.code == 404
-    assert publish(project, "f") == "0004"
 
 
 def test_version_date(make, project):
@@ -282,18 +281,14 @@ def test_duplicate_function(make, project):
     (draft / "__pycache__").mkdir()
     (draft.parent / "tests").mkdir()
     (draft.parent / "tests/uno.json").write_text("{}")
-    (draft.parent / "variables.env").write_text("KEY=secret")
-    (draft.parent / "variables.env").chmod(0o600)
-
     drafts.stash_draft(project, "f")
 
     drafts.duplicate_function(project, "f", "g")
     copy = project / "functions/g"
-    assert sorted(p.name for p in copy.iterdir()) == ["draft", "tests", "variables.env"]
+    assert sorted(p.name for p in copy.iterdir()) == ["draft", "tests"]
     assert drafts.compare(draft, copy / "draft") == [] and not (copy / "draft/__pycache__").exists()
     assert (copy / "tests/uno.json").read_text() == "{}"
-    assert (copy / "variables.env").read_text() == "KEY=secret" and (copy / "variables.env").stat().st_mode & 0o777 == 0o600
-    assert drafts.list_functions(project) == [{"name": "f", "active": "0001", "tags": ()}, {"name": "g", "active": None, "tags": ()}]
+    assert drafts.list_functions(project) == [{"name": "f", "latest": "0001", "tags": ()}, {"name": "g", "latest": None, "tags": ()}]
 
 
 def test_duplicate_function_rejects(make, project):
