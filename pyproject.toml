@@ -1,6 +1,6 @@
 [project]
 name = "litefunc"
-version = "0.3.0"
+version = "0.4.0"
 description = "Piattaforma locale di funzioni in stile AWS Lambda"
 readme = "README.md"
 authors = [
