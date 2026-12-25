@@ -1,6 +1,8 @@
-/** The page of a project: what it contains and what is in service. */
+/** The page with all the projects, and the one of a project: what they contain and what is in service. */
 
-import { $, address, api, callsText, contentsText, el, errorText, link, project, serviceChips, showPage, t, variablesChip } from "./console.js";
+import {
+  $, address, api, callsText, contentsText, el, errorText, icon, link, openProject, project, queued, serviceChips, showPage, t, variablesChip,
+} from "./console.js";
 
 const PARTS = {
   deployments: ({ name, active, functions, chains, variables, problem, calls, errors }) => [
@@ -31,19 +33,52 @@ const PARTS = {
 const muted = (key) => el("span", { class: "muted" }, t(key));
 const inService = (chips, otherwise = "overview.no") => (chips.length ? el("div", { class: "chips" }, ...chips) : muted(otherwise));
 
+/** The projects or, without any, the first steps. */
+export async function showHome() {
+  let found = [];
+  let failure;
+  try {
+    found = await api("GET", "/home");
+  } catch (e) {
+    if (e.status === 401) throw e; // after the login what is open now comes back
+    failure = e;
+  }
+  showPage("home-page");
+  history.replaceState(null, "", location.pathname);
+  $("home-error").textContent = failure ? errorText(failure) : "";
+  $("home-list").hidden = !found.length; // never old data as if they were current
+  $("home-start").hidden = Boolean(failure) || found.length > 0;
+  $("home-new-project").hidden = !$("home-start").hidden; // the first step has its own
+  $("home-projects").replaceChildren(...found.map(homeRow));
+}
+
+function homeRow({ name, error, functions, chains, variables, deployments, calls, errors }) {
+  const open = el("td", {}, el("button", { class: "quiet link", onclick: queued(() => openProject(name), false) }, name));
+  if (error) return el("tr", {}, open, el("td", { colSpan: 3, class: "error" }, error));
+  const chips = deployments.map(({ name: deployment, version, problem }) =>
+    el("button", { class: "chip deployments", ...(problem && { title: problem }), onclick: queued(() => openProject(name, `deployments/${deployment}`), false) },
+      icon("deployments"), `${deployment} ${version}${problem ? ` · ${t("service.stopped")}` : ""}`));
+  const empty = !functions && !chains && !variables;
+  return el("tr", {}, open,
+    el("td", {}, chips.length ? el("div", { class: "chips" }, ...chips) : muted("overview.none")),
+    el("td", {}, empty ? muted("home.empty") : contentsText(functions, chains)),
+    el("td", {}, ...(chips.length ? callsText({ calls, errors }) : [muted("overview.nothing")])));
+}
+
 export async function showProject() {
+  if (!project) return await showHome();
   const wanted = project;
   let found, failure;
   try {
-    found = project && (await api("GET", `/projects/${project}/overview`));
+    found = await api("GET", `/projects/${project}/overview`);
   } catch (e) {
     if (e.status === 401) throw e; // after the login what is open now comes back
     failure = e;
   }
   if (wanted !== project) return;
-  showPage(project ? "project-page" : "empty");
+  showPage("project-page");
   $("project-title").textContent = project;
-  history.replaceState(null, "", project ? `#/${project}` : location.pathname);
+  history.replaceState(null, "", `#/${project}`);
   $("overview-error").textContent = failure ? errorText(failure) : "";
   $("start").hidden = $("overview").hidden = true; // never old data as if they were current
   if (!found) return;

@@ -833,7 +833,7 @@ def test_every_action_has_an_icon(console, project):
         check(button)
         console.click("#dialog-buttons >> text=Annulla")
         expect(console.locator("#dialog")).to_be_hidden()
-    for button, page in {"#open-dashboard": "#dashboard", "#open-monitor": "#monitor", "#open-project": "#project-page"}.items():
+    for button, page in {"#open-dashboard": "#dashboard", "#open-monitor": "#monitor", "#open-project": "#project-page", "#open-home": "#home-page"}.items():
         console.click(button)
         expect(console.locator(page)).to_be_visible()
         check(page)
@@ -985,7 +985,7 @@ def test_forgotten_project_does_not_block_the_console(console):
     console.goto(f"{console.base}/console#/gone/functions/x/code")
     console.reload()
     expect(console.locator("#project-choice")).to_have_value("p")
-    expect(console.locator("#project-page")).to_be_visible()
+    expect(console.locator("#home-page")).to_be_visible()
 
 
 def test_unsaved_work_stops_the_change_of_project(console, data, project):
@@ -1034,11 +1034,12 @@ def test_project_is_deleted_only_without_deployments(console, data, project, dep
     delete_deployment(data, "d")
     console.click("#delete-project")
     console.click("#dialog-buttons .primary")
-    expect(console.locator("#empty p")).to_be_visible()
+    expect(console.locator("#home-start li")).to_have_count(4)
+    expect(console.locator("#home-new-project")).to_be_hidden()
     assert not project.exists()
     for button in ("#new-function", "#new-chain", "#upload", "#open-dashboard", "#open-project"):
         expect(console.locator(button)).to_be_disabled()
-    console.click("#empty button")
+    console.click("#first-project")
     console.fill("#dialog-content input", "nuovo")
     console.click("#dialog-buttons .primary")
     expect(console.locator("#project-title")).to_have_text("nuovo")
@@ -1775,6 +1776,7 @@ def test_every_page_says_what_it_shows(chain, project, deploy):
         ("#open-dashboard", "Progetto · p", "Dashboard", "Dashboard · p – LiteFunc"),
         ("#open-monitor", "Tutti i progetti", "Monitor", "Monitor – LiteFunc"),
         ("#open-project", "Progetto", "p", "p – LiteFunc"),
+        ("#open-home", "Tutti i progetti", "Home", "Home – LiteFunc"),
     ):
         chain.click(click)
         expect(chain.locator("main:visible .kind")).to_have_text(kind)
@@ -2211,3 +2213,69 @@ def test_put_in_saves_the_chain_first(console, shop, data, project):
     saved = (project / "chains/festa.yaml").read_text()
     assert "gamma" in saved and "alfa" not in saved
     assert yaml.safe_load((data / "deployments/shop/versions/0004.yaml").read_text())["chains"]["festa"] == saved
+
+
+def test_console_opens_on_the_home(console, shop, data):
+    (data / "projects/sito-nuovo").mkdir()
+    shutil.copytree(data / "projects/p", data / "projects/magazzino")
+    create_deployment(data, "magazzino", "scorte", {"functions": {"alfa": "0001"}, "chains": {}, "variables": "prova"})
+    activate(data, "scorte", "0001")
+    group_file(data / "projects/magazzino", "prova").unlink()
+    console.goto(f"{console.base}/console")
+    console.reload()
+    expect(console.locator("#home-page")).to_be_visible()
+    expect(console).to_have_title("Home – LiteFunc")
+    rows = console.locator("#home-projects tr")
+    expect(rows).to_have_count(3)
+    expect(rows.nth(0)).to_contain_text("scorte 0001 · non risponde")
+    expect(rows.nth(1).locator("td")).to_have_text(["p", "shop 0001", "3 funzioni, 1 catena", "0 chiamate"])
+    expect(rows.nth(2).locator("td")).to_have_text(["sito-nuovo", "nessuno", "vuoto", "–"])
+    rows.nth(0).locator(".chip").click()
+    expect(console.locator("#deployment-title")).to_have_text("scorte")
+    expect(console.locator("#project-choice")).to_have_value("magazzino")
+    console.click("#open-home")
+    console.click("#home-projects >> text=sito-nuovo")
+    expect(console.locator("#project-title")).to_have_text("sito-nuovo")
+    console.reload()  # an address that leads to a page still does
+    expect(console.locator("#project-title")).to_have_text("sito-nuovo")
+
+
+def test_home_keeps_unsaved_work(console, data):
+    (data / "projects/altro").mkdir()
+    console.click("#editor .view-lines")
+    console.keyboard.insert_text("mia")
+    console.click("#open-home")
+    console.click("#home-projects >> text=altro")
+    expect(console.locator("#dialog-title")).to_have_text("Modifiche non salvate")
+    console.click("#dialog-buttons >> text=Annulla")
+    console.click('#home-projects >> text="p"')  # the open one: nothing to lose, nothing to ask
+    expect(console.locator("#project-title")).to_have_text("p")
+    console.click("#functions >> text=alfa")
+    expect(console.locator("#editor .view-lines")).to_contain_text("mia")
+
+
+def test_home_never_shows_old_data(console):
+    console.click("#open-home")
+    expect(console.locator("#home-projects tr")).to_have_count(1)
+    console.route("**/api/home", lambda route: route.fulfill(status=500, json={"error": {"message": "disco pieno"}}))
+    console.click("#open-home")
+    expect(console.locator("#home-error")).to_contain_text("disco pieno")
+    expect(console.locator("#home-projects")).to_be_hidden()
+
+
+def test_home_in_the_narrow_menu(console):
+    console.click("#toggle-sidebar")
+    console.click("#open-home")
+    expect(console.locator("#home-page")).to_be_visible()
+    expect(console.locator("#open-home")).to_have_attribute("aria-current", "true")
+    expect(console.locator("#open-home")).to_have_attribute("aria-label", "Home")
+
+
+def test_home_of_a_project_deleted_elsewhere(console, data):
+    (data / "projects/altro").mkdir()
+    console.click("#open-home")
+    expect(console.locator("#home-projects tr")).to_have_count(2)
+    (data / "projects/altro").rmdir()
+    console.click("#home-projects >> text=altro")
+    expect(console.locator("#home-projects tr")).to_have_count(1)
+    expect(console.locator("#project-choice")).to_have_value("p")

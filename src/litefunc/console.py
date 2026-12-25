@@ -58,7 +58,7 @@ from litefunc.functions import (
     parse_variables,
 )
 from litefunc.i18n import LANGUAGES, choose_language, language, t
-from litefunc.overview import activation, deployment_state, overview, tests_using, where_in_service
+from litefunc.overview import activation, deployment_state, home, overview, tests_using, where_in_service
 from litefunc.projects import (
     changed_variables,
     create_group,
@@ -290,6 +290,10 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
     @api("POST", "/logout")
     async def logout(request):
         access.sessions.discard(request.cookies.get(COOKIE))
+
+    @api("GET", "/home")
+    async def projects_overview(request):
+        return await run_in_threadpool(home, data, engine.call_log)
 
     @api("GET", "/projects")
     async def projects(request):

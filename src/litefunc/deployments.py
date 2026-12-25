@@ -3,6 +3,7 @@
 import os
 import shutil
 import uuid
+from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -212,6 +213,8 @@ def read_release(data: Path, name: str, version: str) -> Release:
         return _release(content if isinstance(content, dict) else {}, name, version)
     except (yaml.YAMLError, RecursionError, ValueError) as e:
         raise EngineError(500, t("deployment.unreadable", name=name, version=version, reason=e)) from e
+    except OSError as e:  # its message would show the path on the disk
+        raise EngineError(500, t("deployment.unreadable", name=name, version=version, reason=e.strerror)) from e
 
 
 def active_release(data: Path, name: str) -> Release:
@@ -233,8 +236,9 @@ def activate(data: Path, name: str, version: str) -> None:
     _replace(_folder(data, name) / "active", version)
 
 
-def list_deployments(data: Path, project: str) -> list[dict]:
-    found = []
+def deployments_by_project(data: Path) -> dict[str, list[dict]]:
+    """The deployments of all the projects, each with its active version, reading them once."""
+    found = defaultdict(list)
     for folder in sorted((data / "deployments").glob("*")):
         if not is_valid_name(folder.name) or not folder.is_dir():
             continue
@@ -242,15 +246,21 @@ def list_deployments(data: Path, project: str) -> list[dict]:
             owner = _project(data, folder.name)
         except EngineError:  # nothing in it can be read
             continue
-        if owner == project:
-            found.append({"name": folder.name, "active": _active(folder)})
+        found[owner].append({"name": folder.name, "active": _active(folder)})
     return found
 
 
-def in_service(data: Path, project: str) -> list[dict]:
-    """The deployments with an active version: its release and its problems, or the error if it cannot be read."""
+def list_deployments(data: Path, project: str) -> list[dict]:
+    return deployments_by_project(data).get(project, [])
+
+
+def in_service(data: Path, project: str, deployments: list[dict] | None = None) -> list[dict]:
+    """
+    The deployments with an active version: its release and its problems, or the error if it cannot be read.
+    `deployments` are those of the project, if they have already been listed.
+    """
     found = []
-    for deployment in list_deployments(data, project):
+    for deployment in list_deployments(data, project) if deployments is None else deployments:
         name, version = deployment["name"], deployment["active"]
         if version is None:
             continue

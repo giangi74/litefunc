@@ -1,3 +1,4 @@
+import shutil
 import time
 
 import pytest
@@ -13,6 +14,7 @@ from litefunc.deployments import (
     create_version,
     delete_deployment,
     delete_version,
+    deployments_by_project,
     deployments_using,
     describe,
     in_service,
@@ -201,6 +203,19 @@ def test_in_service(data):
     assert (shop["release"], shop["problems"]) == (None, None) and "0001" in shop["error"]
     assert (active_version(data, "never"), active_version(data, "shop")) == (None, "0001")
     fails(404, active_version, data, "missing")
+
+
+def test_deployments_by_project(data):
+    shutil.copytree(data / "projects/p", data / "projects/q")
+    for project, name in (("p", "shop"), ("p", "api-2"), ("q", "other"), ("q", "lost")):
+        create_deployment(data, project, name, parts())
+    activate(data, "shop", "0001")
+    file = data / "deployments/lost/versions/0001.yaml"
+    file.chmod(0o644)
+    file.write_text("project: [")
+    p, q = [{"name": "api-2", "active": None}, {"name": "shop", "active": "0001"}], [{"name": "other", "active": None}]
+    assert deployments_by_project(data) == {"p": p, "q": q}  # "lost" cannot be read: nobody knows whose it is
+    assert (list_deployments(data, "p"), list_deployments(data, "q")) == (p, q)
 
 
 def test_trials_of_a_recreated_deployment(data):

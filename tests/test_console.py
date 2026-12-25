@@ -9,6 +9,7 @@ import pytest
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
+from litefunc import overview
 from litefunc.call_log import CallLog
 from litefunc.deployments import create_deployment, create_version
 from litefunc.executor import Outcome
@@ -666,6 +667,52 @@ def test_overview(client, data, deploy, make, project, write_chain):
     assert "secret" not in r.text and "KEY" not in r.text
     assert client.get(f"{P}/functions/f").json()["deployments"] == found["functions"][1]["deployments"]
     assert client.get(f"{P}/chains/c").json()["deployments"] == found["chains"][0]["deployments"]
+
+
+def test_home(client, data, deploy, make, project, write_chain):
+    create_group(project, "v")
+    group_file(project, "v").write_text("KEY=secret-1")
+    write_chain("c", "f")
+    deploy("f")
+    client.post("/d/c")
+    client.get("/api/deployments/d/versions/0001/run/f")  # a trial does not count
+    for name in ("vuoto", "rotto"):
+        (data / "projects" / name).mkdir()
+    r = client.get("/api/home")
+    nothing = {"functions": 0, "chains": 0, "variables": 0, "deployments": [], "calls": 0, "errors": 0}
+    p = {"name": "p", "functions": 1, "chains": 1, "variables": 1, "deployments": [{"name": "d", "version": "0001", "problem": None}], "calls": 1, "errors": 0}
+    assert r.json() == [p, {"name": "rotto"} | nothing, {"name": "vuoto"} | nothing]
+    assert "secret" not in r.text and "KEY" not in r.text
+
+    group_file(project, "v").unlink()
+    [first, *_] = client.get("/api/home").json()
+    assert first["deployments"][0]["problem"] and first["variables"] == 0
+
+
+def test_home_survives_a_project_that_cannot_be_read(client, data, project, monkeypatch):
+    (data / "projects/rotto").mkdir()
+    real = overview.list_functions
+
+    def broken(folder):
+        if folder.name == "rotto":
+            raise PermissionError(13, "Permission denied", str(folder))
+        return real(folder)
+
+    monkeypatch.setattr(overview, "list_functions", broken)
+    r = client.get("/api/home")
+    assert [(row["name"], "error" in row) for row in r.json()] == [("p", False), ("rotto", True)]
+    assert str(data) not in r.text  # never a path of the disk
+
+
+def test_home_with_a_deployment_that_cannot_be_read(client, data, deploy):
+    deploy("f")
+    create_version(data, "d", {"functions": {"f": "0001"}, "chains": {}, "variables": None})
+    file = data / "deployments/d/versions/0001.yaml"
+    file.chmod(0)
+    r = client.get("/api/home")
+    assert r.status_code == 200 and str(data) not in r.text
+    [row] = r.json()
+    assert "0001" in row["deployments"][0]["problem"] and row["functions"] == 1
 
 
 def test_overview_survives_files_broken_by_hand(client, data, deploy, project, tmp_path, write_chain):

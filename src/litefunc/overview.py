@@ -1,4 +1,4 @@
-"""What the console tells about a project: what it contains, what is in service and what an activation changes."""
+"""What the console tells about the projects: what they contain, what is in service and what an activation changes."""
 
 import json
 import time
@@ -7,10 +7,35 @@ from pathlib import Path
 
 from litefunc.call_log import CallLog
 from litefunc.chains import chain_text, list_chains, parse_chain
-from litefunc.deployments import Release, active_version, describe, in_service, list_deployments, problems, read_release
+from litefunc.deployments import Release, active_version, deployments_by_project, describe, in_service, list_deployments, problems, read_release
 from litefunc.drafts import hunks, list_functions, read
 from litefunc.functions import EngineError
-from litefunc.projects import list_groups, project_folder, read_group
+from litefunc.projects import list_groups, list_projects, project_folder, read_group
+
+
+def home(data: Path, call_log: CallLog) -> list[dict]:
+    """A summary of each project. One that cannot be read has only its error, and the others stay."""
+    deployments = deployments_by_project(data)
+    return [_summary(data, name, deployments.get(name, []), call_log) for name in list_projects(data)]
+
+
+def _summary(data: Path, name: str, deployments: list[dict], call_log: CallLog) -> dict:
+    try:
+        project = project_folder(data, name)
+        totals = _last_day(call_log, name, [d["name"] for d in deployments])["totals"]
+        return {
+            "name": name,
+            "functions": len(list_functions(project)),
+            "chains": len(list_chains(project)),
+            "variables": len(list_groups(project)),
+            "deployments": [{"name": s["name"], "version": s["version"], "problem": _problem(s)} for s in in_service(data, name, deployments)],
+            "calls": totals["calls"],
+            "errors": totals["errors"],
+        }
+    except EngineError as e:
+        return {"name": name, "error": e.message}
+    except OSError as e:  # its message would show the path on the disk
+        return {"name": name, "error": e.strerror}
 
 
 def overview(data: Path, project: Path, call_log: CallLog) -> dict:

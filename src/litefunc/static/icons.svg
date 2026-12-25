@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg">
   <!-- Icons of the console and of the guide: <use href="/console/icons.svg#name"/>. The colour is that of the text -->
+  <symbol id="home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 9.500V20h5v-6h4v6h5V9.500"/></symbol>
   <symbol id="project" viewBox="0 0 24 24"><path d="M3 6h6l2 3h10v11H3z"/></symbol>
   <symbol id="dashboard" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></symbol>
   <symbol id="monitor" viewBox="0 0 24 24"><path d="M2 12h4l3-8 5 16 3-8h5"/></symbol>

@@ -1,11 +1,11 @@
 import { openActivation } from "./activation.js";
 import { closePages, connectPages, openDeployment, putIn } from "./deployments.js";
 import { canLeaveGroup, connectGroupPage, groupHasUnsaved, openGroup } from "./group.js";
-import { showProject } from "./overview.js";
+import { showHome, showProject } from "./overview.js";
 
 export {
   $, action, address, api, ask, buildRequest, callsText, contentsText, defaultTest, diffFile, el, errorText, formatDate, functionPath, icon, isChain, link, loadSidebar,
-  nameInput, nameOf, noResult, offerToSave, project, queued, readResponse, readTest, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
+  nameInput, nameOf, noResult, offerToSave, openProject, project, queued, readResponse, readTest, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
   showPage, t, toast, variablesChip,
 };
 
@@ -273,7 +273,7 @@ async function start() {
   const [, wanted, kind, name, wantedTab, version] = /^#\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(location.hash) ?? [];
   await loadSidebar(wanted, localStorage.getItem(PROJECT_KEY));
   if (location.hash === "#monitor") return await showMonitor();
-  if (!project || wanted !== project) return await showProject();
+  if (!project || wanted !== project) return await showHome();
   if (kind === "dashboard") return await showDashboard();
   const id = `${kind}/${name}`;
   if (!sidebarButtons().some((b) => b.dataset.id === id)) return await showProject();
@@ -321,11 +321,19 @@ function renderGroupChoice(wanted) {
   $("group-choice").value = chosen;
 }
 
+/** Opens the page of a project, or of something in it. The open project does not change if the user stops. */
+async function openProject(name, id) {
+  if (name !== project) {
+    if (!(await canLeave())) return;
+    await loadSidebar(name);
+    if (name !== project) return await showHome(); // it is gone
+  }
+  await (id ? openItem(id) : showProject());
+}
+
 async function changeProject() {
   try {
-    if (!(await canLeave())) return;
-    await loadSidebar($("project-choice").value);
-    await showProject();
+    await openProject($("project-choice").value);
   } finally {
     $("project-choice").value = project ?? "";
   }
@@ -346,7 +354,7 @@ async function deleteProject() {
   if (!(await ask(t("project.delete_title", { name: project }), el("p", {}, t("project.delete_text")), buttons))) return;
   await api("DELETE", `/projects/${project}`);
   await loadSidebar();
-  await showProject();
+  await showHome();
 }
 
 /* ---------- functions ---------- */
@@ -421,7 +429,7 @@ function connectGroup(group) {
 }
 
 function markCurrent() {
-  for (const [button, page] of [["project", "project-page"], ["dashboard", "dashboard"], ["monitor", "monitor"]]) {
+  for (const [button, page] of [["home", "home-page"], ["project", "project-page"], ["dashboard", "dashboard"], ["monitor", "monitor"]]) {
     $(`open-${button}`).setAttribute("aria-current", String(!$(page).hidden));
   }
   for (const button of sidebarButtons()) button.setAttribute("aria-current", String(button.dataset.id === shown));
@@ -433,7 +441,7 @@ let shownPage = null;
 function showPage(page, id = null) {
   shown = id;
   shownPage = page;
-  for (const other of ["empty", "project-page", "group-page", "deployment-page", "activation-page", "work", "dashboard", "monitor"]) $(other).hidden = other !== page;
+  for (const other of ["home-page", "project-page", "group-page", "deployment-page", "activation-page", "work", "dashboard", "monitor"]) $(other).hidden = other !== page;
   for (const node of document.querySelectorAll("[data-project]")) node.textContent = project;
   showTitle();
   markCurrent();
@@ -441,8 +449,9 @@ function showPage(page, id = null) {
 
 /** The title of the tab of the browser. */
 function showTitle() {
-  const pages = { dashboard: t("dashboard.title"), monitor: t("monitor.title") };
-  const names = [shown ? nameOf(shown) : pages[shownPage], shownPage !== "monitor" && project].filter(Boolean);
+  const pages = { "home-page": t("home.title"), dashboard: t("dashboard.title"), monitor: t("monitor.title") };
+  const ofAll = shownPage === "home-page" || shownPage === "monitor"; // about every project, not only the open one
+  const names = [shown ? nameOf(shown) : pages[shownPage], !ofAll && project].filter(Boolean);
   document.title = names.length ? `${names.join(" · ")} – LiteFunc` : "LiteFunc";
 }
 
@@ -1861,7 +1870,8 @@ function connect() {
   for (const id of ["open-monitor", "refresh-monitor"]) $(id).onclick = queued(showMonitor, false);
   for (const id of ["period", "with-tests"]) $(id).onchange = queued(showDashboard, false);
   $("project-choice").onchange = queued(changeProject, false);
-  for (const id of ["new-project", "first-project"]) $(id).onclick = queued(newProject, false);
+  for (const id of ["new-project", "first-project", "home-new-project"]) $(id).onclick = queued(newProject, false);
+  $("open-home").onclick = queued(showHome, false);
   $("open-project").onclick = queued(showProject, false);
   $("delete-project").onclick = queued(deleteProject, false);
   connectTooltips();

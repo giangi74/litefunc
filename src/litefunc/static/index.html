@@ -29,6 +29,7 @@
         <img src="/console/logo.svg" width="28" height="28" alt=""><span class="wide">LiteFunc</span>
         <button id="toggle-sidebar" class="quiet square"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#menu"/></svg></button>
       </div>
+      <button id="open-home" class="page" data-tip="home.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#home"/></svg><span class="wide" data-text="home.title"></span></button>
       <div class="project wide">
         <select id="project-choice" data-label="project.choice"></select>
         <button id="new-project" class="quiet square" data-tip="new_project.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg></button>
@@ -94,9 +95,29 @@
       <small id="version" class="muted"></small>
     </nav>
 
-    <main id="empty" hidden>
-      <p data-text="project.none"></p>
-      <button id="first-project" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="new_project.title"></span></button>
+    <main id="home-page" class="report" hidden>
+      <header class="title">
+        <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#home"/></svg></span>
+        <div class="name"><p class="kind"><span data-text="monitor.scope"></span></p><h2 data-text="home.title"></h2></div>
+        <span class="spacer"></span>
+        <button id="home-new-project" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="new_project.title"></span></button>
+      </header>
+      <div class="content">
+        <p id="home-error" class="error" role="alert"></p>
+        <section id="home-start" class="start" hidden>
+          <h3 data-text="start.title"></h3>
+          <ol>
+            <li><strong data-text="start.project"></strong><p class="muted" data-text="start.project_text"></p>
+              <button id="first-project" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="new_project.title"></span></button></li>
+            <li><strong data-text="start.create"></strong><p class="muted" data-text="start.create_text"></p></li>
+            <li><strong data-text="start.publish"></strong><p class="muted" data-text="start.publish_text"></p></li>
+            <li><strong data-text="start.deploy"></strong><p class="muted" data-text="start.deploy_text"></p></li>
+          </ol>
+        </section>
+        <section id="home-list" class="part" hidden>
+          <table><thead><tr><th data-text="project.title"></th><th data-text="home.deployments"></th><th data-text="deployment.contents"></th><th data-text="overview.day"></th></tr></thead><tbody id="home-projects"></tbody></table>
+        </section>
+      </div>
     </main>
 
     <main id="project-page" class="report" hidden>
