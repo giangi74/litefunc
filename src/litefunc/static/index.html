@@ -148,10 +148,21 @@
         <button id="delete-group" class="quiet"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
         <button id="save-group" class="primary" data-keys="action.save_keys"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="action.save"></span></button>
       </header>
-      <div class="content form">
+      <div id="group-bar" class="tabs"><div id="group-tabs" role="tablist" data-label="tab.label"></div></div>
+      <div class="content">
         <p id="group-unreadable" class="error" data-text="group.not_editable" hidden></p>
-        <label><span data-text="group.text"></span>
-          <textarea id="group-text" rows="14" spellcheck="false" autocomplete="off"></textarea></label>
+        <div id="group-list">
+          <table class="variables-list">
+            <thead><tr><th data-text="name.label"></th><th data-text="group.value"></th><th data-text="group.description"></th><th></th></tr></thead>
+            <tbody id="group-rows"></tbody>
+          </table>
+          <div class="under"><button id="add-variable"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="group.add"></span></button><span id="group-comments" class="muted"></span></div>
+        </div>
+        <div id="group-as-text" class="form" hidden>
+          <p id="group-wrong" class="error" role="alert"></p>
+          <label><span data-text="group.text"></span>
+            <textarea id="group-text" rows="14" spellcheck="false" autocomplete="off"></textarea></label>
+        </div>
         <section>
           <h3 data-text="group.deployments"></h3>
           <p id="group-unused" class="muted" data-text="group.unused"></p>

@@ -1134,6 +1134,10 @@ def new_group(page, name):
     expect(page.locator("#group-title")).to_have_text(name)
 
 
+def group_tab(page, name):
+    page.click(f"#group-tabs >> text={name}")
+
+
 @pytest.fixture
 def deployed(console, data, project):
     """Puts alfa in the active deployment "negozio", with the group "prod" (KEY=uno)."""
@@ -1149,6 +1153,7 @@ def deployed(console, data, project):
 def test_saving_a_group_in_use_warns(console, deployed, project):
     console.click("#variables >> text=prod")
     expect(console.locator("#group-deployments li")).to_have_text(["negozio 0001 (attiva)"])
+    group_tab(console, "Testo")
     console.fill("#group-text", "KEY=due\nALTRO=x")
     console.click("#save-group")
     expect(console.locator("#dialog-content")).to_contain_text("negozio")
@@ -1177,6 +1182,7 @@ def test_saving_a_group_in_use_warns(console, deployed, project):
 def test_unused_group_is_saved_without_asking(console, project):
     new_group(console, "test")
     expect(console.locator("#variables-count")).to_have_text("1")
+    group_tab(console, "Testo")
     console.fill("#group-text", "senza-valore")
     console.click("#save-group")
     expect(console.locator("#toast")).to_contain_text("riga 1")
@@ -1187,6 +1193,7 @@ def test_unused_group_is_saved_without_asking(console, project):
     assert (project / "variables/test.env").read_text() == "KEY=uno"
     console.reload()  # the address keeps it open
     expect(console.locator("#group-title")).to_have_text("test")
+    group_tab(console, "Testo")
     expect(console.locator("#group-text")).to_have_value("KEY=uno")
     console.click("#delete-group")
     expect(console.locator("#dialog-title")).to_contain_text("«test»")
@@ -1199,6 +1206,7 @@ def test_unused_group_is_saved_without_asking(console, project):
 def test_group_changed_outside_asks_which_to_keep(console, project):
     new_group(console, "test")
     file = project / "variables/test.env"
+    group_tab(console, "Testo")
     file.write_text("A=disco")
     console.evaluate("window.dispatchEvent(new Event('focus'))")
     expect(console.locator("#group-text")).to_have_value("A=disco")
@@ -1212,6 +1220,7 @@ def test_group_changed_outside_asks_which_to_keep(console, project):
         expect(console.locator("#group-text")).to_have_value(kept)
         assert file.read_text() == kept
         console.reload()
+        group_tab(console, "Testo")
         expect(console.locator("#group-text")).to_have_value(kept)
 
 
@@ -1225,6 +1234,7 @@ def test_unsaved_group_is_protected(console, data, project):
     console.keyboard.insert_text("mia")
     console.click("#variables >> text=uno")  # the function stays open behind, with its edits
     expect(console.locator("#group-title")).to_have_text("uno")
+    group_tab(console, "Testo")
     console.fill("#group-text", "A=1")
     console.click("#open-monitor")
     console.click("#variables >> text=uno")
@@ -1244,6 +1254,161 @@ def test_unsaved_group_is_protected(console, data, project):
     expect(console.locator("#project-title")).to_have_text("altro")
     expect(console.locator("#variables li")).to_have_count(0)
     assert (project / "variables/uno.env").read_text() == "A=1"
+
+
+PROD = "# Chiave del fornitore\nAPI_KEY=segreto-1\n# VALUTA=segreto-2\nVALUTA=segreto-3\nVUOTA=\n"
+
+
+@pytest.fixture
+def prod(console, project):
+    """The group "prod", open. Returns its file."""
+    create_group(project, "prod")
+    group_file(project, "prod").write_text(PROD)
+    console.reload()
+    console.click("#variables >> text=prod")
+    expect(console.locator("#group-rows tr")).to_have_count(3)
+    return group_file(project, "prod")
+
+
+def field(page, row, name):
+    return page.locator("#group-rows tr").nth(row).locator(f"[data-field={name}]")
+
+
+def test_group_hides_the_values(console, prod):
+    assert "segreto" not in console.content() and console.input_value("#group-text") == ""
+    assert [field(console, i, "name").input_value() for i in range(3)] == ["API_KEY", "VALUTA", "VUOTA"]
+    assert [field(console, i, "value").inner_text() for i in range(3)] == ["••••••••", "••••••••", "vuoto"]
+    expect(field(console, 0, "description")).to_have_value("Chiave del fornitore")
+    expect(console.locator("#group-comments")).to_contain_text("1 commento")
+    field(console, 0, "value").click()
+    expect(field(console, 0, "value")).to_have_value("segreto-1")
+    expect(field(console, 0, "value")).to_be_focused()
+    console.click("#group-rows .reveal >> nth=0")
+    expect(field(console, 0, "value")).to_have_text("••••••••")
+
+
+def test_only_what_changed_is_saved(console, prod):
+    field(console, 1, "value").click()
+    field(console, 1, "value").fill(" nuovo")
+    console.click("#add-variable")
+    expect(console.locator("#group-rows tr >> nth=1")).to_contain_text("inizia o finisce con uno spazio")
+    expect(field(console, 3, "name")).to_be_focused()
+    field(console, 3, "name").fill("ALTRA")
+    field(console, 3, "value").fill("x=1")
+    field(console, 3, "description").fill("A che serve")
+    console.click("#add-variable")  # left empty: ignored
+    console.click("#save-group")
+    expect(console.locator("#toast")).to_contain_text("salvato")
+    assert prod.read_text() == PROD.replace("VALUTA=segreto-3", 'VALUTA=" nuovo"') + "# A che serve\nALTRA=x=1\n"
+    expect(console.locator("#group-rows tr")).to_have_count(4)
+    expect(field(console, 1, "value")).to_have_text("••••••••")
+
+
+def test_wrong_rows_are_not_saved(console, prod, data):
+    (data / "projects/altro").mkdir()
+    console.reload()
+    field(console, 1, "name").fill("API_KEY")
+    console.click("#save-group")
+    expect(field(console, 1, "name")).to_be_focused()
+    expect(field(console, 1, "name")).to_have_attribute("aria-invalid", "true")
+    expect(console.locator("#group-rows .error:visible")).to_have_text("«API_KEY» c'è già: tienine una sola")
+    group_tab(console, "Testo")  # a repeated name can be put right there too
+    expect(console.locator("#group-text")).to_be_visible()
+    group_tab(console, "Elenco")
+    expect(console.locator("#group-rows .error:visible")).to_have_count(1)
+    field(console, 1, "name").fill("a=b")
+    group_tab(console, "Testo")
+    expect(console.locator("#group-text")).to_be_hidden()
+    assert prod.read_text() == PROD
+
+    console.click("#open-monitor")  # saving from another page brings back to what is wrong
+    console.select_option("#project-choice", "altro")
+    console.click("#dialog-buttons >> text=Salva")
+    expect(field(console, 1, "name")).to_be_focused()
+
+
+def test_deleted_row_is_restored_until_saved(console, prod):
+    console.click("#group-rows .delete-row >> nth=0")
+    expect(console.locator("#group-rows tr >> nth=0")).to_contain_text("sarà eliminata al salvataggio")
+    console.click("#group-rows .restore-row")
+    expect(field(console, 0, "name")).to_have_value("API_KEY")
+    console.click("#group-rows .delete-row >> nth=0")
+    console.click("#save-group")
+    expect(console.locator("#group-rows tr")).to_have_count(2)
+    assert prod.read_text() == PROD.removeprefix("# Chiave del fornitore\nAPI_KEY=segreto-1\n")
+
+
+def test_list_and_text_have_the_same_edits(console, prod):
+    field(console, 2, "description").fill("Riempire")
+    group_tab(console, "Testo")
+    expect(console.locator("#group-text")).to_have_value(PROD.replace("VUOTA=", "# Riempire\nVUOTA="))
+    console.fill("#group-text", PROD + "rotta-segreto")
+    group_tab(console, "Elenco")
+    expect(console.locator("#toast")).to_have_text("riga 6: serve la forma NOME=valore")
+    expect(console.locator("#group-text")).to_be_visible()
+    console.fill("#group-text", PROD + "NUOVA=1")
+    group_tab(console, "Elenco")
+    expect(field(console, 3, "name")).to_have_value("NUOVA")
+    assert prod.read_text() == PROD
+
+
+def test_broken_group_opens_as_text(console, prod):
+    prod.write_text("A=1\nsegreto")
+    console.reload()
+    expect(console.locator("#group-text")).to_have_value("A=1\nsegreto")
+    expect(console.locator("#group-wrong")).to_have_text("riga 2: serve la forma NOME=valore")
+
+
+def test_coming_back_to_the_window_changes_nothing(console, prod):
+    field(console, 0, "value").click()
+    console.click("#add-variable")
+    with console.expect_response("**/variables/prod"):
+        console.evaluate("window.dispatchEvent(new Event('focus'))")
+    console.wait_for_timeout(200)  # nothing must happen: there is nothing to wait for
+    expect(console.locator("#group-rows tr")).to_have_count(4)
+    expect(field(console, 0, "value")).to_have_value("segreto-1")
+
+
+def test_pasted_lines_are_announced(console, prod):
+    field(console, 0, "value").click()
+    console.evaluate("""() => { const data = new DataTransfer(); data.setData('text', 'uno\\ndue');
+        document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true })) }""")
+    expect(console.locator("#toast")).to_contain_text("su una riga sola")
+
+
+def test_windows_line_ends_stay(console, prod):
+    prod.write_bytes(b"A=1\r\n\r\nB=2\r\n")
+    console.reload()
+    field(console, 1, "description").fill("Due")
+    console.click("#save-group")
+    expect(console.locator("#toast")).to_contain_text("salvato")
+    assert prod.read_bytes() == b"A=1\r\n\r\n# Due\r\nB=2\r\n"
+    group_tab(console, "Testo")
+    console.fill("#group-text", "A=1\n\n# Due\nB=3\n")
+    console.click("#save-group")
+    expect(console.locator("#group-text")).to_have_value("A=1\n\n# Due\nB=3\n")
+    console.wait_for_function("() => document.querySelector('#toast').innerText.includes('salvato')")
+    group_tab(console, "Elenco")
+    assert prod.read_bytes() == b"A=1\r\n\r\n# Due\r\nB=3\r\n"
+
+
+def test_what_is_written_while_saving_stays(console, prod):
+    waiting = []
+    console.route("**/variables/prod", lambda route: waiting.append(route) if route.request.method == "PUT" else route.continue_())
+    field(console, 0, "description").fill("Prima")
+    console.click("#save-group")
+    console.wait_for_timeout(300)
+    [route] = waiting
+    field(console, 1, "description").fill("Durante")
+    route.continue_()
+    expect(console.locator("#toast")).to_contain_text("salvato")
+    expect(field(console, 1, "description")).to_have_value("Durante")
+    assert prod.read_text() == PROD.replace("# Chiave del fornitore", "# Prima")
+    console.unroute("**/variables/prod")
+    console.click("#save-group")
+    expect(field(console, 1, "description")).to_have_value("Durante")
+    group_tab(console, "Testo")
+    assert prod.read_text() == PROD.replace("# Chiave del fornitore", "# Prima").replace("VALUTA=segreto-3", "# Durante\nVALUTA=segreto-3")
 
 
 def test_trial_uses_the_chosen_group(console, project, make):

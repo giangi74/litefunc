@@ -11,7 +11,8 @@ const COMMENT_START = new RegExp(`^(?:#|${SPACE})+`);
 
 const strip = (text) => text.replace(EDGES, "");
 const describe = (comment) => strip(comment.replace(LINE_ENDS, " ").replace(COMMENT_START, ""));
-const isBlank = ({ origin, name, value, description }) => origin === null && !name && !value && !describe(description);
+/** A new row where nothing has been written. */
+export const isBlank = ({ origin, name, value, description }) => origin === null && !name && !value && !describe(description);
 
 export const edgeSpaces = (value) => strip(value) !== value;
 
