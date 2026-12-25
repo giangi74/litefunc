@@ -1034,7 +1034,7 @@ def test_project_is_deleted_only_without_deployments(console, data, project, dep
     delete_deployment(data, "d")
     console.click("#delete-project")
     console.click("#dialog-buttons .primary")
-    expect(console.locator("#home-start li")).to_have_count(4)
+    expect(console.locator("#home-start")).to_be_visible()  # the steps are in the page even when it is hidden
     expect(console.locator("#home-new-project")).to_be_hidden()
     assert not project.exists()
     for button in ("#new-function", "#new-chain", "#upload", "#open-dashboard", "#open-project"):
