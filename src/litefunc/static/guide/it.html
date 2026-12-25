@@ -82,14 +82,14 @@ def handler(event, context):
 <p>La prova salva la bozza ed esegue quella: chi chiama un deployment non se ne accorge.</p>
 
 <h2 id="test">Salvare un test</h2>
-<p>Nella scheda <b>Test</b> scrivi un nome e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva test</b>. Lo ritrovi nel menu <b>Test:</b>, in basso. Anche i file allegati al test vengono salvati.</p>
+<p>Nella scheda <b>Test</b> scrivi un nome e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva test</b>. Lo ritrovi nel menu <b>Test:</b>, in basso. Vengono salvati anche i file allegati e il nome del gruppo scelto nel menu <b>Variabili</b>, in alto: quando riapri il test, il menu torna su quel gruppo.</p>
 
 <h2 id="publish">Pubblicarla</h2>
 <p>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Pubblica</b>. La console crea una versione numerata, che non cambia più. Le modifiche che fai dopo restano nella bozza finché non pubblichi di nuovo.</p>
 <p>Pubblicare non cambia ciò che risponde a chi chiama: per quello serve un deployment.</p>
 
 <h2 id="deployments">Metterla in un deployment</h2>
-<p>Un deployment è un elenco di versioni precise: quali funzioni, quali catene e quali variabili. Il suo nome è la prima parte degli indirizzi ed è unico fra tutti i progetti.</p>
+<p>Un deployment è un elenco di versioni precise: quali funzioni, quali catene e quali variabili. Il suo nome è la prima parte degli indirizzi ed è unico fra tutti i progetti; <code>api</code>, <code>console</code> e <code>health</code> sono riservati.</p>
 <ol>
   <li>Accanto a <b>Deployment</b> premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuovo deployment</b> e scrivi il nome, per esempio <code>negozio</code>.</li>
   <li>Scegli una versione per ogni funzione da includere e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Crea versione</b>.</li>
@@ -134,7 +134,7 @@ with urllib.request.urlopen("http://localhost:8080/negozio/saluti", data) as res
     key = context.env["API_KEY"]
     return {"length": len(key)}
 </code></pre>
-<p>Nelle prove si usa il gruppo scelto nel menu <b>Variabili</b> accanto a <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b>; nelle chiamate, quello del deployment.</p>
+<p>Nelle prove si usa il gruppo scelto nel menu <b>Variabili</b> accanto a <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b>, che si salva con il test; nelle chiamate, quello del deployment. Anche la prova di una versione di deployment usa il gruppo di quella versione, pure se il test ne ha un altro. Se il gruppo di un test non esiste più, la prova si ferma e lo dice.</p>
 <p>Attenzione: un gruppo si può modificare anche quando è in uso, e vale dalla chiamata successiva. In quel caso, prima di salvare, la console dice quali deployment cambiano. I valori di prima non si recuperano.</p>
 
 <h2 id="log">Log</h2>
@@ -161,7 +161,7 @@ with urllib.request.urlopen("http://localhost:8080/negozio/saluti", data) as res
 
 <h2 id="zip">Scaricare e caricare zip</h2>
 <ul>
-  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Scarica zip</b>, nella funzione aperta, salva bozza, test e ultima versione pubblicata. Puoi aggiungere i log e lo storico delle versioni. Le variabili non ci sono mai.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Scarica zip</b>, nella funzione aperta, salva bozza, test e ultima versione pubblicata. Puoi aggiungere i log e lo storico delle versioni. Le variabili non ci sono mai: i test portano con sé solo il nome del loro gruppo, che nell'altra console va creato, oppure scelto di nuovo.</li>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg> <b>Carica zip</b>, a sinistra, crea nel progetto aperto le funzioni contenute nello zip. Prima ti mostra che cosa succederà. Ciò che esiste già non viene toccato; log e versioni precedenti non si caricano. Per usare le funzioni caricate, includile in un deployment. Le librerie non sono nello zip: si installano alla prima chiamata, e lì serve Internet.</li>
   <li>Per preparare uno zip a mano, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg> <b>Carica zip</b> e poi <b>Scarica il modello</b>.</li>
 </ul>

@@ -165,7 +165,7 @@
   "group.delete_title": "Eliminare il gruppo di variabili «{name}»?",
   "group.delete_text": "I suoi valori saranno cancellati. Non si può annullare.",
   "new_deployment.title": "Nuovo deployment",
-  "new_deployment.text": "Un deployment pubblica versioni precise di funzioni e catene. Il suo nome è la prima parte degli indirizzi. Una versione creata non cambia più.",
+  "new_deployment.text": "Un deployment pubblica versioni precise di funzioni e catene. Il suo nome è la prima parte degli indirizzi: «api», «console» e «health» sono riservati. Una versione creata non cambia più.",
   "deployment.new_version": "Nuova versione",
   "deployment.new_version_title": "Nuova versione di «{name}»",
   "deployment.starts_from": "Le scelte partono da quelle della versione {version}.",

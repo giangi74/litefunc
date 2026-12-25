@@ -282,7 +282,7 @@ async function loadSidebar(...wanted) {
   const projects = await api("GET", "/projects");
   const chosen = [...wanted, project, projects[0]].find((name) => projects.includes(name)) ?? null;
   const kinds = ["functions", "chains", "variables", "deployments"];
-  const [found, chains, groups, deployments] = await Promise.all(kinds.map((kind) => (chosen ? api("GET", `/projects/${chosen}/${kind}`) : [])));
+  const [found, chains, foundGroups, deployments] = await Promise.all(kinds.map((kind) => (chosen ? api("GET", `/projects/${chosen}/${kind}`) : [])));
   // only now that everything has been read: what is open must always belong to the open project
   if (chosen !== project) {
     closeFunction();
@@ -295,17 +295,26 @@ async function loadSidebar(...wanted) {
   for (const id of ["project-choice", "open-project", "open-dashboard", "upload", "new-function", "new-chain", "new-group", "new-deployment"]) $(id).disabled = !project;
 
   functions = found;
+  groups = foundGroups;
   for (const [kind, names] of [["deployments", deployments.map((d) => d.name)], ["chains", chains.map((c) => c.name)], ["variables", groups]]) {
     $(kind).replaceChildren(...names.map((name) => sidebarItem(`${kind}/${name}`)));
     $(`${kind}-count`).textContent = names.length;
   }
-  $("group-choice").replaceChildren(el("option", { value: "" }, t("run.no_variables")), ...groups.map((name) => el("option", {}, name)));
-  const remembered = localStorage.getItem(groupKey());
-  $("group-choice").value = groups.includes(remembered) ? remembered : "";
+  renderGroupChoice(fn ? $("group-choice").value : undefined);
   renderFunctions();
 }
 
-const groupKey = () => `litefunc-group-${project}`; // the variables chosen for the trials
+const groupKey = () => `litefunc-group-${project}`; // the variables chosen by hand for the trials
+
+/** The variables for the trials: the wanted group or, without one, the last chosen by hand. */
+function renderGroupChoice(wanted) {
+  const remembered = localStorage.getItem(groupKey());
+  const chosen = wanted ?? (groups.includes(remembered) ? remembered : "");
+  // a wanted group that no longer exists stays in the menu: the trial then says so, instead of using other variables
+  const names = !chosen || groups.includes(chosen) ? groups : [...groups, chosen];
+  $("group-choice").replaceChildren(el("option", { value: "" }, t("run.no_variables")), ...names.map((name) => el("option", {}, name)));
+  $("group-choice").value = chosen;
+}
 
 function showProject() {
   showPage(project ? "project-page" : "empty");
@@ -345,6 +354,7 @@ async function deleteProject() {
 
 const sidebarButtons = () => [...$("sidebar").querySelectorAll("li button")];
 let functions = []; // all of them, as last read from the service
+let groups = []; // of variables, likewise
 let chosenTag = null;
 
 function openItem(id, tab) {
@@ -1075,6 +1085,7 @@ function readTest(text) {
     body: typeof body === "string" ? body : JSON.stringify(body, null, 2),
     fields: pairs(test.fields),
     files,
+    variables: test.variables?.toString(), // missing in the tests saved before it existed
   };
 }
 
@@ -1104,6 +1115,7 @@ function chooseTest(name) {
   $("test-type").value = test.type;
   $("test-body").value = test.type === FORM ? formatPairs(test.fields) : test.body;
   fn.testFiles = test.files;
+  renderGroupChoice(test.variables);
   $("delete-test").disabled = !saved;
   renderTestBody();
 }
@@ -1127,7 +1139,7 @@ function renderTestBody() {
 
 function currentTest() {
   const type = $("test-type").value;
-  const test = { method: $("test-method").value, path: $("test-path").value.trim(), params: parsePairs($("test-params").value), type };
+  const test = { method: $("test-method").value, path: $("test-path").value.trim(), params: parsePairs($("test-params").value), type, variables: $("group-choice").value };
   if (type === FORM) return { ...test, fields: parsePairs($("test-body").value), files: fn.testFiles };
   return { ...test, body: type ? $("test-body").value : "" };
 }
@@ -1780,7 +1792,10 @@ function connect() {
   $("delete").onclick = queued(deleteOpen);
   $("new-chain").onclick = queued(newChain);
   connectPages();
-  $("group-choice").onchange = () => localStorage.setItem(groupKey(), $("group-choice").value);
+  $("group-choice").onchange = () => {
+    localStorage.setItem(groupKey(), $("group-choice").value);
+    if (fn.test) fn.testDirty = true; // it is part of the saved test
+  };
   $("new-file").onclick = queued(newFile);
   $("delete-file").onclick = queued(deleteFile);
   $("refresh-log").onclick = queued(loadCalls);

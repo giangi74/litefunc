@@ -1190,6 +1190,77 @@ def test_trial_uses_the_chosen_group(console, project, make):
     expect(console.locator("#result-body")).to_contain_text("niente")
 
 
+def open_with_tests(page, project, make, **tests):
+    """Reopens alfa, which answers with KEY, with the groups dev and prod and the given saved tests."""
+    make("alfa", "def handler(event, context):\n    return context.env.get('KEY', 'niente')\n")
+    for name in ("dev", "prod"):
+        create_group(project, name)
+        group_file(project, name).write_text(f"KEY=valore-{name}")
+    folder = project / "functions/alfa/tests"
+    folder.mkdir()
+    for name, content in tests.items():
+        (folder / f"{name}.json").write_text(json.dumps(content))
+    page.reload()
+    page.wait_for_selector(".view-line")
+    return folder
+
+
+def test_group_is_saved_with_the_test(console, project, make):
+    tests = open_with_tests(console, project, make)
+    section(console, "Test")
+    for name, group in (("sviluppo", "dev"), ("produzione", "prod"), ("senza", "")):
+        console.select_option("#group-choice", group)
+        console.fill("#test-name", name)
+        console.click("#save-test")
+        expect(console.locator("#toast")).to_have_text(f"Test «{name}» salvato")
+        assert json.loads((tests / f"{name}.json").read_text())["variables"] == group
+    for name, group, answer in (("sviluppo", "dev", "valore-dev"), ("senza", "", "niente"), ("produzione", "prod", "valore-prod")):
+        console.select_option("#test-choice", name)
+        expect(console.locator("#group-choice")).to_have_value(group)
+        console.click("#run")
+        expect(console.locator("#result-body")).to_contain_text(answer)
+
+
+def test_group_of_a_test_does_not_replace_the_one_chosen_by_hand(console, project, make):
+    open_with_tests(console, project, make, a={}, b={"variables": "prod"})  # the first was saved before tests had a group
+    console.evaluate("localStorage.setItem('litefunc-group-p', 'dev')")
+    console.reload()
+    console.wait_for_selector(".view-line")
+    expect(console.locator("#group-choice")).to_have_value("dev")
+    console.select_option("#test-choice", "b")
+    expect(console.locator("#group-choice")).to_have_value("prod")
+    console.click("#new-group")  # reads the groups again
+    console.fill("#dialog-content input", "altro")
+    confirm(console)
+    expect(console.locator("#group-title")).to_have_text("altro")
+    console.click("#functions >> text=alfa")
+    expect(console.locator("#group-choice")).to_have_value("prod")
+    console.select_option("#test-choice", "a")
+    expect(console.locator("#group-choice")).to_have_value("dev")
+
+
+def test_group_changed_in_a_saved_test_is_an_unsaved_edit(console, project, make):
+    make("beta")
+    tests = open_with_tests(console, project, make, a={"variables": "prod"})
+    console.select_option("#group-choice", "dev")
+    console.click("#functions >> text=beta")
+    console.click("#dialog-buttons >> text=Salva")
+    expect(console.locator("#title")).to_have_text("beta")
+    assert json.loads((tests / "a.json").read_text())["variables"] == "dev"
+    console.select_option("#group-choice", "prod")  # without a saved test there is nothing to save
+    console.click("#functions >> text=alfa")
+    expect(console.locator("#title")).to_have_text("alfa")
+
+
+def test_group_of_a_test_no_longer_there_stops_the_trial(console, project, make):
+    """Running without variables, or with others, would pass for the saved test."""
+    open_with_tests(console, project, make, a={"variables": "sparito"})
+    expect(console.locator("#group-choice")).to_have_value("sparito")
+    console.click("#run")
+    expect(console.locator("#outcome")).to_contain_text("Errore 404")
+    expect(console.locator("#result-body")).to_contain_text("il gruppo di variabili «sparito» non esiste")
+
+
 def test_chain_is_tried_with_the_chosen_versions(chain, make):
     make("beta", "def handler(event, context):\n    return 1 / 0\n")
     edit_chain(chain, "steps:\n- function: alfa\n- function: beta")

@@ -53,7 +53,7 @@ Le risposte hanno le intestazioni `x-call-id`, `x-version` e `x-deployment`, per
 
 L'icona **Guida** (?), in basso a sinistra, spiega le basi passo per passo, comprese le altre icone. Il menu a sinistra si può ridurre a una colonna di icone; passando il mouse su un'icona se ne legge il nome.
 
-- **Prova** salva ed esegue la bozza, con il gruppo di variabili scelto lì accanto: ciò che risponde a chi chiama non cambia.
+- **Prova** salva ed esegue la bozza, con il gruppo di variabili scelto lì accanto, che si salva insieme al test: ciò che risponde a chi chiama non cambia.
 - **Pubblica** crea una versione numerata di codice, file, impostazioni e librerie. Per usarla, va inclusa in un deployment.
 - **Nuova versione**, nella pagina di un deployment, ne prepara un'altra a partire da quella attiva. **Prova** la esegue con i test salvati, **Attiva** la fa rispondere.
 - **Porta in bozza**, nella scheda Versioni di una funzione, copia una versione nella bozza senza pubblicare nulla. La bozza di prima finisce **Da parte**, da dove si può riprendere; si può metterne da parte una copia anche a mano.
@@ -265,7 +265,7 @@ Responses have the headers `x-call-id`, `x-version` and `x-deployment`, for exam
 
 The **Guide** icon (?), at the bottom left, explains the basics step by step, the other icons included. The menu on the left can be reduced to a column of icons; move the mouse over an icon to read its name.
 
-- **Run** saves and runs the draft, with the group of variables chosen next to it: what callers get does not change.
+- **Run** saves and runs the draft, with the group of variables chosen next to it, which is saved with the test: what callers get does not change.
 - **Publish** creates a numbered version of code, files, settings and libraries. To use it, include it in a deployment.
 - **New version**, in the page of a deployment, prepares another one starting from the active one. **Run** tries it with the saved tests, **Activate** makes it answer.
 - **Bring into draft**, in the Versions tab of a function, copies a version into the draft without publishing anything. The earlier draft goes to **Set aside**, where you can take it back; you can also set a copy aside yourself.

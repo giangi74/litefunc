@@ -10,6 +10,7 @@ from starlette.testclient import TestClient
 
 import litefunc
 from litefunc import drafts, main
+from litefunc.deployments import RESERVED
 from litefunc.i18n import LANGUAGES, choose_language, language, t
 from litefunc.server import create_app
 
@@ -158,6 +159,12 @@ def test_guide(code, prefix):
     assert examples
     for example in examples:
         compile(html.unescape(example), "guide", "exec")
+
+
+@pytest.mark.parametrize("code", LANGUAGES)
+def test_reserved_names_are_announced(code):
+    for text in (LANGUAGES[code]["new_deployment.text"], guide(code, "")):
+        assert set(re.findall(r"[“«>](\w+)[”»<]", text)) >= RESERVED
 
 
 def test_guide_is_readable_before_login(data, environments):

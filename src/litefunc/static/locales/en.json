@@ -165,7 +165,7 @@
   "group.delete_title": "Delete the group of variables “{name}”?",
   "group.delete_text": "Its values will be deleted. This cannot be undone.",
   "new_deployment.title": "New deployment",
-  "new_deployment.text": "A deployment publishes exact versions of functions and chains. Its name is the first part of the addresses. Once created, a version never changes.",
+  "new_deployment.text": "A deployment publishes exact versions of functions and chains. Its name is the first part of the addresses: “api”, “console” and “health” are reserved. Once created, a version never changes.",
   "deployment.new_version": "New version",
   "deployment.new_version_title": "New version of “{name}”",
   "deployment.starts_from": "The choices start from those of version {version}.",

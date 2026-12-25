@@ -82,14 +82,14 @@ def handler(event, context):
 <p>This saves the draft and runs it: whoever calls a deployment notices nothing.</p>
 
 <h2 id="test">Save a test</h2>
-<p>In the <b>Test</b> tab type a name and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save test</b>. You find it in the <b>Test:</b> menu at the bottom. Files attached to the test are saved too.</p>
+<p>In the <b>Test</b> tab type a name and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save test</b>. You find it in the <b>Test:</b> menu at the bottom. The attached files are saved too, and so is the name of the group chosen in the <b>Variables</b> menu at the top: when you open the test again, the menu goes back to that group.</p>
 
 <h2 id="publish">Publish it</h2>
 <p>Press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Publish</b>. The console creates a numbered version, which never changes. The changes you make later stay in the draft until you publish again.</p>
 <p>Publishing does not change what callers get: that takes a deployment.</p>
 
 <h2 id="deployments">Put it in a deployment</h2>
-<p>A deployment is a list of exact versions: which functions, which chains and which variables. Its name is the first part of the addresses, and is unique among all the projects.</p>
+<p>A deployment is a list of exact versions: which functions, which chains and which variables. Its name is the first part of the addresses, and is unique among all the projects; <code>api</code>, <code>console</code> and <code>health</code> are reserved.</p>
 <ol>
   <li>Next to <b>Deployments</b> press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New deployment</b> and type the name, for example <code>shop</code>.</li>
   <li>Choose a version for each function to include and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Create version</b>.</li>
@@ -134,7 +134,7 @@ with urllib.request.urlopen("http://localhost:8080/shop/greetings", data) as res
     key = context.env["API_KEY"]
     return {"length": len(key)}
 </code></pre>
-<p>Trials use the group chosen in the <b>Variables</b> menu next to <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Run</b>; calls use that of the deployment.</p>
+<p>Trials use the group chosen in the <b>Variables</b> menu next to <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Run</b>, which is saved with the test; calls use that of the deployment. Trying a version of a deployment uses the group of that version too, even if the test has another one. If the group of a test no longer exists, the trial stops and says so.</p>
 <p>Careful: a group can be edited while it is in use, and it applies from the next call. In that case, before saving, the console says which deployments change. The earlier values cannot be recovered.</p>
 
 <h2 id="log">Log</h2>
@@ -161,7 +161,7 @@ with urllib.request.urlopen("http://localhost:8080/shop/greetings", data) as res
 
 <h2 id="zip">Download and upload zips</h2>
 <ul>
-  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Download zip</b>, in the open function, saves draft, tests and latest published version. You can add the logs and the version history. The variables are never there.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Download zip</b>, in the open function, saves draft, tests and latest published version. You can add the logs and the version history. The variables are never there: the tests only carry the name of their group, which must be created in the other console, or chosen again.</li>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg> <b>Upload zip</b>, on the left, creates in the open project the functions contained in the zip. First it shows you what will happen. What already exists is not touched; logs and earlier versions are not uploaded. To use the uploaded functions, include them in a deployment. Libraries are not in the zip: they are installed at the first call, which needs the Internet.</li>
   <li>To prepare a zip by hand, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg> <b>Upload zip</b> and then <b>Download the template</b>.</li>
 </ul>
