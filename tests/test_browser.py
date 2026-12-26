@@ -1103,58 +1103,39 @@ def test_a_changed_row_changes_only_its_line(console):
         assert lines[:6] + lines[7:] == before[:6] + before[7:]
 
 
-def test_descriptions_are_the_comments_above(console):
-    text = "# lontana\n\n# Chiave\n# del fornitore\nA=1\n# X=segreto\nB=2\n# C = segreto\n# Moneta\nC=3\n"
-    read = variables_js(console, "m.readText(a)", text)
-    assert [r["description"] for r in read["rows"]] == ["Chiave del fornitore", "", "Moneta"] and read["comments"] == 3
-    change = """(() => { const rows = m.readText(a[0]).rows.map((row, origin) => ({ ...row, origin })); a[1].forEach((c, i) => Object.assign(rows[i] ??= { origin: null, name: '', value: '', description: '' }, c)); return m.writeText(a[0], rows) })()"""
-    write = lambda *changes, before=text: variables_js(console, change, [before, changes])  # noqa: E731
-    assert write({"description": "Nuova\u2028\nA=2"}, before="A=1") == "# Nuova  A=2\nA=1"  # always one line
-    assert write({"description": " # Nuova "}) == text.replace("# Chiave\n# del fornitore\n", "# Nuova\n")
-    assert write({"description": ""}, {"description": "due"}) == "# lontana\n\nA=1\n# X=segreto\n\n# due\nB=2\n# C = segreto\n# Moneta\nC=3\n"
-    assert write({"deleted": True}) == text.replace("# Chiave\n# del fornitore\nA=1\n", "")
-    assert write({}, {"deleted": True}) == text.replace("B=2\n", "")
-    assert write({}, {}, {}, {"name": "D", "value": " x", "description": "Ultima"}, {}) == text + '\n# Ultima\nD=" x"\n'
-    assert write({}, {"name": "B", "value": "2"}, before="A=1") == "A=1\nB=2\n"
-    assert write({"name": "A", "value": "1"}, before="") == "A=1\n"
-    assert write({}, {"name": "B", "value": "2"}, before="A=1\n# coda") == "A=1\n# coda\n\nB=2\n"  # it does not describe B
-
-
-def test_a_description_after_the_value(console):
-    text = 'A=1 # nota di A\nB="x # y" # nota di B\nC=abc#def\nD= # da riempire\nE=1 # prima era E=2\n# sopra\nF=1 # dopo\n'
+def test_the_description_is_the_comment_after_the_value(console):
+    text = '# Archivio\nA=1 # nota di A\nB="x # y" # nota di B\n# da sola\nC=abc#def\nD= # da riempire\nE=1 # prima era E=2\nF=1 #\n'
     read = variables_js(console, "m.readText(a)", text)
     assert [(r["name"], r["value"], r["description"]) for r in read["rows"]] == [
-        ("A", "1", "nota di A"), ("B", "x # y", "nota di B"), ("C", "abc#def", ""), ("D", "", "da riempire"), ("E", "1", ""), ("F", "1", "sopra dopo"),
+        ("A", "1", "nota di A"), ("B", "x # y", "nota di B"), ("C", "abc#def", ""), ("D", "", "da riempire"), ("E", "1", ""), ("F", "1", ""),
     ]  # fmt: skip
-    assert read["comments"] == 1 and [r["line"] for r in read["rows"] if r["inline"]] == [0, 1, 3, 4, 6]
+    assert read["comments"] == 3  # those on their own, and the one that can be a variable switched off
 
     def write(name, **change):
         return variables_js(console, """m.writeText(a[0], m.readText(a[0]).rows.map((row, origin) => ({ ...row, origin, ...(row.name === a[1] ? a[2] : {}) })))""", [text, name, change])
 
-    assert write("A", value="2") == text.replace("A=1 # nota di A\n", "# nota di A\nA=2\n")
+    assert write("A", value="2") == text.replace("A=1", "A=2")
+    assert write("A", description=" # Nuova\u2028\nA=2 ") == text.replace("nota di A", "Nuova  A=2")  # always one line
+    assert write("A", deleted=True) == text.replace("A=1 # nota di A\n", "")  # what is above can be the title of more variables
     assert write("B", description="") == text.replace(" # nota di B", "")
-    assert write("D", value="k") == text.replace("D= # da riempire\n", "\n# da riempire\nD=k\n")
-    assert write("E", description="nuova") == text.replace("E=1 #", "\n# nuova\nE=1 #")
-    assert write("F", value="2") == text.replace("# sopra\nF=1 # dopo\n", "\n# sopra dopo\nF=2\n")
-    assert write("F", deleted=True) == text.replace("# sopra\nF=1 # dopo\n", "")
-    for value in HARD_VALUES:  # the comment that is not a description stays, and never becomes part of the value
-        written = write("E", value=value)
-        assert parse_variables(written) == parse_variables(text) | {"E": value} and " # prima era E=2\n" in written
+    assert write("C", description="tre") == text.replace("abc#def", "abc#def # tre")
+    assert write("D", description="vuota") == text.replace("D= # da riempire", 'D="" # vuota')  # Docker Compose would read "# vuota"
+    assert write("E", description="nuova") == text.replace("E=1 # prima era E=2", "# prima era E=2\nE=1 # nuova")
+    assert write("F", description="sei") == text.replace("F=1 #", "F=1 # sei")
+    for value in HARD_VALUES:  # no comment ever becomes part of the value, or gets lost
+        for name, comment in (("A", " # nota di A\n"), ("E", " # prima era E=2\n")):
+            written = write(name, value=value)
+            assert parse_variables(written) == parse_variables(text) | {name: value} and comment in written
 
 
-def test_a_description_is_apart_from_what_is_above(console):
-    tight = "# nota di A\nA=1\nB=2\n"
-    change = "(() => { const rows = m.readText(a[0]).rows.map((row, origin) => ({ ...row, origin })); a[1].forEach((c, i) => Object.assign(rows[i] ??= { origin: null, name: '', value: '', description: '' }, c)); return m.writeText(a[0], rows) })()"
-    write = lambda before, *changes: variables_js(console, change, [before, changes])  # noqa: E731
-    new = {"name": "C", "value": "3", "description": "nota di C"}
-    assert write(tight, {"description": "altra"}) == "# altra\nA=1\nB=2\n"  # nothing above
-    assert write(tight, {}, {"description": "nota di B"}) == "# nota di A\nA=1\n\n# nota di B\nB=2\n"
-    assert write("A=1\n\nB=2\n", {}, {"description": "due"}) == "A=1\n\n# due\nB=2\n"  # one is enough
-    assert write("A=1\nB=2\n", {"deleted": True}, {"description": "due"}) == "# due\nB=2\n"
-    assert write(tight, {}, {}, new) == tight + "\n# nota di C\nC=3\n"
-    assert write(tight, {}, {}, {**new, "description": ""}) == tight + "C=3\n"
-    assert write("A=1", {}, new, {**new, "name": "D"}) == "A=1\n\n# nota di C\nC=3\n\n# nota di C\nD=3\n"
-    assert write("", new) == "# nota di C\nC=3\n"
+def test_new_variables_go_at_the_end(console):
+    new = [{"origin": None, "name": "B", "value": " x", "description": "due"}, {"origin": None, "name": "C", "value": "3", "description": ""}]
+    write = lambda text: variables_js(console, "m.writeText(a[0], [...m.readText(a[0]).rows.map((row, origin) => ({ ...row, origin })), ...a[1]])", [text, new])  # noqa: E731
+    added = 'B=" x" # due\nC=3\n'
+    assert write("") == added
+    assert write("A=1") == "A=1\n" + added
+    assert write("A=1\n# coda") == "A=1\n# coda\n" + added
+    assert write("A=1\r\n") == "A=1\r\n" + added.replace("\n", "\r\n")
 
 
 def test_wrong_rows(console):
@@ -1296,7 +1277,7 @@ def test_unsaved_group_is_protected(console, data, project):
     assert (project / "variables/uno.env").read_text() == "A=1"
 
 
-PROD = "# Chiave del fornitore\nAPI_KEY=segreto-1\n# VALUTA=segreto-2\nVALUTA=segreto-3\nVUOTA=\n"
+PROD = "API_KEY=segreto-1 # Chiave del fornitore\n# VALUTA=segreto-2\nVALUTA=segreto-3\nVUOTA=\n"
 
 
 @pytest.fixture
@@ -1339,7 +1320,7 @@ def test_only_what_changed_is_saved(console, prod):
     console.click("#add-variable")  # left empty: ignored
     console.click("#save-group")
     expect(console.locator("#toast")).to_contain_text("salvato")
-    assert prod.read_text() == PROD.replace("VALUTA=segreto-3", 'VALUTA=" nuovo"') + "\n# A che serve\nALTRA=x=1\n"
+    assert prod.read_text() == PROD.replace("VALUTA=segreto-3", 'VALUTA=" nuovo"') + "ALTRA=x=1 # A che serve\n"
     expect(console.locator("#group-rows tr")).to_have_count(4)
     expect(field(console, 1, "value")).to_have_text("••••••••")
 
@@ -1375,16 +1356,16 @@ def test_deleted_row_is_restored_until_saved(console, prod):
     console.click("#group-rows .delete-row >> nth=0")
     console.click("#save-group")
     expect(console.locator("#group-rows tr")).to_have_count(2)
-    assert prod.read_text() == PROD.removeprefix("# Chiave del fornitore\nAPI_KEY=segreto-1\n")
+    assert prod.read_text() == PROD.removeprefix("API_KEY=segreto-1 # Chiave del fornitore\n")
 
 
 def test_list_and_text_have_the_same_edits(console, prod):
     field(console, 2, "description").fill("Riempire")
     group_tab(console, "Testo")
-    expect(console.locator("#group-text")).to_have_value(PROD.replace("VUOTA=", "\n# Riempire\nVUOTA="))
+    expect(console.locator("#group-text")).to_have_value(PROD.replace("VUOTA=", 'VUOTA="" # Riempire'))
     console.fill("#group-text", PROD + "rotta-segreto")
     group_tab(console, "Elenco")
-    expect(console.locator("#toast")).to_have_text("riga 6: serve la forma NOME=valore")
+    expect(console.locator("#toast")).to_have_text("riga 5: serve la forma NOME=valore")
     expect(console.locator("#group-text")).to_be_visible()
     console.fill("#group-text", PROD + "NUOVA=1")
     group_tab(console, "Elenco")
@@ -1394,10 +1375,10 @@ def test_list_and_text_have_the_same_edits(console, prod):
 
 def test_pasted_file_with_comments_after_the_values(console, prod):
     group_tab(console, "Testo")
-    expect(console.locator("#group-inline")).to_be_empty()
+    expect(console.locator("#group-cut")).to_be_empty()
     pasted = "HOST=db # indirizzo\nPORT=5432\nPASS=ab #cd\n"
     console.fill("#group-text", pasted)
-    expect(console.locator("#group-inline")).to_contain_text("1 (HOST), 3 (PASS)")
+    expect(console.locator("#group-cut")).to_contain_text("controllare: 3 (PASS).")
     group_tab(console, "Elenco")
     expect(field(console, 0, "description")).to_have_value("indirizzo")
     field(console, 0, "value").click()
@@ -1409,9 +1390,7 @@ def test_pasted_file_with_comments_after_the_values(console, prod):
     expect(console.locator("#toast")).to_contain_text("salvato")
     assert prod.read_text() == 'HOST=db # indirizzo\nPORT=5432\nPASS="ab #cd"\n'
     group_tab(console, "Testo")
-    expect(console.locator("#group-inline")).to_contain_text("1 (HOST).")
-    console.fill("#group-text", "HOST=db")
-    expect(console.locator("#group-inline")).to_be_empty()
+    expect(console.locator("#group-cut")).to_be_empty()
 
 
 def test_broken_group_opens_as_text(console, prod):
@@ -1444,13 +1423,13 @@ def test_windows_line_ends_stay(console, prod):
     field(console, 1, "description").fill("Due")
     console.click("#save-group")
     expect(console.locator("#toast")).to_contain_text("salvato")
-    assert prod.read_bytes() == b"A=1\r\n\r\n# Due\r\nB=2\r\n"
+    assert prod.read_bytes() == b"A=1\r\n\r\nB=2 # Due\r\n"
     group_tab(console, "Testo")
-    console.fill("#group-text", "A=1\n\n# Due\nB=3\n")
+    console.fill("#group-text", "A=1\n\nB=3 # Due\n")
     with console.expect_response(lambda r: r.request.method == "PUT"):
         console.click("#save-group")
-    expect(console.locator("#group-text")).to_have_value("A=1\n\n# Due\nB=3\n")
-    assert prod.read_bytes() == b"A=1\r\n\r\n# Due\r\nB=3\r\n"
+    expect(console.locator("#group-text")).to_have_value("A=1\n\nB=3 # Due\n")
+    assert prod.read_bytes() == b"A=1\r\n\r\nB=3 # Due\r\n"
 
 
 def test_what_is_written_while_saving_stays(console, prod):
@@ -1468,7 +1447,7 @@ def test_what_is_written_while_saving_stays(console, prod):
     console.unroute("**/variables/prod")
     with console.expect_response(lambda r: r.request.method == "PUT"):
         console.click("#save-group")
-    assert prod.read_text() == PROD.replace("# Chiave del fornitore", "# Prima").replace("VALUTA=segreto-3", "\n# Durante\nVALUTA=segreto-3")
+    assert prod.read_text() == PROD.replace("# Chiave del fornitore", "# Prima").replace("VALUTA=segreto-3", "VALUTA=segreto-3 # Durante")
 
 
 def test_group_names_the_tests_that_use_it(console, prod, project):
