@@ -141,7 +141,13 @@ with urllib.request.urlopen("http://localhost:8080/negozio/saluti", data) as res
     return {"length": len(key)}
 </code></pre>
 <p>Nell'elenco i valori sono nascosti: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#show"/></svg> ne mostra uno e permette di modificarlo. Una riga eliminata resta barrata finché non salvi, e <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg> <b>Ripristina</b> la riporta.</p>
-<p>La scheda <b>Testo</b> mostra lo stesso gruppo come file, con i valori visibili: una riga <code>NOME=valore</code> per ogni variabile. Usala per incollare un file <code>.env</code> intero. La descrizione è il commento, una riga che inizia con <code>#</code>, subito sopra la variabile.</p>
+<p>La scheda <b>Testo</b> mostra lo stesso gruppo come file, con i valori visibili: una riga <code>NOME=valore</code> per ogni variabile. Usala per incollare un file <code>.env</code> intero. La descrizione è un commento, che inizia con <code>#</code>: subito sopra la variabile, oppure dopo il valore.</p>
+<pre><code># Chiave del fornitore
+API_KEY=abc123
+
+HOST=db.example.com # indirizzo del database
+PASSWORD="due #parole"</code></pre>
+<p>Dopo un valore, uno spazio e <code>#</code> iniziano un commento, che la funzione non riceve. Se ne fanno parte, come nella password qui sopra, scrivi il valore tra virgolette. Sotto il riquadro la console dice in quali righe c'è un commento dopo il valore; nell'<b>Elenco</b>, invece, alle virgolette pensa lei.</p>
 <p>Nelle prove si usa il gruppo scelto nel menu <b>Variabili</b> accanto a <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b>, che si salva con il test; nelle chiamate, quello del deployment. Anche la prova di una versione di deployment usa il gruppo di quella versione, pure se il test ne ha un altro. Se il gruppo di un test non esiste più, la prova si ferma e lo dice. In fondo alla pagina di un gruppo leggi quali deployment e quali test lo usano.</p>
 <p>Attenzione: un gruppo si può modificare anche quando è in uso, e vale dalla chiamata successiva. In quel caso, prima di salvare, la console dice quali deployment cambiano. I valori di prima non si recuperano.</p>
 

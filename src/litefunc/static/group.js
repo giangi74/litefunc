@@ -44,6 +44,7 @@ function showContent(text, tab) {
   $("group-as-text").hidden = listed || text === null;
   $("group-text").value = listed ? "" : text; // no value in the page until the user asks for it
   $("group-wrong").textContent = wrong ? t("variables.line", { line: wrong }) : "";
+  showInlineComments();
   $("group-rows").replaceChildren();
   if (listed) {
     group.rows.forEach(addRow);
@@ -52,6 +53,13 @@ function showContent(text, tab) {
     check();
   }
   renderTabs($("group-tabs"), Object.entries(TABS).map(([key, label]) => ({ key, label: t(label) })), group.tab, queued(chooseTab, false));
+}
+
+/** In the text, where a comment follows a value: whoever pastes a password with " #" must know that it ends there. */
+function showInlineComments() {
+  const found = group.rows ? [] : readText(group.base ?? "").rows.filter((row) => row.inline);
+  const text = found.length ? t("group.inline", { lines: found.map(({ line, name }) => `${line + 1} (${name})`).join(", ") }) : "";
+  if ($("group-inline").textContent !== text) $("group-inline").textContent = text; // or it would be read aloud at every key
 }
 
 /** The other tab, with the same edits. A repeated name can be put right in both, the other errors would change meaning. */
@@ -268,5 +276,6 @@ export function connectGroupPage() {
     const windows = /^[^\n]*\r\n/.test(group.text); // a text field gives back only \n
     group.base = windows ? $("group-text").value.replace(/\n/g, "\r\n") : $("group-text").value;
     $("group-wrong").textContent = "";
+    showInlineComments();
   };
 }

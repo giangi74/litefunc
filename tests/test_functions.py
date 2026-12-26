@@ -104,6 +104,14 @@ def test_variables():
     assert parse_variables('A=1\n# note\n\nB="two words"\nC=x=y\n D = \'è\' \n') == {"A": "1", "B": "two words", "C": "x=y", "D": "è"}
 
 
+@pytest.mark.parametrize(("text", "value"), [
+    ("1 # note", "1"), ("1\t# note", "1"), ("1 #", "1"), ("a b  # note # more", "a b"), (" # to fill in", ""), ("abc#def", "abc#def"), ("#no", "#no"),
+    ('"1 # note"', "1 # note"), ('"1" # note', "1"), ("'1' # it's", "1"), ('"a"b" # note', 'a"b'), ('"a" # "b"', "a"), ('"open # note', '"open'),
+])  # fmt: skip
+def test_comment_after_a_value(text, value):
+    assert parse_variables(f"A={text}\nB=2") == {"A": value, "B": "2"}
+
+
 def test_variables_invalid_line():
     with pytest.raises(ValueError, match="riga 2") as e:
         parse_variables("A=1\nsecret\n")

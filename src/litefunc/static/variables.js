@@ -1,6 +1,6 @@
 /**
  * The text of a group of variables as rows, and back, with the same rules as `parse_variables` in the service.
- * The description of a variable is made of the comments just above it.
+ * The description of a variable is made of the comments just above it, and of the one after its value.
  */
 
 const LINE_END = "\\r\\n|[\\n\\v\\f\\r\\x1c-\\x1e\\x85\\u2028\\u2029]"; // where Python ends a line
@@ -8,6 +8,8 @@ const SPACE = "[\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029
 const LINE_ENDS = new RegExp(LINE_END, "g");
 const EDGES = new RegExp(`^${SPACE}+|${SPACE}+$`, "g");
 const COMMENT_START = new RegExp(`^(?:#|${SPACE})+`);
+const QUOTED = new RegExp(`^(["'])(.*?)\\1(?:${SPACE}+(#.*))?$`, "s"); // up to the first quote that ends the line, or comes before a comment
+const COMMENT = new RegExp(`${SPACE}(#.*)$`, "s");
 
 const strip = (text) => text.replace(EDGES, "");
 const describe = (comment) => strip(comment.replace(LINE_ENDS, " ").replace(COMMENT_START, ""));
@@ -15,6 +17,17 @@ const describe = (comment) => strip(comment.replace(LINE_ENDS, " ").replace(COMM
 export const isBlank = ({ origin, name, value, description }) => origin === null && !name && !value && !describe(description);
 
 export const edgeSpaces = (value) => strip(value) !== value;
+
+/** What follows "=". A space and "#" start a comment, except inside quotes. */
+function readValue(text) {
+  const [, mark, inside, after] = QUOTED.exec(strip(text)) ?? [];
+  if (mark) return { value: inside, comment: after ?? "" };
+  const found = COMMENT.exec(text);
+  return { value: strip(found ? text.slice(0, found.index) : text), comment: found?.[1] ?? "" };
+}
+
+/** A value as it must be written before a comment, if any, to be read back the same: with quotes only if it needs them. */
+const quote = (value, comment = "") => ["", '"', "'"].map((q) => q + value + q).find((text) => readValue(text + comment).value === value);
 
 function splitLines(text) {
   const parts = text.split(new RegExp(`(${LINE_END})`)); // contents and ends, in turn
@@ -25,6 +38,7 @@ function splitLines(text) {
 
 /**
  * A row for each variable, with the lines it takes: from `first`, where its description starts, to `line`.
+ * `inline` is the comment after its value: it is part of the description, unless it is `apart`, as one that can be a variable switched off.
  * `comments` counts the comments that describe nothing. `wrong` is the number of the first line that cannot be read, or null.
  */
 export function readText(text) {
@@ -44,47 +58,61 @@ export function readText(text) {
       const equals = line.indexOf("=");
       const name = strip(line.slice(0, Math.max(equals, 0)));
       if (!name) return { lines, rows, comments, wrong: i + 1 };
-      const value = strip(line.slice(equals + 1));
-      const description = above.filter(Boolean).join(" ");
-      const first = description ? i - above.length : i;
-      comments -= i - first;
-      rows.push({ name, value: isQuoted(value) ? value.slice(1, -1) : value, description, first, line: i });
+      const { value, comment: inline } = readValue(line.slice(equals + 1));
+      const apart = inline !== "" && (inline.includes("=") || !describe(inline));
+      const first = above.some(Boolean) ? i - above.length : i;
+      comments += apart - (i - first);
+      const description = [...above, apart ? "" : describe(inline)].filter(Boolean).join(" ");
+      rows.push({ name, value, description, first, line: i, inline, apart });
     }
     above = [];
   }
   return { lines, rows, comments, wrong: null };
 }
 
-const isQuoted = (value) => value.length > 1 && value[0] === value.at(-1) && "\"'".includes(value[0]);
+const assignment = ({ name, value }, comment = "") => `${name}=${quote(value, comment) ?? value}${comment}`;
 
-const assignment = ({ name, value }) => `${name}=${edgeSpaces(value) || isQuoted(value) ? `"${value}"` : value}`;
-
-/** The text with the changes made to its rows. `origin` is the position of a row in the text, or null for a new one. */
+/**
+ * The text with the changes made to its rows. `origin` is the position of a row in the text, or null for a new one.
+ * A description is written above its variable and after an empty line: next to another variable it would seem to be about that one.
+ */
 export function writeText(text, rows) {
   const { lines, rows: before } = readText(text);
   const written = lines.map(({ content, end }) => content + end);
   const end = lines[0]?.end || "\n";
+  const described = new Set(); // the lines that now start with a new description
   for (const row of rows) {
     if (row.origin === null) continue;
-    const { first, line, ...old } = before[row.origin];
+    const { first, line, inline, apart, ...old } = before[row.origin];
     if (row.deleted) {
       written.fill("", first, line + 1);
       continue;
     }
-    if (row.name !== old.name || row.value !== old.value) written[line] = assignment(row) + lines[line].end;
     const description = describe(row.description);
-    if (description === old.description) continue;
+    const edited = row.name !== old.name || row.value !== old.value;
+    if (!edited && description === old.description) continue;
+    const moved = inline && !apart; // from after the value to above
+    if (edited || moved) written[line] = assignment(row, apart ? ` ${inline}` : "") + lines[line].end;
+    if (description === old.description && !moved) continue;
     written.fill("", first, line);
-    if (description) written[line] = `# ${description}${end}${written[line]}`;
+    if (!description) continue;
+    written[line] = `# ${description}${end}${written[line]}`;
+    described.add(line);
   }
-  let result = written.join("");
+  let result = "";
+  const last = () => splitLines(result).at(-1);
+  const append = (text, spaced) => {
+    if (spaced && strip(last()?.content ?? "")) result += end;
+    result += text;
+  };
+  written.forEach((text, i) => append(text, described.has(i)));
   const added = rows.filter((row) => row.origin === null && !row.deleted && !isBlank(row));
-  const last = splitLines(result).at(-1);
-  if (added.length && last) {
-    if (!last.end) result += end;
-    if (strip(last.content).startsWith("#")) result += end; // that comment must not describe the new variable
+  if (added.length && last()?.end === "") result += end;
+  for (const row of added) {
+    const description = describe(row.description);
+    // a comment at the end must not describe the new variable
+    append((description && `# ${description}${end}`) + assignment(row) + end, description || strip(last()?.content ?? "").startsWith("#"));
   }
-  for (const row of added) result += (describe(row.description) && `# ${describe(row.description)}${end}`) + assignment(row) + end;
   return result;
 }
 
@@ -102,6 +130,7 @@ export function rowErrors(rows) {
     else if (edgeSpaces(name)) errors.name = "group.name_spaces";
     else if (names.has(name)) errors.name = "group.name_repeated";
     if (value.search(LINE_ENDS) >= 0) errors.value = "group.one_line";
+    else if (quote(value) === undefined) errors.value = "group.value_quotes";
     if (describe(description).includes("=")) errors.description = "group.description_equals";
     names.add(name);
     return errors;

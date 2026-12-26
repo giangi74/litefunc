@@ -77,6 +77,17 @@ def settings_from(data: dict) -> Settings:
     return Settings(**data)
 
 
+_QUOTED = re.compile(r"""(["'])(.*?)\1(?:\s+#.*)?""")  # up to the first quote that ends the line, or comes before a comment
+_COMMENT = re.compile(r"\s#")
+
+
+def _parse_value(text: str) -> str:
+    """What follows "=". A space and "#" start a comment, except inside quotes. The console has the same rule in variables.js."""
+    if quoted := _QUOTED.fullmatch(text.strip()):
+        return quoted[2]
+    return _COMMENT.split(text, maxsplit=1)[0].strip()
+
+
 def parse_variables(text: str) -> dict[str, str]:
     variables = {}
     for number, line in enumerate(text.splitlines(), 1):
@@ -84,13 +95,11 @@ def parse_variables(text: str) -> dict[str, str]:
         if not line or line.startswith("#"):
             continue
         key, equals, value = line.partition("=")
-        key, value = key.strip(), value.strip()
+        key = key.strip()
         if not equals or not key:
             # the line may contain a secret: report only its number
             raise ValueError(t("variables.line", line=number))
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            value = value[1:-1]
-        variables[key] = value
+        variables[key] = _parse_value(value)
     return variables
 
 
