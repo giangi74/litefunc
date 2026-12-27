@@ -1464,12 +1464,13 @@ def test_wrong_rows_are_not_saved(console, prod, data):
     expect(field(console, 1, "name")).to_have_attribute("aria-invalid", "true")
     expect(console.locator("#group-rows .error:visible")).to_have_text("«API_KEY» c'è già: tienine una sola")
     group_tab(console, "Testo")  # a repeated name can be put right there too
+    console.click("#show-text")
     expect(console.locator("#group-text")).to_be_visible()
     group_tab(console, "Elenco")
     expect(console.locator("#group-rows .error:visible")).to_have_count(1)
     field(console, 1, "name").fill("a=b")
     group_tab(console, "Testo")
-    expect(console.locator("#group-text")).to_be_hidden()
+    expect(console.locator("#group-list")).to_be_visible()
     assert prod.read_text() == PROD
 
     console.click("#open-monitor")  # saving from another page brings back to what is wrong
@@ -1492,6 +1493,7 @@ def test_deleted_row_is_restored_until_saved(console, prod):
 def test_list_and_text_have_the_same_edits(console, prod):
     field(console, 2, "description").fill("Riempire")
     group_tab(console, "Testo")
+    console.click("#show-text")
     expect(console.locator("#group-text")).to_have_value(PROD.replace("VUOTA= # [secret]", 'VUOTA="" # [secret] Riempire'))
     console.fill("#group-text", PROD + "rotta-segreto")
     group_tab(console, "Elenco")
@@ -1503,8 +1505,53 @@ def test_list_and_text_have_the_same_edits(console, prod):
     assert prod.read_text() == PROD
 
 
+def test_text_with_secrets_is_covered(console, prod):
+    group_tab(console, "Testo")
+    expect(console.locator("#group-text")).to_be_hidden()
+    assert "segreto" not in console.content() and console.input_value("#group-text") == ""
+    console.click("#show-text")
+    expect(console.locator("#group-text")).to_be_focused()
+    expect(console.locator("#group-text")).to_have_value(PROD)
+    console.fill("#group-text", PROD + "NUOVA=1")
+    console.click("#save-group")
+    expect(console.locator("#toast")).to_contain_text("salvato")
+    expect(console.locator("#group-text")).to_have_value(PROD + "NUOVA=1")  # still uncovered
+    group_tab(console, "Elenco")
+    group_tab(console, "Testo")
+    expect(console.locator("#group-text")).to_be_hidden()
+    prod.write_text("A=segreto # [secret]\nrotta")
+    console.reload()
+    expect(console.locator("#group-wrong")).to_have_text("riga 2: serve la forma NOME=valore")
+    expect(console.locator("#group-text")).to_be_hidden()
+    console.click("#show-text")
+    expect(console.locator("#group-text")).to_have_value("A=segreto # [secret]\nrotta")
+
+
+def test_secrets_that_arrive_from_outside_are_covered(console, prod):
+    prod.write_text("A=1")
+    console.reload()
+    group_tab(console, "Testo")
+    expect(console.locator("#group-text")).to_have_value("A=1")
+    prod.write_text("A=segreto # [secret]")
+    console.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(console.locator("#show-text")).to_be_visible()
+    assert "segreto" not in console.input_value("#group-text")
+
+
+def test_text_is_not_covered_while_writing(console, prod):
+    prod.write_text("A=1")
+    console.reload()
+    group_tab(console, "Testo")
+    console.fill("#group-text", "A=1 # [secret]")
+    console.click("#save-group")
+    expect(console.locator("#toast")).to_contain_text("salvato")
+    expect(console.locator("#group-text")).to_have_value("A=1 # [secret]")
+    expect(console.locator("#group-text")).to_be_visible()
+
+
 def test_pasted_file_with_comments_after_the_values(console, prod):
     group_tab(console, "Testo")
+    console.click("#show-text")
     expect(console.locator("#group-cut")).to_be_empty()
     pasted = "HOST=db # indirizzo\nPORT=5432\nPASS=ab #cd\n"
     console.fill("#group-text", pasted)

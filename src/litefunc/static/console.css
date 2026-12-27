@@ -281,6 +281,7 @@ button.link:hover:not(:disabled) { background: none; text-decoration: underline;
 .variables-list .removed .row { justify-content: space-between; }
 .under { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 10px; }
 #group-as-text { padding: 0; }
+#show-text { margin-top: 10px; }
 .used { display: flex; flex-wrap: wrap; gap: 20px 60px; }
 .used li { overflow-wrap: anywhere; }
 #group-wrong:empty { display: none; }

@@ -4,7 +4,7 @@
  */
 import { $, api, ask, el, icon, link, loadSidebar, nameInput, nameOf, offerToSave, project, queued, redraw, renderTabs, resolveConflict, showPage, t, toast } from "./console.js";
 import { showProject } from "./overview.js";
-import { edgeSpaces, isBlank, readText, rowErrors, writeText } from "./variables.js";
+import { edgeSpaces, hasSecrets, isBlank, readText, rowErrors, writeText } from "./variables.js";
 
 const TABS = { list: "group.list", text: "group.as_text" };
 const COMMENTS = ["group.comment", "group.comments"];
@@ -13,6 +13,7 @@ const FIELDS = ["name", "value", "description"];
 /*
  * The open one. `text` and `fingerprint` are what is on disk. The edits start from `base`: in the list they are in `rows`,
  * in the text they are already part of it, and `rows` is null. `tests` are the saved tests that use it.
+ * `uncovered` is true while its text can be shown, even if it has secrets.
  */
 let group = null;
 
@@ -29,7 +30,7 @@ export function closeGroup() {
 
 /** Shows what is on disk, in place of what was in the page. The text is null if it cannot be edited. */
 function setGroup({ text, fingerprint }) {
-  Object.assign(group, { text, fingerprint });
+  Object.assign(group, { text, fingerprint, uncovered: false });
   $("save-group").disabled = $("group-bar").hidden = text === null;
   $("group-unreadable").hidden = text !== null;
   showContent(text, group.tab);
@@ -42,7 +43,10 @@ function showContent(text, tab) {
   Object.assign(group, { base: text, tab: wrong ? "text" : tab, rows: listed ? rows.map((row, origin) => ({ ...row, origin })) : null });
   $("group-list").hidden = !listed;
   $("group-as-text").hidden = listed || text === null;
-  $("group-text").value = listed ? "" : text; // no value in the page until the user asks for it
+  group.uncovered ||= !hasSecrets(text ?? ""); // from now on the user can write a secret in it, and must keep seeing it
+  $("group-covered").hidden = group.uncovered;
+  $("group-editor").hidden = !group.uncovered;
+  $("group-text").value = listed || !group.uncovered ? "" : text; // no secret in the page until the user asks for it
   $("group-wrong").textContent = wrong ? t("variables.line", { line: wrong }) : "";
   showCutValues();
   $("group-rows").replaceChildren();
@@ -69,6 +73,7 @@ function chooseTab(tab) {
   if (wrong) return wrong.focus();
   const line = tab === "list" && readText(group.base).wrong;
   if (line) throw new Error(t("variables.line", { line }));
+  group.uncovered = false;
   showContent(current(), tab);
 }
 
@@ -281,6 +286,11 @@ export function connectGroupPage() {
   $("group-rows").addEventListener("paste", (e) => {
     if (/[\r\n]/.test(e.clipboardData.getData("text").trim())) toast(t("group.pasted")); // the field joins the lines without saying so
   });
+  $("show-text").onclick = () => {
+    group.uncovered = true;
+    showContent(group.base, group.tab);
+    $("group-text").focus();
+  };
   $("group-text").oninput = () => {
     const windows = /^[^\n]*\r\n/.test(group.text); // a text field gives back only \n
     group.base = windows ? $("group-text").value.replace(/\n/g, "\r\n") : $("group-text").value;
