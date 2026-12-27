@@ -459,7 +459,30 @@
             <label><span data-text="form.memory"></span> <input id="memory" type="number" min="1" step="1" required></label>
             <label><span data-text="form.max_request"></span> <input id="max_request" type="number" min="1" step="1" required></label>
           </div>
-          <fieldset><legend data-text="form.methods"></legend><div id="methods" class="row"></div></fieldset>
+          <fieldset class="launch"><legend data-text="form.launch"></legend>
+            <div class="row">
+              <label><input id="launch-http" type="radio" name="launch"> <span data-text="form.launch_http"></span></label>
+              <label><input id="launch-schedule" type="radio" name="launch"> <span data-text="form.launch_schedule"></span></label>
+            </div>
+            <fieldset id="schedule" hidden disabled>
+              <label class="timezone"><span data-text="schedule.timezone_label"></span> <select id="timezone"></select></label>
+              <ol id="times"></ol>
+              <button id="add-time" type="button"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="schedule.add"></span></button>
+              <p class="muted" data-text="schedule.params_public"></p>
+            </fieldset>
+          </fieldset>
+          <fieldset id="methods-box"><legend data-text="form.methods"></legend><div id="methods" class="row"></div></fieldset>
+          <fieldset class="launch"><legend data-text="form.on_error"></legend>
+            <label><input id="retry" type="checkbox"> <span data-text="retry.label"></span></label>
+            <fieldset id="retry-fields" hidden disabled>
+              <div class="row">
+                <label><span data-text="retry.attempts"></span> <input id="retry-attempts" type="number" min="1" max="10" step="1" required></label>
+                <label><span data-text="retry.wait"></span> <input id="retry-wait" type="number" min="0" max="3600" step="any" required></label>
+                <label><span data-text="retry.policy"></span> <select id="retry-policy"><option value="fixed" data-text="retry.fixed"></option><option value="doubling" data-text="retry.doubling"></option></select></label>
+              </div>
+              <p id="retry-text" class="muted" role="status"></p>
+            </fieldset>
+          </fieldset>
           <label><span data-text="form.tags"></span> <input id="tags" autocomplete="off"></label>
           <label><span data-text="form.requirements"></span>
             <textarea id="requirements" rows="6" spellcheck="false" placeholder="requests==2.32.5"></textarea></label>

@@ -2,10 +2,11 @@ import { openActivation } from "./activation.js";
 import { closePages, connectPages, openDeployment, putIn } from "./deployments.js";
 import { canLeaveGroup, connectGroupPage, groupHasUnsaved, openGroup } from "./group.js";
 import { showHome, showProject } from "./overview.js";
+import { connectSchedule, readRetry, readSchedule, showRetry, showSchedule } from "./schedule.js";
 
 export {
-  $, action, address, api, ask, buildRequest, callsText, contentsText, defaultTest, diffFile, el, errorText, formatDate, functionPath, icon, isChain, link, loadSidebar,
-  nameInput, nameOf, noResult, offerToSave, openProject, project, queued, readResponse, readTest, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
+  $, action, address, api, ask, buildRequest, callsText, contentsText, defaultTest, diffFile, el, errorText, formatDate, formatPairs, functionPath, icon, isChain, link, loadSidebar,
+  nameInput, nameOf, noResult, offerToSave, openProject, parsePairs, project, queued, readResponse, readTest, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
   showPage, t, toast, variablesChip,
 };
 
@@ -1527,7 +1528,7 @@ const publish = () =>
 
 /* ---------- settings ---------- */
 
-const SETTINGS = ["timeout", "memory", "max_request", "methods", "tags"];
+const SETTINGS = ["timeout", "memory", "max_request", "methods", "tags", "schedule", "retry"];
 
 /*
  * fn.form holds, for each field, the value on disk when the field was last filled. A field that differs
@@ -1543,18 +1544,22 @@ function formValues() {
     max_request: $("max_request").value,
     methods: methods.sort().join(" "),
     tags: $("tags").value,
+    schedule: JSON.stringify(readSchedule()),
+    retry: JSON.stringify(readRetry()),
   };
 }
 
 /** The same values as last read from disk. */
 function diskValues() {
-  const { timeout, memory, max_request, methods, tags } = fn.settings.values;
+  const { timeout, memory, max_request, methods, tags, schedule, retry } = fn.settings.values;
   return {
     timeout: String(timeout),
     memory: String(memory),
     max_request: String(max_request),
     methods: [...methods].sort().join(" "),
     tags: tags.join(", "),
+    schedule: JSON.stringify(schedule),
+    retry: JSON.stringify(retry),
   };
 }
 
@@ -1566,6 +1571,8 @@ function changedFields() {
 function showField(key, value) {
   if (fn.form[key] === value && !changedFields().includes(key)) return;
   fn.form[key] = value;
+  if (key === "schedule") return showSchedule(JSON.parse(value));
+  if (key === "retry") return showRetry(JSON.parse(value));
   if (key !== "methods") {
     $(key).value = value;
     return;
@@ -1644,7 +1651,7 @@ async function saveSettings(repair = false) {
     if (!keys.length) break;
     const separators = { methods: " ", tags: "," };
     const list = (k) => now[k].split(separators[k]).map((v) => v.trim()).filter(Boolean);
-    const values = Object.fromEntries(keys.map((k) => [k, k in separators ? list(k) : Number(now[k])]));
+    const values = Object.fromEntries(keys.map((k) => [k, k in separators ? list(k) : JSON.parse(now[k])])); // the others are numbers or JSON
     const fingerprint = fn.files.get("function.yaml")?.fingerprint ?? null;
     let current;
     let conflict = false;
@@ -1893,6 +1900,7 @@ function connect() {
   $("new-chain").onclick = queued(newChain);
   connectPages();
   connectGroupPage();
+  connectSchedule();
   $("group-choice").onchange = () => {
     localStorage.setItem(groupKey(), $("group-choice").value);
     if (fn.test) fn.testDirty = true; // it is part of the saved test

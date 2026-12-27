@@ -19,9 +19,10 @@ from litefunc.chains import Step, read_chain
 from litefunc.console import STATIC
 from litefunc.deployments import activate, active_version, create_deployment, create_version, delete_deployment
 from litefunc.executor import Outcome
-from litefunc.functions import parse_variables, publish
+from litefunc.functions import parse_variables, publish, read_settings
 from litefunc.i18n import t
 from litefunc.projects import create_group, group_file
+from litefunc.schedules import Retry, Time, next_run
 from litefunc.server import create_app
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -30,7 +31,8 @@ if not (STATIC / "monaco").exists():
     pytest.skip("the Monaco editor is not installed", allow_module_level=True)
 
 PASSWORD = "una password lunga"
-SCRIPTS = "\n".join((STATIC / name).read_text(encoding="utf-8") for name in ("console.js", "deployments.js", "overview.js", "activation.js", "group.js", "variables.js"))
+MODULES = ("console.js", "deployments.js", "overview.js", "activation.js", "group.js", "variables.js", "schedule.js")
+SCRIPTS = "\n".join((STATIC / name).read_text(encoding="utf-8") for name in MODULES)
 
 
 @pytest.fixture(scope="module")
@@ -782,7 +784,10 @@ def test_buttons_with_consequences_have_icon_and_text(console, project):
     check("#save-test", "Salva test")
     check("#delete-test", "Elimina test")
     section(console, "Impostazioni")
-    check("#settings-form button", "Salva impostazioni")
+    check("#settings-form button.primary", "Salva impostazioni")
+    console.check("#launch-schedule")
+    check("#add-time", "Aggiungi orario")
+    console.check("#launch-http")
     section(console, "Versioni")
     check("#versions tr:first-child .load", "Porta in bozza")
     new_deployment(console, "negozio")
@@ -2426,3 +2431,175 @@ def test_slow_home_does_not_replace_what_was_opened(console):
     console.wait_for_timeout(300)
     expect(console.locator("#title")).to_be_visible()
     expect(console).to_have_url(re.compile("#/p/functions/alfa/code$"))
+
+
+# ---------- functions that start by themselves ----------
+
+
+def test_simple_and_cron_say_the_same(console):
+    """What the simple form writes is read back the same, and the service accepts it."""
+    crons, different, refused = console.evaluate("""async () => {
+        const { toCron, fromCron } = await import("/console/schedule.js");
+        const days = (n) => [1, 2, 3, 4, 5, 6, 0].filter((d, i) => n & (1 << i));
+        const forms = [
+            ...[1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30].map((step) => ({ every: "minutes", step })),
+            ...[0, 7, 59].map((minute) => ({ every: "hour", minute })),
+            ...["00:00", "07:05", "23:59"].map((time) => ({ every: "day", time })),
+            ...Array.from({ length: 127 }, (_, i) => ({ every: "week", days: days(i + 1), time: "07:00" })),
+            ...[1, 28, 31].map((day) => ({ every: "month", day, time: "06:30" })),
+        ];
+        const sorted = (form) => JSON.stringify(Object.entries(form ?? {}).sort());
+        const wrong = ["*/45 * * * *", "0 7,8 * * *", "0 7 1 * 1", "0 7 * 1 *", "61 * * * *", "0 24 * * *", "0 7 * * 1/2", "0 7 * * 5-1", "0 7 * * 8", "0 7 * *", ""];
+        return [forms.map(toCron), forms.filter((f) => sorted(fromCron(toCron(f))) !== sorted(f)), wrong.map(fromCron)];
+    }""")
+    assert len(set(crons)) == 147 and different == [] and set(refused) == {None}
+    for cron in crons:
+        assert next_run(cron, "UTC", 0) > 0
+    same = """async () => {
+        const { fromCron } = await import("/console/schedule.js");
+        return ["0 7 * * 1-5", "0 7 * * mon-fri", "00 07 * * MON,2-4,fri", "0 7 * * fri-0", "0 7 * * 5-7"].map((cron) => fromCron(cron).days);
+    }"""
+    assert console.evaluate(same) == [[1, 2, 3, 4, 5]] * 3 + [[5, 6, 0]] * 2
+
+
+def write_settings(page):
+    """Like save_settings, more than once in a test: the message of the time before is still there."""
+    with page.expect_response(re.compile("/functions/alfa/settings$")) as answer:
+        save_settings(page)
+    assert answer.value.status == 200
+
+
+def choose_schedule(page):
+    section(page, "Impostazioni")
+    page.check("#launch-schedule")
+    return page.locator("#times .time")
+
+
+def test_schedule_is_written_from_the_form(console, project):
+    draft(project, "function.yaml").write_text("timeout: 30 # secondi\nmemory: 512\n")
+    console.reload()
+    rows = choose_schedule(console)
+    expect(console.locator("#methods")).to_be_hidden()
+    console.select_option("#timezone", "Europe/Rome")
+    first = rows.first
+    first.get_by_label("Ogni").select_option("week")
+    for day in ("lun", "mar", "mer", "gio", "ven"):
+        first.get_by_label(day, exact=True).check()
+    first.get_by_label("alle", exact=True).fill("07:00")
+    first.get_by_label("Parametri").fill("cliente=42\nx=1\nx=2")
+    console.click("#add-time")
+    rows.nth(1).get_by_label("Cron").check()
+    rows.nth(1).get_by_label("Espressione").fill("30 6 1 * *")
+    write_settings(console)
+    schedule = read_settings(draft(project, "")).schedule
+    assert schedule.timezone == "Europe/Rome"
+    assert schedule.times == (Time("0 7 * * 1,2,3,4,5", {"cliente": "42", "x": ["1", "2"]}), Time("30 6 1 * *"))
+    console.reload()
+    expect(rows).to_have_count(2)
+    expect(first.get_by_label("Parametri")).to_have_value("cliente=42\nx=1\nx=2")
+    rows.nth(1).get_by_role("button", name="Elimina l'orario 2").click()
+    write_settings(console)
+    assert [time.cron for time in read_settings(draft(project, "")).schedule.times] == ["0 7 * * 1,2,3,4,5"]
+    console.check("#launch-http")
+    expect(console.locator("#methods")).to_be_visible()
+    write_settings(console)
+    assert draft(project, "function.yaml").read_text() == "timeout: 30 # secondi\nmemory: 512\n"
+
+
+BY_HAND = """timeout: 30
+memory: 512
+schedule: # scritto a mano
+  timezone: Europe/Rome
+  times:
+    - { cron: "0 7 * * 1-5" }
+    - { cron: 0  7 * * mon-fri, params: { note: "a\\nb", one: [1] } }
+    - { cron: "0 7,19 * jan *", params: { code: 042 } }
+retry: { attempts: 2 }
+"""
+
+
+def test_opening_a_schedule_changes_nothing(console, project, make):
+    make("beta")
+    draft(project, "function.yaml").write_text(BY_HAND)
+    console.reload()
+    section(console, "Impostazioni")
+    rows = console.locator("#times .time")
+    expect(rows).to_have_count(3)
+    expect(rows.nth(0).get_by_label("ven", exact=True)).to_be_checked()
+    expect(rows.nth(1).get_by_label("Parametri")).to_be_disabled()  # as text they would become others
+    expect(rows.nth(1)).to_contain_text("function.yaml")
+    expect(rows.nth(2).get_by_label("Espressione")).to_have_value("0 7,19 * jan *")
+    expect(rows.nth(2).get_by_label("Semplice")).to_be_disabled()
+    save_settings(console)
+    assert draft(project, "function.yaml").read_text() == BY_HAND
+    console.click("#functions >> text=beta")  # it would ask what to do with unsaved edits
+    expect(console.locator("#title")).to_have_text("beta")
+
+
+def test_next_runs_and_errors_are_shown(console):
+    row = choose_schedule(console).first
+    console.select_option("#timezone", "Asia/Tokyo")
+    row.get_by_label("alle", exact=True).fill("07:00")
+    shown = row.locator(".next")
+    expect(shown).to_have_text(re.compile(r"^Prossime: (\w+ \d\d/\d\d, 07:00( · |$)){3}"))
+    row.get_by_label("Ogni").select_option("month")
+    row.get_by_label("il giorno").fill("31")
+    expect(shown).to_contain_text("Nei mesi senza il giorno 31 non parte")
+    row.get_by_label("Cron").check()
+    expect(row.get_by_label("Espressione")).to_have_value("0 7 31 * *")
+    row.get_by_label("Espressione").fill("61 * * * *")
+    expect(shown).to_contain_text("«61 * * * *» non è un'espressione cron valida")
+    row.get_by_label("Espressione").fill("0 7 * * 1")
+    expect(shown).to_contain_text("Prossime: lun")
+    row.get_by_label("Semplice").check()
+    row.get_by_label("lun", exact=True).uncheck()
+    expect(shown).to_have_text("Scegli almeno un giorno")
+    console.click("#settings-form button.primary")
+    expect(console.locator("#toast")).to_have_text("")
+
+
+def test_late_answer_does_not_replace_the_new_one(console):
+    row = choose_schedule(console).first
+    row.get_by_label("Cron").check()
+    held = []
+    console.route("**/api/schedule/next", lambda route: held.append(route) if "1 1 1 1 *" in route.request.post_data else route.continue_())
+    with console.expect_request("**/api/schedule/next"):
+        row.get_by_label("Espressione").fill("1 1 1 1 *")
+    row.get_by_label("Espressione").fill("5 5 5 5 *")
+    expect(row.locator(".next")).to_contain_text("05/05")
+    with console.expect_response("**/api/schedule/next"):
+        held[0].continue_()
+    console.wait_for_timeout(100)
+    expect(row.locator(".next")).to_contain_text("05/05")
+
+
+def test_retry_from_the_form(console, project):
+    section(console, "Impostazioni")
+    expect(console.locator("#retry-attempts")).to_be_hidden()
+    console.check("#retry")
+    console.fill("#retry-attempts", "3")
+    console.fill("#retry-wait", "10")
+    console.select_option("#retry-policy", "doubling")
+    expect(console.locator("#retry-text")).to_contain_text("10, 20, 40")
+    write_settings(console)
+    assert read_settings(draft(project, "")).retry == Retry(3, 10, "doubling")
+    console.reload()
+    expect(console.locator("#retry-policy")).to_have_value("doubling")
+    console.fill("#retry-attempts", "11")
+    console.click("#settings-form button.primary")
+    assert console.evaluate("document.activeElement.id") == "retry-attempts"
+    console.uncheck("#retry")
+    write_settings(console)
+    assert draft(project, "function.yaml").read_text() == "timeout: 30\nmemory: 512\n"
+
+
+def test_same_schedule_changed_on_both_sides_asks(console, project):
+    rows = choose_schedule(console)
+    draft(project, "function.yaml").write_text(BY_HAND)
+    console.click("#settings-form button.primary")
+    expect(console.locator("#dialog-title")).to_have_text("Quale copia tenere?")
+    assert draft(project, "function.yaml").read_text() == BY_HAND
+    console.click("text=Usa quella su disco")
+    expect(console.locator("#toast")).to_have_text("Impostazioni salvate")
+    assert draft(project, "function.yaml").read_text() == BY_HAND
+    expect(rows).to_have_count(3)
