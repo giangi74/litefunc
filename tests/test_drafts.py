@@ -11,13 +11,20 @@ from litefunc.functions import EngineError, Settings, read_settings, publish
 from litefunc.schedules import Retry
 
 
-@pytest.mark.parametrize("template", ["json", "file", "site"])
+def test_every_built_in_template_is_listed():
+    assert set(drafts.BUILT_IN) == {folder.name for folder in drafts.TEMPLATES.iterdir()}
+    assert list(drafts.BUILT_IN) == ["json", "file", "site", "email", "webhook", "uptime", "csv", "form"]
+
+
+@pytest.mark.parametrize("template", drafts.BUILT_IN)
 def test_create_from_template(data, project, template):
     drafts.create(data, project, "f", template)
     draft = project / "functions/f/draft"
     read_settings(draft)
     compile((draft / "handler.py").read_text(), "handler.py", "exec")
-    assert drafts.list_functions(project) == [{"name": "f", "latest": None, "tags": (), "scheduled": False, "public": False}]
+    assert drafts.list_functions(project) == [
+        {"name": "f", "latest": None, "tags": (), "scheduled": template == "uptime", "public": False}
+    ]  # fmt: skip
     with pytest.raises(EngineError) as e:
         drafts.create(data, project, "f", template)
     assert e.value.code == 409

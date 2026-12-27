@@ -1,4 +1,5 @@
 import asyncio
+import hmac
 import json
 import os
 import shutil
@@ -7,7 +8,9 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import httpx2
 import pytest
@@ -17,9 +20,10 @@ from starlette.testclient import TestClient
 from litefunc import drafts
 from litefunc.deployments import activate, active_release, create_deployment, delete_deployment, problems
 from litefunc.executor import Executor, Outcome
-from litefunc.functions import EngineError, publish
+from litefunc.functions import EngineError, publish, read_settings
 from litefunc.call_log import CallLog
 from litefunc.projects import create_group, group_file
+from litefunc.schedules import Retry
 from litefunc.server import create_app
 from litefunc.tokens import PERMISSIONS, TOKEN_HEADER, Tokens
 
@@ -346,6 +350,99 @@ def test_site_template_is_retried(client, project, deploy, data):
     deploy()
     assert "il sito non risponde" in error(client.get("/d/site"), 502)["message"]
     assert [row["attempt"] for row in CallLog(data / "calls.db").recent()] == [3, 2, 1]
+
+
+def template(data, project, name, variables=""):
+    drafts.create(data, project, name, name)
+    (project / "variables").mkdir(exist_ok=True)
+    (project / "variables/v.env").write_text(variables)
+    return project / "functions" / name / "draft"
+
+
+FAKE_SMTP = """
+from pathlib import Path
+class SMTP:
+    def __init__(self, host, port, timeout): self.lines = [f"{type(self).__name__} {host} {port}"]
+    def __enter__(self): return self
+    def __exit__(self, *args): pass
+    def starttls(self, context): self.lines.append("tls")
+    def login(self, user, password): self.lines.append(f"login {user} {password}")
+    def send_message(self, message): Path(OUT).write_text("\\n".join([*self.lines, str(message)]))
+class SMTP_SSL(SMTP):
+    def __init__(self, host, port, timeout, context): super().__init__(host, port, timeout)
+class SMTPException(OSError): pass
+"""  # in the folder of the function, it takes the place of the real one
+
+
+@pytest.mark.parametrize("port, start", [("", "SMTP smtp.test 587\ntls\nlogin me pw"), ("SMTP_PORT=465\n", "SMTP_SSL smtp.test 465\nlogin me pw")])
+def test_email_template(client, data, project, deploy, tmp_path, port, start):
+    draft = template(data, project, "email", f"SMTP_HOST=smtp.test\n{port}SMTP_USER=me\nSMTP_PASSWORD=pw\nMAIL_FROM=me@a.test\n")
+    out = tmp_path / "sent"
+    (draft / "smtplib.py").write_text(f"OUT = {str(out)!r}\n{FAKE_SMTP}")
+    publish(project, "email")
+    deploy()
+    mail = {"to": "anna@b.test", "subject": "Ciao", "text": "Testo"}
+    for wrong in ({"subject": "a\nBcc: x@c.test"}, {"to": "anna@b.test\nBcc: x@c.test"}, {"to": ""}, {"to": "anna"}):
+        error(client.post("/d/email", json=mail | wrong), 422)
+    assert not out.exists()
+    assert client.post("/d/email", json=mail).json() == {"sent": "anna@b.test"}
+    sent = out.read_text()
+    assert sent.startswith(start) and "To: anna@b.test" in sent and "From: me@a.test" in sent and "Testo" in sent
+
+
+@pytest.mark.parametrize("secret, signed_with, status", [("pw", "pw", 200), ("pw", "no", 401), ("pw", None, 401), ("", "", 500), (None, "", 500)])
+def test_webhook_template(client, data, project, deploy, secret, signed_with, status):
+    template(data, project, "webhook", "" if secret is None else f"WEBHOOK_SECRET={secret}\n")
+    publish(project, "webhook")
+    deploy()
+    body = b'{"zen": "x"}'
+    signature = "è".encode() if signed_with is None else b"sha256=" + hmac.new(signed_with.encode(), body, "sha256").hexdigest().encode()
+    r = client.post("/d/webhook", content=body, headers={"x-hub-signature-256": signature})
+    assert r.status_code == status and (status != 200 or r.json() == {"received": True})
+
+
+def test_uptime_template(client, data, project):
+    settings = read_settings(template(data, project, "uptime"))
+    assert [time.cron for time in settings.schedule.times] == ["*/15 * * * *"] and settings.retry == Retry(2, 30)
+    client.post("/api/password", json={"password": "una password lunga"})
+    url = "/api/projects/p/functions/uptime/run"
+    with HTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler) as site:  # it has no pages: it answers 501 to everything
+        threading.Thread(target=site.serve_forever, daemon=True).start()
+        address = f"http://127.0.0.1:{site.server_port}/"
+        assert f"({address}): HTTP Error 501" in error(client.get(url, params={"url": address}), 502)["message"]
+        site.RequestHandlerClass = type("Page", (BaseHTTPRequestHandler,), {"do_GET": lambda self: self.send_response(200) or self.end_headers()})
+        answer = client.get(url, params={"url": address}).json()
+        assert answer.pop("ms") >= 0 and answer == {"url": address, "status": 200}
+        site.shutdown()
+    assert "il sito non risponde" in error(client.get(url, params={"url": "http://127.0.0.1:1/"}), 502)["message"]
+    error(client.get(url, params={"url": "file:///etc/hosts"}), 422)
+
+
+@pytest.mark.parametrize("content, rows", [
+    ("nome,città\nAnna,Forlì\n".encode(), [{"nome": "Anna", "città": "Forlì"}]),
+    ("nome;prezzo\r\nCaffè;2,5\r\n".encode("utf-8-sig"), [{"nome": "Caffè", "prezzo": "2,5"}]),
+    ("nome;prezzo\r\nCaffè;2,5\r\n".encode("cp1252"), [{"nome": "Caffè", "prezzo": "2,5"}]),
+    (b'a\tb\n"x\ny"\t2\n', [{"a": "x\ny", "b": "2"}]),
+    (b"a,b\n1\n", [{"a": "1", "b": None}]),
+    (b"", []),
+])  # fmt: skip
+def test_csv_template(client, data, project, deploy, content, rows):
+    template(data, project, "csv")
+    publish(project, "csv")
+    deploy()
+    assert client.post("/d/csv", files={"file": ("a.csv", content)}).json() == rows
+    assert error(client.post("/d/csv", files={"file": ("a.csv", b"a,b\n1,2\n1,2,3\n")}), 422)["message"].endswith(": 3")
+
+
+def test_form_template(client, data, project, deploy):
+    template(data, project, "form")
+    publish(project, "form")
+    deploy()
+    page = client.get("/d/form")
+    assert page.headers["content-type"].startswith("text/html") and '<form method="post">' in page.text
+    answer = client.post("/d/form", data={"name": "<script>x</script>", "message": "ciao"})
+    assert answer.status_code == 200 and "<script>" not in answer.text and "&lt;script&gt;" in answer.text
+    error(client.post("/d/form", data={"name": "Anna", "message": ""}), 422)
 
 
 def test_every_attempt_gets_the_original_request(client, deploy, tmp_path):

@@ -126,7 +126,7 @@ def test_languages_do_not_mix(data, environments, deploy):
 @pytest.mark.parametrize("code", LANGUAGES)
 def test_templates_in_every_language(data, project, code):
     language.set(code)
-    for template in ("json", "file", "site"):
+    for template in drafts.BUILT_IN:
         drafts.create(data, project, template, template)
         text = (project / "functions" / template / "draft/handler.py").read_text()
         compile(text, template, "exec")

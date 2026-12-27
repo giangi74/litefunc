@@ -1,0 +1,4 @@
+timeout: 30      # seconds
+memory: 512      # MB
+max_request: 20  # MB
+methods: [POST]

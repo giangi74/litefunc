@@ -1,0 +1,10 @@
+timeout: 30      # seconds
+memory: 512      # MB
+max_request: 20  # MB
+schedule:
+  timezone: UTC
+  times:
+    - { cron: "*/15 * * * *" }  # add params: { url: "https://..." } to check another site
+retry:
+  attempts: 2
+  wait: 30       # seconds

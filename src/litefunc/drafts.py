@@ -35,6 +35,11 @@ BUILT_IN = {  # the folders of TEMPLATES, in the order of the list: the keys of 
     "json": ("new_function.json", "template.json.about"),
     "file": ("new_function.file", "template.file.about"),
     "site": ("new_function.site", "template.site.about"),
+    "email": ("new_function.email", "template.email.about"),
+    "webhook": ("new_function.webhook", "template.webhook.about"),
+    "uptime": ("new_function.uptime", "template.uptime.about"),
+    "csv": ("new_function.csv", "template.csv.about"),
+    "form": ("new_function.form", "template.form.about"),
 }
 EXCLUDED = {"__pycache__", ".venv", ".git"}
 MAX_TEXT = 2 * 1024 * 1024
