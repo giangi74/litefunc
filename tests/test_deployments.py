@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import time
 from datetime import datetime
@@ -338,3 +339,13 @@ def test_public_names(data, make, project):
     assert answers_anyone(data, Release("p", {"open": "0001"}, {"open": step}), "open") is False
     for unreadable in (Release("p", {"open": "0002"}), Release("p", {"open": "draft"}), Release("gone", {"open": "0001"})):
         assert answers_anyone(data, unreadable, "open") is False
+
+
+def test_a_file_is_on_the_disk_before_it_takes_the_place_of_the_old_one(data, monkeypatch):
+    """Otherwise after a power cut it could be empty."""
+    create_deployment(data, "p", "live", parts())
+    fsync, replace, done = os.fsync, os.replace, []
+    monkeypatch.setattr(os, "fsync", lambda file: (done.append(os.fstat(file).st_size), fsync(file)))
+    monkeypatch.setattr(os, "replace", lambda *files: (done.append(files[1].name), replace(*files)))
+    activate(data, "live", "0001")
+    assert done == [4, "active"]

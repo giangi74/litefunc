@@ -58,25 +58,66 @@ def test_what_counts_as_finished(tmp_path):
 def test_last_start_of_a_schedule(tmp_path):
     log, now = CallLog(tmp_path / "r.db"), time.time()
     d = {"project": "p", "deployment": "d", "schedule": 1}
-    assert log.last_start("d", "f", 1) is None
+    assert log.last_start("p", "d", "f", 1) is None
     log.add("skipped", "f", "0001", now - 60, outcome(409), **d)
     log.add("long", "f", "0001", now - 120, outcome(200), **d)  # ends after the one that was skipped because of it
-    assert log.last_start("d", "f", 1) == (now - 60, 409)
+    assert log.last_start("p", "d", "f", 1) == (now - 60, 409)
     log.add("attempt", "f", "0001", now - 5, outcome(500), **d, final=False)
     log.add("trial", "f", "0001", now, outcome(500), **d, test=True)
-    assert log.last_start("d", "f", 1) == (now - 60, 409)
+    assert log.last_start("p", "d", "f", 1) == (now - 60, 409)
     log.add("retried", "f", "0001", now - 3, outcome(200), **d, attempt=2)
-    assert log.last_start("d", "f", 1) == (now - 3, 200)
-    assert log.last_start("d", "f", 2) is None and log.last_start("other", "f", 1) is None
+    assert log.last_start("p", "d", "f", 1) == (now - 3, 200)
+    assert log.last_start("p", "d", "f", 2) is None and log.last_start("p", "other", "f", 1) is None
+    assert log.last_start("other", "d", "f", 1) is None  # a deleted project may have used the same names
+
+
+def asked_at_once(*questions) -> list:
+    """The wrong answers when each question, given with its right answer, is asked again and again in its own thread."""
+    end, wrong = time.monotonic() + 1, []
+
+    def ask(question, right):
+        while time.monotonic() < end and not wrong:
+            try:
+                answer = question()
+            except Exception as e:
+                answer = repr(e)
+            if answer != right:
+                wrong.append(answer)
+
+    with ThreadPoolExecutor(len(questions)) as pool:
+        for asking in [pool.submit(ask, *question) for question in questions]:
+            asking.result()
+    return wrong
+
+
+def test_two_readings_at_once(tmp_path):
+    log, now = CallLog(tmp_path / "r.db"), time.time()
+    log.add("a", "f", "0001", now, outcome(200), project="p", deployment="d", schedule=1)
+    log.add("b", "g", "0001", now, outcome(500), project="p", deployment="d", schedule=1)
+    assert not asked_at_once((lambda: log.last_start("p", "d", "f", 1), (now, 200)), (lambda: log.last_start("p", "d", "g", 1), (now, 500)))
+
+
+def test_two_dashboards_at_once(tmp_path):
+    log, now = CallLog(tmp_path / "r.db"), time.time()
+    for n in range(20):
+        log.add(f"p{n}", "f", "0001", now, outcome(200), project="p", deployment="d")
+        log.add(f"q{n}", "f", "0001", now, outcome(500), project="q", deployment="d")
+
+    def stats(project):
+        return log.stats(project, {"d"}, set(), [now - 60], tests=False)["totals"]
+
+    assert not asked_at_once(
+        (lambda: stats("p"), {"calls": 20, "errors": 0, "typical": 5}), (lambda: stats("q"), {"calls": 20, "errors": 20, "typical": 5})
+    )
 
 
 def test_the_new_questions_use_the_indexes(tmp_path):
     log, asked = CallLog(tmp_path / "r.db"), []
     log.db.set_trace_callback(asked.append)
-    log.finished(0), log.last_start("d", "f", 1)
+    log.finished(0), log.last_start("p", "d", "f", 1)
     log.db.set_trace_callback(None)
     plans = [" ".join(row["detail"] for row in log.db.execute(f"EXPLAIN QUERY PLAN {question}")) for question in asked]
-    assert "calls_ended" in plans[0] and "calls_schedule" in plans[1]
+    assert "calls_ended" in plans[0] and "calls_schedule (project=? AND deployment=? AND function=? AND schedule=?)" in plans[1]
 
 
 def test_a_retried_call_counts_once(client, deploy, flaky, data):
@@ -315,6 +356,22 @@ def test_a_refused_row_is_seen(client, data, deploy, monkeypatch):
     assert answer().status_code == 200  # by now it would not be counted anyway
 
 
+def test_a_refused_outcome_of_a_schedule_is_seen(client, data, deploy, monkeypatch):
+    """Until it is written, the last one in the log is a false good news."""
+    deploy("f", yaml=DAILY)
+    log = client.app.routes[-1].endpoint.call_log
+    launch = {"project": "p", "deployment": "d", "schedule": 1}
+    log.add("yesterday", "f", "0001", time.time() - 86400, outcome(200), **launch)
+    log.db.execute("PRAGMA query_only = ON")
+    log.add("today", "f", "0001", time.time(), outcome(500), **launch)
+    log.db.execute("PRAGMA query_only = OFF")
+    later = time.time() + 8 * 3600  # for example, the computer has slept
+    monkeypatch.setattr(time, "time", lambda: later)
+    assert reader(client.app, data).get("/api/metrics").status_code == 500
+    log.retry()
+    assert metrics_of(client.app, data)["schedules"][0]["status"] == 500
+
+
 def test_a_log_that_cannot_grow(client, data, deploy):
     """Small writes still work, the rows do not fit."""
     deploy("f")
@@ -322,7 +379,7 @@ def test_a_log_that_cannot_grow(client, data, deploy):
     pages = log.db.execute("PRAGMA page_count").fetchone()[0]
     log.db.execute(f"PRAGMA max_page_count = {pages}")
     big = Outcome(200, None, {}, b"", None, "x" * 100_000, 5)
-    assert not log.add("big", "f", "0001", time.time(), big, project="p", deployment="d")
+    log.add("big", "f", "0001", time.time(), big, project="p", deployment="d")
     assert reader(client.app, data).get("/api/metrics").status_code == 500
 
 

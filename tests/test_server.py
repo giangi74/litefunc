@@ -10,6 +10,8 @@ import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import httpx2
@@ -595,15 +597,98 @@ def test_call_log_keeps_thirty_days(tmp_path):
     assert len(call_log.recent(limit=1)) == 1
 
 
-def test_the_call_log_says_whether_it_has_written_a_row(tmp_path, capsys):
+def test_the_rows_of_the_schedules_wait_for_the_file(tmp_path, monkeypatch, capsys):
+    call_log, clock = CallLog(tmp_path / "r.db"), [time.time()]
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+    begun = clock[0]
+
+    def add(id, status, **launch):
+        clock[0] += 60
+        call_log.add(id, "f", "0001", clock[0] - 5, Outcome(status, None, {}, b"", None, "log of " + id, 5), **launch)
+
+    def attempts():
+        return len(capsys.readouterr().err.splitlines())
+
+    call_log.db.execute("PRAGMA query_only = ON")
+    add("call", 200)
+    add("failed", 500, schedule=1)
+    assert attempts() == 2
+    add("good", 200, schedule=1)
+    assert attempts() == 0  # it goes behind: with a locked file each attempt stops the service for seconds
+    call_log.retry()
+    assert attempts() == 1 and call_log.refused_at == clock[0]
+    call_log.db.execute("PRAGMA query_only = OFF")
+    clock[0] += 600
+    add("later", 200, schedule=1)
+    assert call_log.recent() == []  # in their order
+    call_log.retry()
+    call_log.retry()  # once each
+    assert attempts() == 0
+    rows = [call_log.get(row["id"]) for row in call_log.recent()]
+    assert [(row["id"], row["status"], row["log"]) for row in rows] == [("later", 200, "log of later"), ("good", 200, "log of good"), ("failed", 500, "log of failed")]
+    assert [round(row["ended"] - begun) for row in rows] == [840, 180, 120] and [round(row["start"] - begun) for row in rows] == [835, 175, 115]
+
+
+def test_a_row_that_was_written_does_not_wait(tmp_path, capsys):
     call_log = CallLog(tmp_path / "r.db")
     outcome = Outcome(200, None, {}, b"", None, "log", 5)
-    assert call_log.add("a", "f", "0001", time.time(), outcome) is True
-    assert call_log.add("a", "f", "0001", time.time(), outcome) is False  # the id is taken
-    call_log.db.execute("UPDATE calls SET start = 0")
+    call_log.db.execute("PRAGMA query_only = ON")
+    call_log.add("a", "f", "0001", time.time(), outcome, schedule=1)
+    call_log.add("b", "f", "0001", time.time(), outcome, schedule=1)
+    call_log.db.execute("PRAGMA query_only = OFF")
+    call_log.db.execute("INSERT INTO calls (id, start) VALUES ('a', 0)")  # as if only the answer of the disk had been lost
     call_log.db.execute("CREATE TRIGGER stuck BEFORE DELETE ON calls BEGIN SELECT RAISE(ABORT, 'disk'); END")
-    assert call_log.add("b", "f", "0001", time.time(), outcome) is True  # even if the old ones could not be deleted
-    assert len(call_log.recent()) == 2 and len(capsys.readouterr().err.splitlines()) == 2
+    capsys.readouterr()
+    call_log.refused_at = 0
+    call_log.retry()
+    assert [row["id"] for row in call_log.recent()] == ["b", "a"] and not call_log.waiting
+    call_log.add("c", "f", "0001", time.time(), outcome, schedule=1)
+    assert len(call_log.recent()) == 3 and not call_log.waiting and not call_log.refused_at  # even if the old one could not be deleted
+    assert len(capsys.readouterr().err.splitlines()) == 3
+    call_log.add("d", "f", "0001", time.time(), outcome, attempt=None)  # refused, but not because it is already there
+    assert call_log.refused_at
+
+
+def test_not_too_many_rows_wait(tmp_path):
+    call_log = CallLog(tmp_path / "r.db")
+    call_log.db.execute("PRAGMA query_only = ON")
+    for n in range(1002):
+        call_log.add(str(n), "f", "0001", time.time(), Outcome(200, None, {}, b"", None, "", 5), schedule=1)
+    call_log.db.execute("PRAGMA query_only = OFF")
+    call_log.retry()
+    found = [row["id"] for row in call_log.recent(limit=2000)]
+    assert len(found) == 1000 and {"0", "1"}.isdisjoint(found)  # the oldest are the ones to go
+
+
+@pytest.mark.parametrize("lock", ["IMMEDIATE", "EXCLUSIVE"])  # with the first the others can still read
+def test_a_refusal_is_seen_even_during_the_readings(tmp_path, lock):
+    """They share the connection, where a thread can clear the error of another before Python has read it."""
+    call_log = CallLog(tmp_path / "r.db")
+    outcome = Outcome(500, None, {}, b"", None, "", 5)
+    call_log.add("s", "f", "0001", time.time(), outcome, project="p", deployment="d", schedule=1)
+    call_log.add("c", "f", "0001", time.time(), outcome, project="p", deployment="d")
+    call_log.db.execute("PRAGMA busy_timeout = 2")
+    other = sqlite3.connect(tmp_path / "r.db", autocommit=True)
+    other.execute(f"BEGIN {lock}")
+    end, missing = time.monotonic() + 1.5, []
+
+    def read():
+        while time.monotonic() < end:
+            with suppress(sqlite3.Error):
+                if not call_log.finished(0) or not call_log.last_start("p", "d", "f", 1):
+                    missing.append("reading")
+
+    with ThreadPoolExecutor(2) as pool:
+        readings = [pool.submit(read) for _ in range(2)]
+        while time.monotonic() < end:
+            call_log.refused_at = 0
+            call_log.add("x", "f", "0001", time.time(), outcome)
+            if not call_log.refused_at:
+                missing.append("writing")
+        for reading in readings:
+            reading.result()
+    other.close()
+    assert not missing, len(missing)
 
 
 def test_broken_call_log_does_not_change_the_response(client, deploy, data, capsys):

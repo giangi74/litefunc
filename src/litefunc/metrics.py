@@ -22,7 +22,7 @@ STALE = 60  # seconds: an older sample of CPU and memory says nothing about now
 def read(engine, expires: str | None) -> dict:
     """`expires` is that of the token used to ask. It runs in a thread while the service goes on: what changes is copied."""
     now = time.time()
-    if engine.call_log.refused_at > now - WINDOW:  # the counts are missing a row
+    if engine.call_log.waiting or engine.call_log.refused_at > now - WINDOW:  # an outcome, or the counts, would be wrong
         raise EngineError(500, t("metrics.no_log"))
     try:
         deployments, functions, schedules = _in_service(engine.data, engine.call_log, engine.call_log.finished(now - WINDOW))
@@ -112,7 +112,7 @@ def _in_service(data: Path, log: CallLog, calls: dict) -> tuple[list, list, list
                 | (counts or {"calls": 0, "failed": 0, "rejected": 0, "slow_ms": None})
             )
         for function, number, stopped_by_user in sorted(times):
-            last = log.last_start(name, function, number)
+            last = log.last_start(project, name, function, number)
             schedules.append({
                 "deployment": name, "name": function, "number": number, "paused": stopped_by_user,
                 "last": _date(last[0]) if last else None, "status": last[1] if last else None,

@@ -4,7 +4,7 @@ import sqlite3
 import sys
 import time
 from bisect import bisect_right
-from collections import defaultdict
+from collections import defaultdict, deque
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -39,10 +39,14 @@ def _numbers(*values: object) -> None:
 class CallLog:
     def __init__(self, file: Path, days: int = 30):
         self.days = days
+        # rows of scheduled starts that the file has refused: until the next start, each one is the last outcome there is
+        # shortcut: in memory, and only the latest; save them if they must outlive the process
+        self.waiting: deque[tuple] = deque(maxlen=1000)
         self.refused_at = 0.0  # when a row was last refused. shortcut: in memory, save it if restarts must remember it
         file.parent.mkdir(parents=True, exist_ok=True)
         # default journal: WAL is not reliable on Docker shared folders
-        self.db = sqlite3.connect(file, check_same_thread=False, autocommit=True)
+        # no cache: two threads that ask the same question would share its statement, and mix their values and their rows
+        self.db = sqlite3.connect(file, check_same_thread=False, autocommit=True, cached_statements=0)
         self.db.row_factory = sqlite3.Row
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS calls (
@@ -57,30 +61,54 @@ class CallLog:
                 self.db.execute(f"ALTER TABLE calls ADD COLUMN {column} {kind}")
         self.db.executescript("""
             CREATE INDEX IF NOT EXISTS calls_ended ON calls (ended);
-            CREATE INDEX IF NOT EXISTS calls_schedule ON calls (deployment, function, schedule, start) WHERE schedule IS NOT NULL;
+            CREATE INDEX IF NOT EXISTS calls_schedule ON calls (project, deployment, function, schedule, start) WHERE schedule IS NOT NULL;
         """)
 
     def add(
         self, id: str, function: str, version: str, start: float, outcome: Outcome, *,
         project: str | None = None, deployment: str | None = None, deployment_version: str | None = None, test: bool = False,
         schedule: int | None = None, attempt: int = 1, final: bool = True,
-    ) -> bool:  # fmt: skip
-        """Whether the row has been written."""
+    ) -> None:  # fmt: skip
+        """If the file refuses the row, that of a scheduled start waits for `retry`. The others are lost."""
+        row = (id, function, version, start, outcome.duration_ms, outcome.status, outcome.error, outcome.cpu_ms,
+               outcome.memory, project, deployment, deployment_version, test, schedule, attempt, outcome.log,
+               time.time() if final else None)  # fmt: skip
+        # behind those that already wait, without an attempt: on a locked file, each one stops the service for seconds
+        written = (schedule is None or not self.waiting) and self._insert(row)
+        if schedule is not None and not written:
+            self.waiting.append(row)
+
+    def retry(self) -> None:
+        """Writes the rows that wait, oldest first, as long as the file takes them."""
+        while self.waiting and self._insert(self.waiting[0]):
+            self.waiting.popleft()
+
+    def _insert(self, row: tuple) -> bool:
+        """Whether the row is in the file, even if it was there already."""
         written = False
         try:
-            self.db.execute(
-                f"INSERT INTO calls ({SUMMARY}, log, ended) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (id, function, version, start, outcome.duration_ms, outcome.status, outcome.error, outcome.cpu_ms,
-                 outcome.memory, project, deployment, deployment_version, test, schedule, attempt, outcome.log,
-                 time.time() if final else None),
+            # DO UPDATE changes nothing in a row that is already there, but counts it, unlike DO NOTHING
+            inserted = self.db.execute(
+                f"INSERT INTO calls ({SUMMARY}, log, ended) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT (id) DO UPDATE SET id = id",
+                row,
             )
-            written = True
+            written = inserted.rowcount == 1
+            if not written:  # a reading in another thread can clear the error of the connection before Python sees it
+                raise sqlite3.OperationalError("the row was not written")
             self.db.execute("DELETE FROM calls WHERE start < ?", (time.time() - self.days * 86400,))
         except sqlite3.Error as e:  # the function has already run: the caller must get the response
             if not written:
                 self.refused_at = time.time()
-            print(t("service.not_logged", id=id, reason=e), file=sys.stderr)
+            print(t("service.not_logged", id=row[0], reason=e), file=sys.stderr)
         return written
+
+    def _ask(self, question: str, values: tuple) -> sqlite3.Cursor:
+        """For the monitoring, where a file that does not answer must not look like one without rows."""
+        rows = self.db.execute(question, values)
+        if rows.description is None:  # the error was there, but another thread has cleared it: see `_insert`
+            raise sqlite3.OperationalError("the log did not answer")
+        return rows
 
     def recent(
         self, function: str | None = None, limit: int = 100, *, project: str | None = None, deployment: str | None = None
@@ -167,7 +195,7 @@ class CallLog:
         deployment. Without the scheduled starts, and only the outcome of the last attempt.
         """
         outcomes = defaultdict(list)
-        rows = self.db.execute(
+        rows = self._ask(
             "SELECT deployment, function, status, duration_ms FROM calls WHERE ended >= ? AND NOT test AND schedule IS NULL", (since,)
         )
         for deployment, name, status, duration in rows:
@@ -183,12 +211,12 @@ class CallLog:
             for key, found in outcomes.items()
         }
 
-    def last_start(self, deployment: str, function: str, number: int) -> tuple[float, int] | None:
+    def last_start(self, project: str, deployment: str, function: str, number: int) -> tuple[float, int] | None:
         """Beginning and status of the latest to begin, among the finished starts of one of the times of a function."""
-        row = self.db.execute(
-            "SELECT start, status FROM calls WHERE deployment = ? AND function = ? AND schedule = ?"
+        row = self._ask(
+            "SELECT start, status FROM calls WHERE project = ? AND deployment = ? AND function = ? AND schedule = ?"
             " AND ended IS NOT NULL AND NOT test ORDER BY start DESC LIMIT 1",
-            (deployment, function, number),
+            (project, deployment, function, number),
         ).fetchone()
         if row:
             _numbers(*row)

@@ -384,11 +384,11 @@ class Engine:
             traceback.print_exc()
             self.not_run(start, 500, t("service.failed"))
 
-    def not_run(self, start: Start, status: int, message: str, moment: float | None = None) -> bool:
-        """Logs a start that did not get to the end, as of now or of the given moment. Returns whether the row has been written."""
+    def not_run(self, start: Start, status: int, message: str) -> None:
+        """Logs a start that did not get to the end."""
         release, name = start.release, start.function
         outcome = Outcome(status, None, {}, b"", message, "", 0)
-        return self._log(uuid.uuid4().hex, release, name, release.functions[name], moment or time.time(), outcome, schedule=start.number)
+        self._log(uuid.uuid4().hex, release, name, release.functions[name], time.time(), outcome, schedule=start.number)
 
     def _target(self, release: Release, name: str) -> Target:
         try:
@@ -404,8 +404,8 @@ class Engine:
         except ValueError as e:
             raise EngineError(500, str(e)) from e
 
-    def _log(self, id: str, release: Release, name: str, version: str, start: float, outcome: Outcome, **launch) -> bool:
-        return self.call_log.add(
+    def _log(self, id: str, release: Release, name: str, version: str, start: float, outcome: Outcome, **launch) -> None:
+        self.call_log.add(
             id, name, version, start, outcome,
             project=release.project, deployment=release.deployment, deployment_version=release.version, test=release.test, **launch,
         )  # fmt: skip
@@ -466,8 +466,8 @@ class Engine:
         if outcome.error is None:
             try:
                 response = to_response(outcome)
-            except ValueError as e:
-                outcome.status, outcome.error = 500, str(e)
+            except ValueError as e:  # the name of a header can have lone surrogates: see Executor.run
+                outcome.status, outcome.error = 500, str(e).encode(errors="replace").decode()
         return outcome, response, failed
 
 

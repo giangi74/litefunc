@@ -3,6 +3,8 @@ import errno
 import json
 import os
 import signal
+import sqlite3
+import threading
 import time
 from contextlib import suppress
 from datetime import datetime
@@ -14,6 +16,7 @@ import pytest
 from litefunc import scheduler
 from litefunc.call_log import CallLog
 from litefunc.deployments import activate, create_deployment, create_version, pause
+from litefunc.executor import Outcome
 from litefunc.projects import create_group, group_file
 from litefunc.scheduler import Scheduler, due
 from litefunc.server import Engine
@@ -237,6 +240,7 @@ def test_turns(monkeypatch, capsys, tmp_path):
 
     class NoEngine:
         data = tmp_path
+        call_log = CallLog(tmp_path / "calls.db")
 
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(Scheduler(NoEngine()).run())
@@ -292,6 +296,13 @@ def test_an_unexpected_error_is_in_the_log(play, deploy, monkeypatch, capsys):
     assert row["status"] == 500 and row["error"] and "ZeroDivisionError" in capsys.readouterr().err
 
 
+def test_a_message_that_the_log_would_never_take(play, deploy):
+    """While it waits for the log, it would stop every schedule."""
+    deploy("report", "from litefunc import Response\ndef handler(event, context): return Response('', headers={'\\ud800': 'x'})", SEVEN)
+    [row] = play((T - 60, T))
+    assert row["status"] == 500 and row["error"] == "intestazione della risposta non valida: ?"
+
+
 def test_time_zones_are_available():
     assert ZoneInfo("Europe/Rome") and ZoneInfo("America/New_York")
 
@@ -308,6 +319,11 @@ def state(data, checked, *running):
 def saved(data):
     file = data / "schedules.json"
     return json.loads(file.read_text()) if file.exists() else {}
+
+
+def last_status(data):
+    """What GET /api/metrics says of the first time of report."""
+    return CallLog(data / "calls.db").last_start("p", "d", "report", 1)[1]
 
 
 def restarted(data, environments, now, monkeypatch, turns=1, until=None, meanwhile=None):
@@ -450,7 +466,7 @@ def test_missed_then_run(data, environments, deploy, monkeypatch):
     deploy("report", OK, at(("* * * * *", {})))
     state(data, T - 60)
     assert [row["status"] for row in restarted(data, environments, T + 30, monkeypatch)] == [503, 200]
-    assert CallLog(data / "calls.db").last_start("d", "report", 1)[1] == 200
+    assert last_status(data) == 200
 
 
 def test_after_a_long_sleep(data, environments, deploy, monkeypatch):
@@ -463,17 +479,17 @@ def test_after_a_long_sleep(data, environments, deploy, monkeypatch):
 
 
 @pytest.mark.parametrize("content", [
-    "", "[]", "{", '{"checked": "x"}', '{"checked": 1, "running": [{}]}',
+    "", "[]", "{", '{"checked": "x"}', '{"checked": 1, "running": [{}]}', "PRIVATE", "PRIVATE \udcff",  # the last one is not UTF-8
     *(json.dumps({"checked": 1, "running": [CUT, CUT | wrong]}) for wrong in (  # the log does not take these values
         {"schedule": 2**70}, {"schedule": []}, {"function": "\ud800"}, {"project": {}},
     )),
 ])  # fmt: skip
 def test_a_damaged_state_starts_from_now(data, environments, deploy, monkeypatch, capsys, content):
     deploy("report", OK, SEVEN)
-    (data / "schedules.json").write_text(content)
+    (data / "schedules.json").write_text(content, errors="surrogateescape")
     assert restarted(data, environments, T + 600, monkeypatch) == []
     [line] = capsys.readouterr().err.splitlines()
-    assert "schedules.json" in line
+    assert "schedules.json" in line and "Error: " in line and "PRIVATE" not in line
     assert saved(data) == {"checked": pytest.approx(T + 660, abs=5), "running": []}
 
 
@@ -505,7 +521,7 @@ def test_a_row_refused_at_the_start_is_written_at_the_first_turn(data, environme
 def test_a_row_written_late_does_not_hide_a_good_run(data, environments, deploy, monkeypatch):
     deploy("report", f"""
         import sqlite3
-        def handler(event, context):  # frees the disk: its own row is written, and before those that wait
+        def handler(event, context):  # frees the disk: its own row could be written before the one that waits
             sqlite3.connect({str(data / "calls.db")!r}).execute("DROP TRIGGER full")
             return 1
     """, at(("1 7 * * *", {})))  # fmt: skip
@@ -517,9 +533,72 @@ def test_a_row_written_late_does_not_hide_a_good_run(data, environments, deploy,
         found.append([row["status"] for row in CallLog(data / "calls.db").recent()])
 
     rows = restarted(data, environments, T + 30, monkeypatch, turns=2, meanwhile=look)
-    assert found == [[], [200], [200, 503]]
+    assert found == [[], [], [200, 503]]
     assert T + 30 <= rows[0]["start"] < T + 60  # of the first attempt
-    assert CallLog(data / "calls.db").last_start("d", "report", 1)[1] == 200
+    assert last_status(data) == 200
+
+
+def test_a_refused_outcome_is_written_at_the_next_turn(data, environments, deploy, monkeypatch):
+    """Otherwise the last outcome known would be that of the day before."""
+    deploy("report", "def handler(event, context): raise RuntimeError('no')", at(("1 7 * * *", {})))
+    release = {"project": "p", "deployment": "d", "schedule": 1}
+    CallLog(data / "calls.db").add("yesterday", "report", "0001", T - 86340, Outcome(200, None, {}, b"", None, "", 5), **release)
+    log_takes(data, 1)
+    found = []
+
+    def look(turns):
+        found.append(last_status(data))
+        if turns == 1:
+            log_takes(data, None)
+
+    rows = restarted(data, environments, T + 30, monkeypatch, turns=2, meanwhile=look)
+    assert found == [200, 200, 500]
+    assert [row["status"] for row in rows] == [200, 500] and T + 60 <= rows[1]["start"] < T + 90  # when it ran
+
+
+def test_what_was_skipped_or_interrupted_waits_too(play, deploy, data):
+    deploy("report", "import time\ndef handler(event, context): time.sleep(30)", at(("* * * * *", {})))
+    log_takes(data, 0)
+
+    async def stop(engine):
+        await engine.stop()
+        log_takes(data, None)
+        engine.engine.call_log.retry()
+
+    rows = play((T - 60, T), (T, T + 60), before_waiting=stop)
+    assert [(row["status"], "ancora in corso" in row["error"], "interrotta" in row["error"]) for row in rows] == [(409, True, False), (503, False, True)]
+
+
+def test_the_functions_are_stopped_before_waiting_for_the_log(play, deploy, data, monkeypatch):
+    deploy("report", "import time\ndef handler(event, context): time.sleep(30)", at(("* * * * *", {})))
+    log_takes(data, 0)
+    found = []
+
+    async def stop(engine):
+        log = engine.engine.call_log
+        retry = log.retry
+        monkeypatch.setattr(log, "retry", lambda: (found.append((len(engine.running), saved(data)["running"])), retry()))
+        await engine.stop()
+
+    play((T - 60, T), (T, T + 60), before_waiting=stop)
+    assert found == [(0, [])]
+
+
+def test_a_start_due_while_the_log_is_locked_runs(data, environments, deploy, monkeypatch):
+    """At the start of the service, which waits for the log to write what it finds in the state."""
+    deploy("report", OK, SEVEN)
+    state(data, T - 1800, CUT)
+    other = sqlite3.connect(data / "calls.db", autocommit=True, check_same_thread=False)
+    recover = Scheduler.recover
+
+    def locked(self):
+        other.execute("BEGIN EXCLUSIVE")
+        threading.Timer(2.5, other.execute, ["COMMIT"]).start()
+        return recover(self)
+
+    monkeypatch.setattr(Scheduler, "recover", locked)
+    rows = restarted(data, environments, T - 2, monkeypatch)
+    assert [(row["schedule"], row["status"]) for row in rows] == [(2, 503), (1, 200)]
 
 
 def test_only_some_rows_fit_in_the_log(data, environments, deploy, monkeypatch):

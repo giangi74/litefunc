@@ -154,7 +154,10 @@ def _now() -> str:
 def _replace(file: Path, text: str, read_only: bool = False) -> None:
     temporary = file.with_name(f".tmp-{uuid.uuid4().hex}")
     try:
-        temporary.write_bytes(text.encode())
+        with temporary.open("wb") as f:
+            f.write(text.encode())
+            f.flush()
+            os.fsync(f.fileno())  # or after a power cut the file could be empty
         if read_only:
             temporary.chmod(0o444)
         os.replace(temporary, file)
