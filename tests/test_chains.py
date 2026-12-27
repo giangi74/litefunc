@@ -171,6 +171,7 @@ def test_a_step_without_output(client, deploy, data, write_chain):
 @pytest.mark.parametrize("code, yaml, status, message", [
     ("def handler(e, c): return 1 / 0", "", 500, "ZeroDivisionError"),
     ("from litefunc import InvalidData\ndef handler(e, c): raise InvalidData('no')", "", 422, "no"),
+    ("from litefunc import Failure\ndef handler(e, c): raise Failure('no such order', 404)", "", 404, "no such order"),
     ("from litefunc import Response\ndef handler(e, c): return Response('gone', status=404)", "", 404, "gone"),
     ("from litefunc import Response\ndef handler(e, c): return Response(b'\\xff', status=503)", "", 503, "503"),
     ("from litefunc import Response\ndef handler(e, c): return Response(status=302, headers={'Location': '/x'})", "", 500, "302"),

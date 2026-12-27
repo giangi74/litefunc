@@ -290,6 +290,28 @@ def test_invalid_data(run):
     assert (e.status, e.error) == (422, "missing a")
 
 
+@pytest.mark.parametrize("arguments, status", [("'gone', 404", 404), ("'gone'", 500), ("'gone', status=599", 599)])
+def test_failure(run, arguments, status):
+    e = run(f"from litefunc import Failure\ndef handler(event, context): raise Failure({arguments})")
+    assert (e.status, e.error) == (status, "gone") and "Traceback" in e.log
+
+
+def test_failure_of_ones_own(run):
+    e = run("""
+        from litefunc import Failure
+        class NoStock(Failure):
+            def __init__(self, item): self.item = item
+        def handler(event, context): raise NoStock("apples")
+    """)
+    assert (e.status, e.error) == (500, "apples")
+
+
+@pytest.mark.parametrize("status", ["399", "600", "200", "'404'", "True", "None"])
+def test_failure_with_invalid_status(run, status):
+    e = run(f"from litefunc import Failure\ndef handler(event, context): raise Failure('gone', {status})")
+    assert e.status == 500 and "da 400 a 599" in e.error and "gone" in e.log
+
+
 @pytest.mark.parametrize("reading, body", [("json()", b"{"), ("json()", b"\xff"), ("text", b"\xff")])
 def test_unreadable_body(run, reading, body):
     assert run(f"def handler(event, context): return event.{reading}", body).status == 422

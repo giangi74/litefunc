@@ -1,7 +1,7 @@
 import json
 import urllib.request
 
-from litefunc import Response
+from litefunc import Failure
 
 URL = "https://pypi.org/pypi/pip/json"
 
@@ -11,5 +11,5 @@ def handler(event, context):
         with urllib.request.urlopen(URL, timeout=10) as response:
             data = json.load(response)
     except OSError as e:
-        return Response({"error": f"@@template.site.offline@@: {e}"}, status=502)
+        raise Failure(f"@@template.site.offline@@: {e}", 502) from e
     return {"version": data["info"]["version"]}

@@ -21,6 +21,16 @@ class InvalidData(Exception):
     """The function rejects the data it received: the caller gets a 422."""
 
 
+class Failure(Exception):
+    """The function cannot go on: the caller gets this message and this status. From 500 on, the call can be tried again."""
+
+    status = 500  # for a subclass that does not call this __init__
+
+    def __init__(self, message, status: int = 500):
+        super().__init__(message)
+        self.status = status
+
+
 @dataclass
 class Response:
     body: object = None

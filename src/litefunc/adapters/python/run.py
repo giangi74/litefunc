@@ -11,7 +11,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from litefunc import Context, Event, InvalidData, Response, fill
+from litefunc import Context, Event, Failure, InvalidData, Response, fill
 
 del sys.modules["resource"]  # a function may have a module with this name
 
@@ -52,6 +52,17 @@ def describe(e: BaseException, folder: Path, messages: dict[str, str]) -> str:
     return message
 
 
+def refusal(e: BaseException, folder: Path, messages: dict[str, str]) -> tuple[int, str]:
+    """The status and the message that the caller gets for an error."""
+    if isinstance(e, InvalidData):
+        return 422, str(e)
+    if isinstance(e, Failure):
+        if type(e.status) is int and 400 <= e.status <= 599:
+            return e.status, str(e)
+        return 500, fill(messages["adapter.failure"], value=repr(e.status))
+    return 500, describe(e, folder, messages)
+
+
 def usage() -> dict[str, int]:
     """CPU time and memory peak, in bytes, of this process and of the children it waited for."""
     unit = 1 if sys.platform == "darwin" else 1024
@@ -86,9 +97,8 @@ def main() -> None:
         (exchange / "result.json").write_text(json.dumps(result), encoding="utf-8")
     except BaseException as e:  # sys.exit() must become a readable error too
         traceback.print_exc()
-        rejected = isinstance(e, InvalidData)
-        error = {"status": 422 if rejected else 500, "message": str(e) if rejected else describe(e, folder, messages)}
-        (exchange / "error.json").write_text(json.dumps(error), encoding="utf-8")
+        status, message = refusal(e, folder, messages)
+        (exchange / "error.json").write_text(json.dumps({"status": status, "message": message}), encoding="utf-8")
 
 
 if __name__ == "__main__":  # multiprocessing may import this file again in child processes

@@ -300,6 +300,8 @@ def test_retry_until_it_works(client, deploy, data, flaky):
 @pytest.mark.parametrize("failure, status, runs", [
     ("raise RuntimeError('no')", 500, 3), ("import time; time.sleep(9)", 504, 3), ("import os; os._exit(1)", 500, 3),
     ("raise InvalidData('no')", 422, 1), ("return Response('no', status=500)", 500, 1), ("event.param('missing')", 422, 1),
+    ("from litefunc import Failure; raise Failure('no', 502)", 502, 3),
+    ("from litefunc import Failure; raise Failure('no', 404)", 404, 1),
 ])  # fmt: skip
 def test_what_is_retried(client, deploy, data, flaky, failure, status, runs):
     deploy("f", flaky(9, failure), RETRY + "\ntimeout: 1")
@@ -331,6 +333,18 @@ def test_templates_check_what_they_receive(client, project, deploy):
     assert "«name»" in error(client.post("/d/json", json={"name": 5}), 422)["message"]
     assert client.post("/d/file", files={"file": ("a.txt", b"abc")}).json()["bytes"] == 3
     assert "«file»" in error(client.post("/d/file"), 422)["message"]
+
+
+def test_site_template_is_retried(client, project, deploy, data):
+    drafts.create(project, "site", "site")
+    draft = project / "functions/site/draft"
+    code = (draft / "handler.py").read_text()
+    (draft / "handler.py").write_text(code.replace("https://pypi.org/pypi/pip/json", "http://127.0.0.1:1/"))
+    (draft / "function.yaml").write_text(RETRY)
+    publish(project, "site")
+    deploy()
+    assert "il sito non risponde" in error(client.get("/d/site"), 502)["message"]
+    assert [row["attempt"] for row in CallLog(data / "calls.db").recent()] == [3, 2, 1]
 
 
 def test_every_attempt_gets_the_original_request(client, deploy, tmp_path):

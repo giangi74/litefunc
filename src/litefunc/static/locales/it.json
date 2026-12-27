@@ -48,6 +48,7 @@
   "adapter.type": "il tipo della risposta deve essere un testo, non {value}",
   "adapter.result": "il risultato non si può convertire in JSON: {reason}",
   "adapter.no_handler": "handler.py non contiene la funzione handler(event, context)",
+  "adapter.failure": "il codice di Failure deve essere un numero intero da 400 a 599, non {value}",
   "adapter.not_text": "il corpo non è testo {charset}: {reason}",
   "adapter.not_json": "il corpo non è JSON valido: {reason}",
   "adapter.param_missing": "manca il parametro «{name}»",

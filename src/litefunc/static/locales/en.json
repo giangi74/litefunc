@@ -48,6 +48,7 @@
   "adapter.type": "the response type must be text, not {value}",
   "adapter.result": "the result cannot be converted to JSON: {reason}",
   "adapter.no_handler": "handler.py does not contain the function handler(event, context)",
+  "adapter.failure": "the code of Failure must be a whole number from 400 to 599, not {value}",
   "adapter.not_text": "the body is not {charset} text: {reason}",
   "adapter.not_json": "the body is not valid JSON: {reason}",
   "adapter.param_missing": "the parameter “{name}” is missing",
