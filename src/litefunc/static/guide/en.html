@@ -319,7 +319,7 @@ steps:
   </tbody>
 </table>
 <p>Careful: “everything” also means the passwords of the other projects, and creating a token without limits. <code>secrets</code> and <code>write</code> protect from mistakes, not from somebody who wants to do harm, even if you give them on a single project. Give them to whom you would give the password of the console.</p>
-<p>Only a token whose <b>Type</b> is “Management” can create and revoke tokens, and add or delete <a href="/console/guide/en.html#templates">templates</a>.</p>
+<p>Only a token whose <b>Type</b> is “Management” can create and revoke tokens, add or delete <a href="/console/guide/en.html#templates">templates</a> and use <a href="/console/guide/en.html#server">Settings and maintenance</a>.</p>
 <p><code>deploy</code>, <code>secrets</code> and <code>write</code> include <code>read</code> on the project. <code>call</code> must always be chosen by itself: no other permission includes it. Whoever has <code>read</code> on all projects, also through one of the other three, can read the state without having <code>monitor</code>.</p>
 
 <h3>Where they apply</h3>
@@ -593,7 +593,7 @@ ask("POST", "/deployments/live/activate", change)
   <li><code>rejected</code> counts those from 400 to 499: the function refused what the caller sent.</li>
   <li><code>slow_ms</code> is the duration, in milliseconds, that 95 calls out of 100 do not exceed. Without calls it is <code>null</code>.</li>
   <li><code>ready</code> is <code>false</code> if a call would stop before starting. In <code>functions</code> for a reason of the function or of the chain, in <code>deployments</code> for one that concerns the whole deployment.</li>
-  <li><code>ready</code> of a deployment is <code>false</code> also when the list of the suspended functions cannot be read: then the calls do answer, and only the schedules stand still.</li>
+  <li><code>ready</code> of a deployment is <code>false</code> also when the list of the suspended functions or, if the deployment has schedules, <code>data/settings.json</code> cannot be read: then the calls do answer, and only the schedules stand still.</li>
   <li><code>cpu</code> and <code>memory</code> are <code>null</code> outside Docker, or when there is no sample of the last minute.</li>
   <li><code>calls</code>, <code>failed</code> and <code>rejected</code> leave out trials and scheduled starts, so they can differ from the numbers of the dashboard.</li>
   <li><code>schedules_checked</code> is the last time LiteFunc checked the schedules, which it does every minute.</li>

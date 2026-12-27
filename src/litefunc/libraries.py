@@ -23,9 +23,10 @@ def unused(data: Path, environments: Path) -> int:
     """The bytes that `clean` gives back. OSError if a function cannot be read. Slow with many libraries."""
     removed = {*_unused_environments(data, environments), *_leftovers(environments, deep=False)}
     cache = _own_cache(environments)
-    kept = [item for item in _items(environments) if item not in removed and item != cache]
+    found = [item for item in _items(environments) if item != cache]
     # the libraries are links to the files of the cache: what an environment that stays has is not given back
-    return _size(environments) - _size(*kept) + _size(*_leftovers_of_data(data))
+    everything = [*found, *(_items(cache) if cache else [])]  # not the two folders themselves, which stay
+    return _size(*everything) - _size(*(item for item in found if item not in removed)) + _size(*_leftovers_of_data(data))
 
 
 async def clean(data: Path, environments: Path) -> None:
@@ -79,9 +80,9 @@ def _leftovers_of_data(data: Path) -> list[Path]:
 
 
 def _leftovers(folder: Path, deep: bool) -> Iterator[Path]:
-    for path, folders, files in os.walk(folder):
+    for path, folders, files in os.walk(folder.resolve()):
         found = [name for name in (*folders, *files) if LEFTOVER.fullmatch(name)]
-        yield from (item for name in found if not (item := Path(path, name)).is_symlink() and _older(item, IN_PROGRESS))
+        yield from (item for name in found if not (item := Path(path, name)).is_symlink() and _older(item, IN_PROGRESS, "st_ctime"))
         folders[:] = [name for name in folders if name not in found] if deep else []
 
 
@@ -92,8 +93,9 @@ def _items(folder: Path) -> list[Path]:
         return []
 
 
-def _older(item: Path, seconds: float) -> bool:
+def _older(item: Path, seconds: float, moment: str = "st_mtime") -> bool:
+    """`st_ctime` for what may be a copy still being made: it takes the date of the original, but not that of its last change."""
     try:
-        return item.lstat().st_mtime < time.time() - seconds
+        return getattr(item.lstat(), moment) < time.time() - seconds
     except FileNotFoundError:  # deleted in the meantime
         return False

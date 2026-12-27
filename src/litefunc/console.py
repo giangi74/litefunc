@@ -917,6 +917,8 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
 
     @api("DELETE", "/settings/schedules", needs="management")
     async def start_schedules(request):
+        if engine.options_error:  # the file may hold what can still be put right by hand: only who saves writes it again
+            raise EngineError(409, t("options.save_first"))
         engine.set_options(replace(engine.options, schedules_stopped=None))
 
     @api("GET", "/libraries/unused", needs="management")

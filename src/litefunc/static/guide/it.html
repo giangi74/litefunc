@@ -319,7 +319,7 @@ steps:
   </tbody>
 </table>
 <p>Attenzione: «a tutto» vuol dire anche alle password degli altri progetti, e a crearsi un token senza limiti. <code>secrets</code> e <code>write</code> proteggono dagli errori, non da chi vuole fare danni, anche se li dai su un progetto solo. Dalli a chi daresti la password della console.</p>
-<p>Creare e revocare token, e aggiungere o eliminare <a href="/console/guide/it.html#templates">modelli</a>, lo può fare solo un token di <b>Tipo</b> «Gestione».</p>
+<p>Creare e revocare token, aggiungere o eliminare <a href="/console/guide/it.html#templates">modelli</a> e usare <a href="/console/guide/it.html#server">Impostazioni e manutenzione</a>, lo può fare solo un token di <b>Tipo</b> «Gestione».</p>
 <p><code>deploy</code>, <code>secrets</code> e <code>write</code> comprendono <code>read</code> sul progetto. <code>call</code> va sempre scelto a parte: nessun altro permesso lo comprende. Chi ha <code>read</code> su tutti i progetti, anche attraverso uno degli altri tre, può leggere lo stato senza avere <code>monitor</code>.</p>
 
 <h3>Dove valgono</h3>
@@ -593,7 +593,7 @@ ask("POST", "/deployments/live/activate", change)
   <li><code>rejected</code> conta quelle da 400 a 499: la funzione ha rifiutato i dati di chi chiama.</li>
   <li><code>slow_ms</code> è la durata, in millisecondi, che 95 chiamate su 100 non superano. Senza chiamate è <code>null</code>.</li>
   <li><code>ready</code> è <code>false</code> se una chiamata si fermerebbe prima di partire. In <code>functions</code> per un motivo della funzione o della catena, in <code>deployments</code> per uno che riguarda tutto il deployment.</li>
-  <li><code>ready</code> di un deployment è <code>false</code> anche se non si può leggere l'elenco delle funzioni sospese: in quel caso le chiamate rispondono, e si fermano solo gli orari.</li>
+  <li><code>ready</code> di un deployment è <code>false</code> anche se non si può leggere l'elenco delle funzioni sospese o, quando il deployment ha degli orari, <code>data/settings.json</code>: in quel caso le chiamate rispondono, e si fermano solo gli orari.</li>
   <li><code>cpu</code> e <code>memory</code> sono <code>null</code> fuori da Docker, o se non c'è una misura dell'ultimo minuto.</li>
   <li><code>calls</code>, <code>failed</code> e <code>rejected</code> non contano le prove né le partenze a orario: per questo possono essere diversi dai numeri della dashboard.</li>
   <li><code>schedules_checked</code> è l'ultima volta che LiteFunc ha controllato gli orari, cosa che fa ogni minuto.</li>

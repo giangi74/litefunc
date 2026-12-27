@@ -40,6 +40,7 @@ function showState({ error, stopped, schedules }) {
   $("schedules-state").textContent =
     stopped === null ? t("schedules.running", schedules) : stopped ? t("schedules.stopped_since", { date: createdOn(stopped) }) : t("schedules.stopped");
   const button = $("stop-schedules");
+  button.disabled = Boolean(error); // first the file, which only Save writes again
   button.replaceChildren(icon(stopped === null ? "pause" : "run"), t(stopped === null ? "schedules.stop" : "schedules.start"));
   button.onclick = queued(async () => {
     await api(stopped === null ? "PUT" : "DELETE", "/settings/schedules");
@@ -107,6 +108,7 @@ function connectForm(form, button, error, work) {
       $(error).textContent = errorText(e);
     } finally {
       $(button).disabled = false;
+      if (document.activeElement === document.body) $(button).focus(); // it had lost the focus while it was disabled
     }
   }, false);
 }

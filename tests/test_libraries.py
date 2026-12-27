@@ -1,5 +1,6 @@
 import asyncio
 import os
+import shutil
 import time
 from pathlib import Path
 
@@ -87,25 +88,51 @@ def test_a_new_environment_may_belong_to_a_publication_in_progress(data, install
     assert not first.exists()
 
 
-def test_leftovers_of_what_was_interrupted(data, project, make, folder):
+def later(monkeypatch, hours: float) -> None:
+    """When something last changed cannot be written on the disk, as `age` does: the clock moves instead."""
+    now = time.time()
+    monkeypatch.setattr("litefunc.libraries.time.time", lambda: now + hours * HOUR)
+
+
+def test_a_version_being_published_is_not_a_leftover(data, project, make, folder):
+    """The copy of a draft that nobody has touched for days takes its date."""
+    draft = make("f")
+    age(draft, 100)
+    copy = project / "functions/f/versions" / (".tmp-" + "0c" * 16)
+    shutil.copytree(draft, copy)
+    assert time.time() - copy.stat().st_mtime > 99 * HOUR
+    asyncio.run(clean(data, folder))
+    assert (copy / "handler.py").exists()
+
+
+def test_leftovers_of_what_was_interrupted(data, project, make, folder, monkeypatch):
     draft = make("f")
     leftover = ".tmp-" + "0a" * 16
     old = [folder / leftover, data / "projects" / leftover, project / "functions" / leftover, project / "functions/f/versions" / leftover]
     for item in old:
         (item / "inside").mkdir(parents=True)
-        age(item, 25)
     lock = project / "functions/f/versions" / f"{leftover}.lock"
     lock.touch()
-    age(lock, 25)
-    recent = data / "projects" / (".tmp-" + "0b" * 16)
-    recent.mkdir()
     mine = [draft / ".tmp-note", draft / ".tmp-0a0a", folder / "keep", folder / "0123"]
     for item in mine:
         item.mkdir()
-        age(item, 1000)
+    later(monkeypatch, 23)
+    asyncio.run(clean(data, folder))
+    assert [item for item in [*old, lock, *mine] if not item.exists()] == []  # something may still be at work there
+    later(monkeypatch, 25)
     asyncio.run(clean(data, folder))
     assert [item for item in [*old, lock] if item.exists()] == []
-    assert [item for item in [*mine, recent] if not item.exists()] == []
+    assert [item for item in mine if not item.exists()] == []
+
+
+def test_leftovers_are_announced_with_a_relative_folder(data, folder, tmp_path, monkeypatch):
+    """As without Docker, where it is data/.environments."""
+    leftover = folder / (".tmp-" + "0a" * 16)
+    leftover.mkdir(parents=True)
+    (leftover / "file").write_bytes(os.urandom(50_000))
+    later(monkeypatch, 25)
+    monkeypatch.chdir(tmp_path)
+    assert unused(data, Path("environments")) == unused(data, folder) >= 50_000
 
 
 def test_a_link_is_never_followed(data, folder, tmp_path):
@@ -178,7 +205,7 @@ def test_the_room_that_is_announced(data, install, folder):
     asyncio.run(clean(data, folder))
     freed = before - on_disk(folder)
     assert announced > 500_000 and abs(announced - freed) <= announced * 0.05
-    assert unused(data, folder) < 100_000
+    assert unused(data, folder) == 0  # or the page would go on offering to delete something
 
 
 def test_nothing_to_do(data, tmp_path):

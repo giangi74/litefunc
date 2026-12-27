@@ -3622,6 +3622,7 @@ def test_shortening_the_log_asks_first(console, data):
     console.click("#dialog-buttons >> text=Annulla")
     expect(console.locator("#dialog")).to_be_hidden()
     assert len(log.recent()) == 4 and json.loads((data / "settings.json").read_text())["log_days"] == 365
+    expect(console.locator("#save-server")).to_be_focused()
     console.click("#save-server")
     with console.expect_response(lambda response: response.request.method == "PUT"):
         console.click("#dialog-buttons .primary")
@@ -3713,6 +3714,7 @@ def test_damaged_options_are_explained_and_repaired(service, data):
     page.click("#home-paused >> text=Impostazioni e manutenzione")
     expect(page.locator("#settings-failure")).to_contain_text("data/settings.json non si legge")
     expect(page.locator("#schedules-state")).to_have_text("Sospesi.")
+    expect(page.locator("#stop-schedules")).to_be_disabled()  # first the file, which only Save writes again
     page.click("#save-server")
     expect(page.locator("#toast")).to_have_text("Impostazioni salvate")
     expect(page.locator("#settings-failure")).to_be_empty()

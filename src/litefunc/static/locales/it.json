@@ -157,6 +157,7 @@
   "options.log_days_wrong": "il log si può conservare per un numero di giorni fra questi: {days}",
   "options.schedules_wrong": "«schedules_stopped» deve essere una data tra virgolette",
   "options.not_json": "non è un oggetto JSON valido",
+  "options.save_first": "prima salva le impostazioni: data/settings.json non si legge",
   "options.unreadable": "data/settings.json non si legge: valgono le impostazioni iniziali, e nessun orario parte. {reason}",
   "cli.description": "Funzioni Python leggere sul tuo server",
   "cli.serve": "avvia il servizio sulla porta 8080",

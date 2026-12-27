@@ -157,6 +157,7 @@
   "options.log_days_wrong": "the log can be kept for one of these numbers of days: {days}",
   "options.schedules_wrong": "“schedules_stopped” must be a date in quotes",
   "options.not_json": "it is not a valid JSON object",
+  "options.save_first": "save the settings first: data/settings.json cannot be read",
   "options.unreadable": "data/settings.json cannot be read: the initial settings apply, and no schedule starts. {reason}",
   "cli.description": "Lightweight Python functions on your own server",
   "cli.serve": "start the service on port 8080",

@@ -11,6 +11,7 @@ dati
 data/calls.db*
 data/console.json
 data/schedules.json
+data/settings.json
 data/.tmp-*
 data/tokens.*
 data/.environments

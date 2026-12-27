@@ -1572,6 +1572,27 @@ def test_a_log_that_cannot_be_shortened(client, app, monkeypatch):
     assert client.get("/api/settings").json()["values"] == VALUES | {"log_days": 365}
 
 
+def test_a_shortened_log_goes_on_as_the_saved_options_say(client, app, monkeypatch):
+    """If the disk refuses them after the calls have gone, the next ones must last as long as the page shows."""
+    client.put("/api/settings", json=VALUES | {"log_days": 365})
+
+    def full(*_):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr("litefunc.options._replace", full)
+    error(client.put("/api/settings", json=VALUES | {"log_days": 30}), 500)
+    assert client.get("/api/settings").json()["values"]["log_days"] == app.routes[-1].endpoint.call_log.days == 365
+
+
+def test_schedules_stopped_while_the_log_is_shortened_stay_so(client, app, monkeypatch):
+    client.put("/api/settings", json=VALUES | {"log_days": 365})
+    engine = app.routes[-1].endpoint
+    monkeypatch.setattr(engine.call_log, "keep", lambda days: engine.set_options(replace(engine.options, schedules_stopped="2026-12-27T10:00:00Z")))
+    assert client.put("/api/settings", json=VALUES | {"log_days": 30}).status_code == 204
+    found = client.get("/api/settings").json()
+    assert (found["stopped"], found["values"]["log_days"]) == ("2026-12-27T10:00:00Z", 30)
+
+
 def test_stop_every_schedule(client, data, deploy):
     schedule = "schedule: {timezone: Europe/Rome, times: [{cron: '0 7 * * *'}]}"
     deploy("report", yaml=schedule)
@@ -1599,9 +1620,14 @@ def test_damaged_options_can_be_repaired(data, environments):
     status, found = c.get("/api/status").json(), c.get("/api/settings").json()
     assert status["settings_error"] == found["error"] and "JSON" in found["error"]
     assert status["schedules_stopped"] == found["stopped"] == "" and found["values"]["log_days"] == 365
+    # only who saves writes the file again: it may hold what the user wants to put right by hand
+    assert "salva" in error(c.delete("/api/settings/schedules"), 409)["message"]
+    c.put("/api/settings/schedules")
+    assert (data / "settings.json").read_text() == "{"
     c.put("/api/settings", json=VALUES)
     found = c.get("/api/settings").json()
     assert (found["error"], found["stopped"], found["values"]) == (None, "", VALUES)
+    assert c.delete("/api/settings/schedules").status_code == 204
 
 
 def test_the_name_does_not_go_out_without_a_token(app, client):
