@@ -381,7 +381,7 @@ networks:
   litefunc:
     external: true
     name: litefunc_default</code></pre>
-<p>Le righe vanno bene così come sono in un file che non parla di reti. Altrimenti:</p>
+<p>Non incollarle tutte insieme: <code>services:</code> e il servizio del server di Zabbix nel file ci sono già, e se li ripeti Compose lo rifiuta. Sotto quel servizio aggiungi le tre righe che iniziano da <code>networks:</code>, e in fondo al file le ultime quattro. Questo va bene in un file che non parla di reti. Altrimenti:</p>
 <ul>
   <li>Se nel file c'è già <code>networks:</code> senza spazi davanti, non scriverne un altro: sotto quello aggiungi solo le righe di <code>litefunc:</code>.</li>
   <li>Se il servizio ha già delle reti, sue o prese con <code>extends</code> da un altro file, come nei file ufficiali di Zabbix, aggiungi solo <code>litefunc</code>, scritto come le altre, e non <code>default</code>. Se le prende da un altro file e nel servizio non c'è un <code>networks:</code>, scrivilo con sotto solo <code>litefunc:</code>.</li>

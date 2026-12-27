@@ -327,7 +327,7 @@ Si caricano ancora anche gli zip di allora. Le loro variabili non vengono carica
 - `read` mostra log e test salvati: se una funzione scrive un segreto nel log, si legge. Mostra anche ciò che si è pubblicato attraverso un collegamento messo a mano nella bozza verso un file esterno, perché pubblicare ne copia il contenuto. Gli zip con dei collegamenti sono rifiutati.
 - I permessi seguono il nome del progetto: se lo elimini e ne crei un altro uguale, i token di prima valgono anche per quello.
 - Non resta traccia di quale token ha fatto che cosa.
-- Prima di tornare a una versione precedente di LiteFunc revoca i token con `monitor`: quella considera rovinato l'intero file dei token, e non funziona più nessuno.
+- Prima di tornare a una versione precedente di LiteFunc revoca i token con `monitor`: quella considera rovinato l'intero file dei token, e non funziona più nessuno. Poi, a servizio fermo, cancella `data/schedules.json`: altrimenti, quando passi di nuovo a una versione recente, le partenze a orario avvenute nel frattempo risultano perse.
 - Chi ruba un token di gestione ha tutta la console: per questo è meglio che scada.
 - Finché nessuno sceglie la password può farlo chiunque arrivi a `localhost` sul server: sceglila subito, anche se poi entri con un token.
 - Una funzione pubblica può essere chiamata da chiunque quante volte vuole, e usa gli stessi posti e la stessa coda delle altre, orari compresi: può rallentare tutto. Un limite alle richieste si mette nel proxy.
@@ -701,7 +701,7 @@ Zips of that time can still be uploaded. Their variables are not uploaded; the p
 - `read` shows logs and saved tests: if a function writes a secret to the log, it can be read. It also shows what was published through a link put by hand in the draft to a file outside, because publishing copies its content. Zips with links are refused.
 - Permissions follow the name of the project: if you delete it and create another one with the same name, the earlier tokens apply to that one too.
 - There is no trace of which token did what.
-- Before going back to an earlier version of LiteFunc revoke the tokens with `monitor`: that version takes the whole token file as damaged, and none of them works.
+- Before going back to an earlier version of LiteFunc revoke the tokens with `monitor`: that version takes the whole token file as damaged, and none of them works. Then, with the service stopped, delete `data/schedules.json`: otherwise, when you go forward again, the scheduled starts that happened in the meantime are taken for missed.
 - Whoever steals a management token has the whole console: this is why it had better expire.
 - Until somebody chooses the password, anyone who gets to `localhost` on the server can do it: choose it at once, even if you then log in with a token.
 - A public function can be called by anyone as many times as they like, and uses the same slots and the same queue as the others, schedules included: it can slow everything down. A limit to the requests goes in the proxy.

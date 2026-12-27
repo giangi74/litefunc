@@ -381,7 +381,7 @@ networks:
   litefunc:
     external: true
     name: litefunc_default</code></pre>
-<p>The lines are right as they are in a file that says nothing about networks. Otherwise:</p>
+<p>Do not paste them all together: <code>services:</code> and the service of the Zabbix server are already in the file, and if you repeat them Compose refuses it. Under that service add the three lines that start from <code>networks:</code>, and at the end of the file the last four. This is right in a file that says nothing about networks. Otherwise:</p>
 <ul>
   <li>If the file already has <code>networks:</code> with no spaces before it, do not write another one: under it add only the lines of <code>litefunc:</code>.</li>
   <li>If the service already has networks, its own or taken with <code>extends</code> from another file, as in the official files of Zabbix, add only <code>litefunc</code>, written like the others, and not <code>default</code>. If it takes them from another file and the service has no <code>networks:</code>, write one with only <code>litefunc:</code> under it.</li>
