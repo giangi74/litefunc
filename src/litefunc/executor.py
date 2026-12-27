@@ -54,6 +54,7 @@ class Outcome:
     duration_ms: int
     cpu_ms: int | None = None  # unknown if the process ended abruptly
     memory: int | None = None  # peak, in bytes
+    stop: bool = False  # the function asked to end the chain here
 
 
 def _usage(pid: int) -> dict[str, int]:

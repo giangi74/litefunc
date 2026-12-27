@@ -84,6 +84,7 @@
   "chain.no_functions": "prima crea almeno una funzione: una catena le esegue in fila",
   "chain.single_file": "una catena ha un solo file",
   "chain.refused": "la funzione ha risposto {status}",
+  "chain.stopped": "il passo {number} ha chiuso la catena",
   "deployment.not_found": "il deployment «{name}» non esiste. Gli indirizzi hanno la forma /<deployment>/<funzione o catena>",
   "deployment.not_active": "il deployment «{name}» non ha nessuna versione attiva",
   "deployment.no_version": "la versione «{version}» del deployment «{name}» non esiste",

@@ -211,6 +211,41 @@ def test_nothing_runs_if_a_later_step_cannot(client, deploy, project, tmp_path, 
     assert not (tmp_path / "ran").exists() and "allow" not in r.headers
 
 
+STOP = "from litefunc import Stop\ndef handler(e, c): return Stop({'orders': 0}"
+
+
+def test_a_step_can_close_the_chain(client, deploy, data, tmp_path, write_chain):
+    deploy("check", STOP + ", headers={'X-Own': '1'})")
+    deploy("last", f"def handler(e, c): open({str(tmp_path / 'ran')!r}, 'w')")
+    write_chain("c", "check", "last", "last")
+    deploy()
+    r = client.post("/d/c")
+    assert (r.status_code, r.json(), r.headers["x-own"]) == (200, {"orders": 0}, "1")
+    assert r.headers["x-version"] == "0001, 0001, 0001" and not (tmp_path / "ran").exists()
+    calls = CallLog(data / "calls.db")
+    [row] = calls.recent("chains/c")
+    assert (row["status"], row["error"]) == (200, None)
+    assert "il passo 1 ha chiuso la catena" in calls.get(row["id"])["log"]
+
+
+def test_closing_at_the_last_step_changes_nothing(client, deploy, data, write_chain):
+    deploy("check", STOP + ")")
+    write_chain("c", "check")
+    deploy()
+    assert client.post("/d/c").json() == client.post("/d/check").json() == {"orders": 0}
+    [row] = CallLog(data / "calls.db").recent("chains/c")
+    assert "chiuso" not in CallLog(data / "calls.db").get(row["id"])["log"]
+
+
+def test_closing_with_an_error_is_an_error(client, deploy, data, write_chain):
+    deploy("check", STOP + ", status=404)")
+    deploy("last")
+    write_chain("c", "check", "last")
+    deploy()
+    error(client.post("/d/c"), 404, chain="c", function="check", step=1)
+    assert CallLog(data / "calls.db").recent("chains/c")[0]["status"] == 404
+
+
 def test_functions_without_post(client, deploy, data, write_chain):
     """The methods of a function filter HTTP calls: inside a chain it receives one that it allows."""
     code = "def handler(e, c): return e.text + e.method"

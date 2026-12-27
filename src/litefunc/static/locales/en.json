@@ -84,6 +84,7 @@
   "chain.no_functions": "create at least one function first: a chain runs them in a row",
   "chain.single_file": "a chain has a single file",
   "chain.refused": "the function answered {status}",
+  "chain.stopped": "step {number} closed the chain",
   "deployment.not_found": "the deployment “{name}” does not exist. Addresses look like /<deployment>/<function or chain>",
   "deployment.not_active": "the deployment “{name}” has no active version",
   "deployment.no_version": "the version “{version}” of the deployment “{name}” does not exist",

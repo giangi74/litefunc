@@ -39,6 +39,10 @@ class Response:
     headers: dict[str, str] | None = None
 
 
+class Stop(Response):
+    """In a chain, the steps that follow do not run and this is the response of the chain. Elsewhere, a response like the others."""
+
+
 @dataclass
 class File:
     path: str

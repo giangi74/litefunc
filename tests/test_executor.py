@@ -59,6 +59,15 @@ def test_response_controls_every_detail(run):
     assert (e.status, e.type, e.headers, e.body) == (201, "application/xml", {"X-Test": "1"}, b"<a/>")
 
 
+def test_stop_is_a_response(run):
+    e = run("""
+        from litefunc import Stop
+        def handler(event, context): return Stop("x", "text/csv", 201, {"X-Test": "1"})
+    """)
+    assert (e.status, e.type, e.headers, e.body, e.stop) == (201, "text/csv; charset=utf-8", {"X-Test": "1"}, b"x", True)
+    assert not run("def handler(event, context): return 1").stop
+
+
 def test_response_defaults(run):
     e = run("""
         from litefunc import Response

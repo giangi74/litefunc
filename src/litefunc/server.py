@@ -302,6 +302,9 @@ class Engine:
                         if response.status_code >= 300:
                             logged = t("chain.refused", status=response.status_code)  # without the content
                             raise refused(response)
+                        if outcome.stop and number < len(steps):
+                            log.append(t("chain.stopped", number=number))
+                            break
             except EngineError as e:
                 failure = e
             except ClientDisconnect:

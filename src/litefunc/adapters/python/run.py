@@ -11,7 +11,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from litefunc import Context, Event, Failure, InvalidData, Response, fill
+from litefunc import Context, Event, Failure, InvalidData, Response, Stop, fill
 
 del sys.modules["resource"]  # a function may have a module with this name
 
@@ -36,7 +36,7 @@ def convert(value, messages: dict[str, str]) -> tuple[dict, bytes]:
     if isinstance(r.body, str) and r.type and r.type.startswith("text/") and "charset" not in r.type:
         r.type += "; charset=utf-8"
     headers = {str(k): str(v) for k, v in (r.headers or {}).items()}
-    return {"status": r.status, "type": r.type or content_type, "headers": headers}, body
+    return {"status": r.status, "type": r.type or content_type, "headers": headers, "stop": isinstance(r, Stop)}, body
 
 
 def describe(e: BaseException, folder: Path, messages: dict[str, str]) -> str:
