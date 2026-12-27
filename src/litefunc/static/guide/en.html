@@ -132,7 +132,7 @@ with urllib.request.urlopen("http://localhost:8080/shop/greetings", data) as res
 <p>A morning report or a nightly clean-up need nobody to call them. In the <b>Settings</b> tab of the function, under <b>Start</b>, choose <b>On a schedule</b> and the <b>Time zone</b>.</p>
 <ul>
   <li><b>Simple</b> covers the common cases: every few minutes, every hour, every day, some days of the week, one day of the month. “Cron” takes an expression with five fields: <code>0 7 * * 1-5</code> means at 7:00, from Monday to Friday.</li>
-  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Add a time</b> adds another one to the same function. Under each you read the next three starts, or what is wrong.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Add a time</b> adds another one to the same function. When there is more than one, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Delete the time</b> removes the one next to it. Under each you read the next three starts, or what is wrong.</li>
   <li>Each time can have its own parameters, one per line, such as <code>customer=42</code>. The function reads them as in a call: they are always text, and a repeated name becomes a list. They end up in Git and in the zips: passwords belong in the variables.</li>
 </ul>
 <pre><code class="python">def handler(event, context):

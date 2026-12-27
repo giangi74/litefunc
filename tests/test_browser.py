@@ -2524,6 +2524,27 @@ def test_schedule_is_written_from_the_form(console, project):
     assert draft(project, "function.yaml").read_text() == "timeout: 30 # secondi\nmemory: 512\n"
 
 
+def test_the_first_schedule_and_then_the_rest(console, project):
+    """As it comes, without touching the time. Then the other settings, one save after the other."""
+    rows = choose_schedule(console)
+    expect(rows.locator(".remove")).to_be_hidden()  # one time is needed
+    write_settings(console)
+    assert [time.cron for time in read_settings(draft(project, "")).schedule.times] == ["0 7 * * *"]
+    console.fill("#timeout", "7")
+    write_settings(console)
+    console.check("#retry")
+    write_settings(console)
+    settings = read_settings(draft(project, ""))
+    assert (settings.timeout, settings.retry.attempts, len(settings.schedule.times)) == (7, 3, 1)
+    console.click("#add-time")
+    expect(rows.locator(".remove")).to_have_count(2)
+    for button in rows.locator(".remove").all():
+        expect(button).to_be_visible()
+    rows.nth(0).locator(".remove").click()
+    expect(rows).to_have_count(1)
+    expect(rows.locator(".remove")).to_be_hidden()
+
+
 BY_HAND = """timeout: 30
 memory: 512
 schedule: # scritto a mano

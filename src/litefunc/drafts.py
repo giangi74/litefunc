@@ -206,7 +206,11 @@ def _replace_block(text: str, key: str, value: dict | None) -> str:
 
 
 def _plain(settings) -> dict:
-    return asdict(settings) | {"methods": list(settings.methods), "tags": list(settings.tags)}
+    """As they are read from the file: `settings_from` accepts only lists."""
+    plain = asdict(settings) | {"methods": list(settings.methods), "tags": list(settings.tags)}
+    if settings.schedule:
+        plain["schedule"]["times"] = list(plain["schedule"]["times"])
+    return plain
 
 
 def hunks(before: str, after: str) -> list[list[tuple]]:

@@ -124,12 +124,12 @@ function showLaunch() {
   for (const row of rows()) row.showNext();
 }
 
-/** The number of each row is the one that the log shows. */
+/** The number of each row is the one that the log shows. The only one cannot be removed. */
 function countRows() {
   rows().forEach((row, i, all) => {
     const button = row.querySelector(".remove");
     button.setAttribute("aria-label", t("schedule.remove_number", { number: i + 1 }));
-    button.disabled = all.length === 1;
+    button.hidden = all.length === 1;
   });
 }
 

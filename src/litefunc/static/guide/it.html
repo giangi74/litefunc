@@ -132,7 +132,7 @@ with urllib.request.urlopen("http://localhost:8080/negozio/saluti", data) as res
 <p>Un report del mattino o una pulizia notturna non hanno bisogno di qualcuno che li chiami. Nella scheda <b>Impostazioni</b> della funzione, alla voce <b>Avvio</b>, scegli <b>A orario</b> e il <b>Fuso orario</b>.</p>
 <ul>
   <li><b>Semplice</b> copre i casi comuni: ogni tot minuti, ogni ora, ogni giorno, alcuni giorni della settimana, un giorno del mese. «Cron» accetta un'espressione di cinque campi: <code>0 7 * * 1-5</code> vuol dire alle 7:00, dal lunedì al venerdì.</li>
-  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Aggiungi orario</b> ne aggiunge un altro alla stessa funzione. Sotto ognuno leggi le prossime tre partenze, oppure che cosa non va.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Aggiungi orario</b> ne aggiunge un altro alla stessa funzione. Quando sono più di uno, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Elimina l'orario</b> toglie quello accanto. Sotto ognuno leggi le prossime tre partenze, oppure che cosa non va.</li>
   <li>Ogni orario può avere i suoi parametri, uno per riga, come <code>cliente=42</code>. La funzione li legge come in una chiamata: sono sempre testo, e un nome ripetuto diventa una lista. Finiscono in Git e negli zip: le password vanno nelle variabili.</li>
 </ul>
 <pre><code class="python">def handler(event, context):

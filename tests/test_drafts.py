@@ -164,6 +164,17 @@ def test_update_schedule_keeps_the_rest(make):
     assert (draft / "function.yaml").read_text() == "timeout: 5 # secondi\ntags: [x] # fine\n"
 
 
+def test_update_another_setting_of_a_scheduled_function(make):
+    schedule = "schedule:\n  timezone: Europe/Rome\n  times:\n  - cron: 0 7 * * *\n    params: {}\n"
+    draft = make("f", yaml="timeout: 5\n" + schedule)
+    before = read_settings(draft).schedule
+    drafts.update_settings(draft, {"timeout": 6}, yaml_fingerprint(draft))
+    assert (draft / "function.yaml").read_text() == "timeout: 6\n" + schedule
+    drafts.update_settings(draft, {"retry": {"attempts": 2}, "tags": ["x"]}, yaml_fingerprint(draft))
+    settings = read_settings(draft)
+    assert (settings.retry, settings.tags, settings.schedule) == (Retry(2), ("x",), before)
+
+
 @pytest.mark.parametrize("wanted", [None, {"timezone": "UTC", "times": [{"cron": "0 1 * * *", "params": {}}]}])
 @pytest.mark.parametrize("inside", ["", "# il secondo", "  # il secondo", "\n# il\n\n  # secondo\n"])
 def test_update_schedule_written_by_hand(make, wanted, inside):
