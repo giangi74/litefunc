@@ -16,6 +16,7 @@
   "schedule.cron": "“{cron}” is not a valid cron expression. It needs five fields: minute, hour, day of the month, month, day of the week",
   "schedule.never": "“{cron}” means a day that never comes",
   "schedule.repeated": "it is the same as an earlier one",
+  "schedule.not_scheduled": "in the active version of “{deployment}” the function “{name}” does not start by itself",
   "retry.shape": "retry must have “attempts”, from 1 to {attempts}; “wait”, from 0 to {wait} seconds; “policy”, either fixed or doubling",
   "variables.line": "line {line}: it must look like NAME=value",
   "project.not_found": "the project “{name}” does not exist",

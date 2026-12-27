@@ -1,5 +1,6 @@
 """Deployments: numbered versions that never change, each with the exact functions, chains and variables to use."""
 
+import json
 import os
 import shutil
 import uuid
@@ -16,6 +17,7 @@ from litefunc.drafts import version_folder
 from litefunc.functions import EngineError, is_valid_name, read_settings
 from litefunc.i18n import t
 from litefunc.projects import project_folder, read_group
+from litefunc.schedules import Schedule
 
 RESERVED = {"api", "console", "health"}  # the other addresses of the service
 
@@ -136,13 +138,17 @@ def _chain_problem(text: str, found: dict[str, str | None], release: Release) ->
 
 
 def _write(folder: Path, release: Release, number: str) -> None:
-    content = {"project": release.project, "created": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    content = {"project": release.project, "created": _now()}
     if release.variables is not None:
         content["variables"] = release.variables
     content |= {"functions": release.functions, "chains": release.chains}
     text = yaml.dump(content, Dumper=_Dumper, sort_keys=False, allow_unicode=True)
     _replace(folder / "versions" / f"{number}.yaml", text, read_only=True)
     _replace(folder / "last", number)
+
+
+def _now() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _replace(file: Path, text: str, read_only: bool = False) -> None:
@@ -239,6 +245,78 @@ def activate(data: Path, name: str, version: str) -> None:
     _replace(_folder(data, name) / "active", version)
 
 
+def active_releases(data: Path) -> list[Release]:
+    """What is in service, in every project. What cannot be read is left out: the console says why."""
+    found = []
+    for folder in sorted((data / "deployments").glob("*")):
+        try:
+            found.append(active_release(data, folder.name))
+        except EngineError:
+            continue
+    return found
+
+
+# ---------- functions that start by themselves ----------
+
+
+def scheduled(data: Path, release: Release) -> dict[str, Schedule]:
+    """The functions with a schedule. Those whose settings cannot be read are left out: `problems` has the reason."""
+    found = {}
+    for name, version in release.functions.items():
+        try:
+            schedule = read_settings(version_folder(project_folder(data, release.project), name, version)).schedule
+        except (EngineError, ValueError, OSError):
+            continue
+        if schedule:
+            found[name] = schedule
+    return found
+
+
+def _pauses(folder: Path) -> dict[str, str] | None:
+    """The functions stopped by the user, each with the date. None if the file cannot be read."""
+    try:
+        found = json.loads((folder / "paused.json").read_bytes())
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, RecursionError):
+        return None
+    return found if isinstance(found, dict) and all(isinstance(since, str) for since in found.values()) else None
+
+
+def paused(data: Path, release: Release) -> dict[str, str]:
+    """
+    The scheduled functions of a release that do not start, each with the date. If it is not known which ones they are, all
+    of them and without a date: better still, and shown as such, than started by mistake.
+    """
+    found = _pauses(_folder(data, release.deployment))
+    if found == {}:  # nearly always: the settings need not be read
+        return {}
+    return {name: found[name] if found else "" for name in scheduled(data, release) if found is None or name in found}
+
+
+def pause(data: Path, name: str, function: str) -> None:
+    release = active_release(data, name)
+    if function not in scheduled(data, release):
+        raise EngineError(404, t("schedule.not_scheduled", name=function, deployment=name))
+    _write_pauses(data, name, {function: _now()} | _known_pauses(data, name))
+
+
+def resume(data: Path, name: str, function: str) -> None:
+    found = _known_pauses(data, name)
+    if function in found:
+        del found[function]
+        _write_pauses(data, name, found)
+
+
+def _known_pauses(data: Path, name: str) -> dict[str, str]:
+    found = _pauses(_folder(data, name))
+    return paused(data, active_release(data, name)) if found is None else found
+
+
+def _write_pauses(data: Path, name: str, found: dict[str, str]) -> None:
+    _replace(_folder(data, name) / "paused.json", json.dumps(found))
+
+
 def deployments_by_project(data: Path) -> dict[str, list[dict]]:
     """The deployments of all the projects, each with its active version, or the error if it cannot be read. They are read once."""
     found = defaultdict(list)
@@ -270,11 +348,11 @@ def in_service(data: Path, project: str, deployments: list[dict] | None = None) 
         name, version, error = deployment["name"], deployment["active"], deployment.get("error")
         if version is None and error is None:
             continue
-        service = {"name": name, "version": version, "release": None, "problems": None, "error": error}
+        service = {"name": name, "version": version, "release": None, "problems": None, "paused": {}, "error": error}
         if version is not None:
             try:
                 release = read_release(data, name, version)
-                service |= {"release": release, "problems": problems(data, release)}
+                service |= {"release": release, "problems": problems(data, release), "paused": paused(data, release)}
             except EngineError as e:
                 service["error"] = e.message
         found.append(service)

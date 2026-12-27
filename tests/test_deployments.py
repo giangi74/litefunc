@@ -1,5 +1,7 @@
+import json
 import shutil
 import time
+from datetime import datetime
 
 import pytest
 
@@ -9,6 +11,7 @@ from litefunc.deployments import (
     Release,
     activate,
     active_release,
+    active_releases,
     active_version,
     create_deployment,
     create_version,
@@ -19,7 +22,11 @@ from litefunc.deployments import (
     describe,
     in_service,
     list_deployments,
+    pause,
+    paused,
     read_release,
+    resume,
+    scheduled,
 )
 from litefunc.executor import Outcome
 from litefunc.functions import EngineError, publish
@@ -195,12 +202,12 @@ def test_in_service(data):
     create_version(data, "shop", parts())
     [shop] = in_service(data, "p")
     assert (shop["name"], shop["version"], shop["release"].functions, shop["error"]) == ("shop", "0001", {"a": "0001"}, None)
-    assert shop["problems"] == {"variables": None, "names": {}}
+    assert shop["problems"] == {"variables": None, "names": {}} and shop["paused"] == {}
     file = data / "deployments/shop/versions/0001.yaml"
     file.chmod(0o644)
     file.write_text("project: [")
     [shop] = in_service(data, "p")
-    assert (shop["release"], shop["problems"]) == (None, None) and "0001" in shop["error"]
+    assert (shop["release"], shop["problems"], shop["paused"]) == (None, None, {}) and "0001" in shop["error"]
     assert (active_version(data, "never"), active_version(data, "shop")) == (None, "0001")
     fails(404, active_version, data, "missing")
 
@@ -230,3 +237,87 @@ def test_trials_of_a_recreated_deployment(data):
     f, c = {"start": now - 50, "status": 500}, {"start": now - 80, "status": 200}
     assert log.trials("shop", "0001", 0) == {"f": f, "chains/c": c}
     assert log.trials("shop", "0001", now - 60) == {"f": f}
+
+
+# ---------- functions that start by themselves ----------
+
+EVERY_DAY = "schedule: { timezone: Europe/Rome, times: [{ cron: '0 7 * * *' }] }"
+
+
+@pytest.fixture
+def shop(data, make, project):
+    """In service: report and clean start by themselves, a answers to HTTP calls. Version 0002 has only a."""
+    for name in ("report", "clean"):
+        make(name, yaml=EVERY_DAY)
+        publish(project, name)
+    create_deployment(data, "p", "shop", parts(functions={"a": "0001", "report": "0001", "clean": "0001"}))
+    create_version(data, "shop", parts())
+    activate(data, "shop", "0001")
+    return data / "deployments/shop/paused.json"
+
+
+def now_paused(data):
+    return paused(data, active_release(data, "shop"))
+
+
+def test_scheduled_functions(data, shop, project):
+    found = scheduled(data, active_release(data, "shop"))
+    assert {name: schedule.timezone for name, schedule in found.items()} == {"report": "Europe/Rome", "clean": "Europe/Rome"}
+    settings = project / "functions/clean/versions/0001/function.yaml"
+    settings.chmod(0o644)
+    settings.write_text("schedule: [")
+    assert list(scheduled(data, active_release(data, "shop"))) == ["report"]
+
+
+def test_active_releases_that_can_be_read(data, shop):
+    create_deployment(data, "p", "idle", parts())
+    create_deployment(data, "p", "broken", parts())
+    activate(data, "broken", "0001")
+    (data / "deployments/broken/active").write_text("0009")
+    (data / "deployments/notes.txt").write_text("")
+    assert [release.deployment for release in active_releases(data)] == ["shop"]
+
+
+def test_pause_and_resume(data, shop):
+    assert now_paused(data) == {}
+    pause(data, "shop", "report")
+    since = now_paused(data)["report"]
+    assert abs(datetime.fromisoformat(since).timestamp() - time.time()) < 60
+    shop.write_text('{"report": "2026-12-27T09:40:00Z"}')
+    pause(data, "shop", "report")
+    assert now_paused(data) == {"report": "2026-12-27T09:40:00Z"} == in_service(data, "p")[0]["paused"]
+    resume(data, "shop", "clean")
+    assert list(now_paused(data)) == ["report"]
+    resume(data, "shop", "report")
+    assert now_paused(data) == {} and active_release(data, "shop").version == "0001"
+
+
+def test_only_scheduled_functions_can_be_paused(data, shop):
+    create_deployment(data, "p", "idle", parts())
+    for name, function in (("shop", "a"), ("shop", "missing"), ("idle", "a"), ("missing", "a")):
+        fails(404, pause, data, name, function)
+    fails(404, resume, data, "missing", "a")
+    assert not shop.exists()
+
+
+def test_pause_survives_other_versions(data, shop):
+    pause(data, "shop", "report")
+    before = now_paused(data)
+    activate(data, "shop", "0002")
+    assert now_paused(data) == {} and list(paused(data, read_release(data, "shop", "0001"))) == ["report"]
+    activate(data, "shop", "0001")
+    assert now_paused(data) == before
+
+
+@pytest.mark.parametrize("content", ["[", "[]", '{"report": 5}', "\ufffd"])
+def test_unreadable_pauses_stop_everything(data, shop, content):
+    shop.write_text(content)
+    assert now_paused(data) == {"report": "", "clean": ""}
+    resume(data, "shop", "report")
+    assert now_paused(data) == {"clean": ""} == json.loads(shop.read_text())
+
+
+def test_pauses_that_cannot_be_opened_stop_everything(data, shop):
+    pause(data, "shop", "report")
+    shop.chmod(0)
+    assert now_paused(data) == {"report": "", "clean": ""}
