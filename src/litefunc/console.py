@@ -75,7 +75,7 @@ from litefunc.projects import (
 )
 from litefunc.schedules import next_run
 from litefunc.server import GROUP_HEADER, VERSIONS_HEADER, Engine, error_response, is_external, save_body
-from litefunc.tokens import TOKEN_HEADER
+from litefunc.tokens import TOKEN_HEADER, Token
 
 STATIC = Path(__file__).parent / "static"
 COOKIE = "litefunc_session"
@@ -809,6 +809,28 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
     async def syntax(request):
         [text] = await fields(request, text=str)
         return {"error": syntax_error(text)}
+
+    # ---------- access tokens ----------
+
+    def token_fields(token: Token) -> dict:
+        return asdict(token) | {"expired": token.expired}
+
+    @api("GET", "/tokens", needs="management")
+    async def tokens(request):
+        return [token_fields(token) for token in engine.tokens.list()]
+
+    @api("POST", "/tokens", needs="management")
+    async def new_token(request):
+        values = await fields(request, name=str, type=str, permissions=dict, expires=str | None)
+        if request.state.token:  # revoked or expired while the body was arriving, it must not leave another token behind
+            engine.tokens.check(request.headers[TOKEN_HEADER])
+        # in a thread: it waits for a lock and for the disk
+        token, secret = await run_in_threadpool(engine.tokens.create, *values)
+        return JSONResponse(token_fields(token) | {"token": secret}, 201)
+
+    @api("DELETE", "/tokens/{id}", needs="management")
+    async def revoke_token(request):
+        await run_in_threadpool(engine.tokens.revoke, request.path_params["id"])
 
     async def page(request):
         return FileResponse(STATIC / "index.html", headers=PAGE_HEADERS)

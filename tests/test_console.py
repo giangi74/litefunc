@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 import shutil
@@ -15,7 +16,7 @@ from litefunc.call_log import CallLog
 from litefunc.deployments import activate, active_version, create_deployment, create_version, delete_deployment, describe
 from litefunc.executor import Outcome
 from litefunc.functions import publish
-from litefunc.projects import create_group, group_file
+from litefunc.projects import create_group, delete_project, group_file
 from litefunc.server import GROUP_HEADER, VERSIONS_HEADER, create_app
 from litefunc.tokens import PERMISSIONS, TOKEN_HEADER, Tokens
 
@@ -1029,6 +1030,7 @@ NEEDS = {  # the table of the design, written out by hand and not taken from the
     "console": ["POST /password", "POST /login", "POST /logout"],
     "anyone": ["GET /languages"],
     "status": ["GET /status"],
+    "management": ["GET /tokens", "POST /tokens", "DELETE /tokens/{id}"],
 }
 INCLUDED_IN = {"read": {"read", "deploy", "secrets", "write"}, "deploy": {"deploy"}, "secrets": {"secrets"}, "write": {"write"}}
 
@@ -1056,7 +1058,7 @@ def test_the_table_has_every_operation(app):
         for route in app.routes if route.path.startswith("/api")
         for method in (route.methods or {"ANY"}) - {"HEAD"}
     ]  # fmt: skip
-    assert len(written) == 68 and sorted(found) == sorted(written)
+    assert len(written) == 71 and sorted(found) == sorted(written)
 
 
 def test_an_operation_cannot_exist_without_a_permission(data, environments, monkeypatch):
@@ -1101,6 +1103,9 @@ def test_who_can_use_each_operation(app, data, deploy, project, using, write_cha
                 for client in (clients["*", "write"], management, invented):
                     assert "console" in error(ask(client, operation), 403)["message"], operation
                 continue
+            elif permission == "management":
+                for client in clients.values():
+                    assert "token di gestione" in error(ask(client, operation), 403)["message"], operation
             else:
                 assert ask(clients["q", "call"], operation).status_code not in (401, 403), operation
             assert ask(management, operation).status_code not in (401, 403), operation
@@ -1288,6 +1293,89 @@ def test_a_damaged_token_file_keeps_the_console(client, data, make, using):
         assert "token" in error(r, 500)["message"] and "private" not in r.text
         assert client.get(url).status_code == 200, url
     assert (data / "tokens.json").read_text() == "{private"
+
+
+NEW_TOKEN = {"name": "ci", "type": "client", "permissions": {"p": ["read"]}, "expires": None}
+
+
+def outside(app, secret):
+    return TestClient(app, base_url=OUTSIDE, headers={TOKEN_HEADER: secret})
+
+
+def test_tokens_from_the_console(app, client):
+    r = client.post("/api/tokens", json=NEW_TOKEN)
+    assert r.status_code == 201, r.text
+    created = r.json()
+    secret = created.pop("token")
+    assert created.keys() == {"id", "name", "type", "permissions", "created", "expires", "expired"}
+    assert {key: created[key] for key in NEW_TOKEN} == NEW_TOKEN and created["expired"] is False
+    listed = client.get("/api/tokens")
+    assert listed.json() == [created]
+    assert secret not in listed.text and hashlib.sha256(secret.encode()).hexdigest() not in listed.text
+    assert outside(app, secret).get("/api/projects").json() == ["p"]
+    assert client.delete(f"/api/tokens/{created['id']}").status_code == 204
+    error(outside(app, secret).get("/api/projects"), 401)
+    assert client.get("/api/tokens").json() == []
+    error(client.delete(f"/api/tokens/{created['id']}"), 404)
+
+
+def test_only_management_handles_tokens(using):
+    every, management = using({"*": list(PERMISSIONS)}), using()
+    own = next(token["id"] for token in management.get("/api/tokens").json() if token["type"] == "management")
+    for method, url in (("GET", "/api/tokens"), ("POST", "/api/tokens"), ("DELETE", f"/api/tokens/{own}")):
+        error(every.request(method, url, json=NEW_TOKEN), 403)
+    assert management.post("/api/tokens", json=NEW_TOKEN).status_code == 201
+    assert management.delete(f"/api/tokens/{own}").status_code == 204
+    error(management.get("/api/tokens"), 401)
+
+
+def test_a_token_revoked_while_its_request_arrives(data, using):
+    management = using()
+    own = Tokens(data).list()[0].id
+
+    def slow():
+        Tokens(data).revoke(own)
+        yield json.dumps(NEW_TOKEN).encode()
+
+    error(management.post("/api/tokens", content=slow()), 401)
+    assert Tokens(data).list() == []
+
+
+def test_a_token_survives_a_restart(client, data, environments):
+    secret = client.post("/api/tokens", json=NEW_TOKEN).json()["token"]
+    assert outside(create_app(data, environments), secret).get("/api/projects").json() == ["p"]
+
+
+def test_a_token_of_something_deleted(client, data, deploy):
+    deploy("f")
+    (data / "projects/q").mkdir()
+    create_deployment(data, "p", "live", {"functions": {"f": "0001"}, "chains": {}, "variables": None})
+    created = [client.post("/api/tokens", json=NEW_TOKEN | {"permissions": p}).json() for p in ({"q": ["read"]}, {"p/live": ["call"]})]
+    delete_project(data, "q")
+    delete_deployment(data, "live")
+    assert {token["id"] for token in client.get("/api/tokens").json()} == {token["id"] for token in created}
+    (data / "projects/q").mkdir()
+    shutil.copytree(data / "projects/p", data / "projects/q", dirs_exist_ok=True)
+    create_deployment(data, "q", "live", {"functions": {"f": "0001"}, "chains": {}, "variables": None})
+    assert not Tokens(data).check(created[1]["token"]).allows("call", "q", "live")
+    for token in created:
+        assert client.delete(f"/api/tokens/{token['id']}").status_code == 204
+
+
+@pytest.mark.parametrize(
+    "change, code",
+    [
+        *(({field: ...}, 400) for field in NEW_TOKEN),
+        ({"permissions": ["read"]}, 400),
+        ({"expires": 1}, 400),
+        ({"permissions": {"missing": ["read"]}}, 422),
+        ({"permissions": {"p/missing": ["call"]}}, 422),
+    ],
+)
+def test_wrong_requests(client, change, code):
+    body = {key: value for key, value in (NEW_TOKEN | change).items() if value is not ...}
+    error(client.post("/api/tokens", json=body), code)
+    assert client.get("/api/tokens").json() == []
 
 
 @pytest.mark.parametrize(
