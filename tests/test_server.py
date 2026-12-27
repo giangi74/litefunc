@@ -325,9 +325,9 @@ def test_form_left_blank(client, deploy):
     assert "manca il file" in error(client.post("/d/doc", **send), 422)["message"]
 
 
-def test_templates_check_what_they_receive(client, project, deploy):
+def test_templates_check_what_they_receive(client, data, project, deploy):
     for name in ("json", "file"):
-        drafts.create(project, name, name)
+        drafts.create(data, project, name, name)
         publish(project, name)
     deploy()
     assert client.post("/d/json", json={"name": "Anna"}).json() == {"message": "Ciao Anna!"}
@@ -337,7 +337,7 @@ def test_templates_check_what_they_receive(client, project, deploy):
 
 
 def test_site_template_is_retried(client, project, deploy, data):
-    drafts.create(project, "site", "site")
+    drafts.create(data, project, "site", "site")
     draft = project / "functions/site/draft"
     code = (draft / "handler.py").read_text()
     (draft / "handler.py").write_text(code.replace("https://pypi.org/pypi/pip/json", "http://127.0.0.1:1/"))

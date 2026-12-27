@@ -31,6 +31,11 @@ from litefunc.functions import (
 from litefunc.i18n import t
 
 TEMPLATES = Path(__file__).parent / "templates"
+BUILT_IN = {  # the folders of TEMPLATES, in the order of the list: the keys of title and description
+    "json": ("new_function.json", "template.json.about"),
+    "file": ("new_function.file", "template.file.about"),
+    "site": ("new_function.site", "template.site.about"),
+}
 EXCLUDED = {"__pycache__", ".venv", ".git"}
 MAX_TEXT = 2 * 1024 * 1024
 
@@ -62,38 +67,93 @@ def translate(template: str) -> str:
     return re.sub(r"@@([\w.]+)@@", lambda m: t(m[1]), template)
 
 
-def create(project: Path, name: str, template: str) -> None:
+def _saved_template(data: Path, name: str) -> Path | None:
+    folder = data / "templates" / name
+    return folder if is_valid_name(name) and (folder / "draft").is_dir() else None
+
+
+def _description(template: Path) -> str:
+    """Empty if it cannot be read: the template can be used all the same."""
+    try:
+        return _clean(json.loads((template / "info.json").read_text(encoding="utf-8"))["description"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return ""
+
+
+def list_templates(data: Path) -> list[dict]:
+    """The built-in ones first. A saved one with the same name, older than the built-in, takes its place."""
+    saved = [folder for f in sorted((data / "templates").glob("*")) if (folder := _saved_template(data, f.name))]
+    names = {folder.name for folder in saved}
+    found = [
+        {"name": name, "title": t(title), "description": t(about), "builtin": True}
+        for name, (title, about) in BUILT_IN.items() if name not in names
+    ]  # fmt: skip
+    return found + [{"name": f.name, "title": f.name, "description": _description(f), "builtin": False} for f in saved]
+
+
+def save_template(data: Path, project: Path, function: str, name: str, description: str) -> None:
+    """Keeps draft and tests of a function, for any project. Not the variables, which are not in it."""
+    if not is_valid_name(name):
+        raise EngineError(422, t("name.invalid"))
+    source, target = draft_folder(project, function).parent, data / "templates" / name
+    if name in BUILT_IN or target.exists():
+        raise EngineError(409, t("template.exists", name=name))
+    _copy_parts(source, target, {"description": description})
+
+
+def delete_template(data: Path, name: str) -> None:
+    if folder := _saved_template(data, name):
+        _remove(folder)
+    elif name in BUILT_IN:
+        raise EngineError(409, t("template.builtin", name=name))
+    else:
+        raise EngineError(404, t("template.not_found", name=name))
+
+
+def create(data: Path, project: Path, name: str, template: str) -> None:
     check_free_name(project, name)
-    if template not in {t.name for t in TEMPLATES.iterdir()}:
-        raise EngineError(422, t("template.not_found", name=template))
     folder = project / "functions" / name
+    if saved := _saved_template(data, template):
+        return _copy_parts(saved, folder)
+    if template not in BUILT_IN:
+        raise EngineError(422, t("template.not_found", name=template))
     folder.mkdir(parents=True)
     shutil.copytree(TEMPLATES / template, folder / "draft", ignore=shutil.ignore_patterns(*EXCLUDED))
     handler = folder / "draft/handler.py"
     handler.write_text(translate(handler.read_text(encoding="utf-8")), encoding="utf-8")
 
 
-def delete_function(project: Path, name: str) -> None:
-    folder = function_folder(project, name)
-    # moved aside first: if deleting stops halfway, no broken function is left in use
+def _remove(folder: Path) -> None:
+    # moved aside first: if deleting stops halfway, nothing broken is left in use
     aside = folder.with_name(f".tmp-{uuid.uuid4().hex}")
     folder.rename(aside)
     shutil.rmtree(aside)
+
+
+def delete_function(project: Path, name: str) -> None:
+    _remove(function_folder(project, name))
+
+
+def _copy_parts(source: Path, target: Path, info: dict | None = None) -> None:
+    """Copies draft and tests, all or nothing. `info` is what a template says about itself."""
+    copy = target.with_name(f".tmp-{uuid.uuid4().hex}")
+    try:
+        # links stay links: the copy must work like the original
+        for part in ("draft", "tests"):
+            if (source / part).is_dir():
+                shutil.copytree(source / part, copy / part, symlinks=True, ignore=shutil.ignore_patterns(*EXCLUDED))
+        if info is not None:
+            (copy / "info.json").write_text(json.dumps(info), encoding="utf-8")
+        copy.rename(target)
+    finally:
+        shutil.rmtree(copy, ignore_errors=True)
 
 
 def duplicate_function(project: Path, name: str, new: str) -> None:
     """Copies draft and tests. Not the versions: the copy has never been published."""
     source = draft_folder(project, name).parent
     check_free_name(project, new)
-    copy = source.with_name(f".tmp-{uuid.uuid4().hex}")
-    try:
-        # links stay links: the copy must work like the original
-        for part in ("draft", "tests"):
-            if (source / part).is_dir():
-                shutil.copytree(source / part, copy / part, symlinks=True, ignore=shutil.ignore_patterns(*EXCLUDED))
-        copy.rename(source.with_name(new))
-    finally:
-        shutil.rmtree(copy, ignore_errors=True)
+    _copy_parts(source, source.with_name(new))
 
 
 def _inside(base: Path, path: str) -> Path:
@@ -261,16 +321,19 @@ def version_folder(project: Path, name: str, version: str) -> Path:
     return found
 
 
+def _clean(text: str) -> str:
+    return text.strip().encode(errors="replace").decode()  # JSON can contain lone surrogates
+
+
 def stash_draft(project: Path, name: str, label: str = "", version: str | None = None) -> str:
     """Keeps a copy of the draft aside. `version` is the one about to replace it, if any."""
     draft = draft_folder(project, name)
     id = f"stash-{uuid.uuid4().hex[:12]}"
     stash = draft.with_name("stash")
     copy = stash / f".tmp-{uuid.uuid4().hex}"
-    label = label.strip().encode(errors="replace").decode()  # JSON can contain lone surrogates
     try:
         shutil.copytree(draft, copy / "draft", symlinks=True, ignore=shutil.ignore_patterns(*EXCLUDED))
-        (copy / "info.json").write_text(json.dumps({"name": label, "date": time.time(), "version": version}), encoding="utf-8")
+        (copy / "info.json").write_text(json.dumps({"name": _clean(label), "date": time.time(), "version": version}), encoding="utf-8")
         copy.rename(stash / id)
     finally:
         shutil.rmtree(copy, ignore_errors=True)

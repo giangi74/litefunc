@@ -569,7 +569,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     @api("POST", "/projects/{project}/functions", needs="write")
     async def create(request):
         name, template = await fields(request, name=str, template=str)
-        drafts.create(project(request), name, template)
+        drafts.create(data, project(request), name, template)
         return JSONResponse({"name": name}, 201)
 
     @api("DELETE", "/projects/{project}/functions/{name}", needs="write")
@@ -817,6 +817,22 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     async def syntax(request):
         [text] = await fields(request, text=str)
         return {"error": syntax_error(text)}
+
+    # ---------- templates of functions ----------
+
+    @api("GET", "/templates", needs="token")
+    async def templates(request):
+        return drafts.list_templates(data)
+
+    @api("POST", "/templates", needs="management")
+    async def new_template(request):
+        name, description, source, function = await fields(request, name=str, description=str, project=str, function=str)
+        drafts.save_template(data, project_folder(data, source), function, name, description)
+        return JSONResponse({"name": name}, 201)
+
+    @api("DELETE", "/templates/{name}", needs="management")
+    async def remove_template(request):
+        drafts.delete_template(data, request.path_params["name"])
 
     # ---------- access tokens ----------
 

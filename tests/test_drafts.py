@@ -12,23 +12,75 @@ from litefunc.schedules import Retry
 
 
 @pytest.mark.parametrize("template", ["json", "file", "site"])
-def test_create_from_template(project, template):
-    drafts.create(project, "f", template)
+def test_create_from_template(data, project, template):
+    drafts.create(data, project, "f", template)
     draft = project / "functions/f/draft"
     read_settings(draft)
     compile((draft / "handler.py").read_text(), "handler.py", "exec")
     assert drafts.list_functions(project) == [{"name": "f", "latest": None, "tags": (), "scheduled": False, "public": False}]
     with pytest.raises(EngineError) as e:
-        drafts.create(project, "f", template)
+        drafts.create(data, project, "f", template)
     assert e.value.code == 409
 
 
 @pytest.mark.parametrize("name, template", [("A b", "json"), ("", "json"), ("../x", "json"), ("f", "../json"), ("f", "missing")])  # fmt: skip
-def test_create_rejects(project, name, template):
+def test_create_rejects(data, project, name, template):
     with pytest.raises(EngineError) as e:
-        drafts.create(project, name, template)
+        drafts.create(data, project, name, template)
     assert e.value.code == 422
     assert drafts.list_functions(project) == []
+
+
+def test_a_saved_template_makes_independent_functions(data, project, make):
+    draft = make("report", "x = 1\n", "public: true\n", "requests==2.32.5\n")
+    (project / "functions/report/tests").mkdir()
+    (project / "functions/report/tests/a.json").write_text("{}")
+    (project / "functions/report/versions/0001").mkdir(parents=True)
+    drafts.save_template(data, project, "report", "mio", "  Report del mattino ")
+    assert drafts.list_templates(data)[-1] == {"name": "mio", "title": "mio", "description": "Report del mattino", "builtin": False}
+    (draft / "handler.py").write_text("x = 2\n")
+    drafts.create(data, project, "copy", "mio")
+    drafts.delete_template(data, "mio")
+    copy = project / "functions/copy"
+    assert sorted(p.name for p in copy.iterdir()) == ["draft", "tests"]
+    assert (copy / "draft/handler.py").read_text() == "x = 1\n" and read_settings(copy / "draft").public
+    assert [t for t in drafts.list_templates(data) if not t["builtin"]] == [] and list((data / "templates").iterdir()) == []
+
+
+@pytest.mark.parametrize("name, code", [("json", 409), ("mio", 409), ("A b", 422), ("../x", 422)])
+def test_save_template_rejects(data, project, make, name, code):
+    make("f")
+    drafts.save_template(data, project, "f", "mio", "")
+    with pytest.raises(EngineError) as e:
+        drafts.save_template(data, project, "f", name, "")
+    assert e.value.code == code and [p.name for p in (data / "templates").iterdir()] == ["mio"]
+
+
+@pytest.mark.parametrize("name, code", [("json", 409), ("missing", 404), ("../projects", 404)])
+def test_delete_template_rejects(data, project, name, code):
+    with pytest.raises(EngineError) as e:
+        drafts.delete_template(data, name)
+    assert e.value.code == code and project.is_dir()
+
+
+@pytest.mark.parametrize("info, shown", [
+    (None, ""), (b"{", ""), (b"[]", ""), (b'{"description": 1}', ""), (b"\xff", ""), (b'{"description": "a\\ud800"}', "a?"),
+])  # fmt: skip
+def test_a_damaged_description_does_not_hide_the_templates(data, project, make, info, shown):
+    make("f")
+    drafts.save_template(data, project, "f", "mio", "x")
+    file = data / "templates/mio/info.json"
+    file.unlink() if info is None else file.write_bytes(info)
+    assert drafts.list_templates(data)[-1] == {"name": "mio", "title": "mio", "description": shown, "builtin": False}
+
+
+def test_a_saved_template_wins_over_a_new_built_in(data, project, make, monkeypatch):
+    make("f", "mine = 1\n")
+    drafts.save_template(data, project, "f", "mio", "")
+    monkeypatch.setitem(drafts.BUILT_IN, "mio", drafts.BUILT_IN["json"])
+    assert [t["builtin"] for t in drafts.list_templates(data) if t["name"] == "mio"] == [False]
+    drafts.create(data, project, "g", "mio")
+    assert (project / "functions/g/draft/handler.py").read_text() == "mine = 1\n"
 
 
 def test_list_functions(make, project):

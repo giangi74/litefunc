@@ -1073,11 +1073,11 @@ NEEDS = {  # the table of the design, written out by hand and not taken from the
     ],
     "read *": ["GET /monitor", "GET /monitor/disk"],
     "write *": ["POST /projects"],
-    "token": ["GET /projects", "GET /home", "GET /packages/template", "POST /syntax", "POST /schedule/next"],
+    "token": ["GET /projects", "GET /home", "GET /templates", "GET /packages/template", "POST /syntax", "POST /schedule/next"],
     "console": ["POST /password", "POST /login", "POST /logout"],
     "anyone": ["GET /languages"],
     "status": ["GET /status"],
-    "management": ["GET /tokens", "POST /tokens", "DELETE /tokens/{id}"],
+    "management": ["GET /tokens", "POST /tokens", "DELETE /tokens/{id}", "POST /templates", "DELETE /templates/{name}"],
 }
 INCLUDED_IN = {"read": {"read", "deploy", "secrets", "write"}, "deploy": {"deploy"}, "secrets": {"secrets"}, "write": {"write"}}
 
@@ -1105,7 +1105,7 @@ def test_the_table_has_every_operation(app):
         for route in app.routes if route.path.startswith("/api") and route.path != UNKNOWN
         for method in (route.methods or {"ANY"}) - {"HEAD"}
     ]  # fmt: skip
-    assert len(written) == 71 and sorted(found) == sorted(written)
+    assert len(written) == 74 and sorted(found) == sorted(written)
 
 
 def test_an_operation_cannot_exist_without_a_permission(data, environments, monkeypatch):
@@ -1374,6 +1374,18 @@ def test_only_management_handles_tokens(using):
     assert management.post("/api/tokens", json=NEW_TOKEN).status_code == 201
     assert management.delete(f"/api/tokens/{own}").status_code == 204
     error(management.get("/api/tokens"), 401)
+
+
+def test_only_management_changes_the_templates(data, make, using):
+    make("f")
+    body = {"name": "mio", "description": "x", "project": "p", "function": "f"}
+    every, management = using({"*": list(PERMISSIONS)}), using()
+    error(every.post("/api/templates", json=body), 403)
+    assert management.post("/api/templates", json=body).status_code == 201
+    assert every.get("/api/templates").json()[-1]["name"] == "mio"
+    error(every.delete("/api/templates/mio"), 403)
+    assert every.post("/api/projects/p/functions", json={"name": "g", "template": "mio"}).status_code == 201
+    assert management.delete("/api/templates/mio").status_code == 204
 
 
 def test_a_token_revoked_while_its_request_arrives(data, using):

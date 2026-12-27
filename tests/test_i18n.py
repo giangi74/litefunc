@@ -124,15 +124,15 @@ def test_languages_do_not_mix(data, environments, deploy):
 
 
 @pytest.mark.parametrize("code", LANGUAGES)
-def test_templates_in_every_language(data, code):
+def test_templates_in_every_language(data, project, code):
     language.set(code)
     for template in ("json", "file", "site"):
-        drafts.create(data, template, template)
-        text = (data / "functions" / template / "draft/handler.py").read_text()
+        drafts.create(data, project, template, template)
+        text = (project / "functions" / template / "draft/handler.py").read_text()
         compile(text, template, "exec")
         assert "@@" not in text
     greeting = {"it": "Ciao", "en": "Hello"}.get(code)
-    assert greeting is None or greeting in (data / "functions/json/draft/handler.py").read_text()
+    assert greeting is None or greeting in (project / "functions/json/draft/handler.py").read_text()
 
 
 def test_command_line(monkeypatch, data, project):
