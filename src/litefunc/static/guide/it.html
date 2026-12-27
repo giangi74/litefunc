@@ -131,7 +131,7 @@ with urllib.request.urlopen(request) as response:
 </code></pre>
 <p>Serve anche se chiami dallo stesso computer. Al posto di <code>lf_...</code> metti il segreto. Tienilo in una variabile d'ambiente, come <code>TOKEN</code> qui sopra: non nel codice e non nell'indirizzo. La funzione non lo riceve.</p>
 <p>L'indirizzo intero è nella pagina del deployment, accanto al nome della funzione: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#copy"/></svg> <b>Copia</b> lo mette negli appunti.</p>
-<p>A chi presenta un token la risposta dice anche quale versione ha risposto, nell'intestazione <code>x-deployment</code>: per esempio <code>negozio/0002</code>.</p>
+<p>A chi presenta un token con <code>call</code> la risposta dice anche quale versione ha risposto, nell'intestazione <code>x-deployment</code>: per esempio <code>negozio/0002</code>.</p>
 
 <h3>Farla rispondere a chiunque</h3>
 <p>A volte chi chiama non può avere un token: chi segue un collegamento o invia un modulo dal tuo sito, o un servizio che ti avvisa quando succede qualcosa. In quel caso rendi pubblica la funzione. Non basta invece per uno script nelle pagine del tuo sito, se il sito ha un altro indirizzo: di norma il browser non gli lascia leggere la risposta.</p>
@@ -222,7 +222,7 @@ PASSWORD="due #parole" # chiedila ad Anna</code></pre>
 <p>Attenzione: un gruppo si può modificare anche quando è in uso, e vale dalla chiamata successiva. In quel caso, prima di salvare, la console dice quali deployment cambiano. I valori di prima non si recuperano.</p>
 
 <h2 id="log">Log</h2>
-<p>La scheda <b>Log</b> elenca le ultime 100 chiamate, prove comprese. Di ognuna dice il numero, lo stesso che chi chiama riceve in <code>x-call-id</code>. Scegline una per leggere i messaggi scritti con <code>context.log</code> o <code>print</code>. Le chiamate restano nel registro per 30 giorni; il contenuto di richieste e risposte non viene conservato.</p>
+<p>La scheda <b>Log</b> elenca le ultime 100 chiamate, prove comprese. Di ognuna dice il numero, lo stesso che chi chiama riceve in <code>x-call-id</code>. Scegline una per leggere i messaggi scritti con <code>context.log</code> o <code>print</code>. Una più vecchia si legge con <code>GET /api/calls/&lt;numero&gt;</code> e un token che ha <code>read</code> sul progetto in cui è avvenuta: come si fa è in «Comandare LiteFunc da un programma». Le chiamate restano nel registro per 30 giorni; il contenuto di richieste e risposte non viene conservato.</p>
 <p>Accanto al deployment, «orario 2» vuol dire che la funzione è partita da sola al secondo dei suoi orari, e «tentativo 3» che era la terza volta che provava. Anche una partenza saltata, interrotta o impossibile ha la sua riga, con il motivo.</p>
 <p>Per ogni chiamata vedi anche il tempo di <b>CPU</b> e il picco di <b>Memoria</b>. Una durata lunga con poca CPU vuol dire che la funzione ha aspettato, per esempio un sito. Se scegli il limite di memoria guardando il picco, lascia un buon margine: il limite conta la memoria prenotata, che può essere più di quella usata. Un trattino indica un valore sconosciuto.</p>
 

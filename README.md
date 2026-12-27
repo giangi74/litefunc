@@ -127,7 +127,9 @@ functions.example.com {
 3. Avvia LiteFunc con `LITEFUNC_FUNCTIONS_URL=https://functions.example.com`, sulla stessa riga del comando di avvio o nel file `.env` accanto a `compose.yaml`. È facoltativo: dice solo quale indirizzo la console mostra e copia per le funzioni, non chi può chiamarle.
 4. Apri `https://litefunc.example.com/console`. Al posto della password chiede un token di gestione, come quello creato all'avvio. La pagina lo ricorda finché non chiudi la scheda; **Esci** lo dimentica, ma non lo revoca.
 
-**La regola da non togliere** è `header X-LiteFunc-Token *`: le API passano solo con un token. Qui anche i nomi dei siti fermano chi finge di essere sul server scrivendo `Host: localhost`. Ma se il proxy risponde a qualsiasi nome resta solo questa regola: senza, chiunque da fuori potrebbe scegliere la password al posto tuo, o provarle senza limiti. Con un altro proxy, metti la stessa regola e controlla che i suoi log non contengano quell'intestazione.
+**La regola da non togliere** è `header X-LiteFunc-Token *`: le API passano solo con un token. Senza, chiunque da fuori potrebbe scegliere la password al posto tuo, o provarle senza limiti. In questa configurazione anche i nomi dei siti fermano chi finge di essere sul server scrivendo `Host: localhost`, perché Caddy risponde solo a quelli.
+
+**Con un altro proxy** i nomi non bastano: Apache e nginx, di norma, passano a LiteFunc `Host: localhost:8080`, e ogni richiesta da fuori sembra partire dal server. Metti la stessa regola nel sito della console e, in quello delle funzioni, rifiuta `/api` e `/console` come fa `@reserved`. Controlla poi che i log non contengano quell'intestazione.
 
 **I token nei log di Caddy.** Il primo blocco li tiene fuori. Senza, Caddy li scrive in chiaro: a ogni richiesta se accendi `log`, e anche da solo quando LiteFunc non risponde. Il blocco deve stare all'inizio, e può essercene uno solo: se il tuo `Caddyfile` ne ha già uno, aggiungi lì la parte `log`, o solo `format filter` se un `log` c'è già.
 
@@ -277,7 +279,7 @@ curl -X POST -H "X-LiteFunc-Token: $TOKEN" localhost:8080/<deployment>/<nome>
 - Con `public: true` accanto a `steps` la catena risponde a chiunque. Conta solo ciò che dice la catena: le sue funzioni restano chiuse al loro indirizzo. Scrivi proprio `true`: altre parole, come `yes`, sono un errore.
 - La prima funzione riceve la richiesta completa, allegati compresi; le altre solo il risultato precedente, con il suo tipo, e i propri `params`, che arrivano come testo.
 - Se una funzione restituisce `Stop(…)`, le successive non partono e quel risultato è la risposta della catena, senza errore.
-- Se una funzione fallisce, o risponde con un codice diverso da 200-299, la catena si ferma. A chi presenta un token l'errore indica il passo: `{"error": {"code": 422, "message": "…", "deployment": "…", "chain": "…", "function": "create-report", "step": 2, "call": "…"}}`.
+- Se una funzione fallisce, o risponde con un codice diverso da 200-299, la catena si ferma. A chi presenta un token con `call` l'errore indica il passo: `{"error": {"code": 422, "message": "…", "deployment": "…", "chain": "…", "function": "create-report", "step": 2, "call": "…"}}`.
 - Tempo massimo, memoria, dimensione della richiesta e nuovi tentativi valgono per ogni passo, secondo le impostazioni della sua funzione: si ripete solo il passo fallito, non quelli prima.
 
 ### Zip
@@ -492,7 +494,9 @@ functions.example.com {
 3. Start LiteFunc with `LITEFUNC_FUNCTIONS_URL=https://functions.example.com`, on the same line as the start command or in the `.env` file next to `compose.yaml`. It is optional: it only says which address the console shows and copies for the functions, not who can call them.
 4. Open `https://litefunc.example.com/console`. Instead of the password it asks for a management token, such as the one created at the start. The page remembers it until you close the tab; **Log out** forgets it, but does not revoke it.
 
-**The rule not to remove** is `header X-LiteFunc-Token *`: the API is reached only with a token. Here the names of the sites also stop whoever pretends to be on the server by writing `Host: localhost`. But if the proxy answers to any name only this rule is left: without it, anyone from outside could choose the password in your place, or try passwords without limits. With another proxy, put the same rule and check that its logs do not contain that header.
+**The rule not to remove** is `header X-LiteFunc-Token *`: the API is reached only with a token. Without it, anyone from outside could choose the password in your place, or try passwords without limits. In this configuration the names of the sites also stop whoever pretends to be on the server by writing `Host: localhost`, because Caddy answers only to those.
+
+**With another proxy** the names are not enough: Apache and nginx normally pass `Host: localhost:8080` to LiteFunc, and every request from outside seems to start from the server. Put the same rule in the site of the console and, in that of the functions, refuse `/api` and `/console` as `@reserved` does. Then check that the logs do not contain that header.
 
 **The tokens in the logs of Caddy.** The first block keeps them out. Without it Caddy writes them in clear: at every request if you turn on `log`, and also by itself when LiteFunc does not answer. The block must be at the beginning, and there can be only one: if your `Caddyfile` already has one, add the `log` part there, or only `format filter` if there is a `log` already.
 
@@ -642,7 +646,7 @@ curl -X POST -H "X-LiteFunc-Token: $TOKEN" localhost:8080/<deployment>/<name>
 - With `public: true` next to `steps` the chain answers anyone. Only what the chain says counts: its functions stay closed at their own addresses. Write exactly `true`: other words, such as `yes`, are an error.
 - The first function receives the whole request, attachments included; the others only the previous result, with its type, and their own `params`, which arrive as text.
 - If a function returns `Stop(…)`, the next ones do not run and that result is the response of the chain, without an error.
-- If a function fails, or answers with a code outside 200-299, the chain stops. To whoever sends a token the error names the step: `{"error": {"code": 422, "message": "…", "deployment": "…", "chain": "…", "function": "create-report", "step": 2, "call": "…"}}`.
+- If a function fails, or answers with a code outside 200-299, the chain stops. To whoever sends a token with `call` the error names the step: `{"error": {"code": 422, "message": "…", "deployment": "…", "chain": "…", "function": "create-report", "step": 2, "call": "…"}}`.
 - Timeout, memory, request size and new attempts apply to each step, with the settings of its function: only the failed step is repeated, not those before it.
 
 ### Zip files

@@ -131,7 +131,7 @@ with urllib.request.urlopen(request) as response:
 </code></pre>
 <p>You need it even if you call from the same computer. In place of <code>lf_...</code> put the secret. Keep it in an environment variable, such as <code>TOKEN</code> above: not in the code and not in the address. The function does not receive it.</p>
 <p>The full address is in the page of the deployment, next to the name of the function: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#copy"/></svg> <b>Copy</b> puts it on the clipboard.</p>
-<p>Whoever sends a token also reads in the response which version answered, in the <code>x-deployment</code> header: for example <code>shop/0002</code>.</p>
+<p>Whoever sends a token with <code>call</code> also reads in the response which version answered, in the <code>x-deployment</code> header: for example <code>shop/0002</code>.</p>
 
 <h3>Let anyone call it</h3>
 <p>Sometimes the caller cannot have a token: somebody following a link or sending a form from your site, or a service that tells you when something happens. In that case make the function public. This is not enough, instead, for a script in the pages of your site, if the site has another address: normally the browser does not let it read the answer.</p>
@@ -222,7 +222,7 @@ PASSWORD="two #words" # ask Anna for it</code></pre>
 <p>Careful: a group can be edited while it is in use, and it applies from the next call. In that case, before saving, the console says which deployments change. The earlier values cannot be recovered.</p>
 
 <h2 id="log">Log</h2>
-<p>The <b>Log</b> tab lists the latest 100 calls, test runs included. For each it gives the number, the same that the caller receives in <code>x-call-id</code>. Choose one to read the messages written with <code>context.log</code> or <code>print</code>. Calls stay in the log for 30 days; the content of requests and responses is not kept.</p>
+<p>The <b>Log</b> tab lists the latest 100 calls, test runs included. For each it gives the number, the same that the caller receives in <code>x-call-id</code>. Choose one to read the messages written with <code>context.log</code> or <code>print</code>. You read an older one with <code>GET /api/calls/&lt;number&gt;</code> and a token that has <code>read</code> on the project where it happened: “Control LiteFunc from a program” says how. Calls stay in the log for 30 days; the content of requests and responses is not kept.</p>
 <p>Next to the deployment, “time 2” means that the function started by itself at the second of its times, and “attempt 3” that it was trying for the third time. A start that was skipped, interrupted or impossible has its line too, with the reason.</p>
 <p>For each call you also see the <b>CPU</b> time and the <b>Memory</b> peak. A long duration with little CPU means that the function was waiting, for example for a site. If you choose the memory limit from the peak, leave a good margin: the limit counts the memory reserved, which can be more than the memory used. A dash means that the value is unknown.</p>
 
