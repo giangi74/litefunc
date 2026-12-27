@@ -135,6 +135,7 @@ def test_event(run, tmp_path):
 @pytest.mark.parametrize("arguments, params, expected", [
     ("'a'", {"a": "x"}, "x"),
     ("'a', int", {"a": "3"}, 3),
+    ("'a', int", {"a": " 3"}, 3),  # ?a=+3
     ("'a', float", {"a": "2.5"}, 2.5),
     ("'a', bool", {"a": "False"}, False),
     ("'a', date", {"a": "2026-12-27"}, "date 2026-12-27"),
@@ -160,6 +161,8 @@ def test_param(run, arguments, params, expected):
     ("'a', str, 'x'", {"a": ["1", "2"]}, "il parametro «a» è ripetuto"),
     ("'a', int", {"a": "3.5"}, "il parametro «a» deve essere un numero intero"),
     ("'a', int, 1", {"a": "x"}, "il parametro «a» deve essere un numero intero"),
+    ("'a', int", {"a": "12_3"}, "il parametro «a» deve essere un numero intero"),
+    ("'a', float", {"a": "1_0.5"}, "il parametro «a» deve essere un numero"),
     ("'a', float", {"a": "nan"}, "il parametro «a» deve essere un numero"),
     ("'a', float", {"a": "1e999"}, "il parametro «a» deve essere un numero"),
     ("'a', bool", {"a": "1"}, "il parametro «a» deve essere true o false"),
@@ -180,6 +183,7 @@ def test_a_rejected_value_is_not_in_the_log(run, kind):
 @pytest.mark.parametrize("fields, body", [
     ("name=str", {"name": "Anna", "age": 30}),
     ("a=int, b=float, c=float, d=bool, e=list, f=dict", {"a": 1, "b": 2, "c": 2.5, "d": True, "e": [], "f": {}}),
+    ("a=float", {"a": 10**400}),
     ("**{'self': str, 'fields': int, 'first-name': str}", {"self": "x", "fields": 1, "first-name": "y"}),
     ("", [1]),
 ])  # fmt: skip
@@ -195,6 +199,8 @@ def test_json_fields(run, fields, body):
     ("a=int", {"a": "3"}, "nel JSON il campo «a» deve essere un numero intero"),
     ("a=int", {"a": True}, "nel JSON il campo «a» deve essere un numero intero"),
     ("a=float", {"a": True}, "nel JSON il campo «a» deve essere un numero"),
+    ("a=float", {"a": float("nan")}, "nel JSON il campo «a» deve essere un numero"),
+    ("a=float", {"a": float("inf")}, "nel JSON il campo «a» deve essere un numero"),
     ("a=bool", {"a": 1}, "nel JSON il campo «a» deve essere true o false"),
     ("a=list", {"a": {}}, "nel JSON il campo «a» deve essere un elenco"),
     ("a=dict", {"a": []}, "nel JSON il campo «a» deve essere un oggetto"),
@@ -249,6 +255,28 @@ def test_context(run):
     assert "note è" in e.log and "printed" in e.log
 
 
+def test_context_can_be_made_from_the_first_three_values(run):
+    """As before the others were added: a function may do it to try its own code."""
+    e = run("""
+        from litefunc import Context
+        def handler(event, context):
+            mine = Context(context.folder, {}, context.log)
+            return [mine.test, mine.attempt, mine.schedule]
+    """)
+    assert e.body == b"[false, 1, null]", e.error
+
+
+def test_a_star_import_brings_only_what_is_meant_to_be_used(run):
+    e = run("""
+        import datetime as date
+        from litefunc import *
+        def handler(event, context):
+            date.timedelta()
+            return [name for name in ("Response", "InvalidData", "Failure", "Stop", "Event", "Context", "File") if name not in globals()]
+    """)
+    assert e.body == b"[]", e.error
+
+
 def test_modules_next_to_handler(run, make):
     (make("f") / "helper.py").write_text("V = 7")
     assert run("import helper\ndef handler(event, context): return helper.V").body == b"7"
@@ -299,9 +327,11 @@ def test_invalid_data(run):
     assert (e.status, e.error) == (422, "missing a")
 
 
-@pytest.mark.parametrize("arguments, status", [("'gone', 404", 404), ("'gone'", 500), ("'gone', status=599", 599)])
+@pytest.mark.parametrize("arguments, status", [
+    ("'gone', 404", 404), ("'gone'", 500), ("'gone', None", 500), ("'gone', status=599", 599), ("'gone', HTTPStatus.NOT_FOUND", 404),
+])
 def test_failure(run, arguments, status):
-    e = run(f"from litefunc import Failure\ndef handler(event, context): raise Failure({arguments})")
+    e = run(f"from http import HTTPStatus\nfrom litefunc import Failure\ndef handler(event, context): raise Failure({arguments})")
     assert (e.status, e.error) == (status, "gone") and "Traceback" in e.log
 
 
@@ -315,7 +345,12 @@ def test_failure_of_ones_own(run):
     assert (e.status, e.error) == (500, "apples")
 
 
-@pytest.mark.parametrize("status", ["399", "600", "200", "'404'", "True", "None"])
+def test_a_kind_of_failure_can_have_its_status(run):
+    code = "from litefunc import Failure\nclass NotFound(Failure): status = 404\ndef handler(event, context): raise NotFound('gone'{})"
+    assert run(code.format("")).status == 404 and run(code.format(", 410")).status == 410
+
+
+@pytest.mark.parametrize("status", ["399", "600", "200", "'404'", "True"])
 def test_failure_with_invalid_status(run, status):
     e = run(f"from litefunc import Failure\ndef handler(event, context): raise Failure('gone', {status})")
     assert e.status == 500 and "da 400 a 599" in e.error and "gone" in e.log

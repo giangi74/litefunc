@@ -31,9 +31,10 @@
 
 
 def handler(event, context):
-    if "name" not in event.params:
-        raise InvalidData("manca il parametro name")
-    return Response("&lt;h1&gt;Ciao&lt;/h1&gt;", "text/html")
+    name = event.param("name")
+    if len(name) &gt; 50:
+        raise InvalidData("name può avere al massimo 50 caratteri")
+    return Response(f"Ciao {name}", "text/plain")
 </code></pre>
 <p>Il modulo c'è sempre: non va scritto tra le librerie. Importa solo ciò che usi; <code>event</code> e <code>context</code> arrivano da soli e non si importano.</p>
 <p>Se il tuo editor usa i tipi, puoi indicarli: si importano anche <code>Event</code>, <code>Context</code> e <code>File</code>.</p>
@@ -92,7 +93,7 @@ def handler(event, context):
     note = order.get("note", "")  # facoltativo: nessuno lo controlla
     return f"{order['quantity']} per {order['customer']}. {note}"
 </code></pre>
-<p>I tipi sono <code>str</code>, <code>int</code>, <code>float</code>, <code>bool</code>, <code>list</code> e <code>dict</code>. Qui niente viene convertito: <code>"3"</code> tra virgolette non è un <code>int</code>, e una data è un testo. Senza campi, <code>event.json()</code> controlla solo che il JSON sia valido: può restituire anche una lista o un numero.</p>
+<p>I tipi sono <code>str</code>, <code>int</code>, <code>float</code>, <code>bool</code>, <code>list</code> e <code>dict</code>. Qui niente viene convertito: <code>"3"</code> tra virgolette non è un <code>int</code>, e una data è un testo. Un numero intero vale come <code>float</code>, <code>true</code> non vale come numero e <code>null</code> non vale per nessun tipo. Senza campi, <code>event.json()</code> controlla solo che il JSON sia valido: può restituire anche una lista o un numero.</p>
 <p>Le altre regole si scrivono con <code>InvalidData</code>:</p>
 <pre><code class="python">from litefunc import InvalidData
 
@@ -114,7 +115,7 @@ def handler(event, context):
     return {"name": file.name, "bytes": len(Path(file.path).read_bytes())}
 </code></pre>
 <pre><code>curl -F file=@foto.jpg http://localhost:8080/negozio/misura</code></pre>
-<p>Ogni file ha <code>path</code>, il percorso della copia su disco, <code>name</code>, il nome originale, e <code>type</code>, il tipo dichiarato da chi lo invia. Se un campo può contenere più file usa <code>event.files["file"]</code>: è un file solo, oppure una lista se sono di più.</p>
+<p>Ogni file ha <code>path</code>, il percorso della copia su disco, <code>name</code>, il nome originale, e <code>type</code>, il tipo dichiarato da chi lo invia. Se un campo può contenere più file usa <code>event.files["file"]</code>: è un file solo, oppure una lista se sono di più. Usalo anche per un file facoltativo, controllando che <code>name</code> non sia vuoto: un modulo inviato senza scegliere il file ne consegna uno senza nome.</p>
 <p>I file vengono cancellati a fine chiamata. Nome e tipo li decide chi invia: non usarli come percorso e non fidarti del tipo senza controllare il contenuto.</p>
 
 <h2 id="context">context: cartella, variabili, log e chiamata</h2>

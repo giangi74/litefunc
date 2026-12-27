@@ -57,8 +57,8 @@ def refusal(e: BaseException, folder: Path, messages: dict[str, str]) -> tuple[i
     if isinstance(e, InvalidData):
         return 422, str(e)
     if isinstance(e, Failure):
-        if type(e.status) is int and 400 <= e.status <= 599:
-            return e.status, str(e)
+        if isinstance(e.status, int) and 400 <= e.status <= 599:  # HTTPStatus.NOT_FOUND is an int too
+            return int(e.status), str(e)
         return 500, fill(messages["adapter.failure"], value=repr(e.status))
     return 500, describe(e, folder, messages)
 

@@ -31,9 +31,10 @@
 
 
 def handler(event, context):
-    if "name" not in event.params:
-        raise InvalidData("the name parameter is missing")
-    return Response("&lt;h1&gt;Hello&lt;/h1&gt;", "text/html")
+    name = event.param("name")
+    if len(name) &gt; 50:
+        raise InvalidData("name can have at most 50 characters")
+    return Response(f"Hello {name}", "text/plain")
 </code></pre>
 <p>The module is always there: do not list it among the libraries. Import only what you use; <code>event</code> and <code>context</code> arrive by themselves and are not imported.</p>
 <p>If your editor uses types, you can declare them: <code>Event</code>, <code>Context</code> and <code>File</code> can be imported too.</p>
@@ -92,7 +93,7 @@ def handler(event, context):
     note = order.get("note", "")  # optional: nobody checks it
     return f"{order['quantity']} for {order['customer']}. {note}"
 </code></pre>
-<p>The types are <code>str</code>, <code>int</code>, <code>float</code>, <code>bool</code>, <code>list</code> and <code>dict</code>. Nothing is converted here: <code>"3"</code> in quotes is not an <code>int</code>, and a date is text. Without fields, <code>event.json()</code> only checks that the JSON is valid: it can also return a list or a number.</p>
+<p>The types are <code>str</code>, <code>int</code>, <code>float</code>, <code>bool</code>, <code>list</code> and <code>dict</code>. Nothing is converted here: <code>"3"</code> in quotes is not an <code>int</code>, and a date is text. A whole number is accepted as a <code>float</code>, <code>true</code> is not a number and <code>null</code> is refused for every type. Without fields, <code>event.json()</code> only checks that the JSON is valid: it can also return a list or a number.</p>
 <p>Write the other rules with <code>InvalidData</code>:</p>
 <pre><code class="python">from litefunc import InvalidData
 
@@ -114,7 +115,7 @@ def handler(event, context):
     return {"name": file.name, "bytes": len(Path(file.path).read_bytes())}
 </code></pre>
 <pre><code>curl -F file=@photo.jpg http://localhost:8080/shop/measure</code></pre>
-<p>Each file has <code>path</code>, where its copy is on disk, <code>name</code>, the original name, and <code>type</code>, the type declared by the sender. If a field can contain several files use <code>event.files["file"]</code>: it is a single file, or a list when there are more.</p>
+<p>Each file has <code>path</code>, where its copy is on disk, <code>name</code>, the original name, and <code>type</code>, the type declared by the sender. If a field can contain several files use <code>event.files["file"]</code>: it is a single file, or a list when there are more. Use it for an optional file too, checking that <code>name</code> is not empty: a form sent without choosing a file delivers one without a name.</p>
 <p>The files are deleted when the call ends. The sender chooses name and type: do not use the name as a path, and do not trust the type without checking the content.</p>
 
 <h2 id="context">context: folder, variables, log and call</h2>
