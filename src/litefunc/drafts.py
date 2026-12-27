@@ -52,7 +52,8 @@ def list_functions(project: Path) -> list[dict]:
             except (ValueError, OSError):  # the open function shows what is wrong
                 settings = Settings()
             latest = max(_version_folders(draft.parent), key=int, default=None)
-            found.append({"name": draft.parent.name, "latest": latest, "tags": settings.tags, "scheduled": settings.schedule is not None})
+            found.append({"name": draft.parent.name, "latest": latest, "tags": settings.tags, "scheduled": settings.schedule is not None,
+                          "public": settings.public and settings.schedule is None})  # fmt: skip
     return found
 
 
@@ -180,8 +181,8 @@ def update_settings(draft: Path, values: dict, fingerprint: str | None) -> dict:
         if key in ("schedule", "retry"):
             new = _replace_block(new, key, value)
             continue
-        if key == "tags":
-            value = json.dumps(value, ensure_ascii=False)  # in quotes: YAML would read some words as numbers or booleans
+        if key in ("tags", "public"):  # tags in quotes, or YAML reads some words as numbers; true and false in lowercase
+            value = json.dumps(value, ensure_ascii=False)
         line = f"{key}: [{', '.join(value)}]" if isinstance(value, list) else f"{key}: {value}"
         new, replaced = re.subn(rf"(?m)^{key}\s*:[^#\n]*?(\s+#.*)?$", lambda m: line + (m[1] or ""), new)
         if not replaced:

@@ -33,6 +33,7 @@ from litefunc.chains import (
     create_chain,
     delete_chain,
     duplicate_chain,
+    is_public,
     list_chains,
     parse_chain,
 )
@@ -748,8 +749,9 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
         state = drafts.read(file.parent, file.name)
         try:
             used = dict.fromkeys(step.function for step in parse_chain(state["text"] or ""))
+            public = is_public(state["text"] or "")
         except ValueError:  # the page opens the file so that it can be fixed
-            used = {}
+            used, public = {}, False
         existing = {f["name"]: f for f in functions_and_versions(project(request))}
         return {
             "name": file.stem,
@@ -758,6 +760,7 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
             "tests": saved_tests(tests_folder(request)),
             "versions": [],
             "functions": [existing[name] for name in used if name in existing],
+            "public": public,
             "deployments": where_in_service(data, project(request).name, "chains", file.stem, state["text"]),
         }
 

@@ -26,6 +26,15 @@ class Step:
 
 def parse_chain(text: str) -> list[Step]:
     """ValueError explains what is wrong, and in which step."""
+    return _read_text(text)[0]
+
+
+def is_public(text: str) -> bool:
+    """Whether the chain answers without a token. ValueError like `parse_chain`."""
+    return _read_text(text)[1]
+
+
+def _read_text(text: str) -> tuple[list[Step], bool]:
     try:
         # BaseLoader keeps every value as text, like the parameters of an address
         data = yaml.load(text, Loader=yaml.BaseLoader)
@@ -33,9 +42,12 @@ def parse_chain(text: str) -> list[Step]:
         raise ValueError(t("chain.yaml", reason=e)) from e
     if not isinstance(data, dict) or not isinstance(data.get("steps"), list) or not data["steps"]:
         raise ValueError(t("chain.empty"))
-    if unknown := set(data) - {"steps"}:
+    if unknown := set(data) - {"steps", "public"}:
         raise ValueError(t("chain.unknown", names=", ".join(sorted(unknown))))
-    return [_parse_step(number, step) for number, step in enumerate(data["steps"], 1)]
+    public = data.get("public", "false")
+    if public not in ("true", "false"):
+        raise ValueError(t("chain.public"))
+    return [_parse_step(number, step) for number, step in enumerate(data["steps"], 1)], public == "true"
 
 
 def _parse_step(number: int, step) -> Step:

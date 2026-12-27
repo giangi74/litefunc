@@ -178,3 +178,11 @@ def test_variables_invalid_line():
     with pytest.raises(ValueError, match="riga 2") as e:
         parse_variables("A=1\nsecret\n")
     assert "secret" not in str(e.value)
+
+
+def test_public_setting(make):
+    assert read_settings(make("f")).public is False
+    assert read_settings(make("f", yaml="public: true")).public is True
+    for wrong in ('"true"', "1", "null", "[true]"):
+        with pytest.raises(ValueError, match="public"):
+            read_settings(make("f", yaml=f"public: {wrong}"))

@@ -17,7 +17,7 @@ def test_create_from_template(project, template):
     draft = project / "functions/f/draft"
     read_settings(draft)
     compile((draft / "handler.py").read_text(), "handler.py", "exec")
-    assert drafts.list_functions(project) == [{"name": "f", "latest": None, "tags": (), "scheduled": False}]
+    assert drafts.list_functions(project) == [{"name": "f", "latest": None, "tags": (), "scheduled": False, "public": False}]
     with pytest.raises(EngineError) as e:
         drafts.create(project, "f", template)
     assert e.value.code == 409
@@ -37,7 +37,8 @@ def test_list_functions(make, project):
     (project / "functions/Non Valida/draft").mkdir(parents=True)
     (project / "functions/senza-draft").mkdir()
     assert drafts.list_functions(project) == [
-        {"name": "a", "latest": "0001", "tags": ("email",), "scheduled": False}, {"name": "b", "latest": None, "tags": (), "scheduled": False},
+        {"name": "a", "latest": "0001", "tags": ("email",), "scheduled": False, "public": False},
+        {"name": "b", "latest": None, "tags": (), "scheduled": False, "public": False},
     ]  # fmt: skip
 
 
@@ -341,3 +342,20 @@ def test_duplicate_function_rejects(make, project):
         assert e.value.code == code
     assert sorted(p.name for p in (project / "functions").iterdir()) == ["f", "g"]
     assert (project / "functions/g/draft/handler.py").read_text() == "# mine"
+
+
+def test_saving_public_keeps_the_rest(make):
+    before = "# who calls it\ntimeout: 5  # seconds\nmethods: [GET]\n"
+    draft = make("f", yaml=before)
+    saved = drafts.update_settings(draft, {"public": True}, drafts.read(draft, "function.yaml")["fingerprint"])
+    assert saved["text"] == before + "public: true\n"
+    saved = drafts.update_settings(draft, {"public": False}, saved["fingerprint"])
+    assert saved["text"] == before + "public: false\n"
+
+
+def test_the_list_says_which_functions_are_public(make, project):
+    make("open", yaml="public: true")
+    make("timed", yaml='public: true\nschedule: {timezone: UTC, times: [{cron: "0 8 * * *"}]}')  # it has no address
+    make("wrong", yaml="public: true\ntimeout: [")
+    assert read_settings(project / "functions/timed/draft").schedule
+    assert {f["name"]: f["public"] for f in drafts.list_functions(project)} == {"open": True, "timed": False, "wrong": False}

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import yaml
 
-from litefunc.chains import parse_chain
+from litefunc.chains import is_public, parse_chain
 from litefunc.drafts import version_folder
 from litefunc.functions import EngineError, is_valid_name, read_settings
 from litefunc.i18n import t
@@ -252,6 +252,24 @@ def deployment_names(data: Path) -> list[str]:
         return sorted(os.listdir(data / "deployments"))
     except FileNotFoundError:
         return []
+
+
+# ---------- who can call ----------
+
+
+def answers_anyone(data: Path, release: Release, name: str) -> bool:
+    """Whether a call to this name needs no token. A function with a schedule has no address."""
+    try:
+        if name in release.chains:  # as a call does, before the functions
+            return is_public(release.chains[name])
+        settings = read_settings(version_folder(project_folder(data, release.project), name, release.functions[name]))
+        return settings.public and settings.schedule is None
+    except Exception:  # whatever goes wrong, it stays closed: PyYAML raises more than its own errors
+        return False
+
+
+def public_names(data: Path, release: Release) -> list[str]:
+    return sorted(name for name in release.functions.keys() | release.chains.keys() if answers_anyone(data, release, name))
 
 
 # ---------- functions that start by themselves ----------

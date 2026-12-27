@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 from litefunc.call_log import CallLog
-from litefunc.chains import chain_text, list_chains, parse_chain
+from litefunc.chains import chain_text, is_public, list_chains, parse_chain
 from litefunc.deployments import (
     Release,
     active_version,
@@ -16,6 +16,7 @@ from litefunc.deployments import (
     list_deployments,
     paused,
     problems,
+    public_names,
     read_release,
     scheduled,
 )
@@ -107,6 +108,7 @@ def deployment_state(data: Path, name: str, call_log: CallLog) -> dict:
         "problems": problems(data, release) if release else None,
         "schedules": _schedules(data, release),
         "paused": paused(data, release) if release else {},
+        "public": public_names(data, release) if release else [],
         "calls": {row["name"]: {"calls": row["calls"], "errors": row["errors"]} for row in day["functions"] + day["chains"]},
     }
 
@@ -128,6 +130,7 @@ def activation(data: Path, name: str, version: str, call_log: CallLog) -> dict:
         "steps": {"before": _steps(current), "after": _steps(release)},
         "schedules": {"before": _schedules(data, current), "after": _schedules(data, release)},
         "paused": paused(data, release),
+        "public": {"before": public_names(data, current) if current else [], "after": public_names(data, release)},
     }
 
 
@@ -187,12 +190,14 @@ def _problem(service: dict) -> str | None:
 
 def _chain(project: Path, name: str, services: list[dict]) -> dict:
     text = steps = error = None
+    public = False
     try:
         text = chain_text(project, name)
         steps = [step.function for step in parse_chain(text)]
+        public = is_public(text)
     except (EngineError, ValueError) as e:
         error = str(e)
-    return {"name": name, "steps": steps, "error": error, "deployments": _uses(services, "chains", name, text)}
+    return {"name": name, "steps": steps, "error": error, "public": public, "deployments": _uses(services, "chains", name, text)}
 
 
 def _group(project: Path, name: str, services: list[dict]) -> dict:

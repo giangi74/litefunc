@@ -155,7 +155,7 @@ def test_a_function_knows_it_is_a_trial(client, deploy):
 
 def test_full_cycle(client, deploy):
     assert client.post("/api/projects/p/functions", json={"name": "saluta", "template": "json"}).status_code == 201
-    assert client.get("/api/projects/p/functions").json() == [{"name": "saluta", "latest": None, "tags": [], "scheduled": False}]
+    assert client.get("/api/projects/p/functions").json() == [{"name": "saluta", "latest": None, "tags": [], "scheduled": False, "public": False}]
     body = {"name": "Anna"}
     r = client.post("/api/projects/p/functions/saluta/run", json=body)
     assert (r.json(), r.headers["x-version"]) == ({"message": "Ciao Anna!"}, "draft")
@@ -701,10 +701,10 @@ def test_overview(client, data, deploy, make, project, write_chain):
         {"name": "idle", "active": None, "functions": 0, "chains": 0, "variables": None, "problem": None, "paused": {}, "calls": 0, "errors": 0},
     ]
     assert found["functions"] == [
-        {"name": "draft-only", "tags": ["x"], "latest": None, "scheduled": False, "deployments": []},
-        {"name": "f", "tags": [], "latest": "0002", "scheduled": False, "deployments": [use | {"version": "0001"}]},
+        {"name": "draft-only", "tags": ["x"], "latest": None, "scheduled": False, "public": False, "deployments": []},
+        {"name": "f", "tags": [], "latest": "0002", "scheduled": False, "public": False, "deployments": [use | {"version": "0001"}]},
     ]
-    assert found["chains"] == [{"name": "c", "steps": ["f", "f"], "error": None, "deployments": [use | {"changed": True}]}]
+    assert found["chains"] == [{"name": "c", "steps": ["f", "f"], "error": None, "public": False, "deployments": [use | {"changed": True}]}]
     assert found["variables"] == [{"name": "v", "count": 2, "error": None, "used": True, "deployments": [use]}]
     assert "secret" not in r.text and "KEY" not in r.text
     assert client.get(f"{P}/functions/f").json()["deployments"] == found["functions"][1]["deployments"]
@@ -883,7 +883,8 @@ def test_activation_without_something_to_compare(client, data, deploy, project):
     client.get("/d/f")
     assert client.get("/api/deployments/d").json()["calls"] == {"f": {"calls": 1, "errors": 0}}
     create_deployment(data, "p", "new", {"functions": {"f": "0001"}, "chains": {}, "variables": "v"})
-    compared = {"steps": {"before": {}, "after": {}}, "schedules": {"before": {}, "after": {}}, "paused": {}}
+    compared = {"steps": {"before": {}, "after": {}}, "schedules": {"before": {}, "after": {}}, "paused": {},
+                "public": {"before": [], "after": []}}  # fmt: skip
     nothing = {"problems": {"variables": None, "names": {}}, "missing": [], "trials": {}, "chains": {}} | compared
     assert client.get("/api/deployments/new/versions/0001/activation").json() == nothing
     assert client.get("/api/deployments/new").json()["problems"] is None
@@ -1395,3 +1396,26 @@ def test_a_deployment_that_changes_hands_while_the_body_arrives(data, reserved, 
     r = limited.post(f"/api/deployments/live/{operation}", content=slow())
     assert error(r, 403)["message"] == "serve il permesso deploy su questo deployment o sul suo progetto"
     assert [v["version"] for v in describe(data, "live")["versions"]] == ["0001"] and active_version(data, "live") is None
+
+
+def test_activation_says_what_opens_and_closes(client, data, make, deploy, project, write_chain):
+    make("open", yaml="public: true")
+    publish(project, "open")
+    public = "steps: [{function: open}]\npublic: true"
+    write_chain("c", text=public)
+    create_deployment(data, "p", "d", {"functions": {"open": "0001"}, "chains": {"c": public}, "variables": None})
+    before_activating = "/api/deployments/d/versions/{}/activation"
+    assert client.get("/api/deployments/d").json()["public"] == []  # nothing is active
+    assert client.get(before_activating.format("0001")).json()["public"] == {"before": [], "after": ["c", "open"]}
+    activate(data, "d", "0001")
+    write_chain("c", "open")
+    deploy("open")
+    activate(data, "d", "0001")
+    assert client.get("/api/deployments/d").json()["public"] == ["c", "open"]
+    assert client.get(before_activating.format("0002")).json()["public"] == {"before": ["c", "open"], "after": []}
+    write_chain("c", text=public)
+    assert client.get(f"{P}/chains/c").json()["public"] is True
+    assert client.get(f"{P}/overview").json()["chains"][0]["public"] is True
+    write_chain("c", text="steps: [{function: open}]\npublic: yes")
+    assert client.get(f"{P}/chains/c").json()["public"] is False
+    assert client.get(f"{P}/overview").json()["chains"][0]["public"] is False

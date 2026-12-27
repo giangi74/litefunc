@@ -34,6 +34,7 @@ class Settings:
     tags: tuple[str, ...] = ()  # only for the list in the console
     schedule: Schedule | None = None  # without it, the function answers to HTTP calls
     retry: Retry | None = None
+    public: bool = False  # it answers without a token
 
     def __post_init__(self):
         if not isinstance(self.language, str) or self.language not in LANGUAGES:
@@ -48,6 +49,8 @@ class Settings:
             raise ValueError(t("settings.methods"))
         if not isinstance(self.tags, tuple) or not all(isinstance(g, str) and re.fullmatch(r"\w[\w -]{0,29}", g) for g in self.tags):
             raise ValueError(t("settings.tags"))
+        if not isinstance(self.public, bool):
+            raise ValueError(t("settings.public", value=repr(self.public)))
 
 
 def read_settings(folder: Path) -> Settings:

@@ -12,6 +12,7 @@ from litefunc.deployments import (
     activate,
     active_release,
     active_version,
+    answers_anyone,
     create_deployment,
     create_version,
     delete_deployment,
@@ -23,6 +24,7 @@ from litefunc.deployments import (
     list_deployments,
     pause,
     paused,
+    public_names,
     read_release,
     resume,
     scheduled,
@@ -311,3 +313,28 @@ def test_pauses_that_cannot_be_opened_stop_everything(data, shop):
     pause(data, "shop", "report")
     shop.chmod(0)
     assert now_paused(data) == {"report": "", "clean": ""}
+
+
+def test_public_names(data, make, project):
+    functions = {
+        "open": "public: true",
+        "closed": "",
+        "timed": 'public: true\nschedule: {timezone: UTC, times: [{cron: "0 8 * * *"}]}',
+        "broken": "public: true",
+    }
+    for name, yaml in functions.items():
+        make(name, yaml=yaml)
+        publish(project, name)
+    broken = project / "functions/broken/versions/0001/function.yaml"
+    broken.chmod(0o644)
+    broken.write_text("public: true\ntimeout: !!bool maybe")  # PyYAML fails here with a KeyError
+    step = "steps: [{function: closed}]"
+    chains = {"z-open": f"{step}\npublic: true", "a-closed": "steps: [{function: open}]", "damaged": "public: true"}
+    release = Release("p", {name: "0001" for name in functions}, chains)
+    assert public_names(data, release) == ["open", "z-open"]
+    for name in ("closed", "timed", "broken", "a-closed", "damaged", "missing", "../open"):
+        assert answers_anyone(data, release, name) is False, name
+    # a call runs the chain before the function with the same name
+    assert answers_anyone(data, Release("p", {"open": "0001"}, {"open": step}), "open") is False
+    for unreadable in (Release("p", {"open": "0002"}), Release("p", {"open": "draft"}), Release("gone", {"open": "0001"})):
+        assert answers_anyone(data, unreadable, "open") is False

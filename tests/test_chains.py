@@ -5,7 +5,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from litefunc.call_log import CallLog
-from litefunc.chains import Step, check_chain, create_chain, list_chains, parse_chain, read_chain
+from litefunc.chains import Step, check_chain, create_chain, list_chains, is_public, parse_chain, read_chain
 from litefunc.deployments import activate
 from litefunc.executor import Executor
 from litefunc.functions import EngineError
@@ -42,6 +42,20 @@ steps:
 def test_parse_errors(text, expected):
     with pytest.raises(ValueError, match=expected):
         parse_chain(text)
+
+
+def test_public_chain():
+    steps = "steps: [{function: a}]"
+    public = f"{steps}\npublic: true"
+    assert is_public(public) and not is_public(steps) and not is_public(f"{steps}\npublic: false")
+    assert is_public(f'{steps}\npublic: "true"')  # every value is read as text
+    assert parse_chain(public) == parse_chain(steps) == [Step("a", {})]
+    for wrong in ("yes", "True", "1", "", "[true]", "{a: true}"):
+        for read in (is_public, parse_chain):
+            with pytest.raises(ValueError, match="public.*true.*false"):
+                read(f"{steps}\npublic: {wrong}")
+    with pytest.raises(ValueError, match="steps"):
+        is_public("public: true")
 
 
 def test_check_requires_existing_functions(project, make):
