@@ -3,6 +3,7 @@ import { closePages, connectPages, openDeployment, putIn } from "./deployments.j
 import { canLeaveGroup, connectGroupPage, groupHasUnsaved, openGroup } from "./group.js";
 import { pausedNotice, showHome, showProject } from "./overview.js";
 import { connectSchedule, readRetry, readSchedule, showRetry, showSchedule } from "./schedule.js";
+import { connectTemplates, showTemplates } from "./templates.js";
 import { connectTokens, forgetSecret, showNewToken, showTokens } from "./tokens.js";
 
 export {
@@ -344,6 +345,7 @@ async function openAddress() {
   if (location.hash === "#monitor") return await showMonitor();
   if (location.hash === "#tokens") return await showTokens();
   if (location.hash === "#tokens/new") return await showNewToken();
+  if (location.hash === "#templates") return await showTemplates();
   if (!project || wanted !== project) return await showHome();
   if (kind === "dashboard") return await showDashboard();
   const id = `${kind}/${name}`;
@@ -506,7 +508,7 @@ function connectGroup(group) {
 }
 
 function markCurrent() {
-  for (const [button, page] of [["home", "home-page"], ["project", "project-page"], ["dashboard", "dashboard"], ["monitor", "monitor"]]) {
+  for (const [button, page] of [["home", "home-page"], ["project", "project-page"], ["dashboard", "dashboard"], ["monitor", "monitor"], ["templates", "templates"]]) {
     $(`open-${button}`).setAttribute("aria-current", String(!$(page).hidden));
   }
   $("open-tokens").setAttribute("aria-current", String(!$("tokens").hidden || !$("new-token").hidden));
@@ -519,7 +521,7 @@ let shownPage = null;
 function showPage(page, id = null) {
   shown = id;
   shownPage = page;
-  for (const other of ["home-page", "project-page", "group-page", "deployment-page", "activation-page", "work", "dashboard", "monitor", "tokens", "new-token"]) $(other).hidden = other !== page;
+  for (const other of ["home-page", "project-page", "group-page", "deployment-page", "activation-page", "work", "dashboard", "monitor", "tokens", "new-token", "templates"]) $(other).hidden = other !== page;
   if (page !== "new-token") forgetSecret();
   for (const node of document.querySelectorAll("[data-project]")) node.textContent = project;
   showTitle();
@@ -528,8 +530,8 @@ function showPage(page, id = null) {
 
 /** The title of the tab of the browser. */
 function showTitle() {
-  const pages = { "home-page": t("home.title"), dashboard: t("dashboard.title"), monitor: t("monitor.title"), tokens: t("tokens.title"), "new-token": t("tokens.new") };
-  const ofAll = ["home-page", "monitor", "tokens", "new-token"].includes(shownPage); // about every project, not only the open one
+  const pages = { "home-page": t("home.title"), dashboard: t("dashboard.title"), monitor: t("monitor.title"), tokens: t("tokens.title"), "new-token": t("tokens.new"), templates: t("templates.title") };
+  const ofAll = ["home-page", "monitor", "tokens", "new-token", "templates"].includes(shownPage); // about every project, not only the open one
   const names = [shown ? nameOf(shown) : pages[shownPage], !ofAll && project].filter(Boolean);
   document.title = names.length ? `${names.join(" · ")} – LiteFunc` : "LiteFunc";
 }
@@ -583,7 +585,7 @@ async function openFunction(id, wanted = tab) {
   $("title").textContent = fn.name;
   $("work-title").className = `title ${isChain(id) ? "chains" : "functions"}`;
   renderKind();
-  for (const control of ["publish", "download", "new-file", "delete-file", "test-path-label"]) $(control).hidden = isChain(id);
+  for (const control of ["publish", "save-template", "download", "new-file", "delete-file", "test-path-label"]) $(control).hidden = isChain(id);
   tab = wanted in tabs() ? wanted : "code";
   clearResult();
   renderHeader();
@@ -677,15 +679,18 @@ function serviceChips(uses, latest = null) {
 const nameInput = () => el("input", { required: true, pattern: NAME, autocomplete: "off", title: t("name.hint") });
 
 async function newFunction() {
+  const found = await api("GET", "/templates");
   const name = nameInput();
-  const template = el(
-    "select",
-    {},
-    el("option", { value: "json" }, t("new_function.json")),
-    el("option", { value: "file" }, t("new_function.file")),
-    el("option", { value: "site" }, t("new_function.site")),
-  );
-  const content = [el("label", {}, t("name.label"), name), el("label", {}, t("new_function.template"), template)];
+  const group = (label, builtin) => {
+    const options = found.filter((f) => f.builtin === builtin).map((f) => el("option", { value: f.name }, f.title));
+    return options.length ? [el("optgroup", { label }, ...options)] : [];
+  };
+  const template = el("select", { "aria-describedby": "template-about" }, ...group(t("templates.builtin"), true), ...group(t("templates.own"), false));
+  const about = el("p", { id: "template-about", class: "muted" });
+  const describe = () => (about.textContent = found.find((f) => f.name === template.value).description);
+  template.onchange = describe;
+  describe();
+  const content = [el("label", {}, t("name.label"), name), el("label", {}, t("new_function.template"), template), about];
   if (!(await ask(t("new_function.title"), content, [["ok", t("action.create"), icon("add")]]))) return;
   await api("POST", `/projects/${project}/functions`, { name: name.value, template: template.value });
   await loadSidebar();
@@ -765,6 +770,17 @@ async function duplicate() {
   await api("POST", functionPath("/duplicate"), { name: name.value });
   await loadSidebar();
   await openFunction(`${fn.id.split("/")[0]}/${name.value}`);
+}
+
+async function saveAsTemplate() {
+  if (!(await savedFirst())) return;
+  const name = nameInput();
+  name.value = fn.name;
+  const description = el("input", { maxlength: "120", autocomplete: "off" });
+  const content = [el("p", {}, t("save_template.text")), el("label", {}, t("name.label"), name), el("label", {}, t("templates.description"), description)];
+  if (!(await ask(t("save_template.title"), content, [["ok", t("action.save"), icon("save")]]))) return;
+  await api("POST", "/templates", { name: name.value, description: description.value, project, function: fn.name });
+  toast(t("save_template.done", { name: name.value }));
 }
 
 /** Deletes the open function or chain. */
@@ -2002,12 +2018,14 @@ function connect() {
   for (const id of ["upload", "start-upload"]) $(id).onclick = queued(uploadPackage);
   $("download").onclick = queued(downloadFunction);
   $("duplicate").onclick = queued(duplicate);
+  $("save-template").onclick = queued(saveAsTemplate);
   $("delete").onclick = queued(deleteOpen);
   $("new-chain").onclick = queued(newChain);
   connectPages();
   connectGroupPage();
   connectSchedule();
   connectTokens();
+  connectTemplates();
   $("group-choice").onchange = () => {
     localStorage.setItem(groupKey(), $("group-choice").value);
     if (fn.test) fn.testDirty = true; // it is part of the saved test

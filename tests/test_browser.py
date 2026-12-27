@@ -20,6 +20,7 @@ from litefunc.call_log import CallLog
 from litefunc.chains import Step, read_chain
 from litefunc.console import STATIC
 from litefunc.deployments import activate, active_version, create_deployment, create_version, delete_deployment, pause
+from litefunc.drafts import save_template
 from litefunc.executor import Outcome
 from litefunc.functions import parse_variables, publish, read_settings
 from litefunc.i18n import t
@@ -34,7 +35,7 @@ if not (STATIC / "monaco").exists():
     pytest.skip("the Monaco editor is not installed", allow_module_level=True)
 
 PASSWORD = "una password lunga"
-MODULES = ("console.js", "deployments.js", "overview.js", "activation.js", "group.js", "variables.js", "schedule.js", "tokens.js")
+MODULES = ("console.js", "deployments.js", "overview.js", "activation.js", "group.js", "variables.js", "schedule.js", "tokens.js", "templates.js")
 SCRIPTS = "\n".join((STATIC / name).read_text(encoding="utf-8") for name in MODULES)
 
 
@@ -822,8 +823,9 @@ def test_icons_have_a_name(console):
     console.hover("#publish")
     expect(tooltip).to_be_hidden()
     console.focus("#duplicate")
-    console.keyboard.press("Tab")
-    expect(tooltip).to_have_text("Scarica zip")
+    for name in ("Salva come modello", "Scarica zip"):
+        console.keyboard.press("Tab")
+        expect(tooltip).to_have_text(name)
     console.keyboard.press("Escape")
     expect(tooltip).to_be_hidden()
 
@@ -894,12 +896,12 @@ def test_every_action_has_an_icon(console, project):
         section(console, name)
         expect(console.locator({"Impostazioni": "#timeout", "Log": "#calls tr", "Versioni": "#versions .square"}[name]).first).to_be_visible()
         check(name)
-    for button in ("#new-function", "#new-chain", "#upload", "#delete", "#new-project", "#new-group", "#new-deployment"):
+    for button in ("#new-function", "#new-chain", "#upload", "#save-template", "#delete", "#new-project", "#new-group", "#new-deployment"):
         console.click(button)
         check(button)
         console.click("#dialog-buttons >> text=Annulla")
         expect(console.locator("#dialog")).to_be_hidden()
-    for button, page in {"#open-dashboard": "#dashboard", "#open-monitor": "#monitor", "#open-project": "#project-page", "#open-home": "#home-page", "#open-tokens": "#tokens", "#add-token": "#new-token"}.items():
+    for button, page in {"#open-dashboard": "#dashboard", "#open-monitor": "#monitor", "#open-project": "#project-page", "#open-home": "#home-page", "#open-tokens": "#tokens", "#add-token": "#new-token", "#open-templates": "#templates"}.items():
         console.click(button)
         expect(console.locator(page)).to_be_visible()
         check(page)
@@ -3462,3 +3464,55 @@ def test_a_response_cannot_be_opened_as_a_page(console, content_type, blob_type)
         tab = console.context.new_page()
         tab.goto(url)
         assert tab.evaluate("document.contentType") == blob_type
+
+
+# ---------- templates of functions ----------
+
+
+def test_save_use_and_delete_a_template(console, project):
+    console.click("#save-template")
+    expect(console.locator("#dialog input").first).to_have_value("alfa")
+    console.locator("#dialog input").first.fill("mio")
+    console.locator("#dialog input").nth(1).fill("Dice <b>ciao</b>")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#toast")).to_have_text("Modello «mio» salvato")
+
+    console.click("#new-function")
+    groups = console.locator("#dialog optgroup")
+    assert [groups.nth(i).get_attribute("label") for i in range(2)] == ["Di LiteFunc", "Tuoi"]
+    expect(console.locator("#template-about")).to_have_text(t("template.json.about"))
+    console.select_option("#dialog select", "mio")
+    expect(console.locator("#template-about")).to_have_text("Dice <b>ciao</b>")
+    console.fill("#dialog input", "beta")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#title")).to_have_text("beta")
+
+    console.click("#open-templates")
+    expect(console).to_have_title("Modelli – LiteFunc")
+    expect(console.locator("#template-rows-builtin tr")).to_have_count(8)
+    expect(console.locator("#template-rows-builtin button")).to_have_count(0)
+    expect(console.locator("#template-rows-own")).to_contain_text("Dice <b>ciao</b>")
+    console.reload()
+    console.click("#template-rows-own >> text=Elimina")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#no-templates")).to_be_visible()
+    assert draft(project, "handler.py", "beta").read_text() == draft(project, "handler.py").read_text()
+
+
+def test_without_saved_templates_there_is_one_group(console):
+    console.click("#new-function")
+    expect(console.locator("#dialog optgroup")).to_have_count(1)
+
+
+def test_a_long_name_does_not_widen_the_dialog(console, data, project):
+    save_template(data, project, "alfa", "a" * 63, "")
+    console.click("#new-function")
+    expect(console.locator("#dialog optgroup")).to_have_count(2)
+    assert console.evaluate("(() => { const d = document.getElementById('dialog'); return d.scrollWidth <= d.clientWidth })()")
+
+
+def test_a_chain_cannot_become_a_template(chain):
+    expect(chain.locator("#duplicate")).to_be_visible()
+    expect(chain.locator("#save-template")).to_be_hidden()
+    chain.click("#functions >> text=alfa")
+    expect(chain.locator("#save-template")).to_be_visible()

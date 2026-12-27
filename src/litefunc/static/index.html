@@ -38,6 +38,7 @@
       <button id="open-dashboard" class="page" data-tip="dashboard.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg><span class="wide" data-text="dashboard.title"></span></button>
       <button id="open-monitor" class="page" data-tip="monitor.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg><span class="wide" data-text="monitor.title"></span></button>
       <button id="open-tokens" class="page" data-tip="tokens.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg><span class="wide" data-text="tokens.title"></span></button>
+      <button id="open-templates" class="page" data-tip="templates.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg><span class="wide" data-text="templates.title"></span></button>
       <button id="deployments-shortcut" class="page narrow" data-tip="sidebar.deployments"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg></button>
       <button id="functions-shortcut" class="page narrow" data-tip="sidebar.functions"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg></button>
       <button id="chains-shortcut" class="page narrow" data-tip="sidebar.chains"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#chains"/></svg></button>
@@ -456,6 +457,29 @@
       </div>
     </main>
 
+    <main id="templates" class="report" hidden>
+      <header class="title">
+        <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg></span>
+        <div class="name"><p class="kind"><span data-text="monitor.scope"></span></p><h2 data-text="templates.title"></h2></div>
+      </header>
+      <div class="content">
+        <p id="templates-error" class="error" role="alert"></p>
+        <div id="template-list">
+          <h3 data-text="templates.builtin"></h3>
+          <table>
+            <thead><tr><th data-text="name.label"></th><th data-text="templates.description"></th></tr></thead>
+            <tbody id="template-rows-builtin"></tbody>
+          </table>
+          <h3 data-text="templates.own"></h3>
+          <p id="no-templates" class="muted" data-text="templates.empty"></p>
+          <table id="own-templates">
+            <thead><tr><th data-text="name.label"></th><th data-text="templates.description"></th><td></td></tr></thead>
+            <tbody id="template-rows-own"></tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+
     <main id="work" class="work" hidden>
       <header id="work-title" class="title">
         <span class="badge"><svg class="icon" aria-hidden="true"><use id="badge" href="/console/icons.svg#functions"/></svg></span>
@@ -463,6 +487,7 @@
         <span class="spacer"></span>
         <button id="delete"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
         <button id="duplicate" class="square" data-tip="action.duplicate"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#duplicate"/></svg></button>
+        <button id="save-template" class="square" data-tip="save_template.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg></button>
         <button id="download" class="square" data-tip="package.download"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg></button>
         <button id="save" data-keys="action.save_keys"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="action.save"></span></button>
         <label class="muted"><span data-text="sidebar.variables"></span> <select id="group-choice"></select></label>

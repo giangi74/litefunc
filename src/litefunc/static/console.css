@@ -349,6 +349,13 @@ button.link:hover:not(:disabled) { background: none; text-decoration: underline;
   #token-list td:nth-child(5) { grid-area: 3 / 2 / 4 / 4; }
   #token-list td:last-child { grid-area: 1 / 3; }
 }
+#template-list { display: grid; gap: 10px; }
+#template-list table + h3 { margin-top: 18px; }
+#template-list :is(th, td) { text-align: left; white-space: normal; vertical-align: middle; }
+#template-list tbody tr { cursor: default; background: none; }
+#template-list tbody th { width: 30%; overflow-wrap: anywhere; }
+#template-list td:nth-child(2) { overflow-wrap: anywhere; }
+#template-list td:nth-child(3) { width: 1%; }
 #test-files li { display: flex; align-items: center; gap: 8px; }
 
 .split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 2fr) 3fr; }
@@ -403,14 +410,14 @@ tr[aria-current=true] { background: var(--hover); }
 
 dialog { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); width: min(460px, 90vw); padding: 20px; }
 dialog::backdrop { background: rgb(0 0 0 / .4); }
-dialog form { display: grid; gap: 14px; }
+dialog form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 dialog:has(.choices) { width: min(620px, 92vw); }
 .choices { display: grid; gap: 8px; }
 .choices h3 { margin: 8px 0 0; font-size: 14px; }
 #dialog-content .choices label { display: grid; grid-template-columns: minmax(0, 1fr) 170px minmax(0, 1fr); align-items: center; gap: 12px; }
 .choices span { overflow-wrap: anywhere; }
-#dialog-content { display: grid; gap: 10px; }
-#dialog-content label { display: grid; gap: 4px; }
+#dialog-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+#dialog-content label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 #dialog-content label:has([type=checkbox], [type=radio]) { display: flex; align-items: baseline; gap: 8px; }
 #dialog-content fieldset { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 5px; margin: 0; }
 #dialog-content li + li { margin-top: 10px; }
