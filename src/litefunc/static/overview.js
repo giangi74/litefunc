@@ -1,9 +1,10 @@
 /** The page with all the projects, and the one of a project: what they contain and what is in service. */
 
 import {
-  $, address, api, callsText, contentsText, el, errorText, icon, launchIcon, link, openProject, openSign, project, queued, serviceChips, showPage, t, variablesChip,
+  $, address, api, callsText, contentsText, el, errorText, icon, launchIcon, link, openProject, openSign, project, queued, readServer, serviceChips, showPage, t, variablesChip,
 } from "./console.js";
 import { createdOn } from "./deployments.js";
+import { showSettings } from "./settings.js";
 
 const PARTS = {
   deployments: ({ name, active, functions, chains, variables, problem, calls, errors }) => [
@@ -49,12 +50,20 @@ export function pausedNotice(items) {
   return el("div", { class: "warnings", role: "note" }, el("h3", {}, icon("pause"), t("paused.title")), el("ul", {}, ...items.map(line)));
 }
 
+/** The warning that no schedule starts, from what the service says about itself. */
+export function stoppedNotice({ schedules_stopped: since, settings_error: reason }) {
+  if (since === null) return "";
+  const text = reason ? t("options.unreadable", { reason }) : since ? t("paused.since", { date: createdOn(since) }) : "";
+  const open = el("button", { class: "quiet link", onclick: queued(showSettings, false) }, t("server.title"));
+  return el("div", { class: "warnings", role: "note" }, el("h3", {}, icon("pause"), t("schedules.all_stopped")), el("p", {}, text, text && " · ", open));
+}
+
 /** The projects or, without any, the first steps. */
 export async function showHome() {
   let found = [];
-  let failure;
+  let server, failure;
   try {
-    found = await api("GET", "/home");
+    [found, server] = await Promise.all([api("GET", "/home"), readServer()]);
   } catch (e) {
     if (e.status === 401) throw e; // after the login what is open now comes back
     failure = e;
@@ -66,7 +75,7 @@ export async function showHome() {
   $("home-start").hidden = Boolean(failure) || found.length > 0;
   $("home-new-project").hidden = !$("home-start").hidden; // the first step has its own
   $("home-projects").replaceChildren(...found.map(homeRow));
-  $("home-paused").replaceChildren(pausedNotice(found.flatMap(({ name, deployments }) => pausedIn(deployments ?? [], name))));
+  $("home-paused").replaceChildren(server ? stoppedNotice(server) : "", pausedNotice(found.flatMap(({ name, deployments }) => pausedIn(deployments ?? [], name))));
 }
 
 function homeRow({ name, error, functions, chains, variables, deployments, calls, errors }) {
@@ -85,9 +94,9 @@ function homeRow({ name, error, functions, chains, variables, deployments, calls
 export async function showProject() {
   if (!project) return await showHome();
   const wanted = project;
-  let found, failure;
+  let found, server, failure;
   try {
-    found = await api("GET", `/projects/${project}/overview`);
+    [found, server] = await Promise.all([api("GET", `/projects/${project}/overview`), readServer()]);
   } catch (e) {
     if (e.status === 401) throw e; // after the login what is open now comes back
     failure = e;
@@ -98,7 +107,9 @@ export async function showProject() {
   history.replaceState(null, "", `#/${project}`);
   $("overview-error").textContent = failure ? errorText(failure) : "";
   $("start").hidden = $("overview").hidden = true; // never old data as if they were current
-  $("overview-paused").replaceChildren(pausedNotice(pausedIn(found?.deployments ?? [])));
+  // shortcut: it looks at the drafts, not at what is in service; if they differ, Home and the page of the deployment say it
+  const scheduled = found?.functions.some((f) => f.scheduled);
+  $("overview-paused").replaceChildren(scheduled ? stoppedNotice(server) : "", pausedNotice(pausedIn(found?.deployments ?? [])));
   if (!found) return;
   for (const [part, cells] of Object.entries(PARTS)) {
     $(`overview-${part}-count`).textContent = found[part].length;

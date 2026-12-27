@@ -35,7 +35,7 @@ if not (STATIC / "monaco").exists():
     pytest.skip("the Monaco editor is not installed", allow_module_level=True)
 
 PASSWORD = "una password lunga"
-MODULES = ("console.js", "deployments.js", "overview.js", "activation.js", "group.js", "variables.js", "schedule.js", "tokens.js", "templates.js")
+MODULES = ("console.js", "deployments.js", "overview.js", "activation.js", "group.js", "variables.js", "schedule.js", "tokens.js", "templates.js", "settings.js")
 SCRIPTS = "\n".join((STATIC / name).read_text(encoding="utf-8") for name in MODULES)
 
 
@@ -901,7 +901,7 @@ def test_every_action_has_an_icon(console, project):
         check(button)
         console.click("#dialog-buttons >> text=Annulla")
         expect(console.locator("#dialog")).to_be_hidden()
-    for button, page in {"#open-dashboard": "#dashboard", "#open-monitor": "#monitor", "#open-project": "#project-page", "#open-home": "#home-page", "#open-tokens": "#tokens", "#add-token": "#new-token", "#open-templates": "#templates"}.items():
+    for button, page in {"#open-dashboard": "#dashboard", "#open-monitor": "#monitor", "#open-project": "#project-page", "#open-home": "#home-page", "#open-tokens": "#tokens", "#add-token": "#new-token", "#open-templates": "#templates", "#open-settings": "#settings"}.items():
         console.click(button)
         expect(console.locator(page)).to_be_visible()
         check(page)
@@ -3556,3 +3556,211 @@ def test_a_chain_cannot_become_a_template(chain):
     expect(chain.locator("#save-template")).to_be_hidden()
     chain.click("#functions >> text=alfa")
     expect(chain.locator("#save-template")).to_be_visible()
+
+
+# ---------- options of the server and maintenance ----------
+
+
+def open_settings(page):
+    page.click("#open-settings")
+    expect(page.locator("#settings")).to_be_visible()
+    expect(page.locator("#clean-libraries, #settings-failure:not(:empty)").first).to_be_visible()
+
+
+def test_options_are_saved_with_the_keyboard(console, data):
+    expect(console.locator("#open-templates + #open-settings")).to_have_text("Impostazioni e manutenzione")
+    open_settings(console)
+    expect(console.locator("#open-settings")).to_have_attribute("aria-current", "true")
+    expect(console).to_have_title("Impostazioni e manutenzione – LiteFunc")
+    expect(console.locator("#brand-name")).to_be_hidden()
+    expect(console.locator("#server-memory")).to_contain_text("2 GB")
+    console.focus("#server-name")
+    for keys in ("Produzione", None, "https://functions.example.com"):
+        if keys:
+            console.keyboard.insert_text(keys)
+        console.keyboard.press("Tab")
+    expect(console.locator("#server-concurrent")).to_be_focused()
+    console.keyboard.insert_text("8")
+    expect(console.locator("#server-memory")).to_contain_text("4 GB")
+    console.keyboard.press("Enter")
+    expect(console.locator("#toast")).to_have_text("Impostazioni salvate")
+    assert json.loads((data / "settings.json").read_text()) == {
+        "name": "Produzione", "language": "it", "functions_url": "https://functions.example.com", "concurrent": 8,
+    }  # fmt: skip
+    expect(console.locator("#brand-name")).to_have_text("Produzione")
+    expect(console).to_have_title("Impostazioni e manutenzione – Produzione · LiteFunc")
+
+    console.reload()  # the address opens it again
+    expect(console.locator("#settings")).to_be_visible()
+    expect(console.locator("#server-name")).to_have_value("Produzione")
+    expect(console.locator("#server-concurrent")).to_have_value("8")
+    console.click("#logout")
+    expect(console.locator("#login-name")).to_have_text("Produzione")
+    expect(console).to_have_title("Produzione · LiteFunc")
+
+
+def test_a_wrong_option_is_explained(console, data):
+    open_settings(console)
+    console.fill("#server-url", "https://functions.example.com/path")
+    console.click("#save-server")
+    expect(console.locator("#server-error")).to_contain_text("https://functions.example.com, senza altro dopo il nome")
+    expect(console.locator("#server-url")).to_have_value("https://functions.example.com/path")
+    assert not (data / "settings.json").exists()
+
+
+def test_shortening_the_log_asks_first(console, data):
+    open_settings(console)
+    console.select_option("#server-log", "365")
+    console.click("#save-server")
+    expect(console.locator("#toast")).to_have_text("Impostazioni salvate")
+    log = CallLog(data / "calls.db", 365)
+    for days in (1, 40, 50, 200):
+        log.add(f"{days}", "alfa", "0001", time.time() - days * 86400, Outcome(200, None, {}, b"", None, "", 1), project="p")
+    console.select_option("#server-log", "30")
+    console.click("#save-server")
+    expect(console.locator("#dialog-content")).to_contain_text("Chiamate che spariranno: 3.")
+    console.click("#dialog-buttons >> text=Annulla")
+    expect(console.locator("#dialog")).to_be_hidden()
+    assert len(log.recent()) == 4 and json.loads((data / "settings.json").read_text())["log_days"] == 365
+    console.click("#save-server")
+    with console.expect_response(lambda response: response.request.method == "PUT"):
+        console.click("#dialog-buttons .primary")
+    console.reload()
+    expect(console.locator("#server-log")).to_have_value("30")
+    assert [row["id"] for row in log.recent()] == ["1"]
+
+
+def test_change_the_password(console):
+    open_settings(console)
+    console.fill("#server-name", "ancora da salvare")
+
+    def change(current, new):
+        console.fill("#current-password", current)
+        console.fill("#new-password", new)
+        console.keyboard.press("Enter")
+
+    change("sbagliata", "una nuova password")
+    expect(console.locator("#password-error")).to_have_text("la password attuale non è giusta")
+    expect(console.locator("#settings")).to_be_visible()
+    change(PASSWORD, "una nuova password")
+    expect(console.locator("#toast")).to_have_text("Password cambiata")
+    expect(console.locator("#password-error")).to_be_empty()
+    expect(console.locator("#current-password")).to_have_value("")
+    expect(console.locator("#server-name")).to_have_value("ancora da salvare")
+    console.click("#open-home")
+    console.click("#logout")
+    console.fill("#password", PASSWORD)
+    console.click("#login-form button")
+    expect(console.locator("#login-error")).to_have_text("password errata")
+    console.fill("#password", "una nuova password")
+    console.click("#login-form button")
+    expect(console.locator("#app")).to_be_visible()
+
+
+def test_with_a_token_the_password_stays(outside, data):
+    enter(outside, management(data)[1])
+    outside.wait_for_selector(".view-line")
+    open_settings(outside)
+    expect(outside.locator("#password-form")).to_be_hidden()
+    expect(outside.locator("#password-token")).to_contain_text("dal computer")
+    outside.fill("#server-name", "Da fuori")
+    outside.click("#save-server")
+    expect(outside.locator("#brand-name")).to_have_text("Da fuori")
+
+
+def test_stopping_every_schedule_is_visible(report, data):
+    open_settings(report)
+    report.fill("#server-name", "ancora da salvare")
+    state, button = report.locator("#schedules-state"), report.locator("#stop-schedules")
+    expect(state).to_have_text("Funzioni a orario in servizio: 1. Deployment: 1.")
+    expect(button).to_have_text("Sospendi tutti gli orari")
+    button.press("Enter")
+    expect(button).to_have_text("Riprendi gli orari")
+    expect(button).to_be_focused()
+    expect(state).to_contain_text(re.compile(r"Sospesi dal \d\d/\d\d/\d\d"))
+    expect(report.locator("#server-name")).to_have_value("ancora da salvare")
+    for warning in list(PAUSED)[:3]:
+        report.click({"#home-paused": "#open-home", "#overview-paused": "#open-project", "#deployment-paused": "#deployments >> text=shop"}[warning])
+        expect(report.locator(warning)).to_contain_text(re.compile(r"Tutti gli orari sono sospesi.*dal \d\d/\d\d/\d\d", re.DOTALL))
+    row = report.locator("#deployment-service tr:has-text('report')")
+    expect(row).not_to_contain_text("prossima")
+    expect(row.get_by_role("button", name="Sospendi")).to_be_visible()  # it is not stopped by itself
+    report.click("#deployment-paused >> text=Impostazioni e manutenzione")
+    button.click()
+    expect(state).to_contain_text("in servizio: 1")
+    report.click("#open-home")
+    expect(report.locator("#home-page")).to_be_visible()
+    expect(report.locator("#home-paused")).to_be_hidden()
+
+
+def test_no_warning_where_nothing_is_scheduled(console, data, project):
+    create_deployment(data, "p", "negozio", {"functions": {"alfa": publish(project, "alfa")}, "chains": {}, "variables": None})
+    (data / "settings.json").write_text('{"schedules_stopped": "2026-12-27T10:00:00Z"}')
+    console.reload()
+    for button, page in {"#open-project": "#project-page", "#deployments >> text=negozio": "#deployment-page"}.items():
+        console.click(button)
+        expect(console.locator(page)).to_be_visible()
+        expect(console.locator(f"{page} .paused")).to_be_hidden()
+
+
+def test_damaged_options_are_explained_and_repaired(service, data):
+    data.mkdir(exist_ok=True)
+    (data / "settings.json").write_text("{")
+    page = service()
+    log_in(page)
+    page.click("#open-home")
+    expect(page.locator("#home-paused")).to_contain_text("data/settings.json non si legge")
+    page.click("#home-paused >> text=Impostazioni e manutenzione")
+    expect(page.locator("#settings-failure")).to_contain_text("data/settings.json non si legge")
+    expect(page.locator("#schedules-state")).to_have_text("Sospesi.")
+    page.click("#save-server")
+    expect(page.locator("#toast")).to_have_text("Impostazioni salvate")
+    expect(page.locator("#settings-failure")).to_be_empty()
+    page.click("#stop-schedules")
+    expect(page.locator("#schedules-state")).to_contain_text("in servizio: 0")
+    page.click("#open-home")
+    expect(page.locator("#home-page")).to_be_visible()
+    expect(page.locator("#home-paused")).to_be_hidden()
+
+
+def test_unused_libraries_are_deleted(console, monkeypatch):
+    found, cleaned = [1300 << 20], []
+
+    async def clean(*folders):
+        cleaned.append(folders)
+        found[0] = 0
+
+    monkeypatch.setattr("litefunc.console.unused", lambda *folders: found[0])
+    monkeypatch.setattr("litefunc.console.clean", clean)
+    open_settings(console)
+    button = console.locator("#clean-libraries")
+    expect(console.locator("#unused-state")).to_have_text("Non usati: 1,3 GB.")
+    button.click()
+    expect(console.locator("#dialog-content")).to_contain_text("1,3 GB")
+    console.click("#dialog-buttons >> text=Annulla")
+    expect(console.locator("#dialog")).to_be_hidden()
+    assert cleaned == []
+    button.click()
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#unused-state")).to_have_text("Niente da eliminare.")
+    expect(button).to_be_disabled()
+    assert len(cleaned) == 1
+
+
+@pytest.mark.parametrize("console", ["it-IT", "en-GB"], indirect=True)
+def test_settings_fit_the_window(console):
+    console.click("#open-settings")
+    expect(console.locator("#clean-libraries")).to_be_visible()
+    console.fill("#server-name", "W" * 40)
+    console.click("#save-server")
+    expect(console.locator("#brand-name")).to_have_text("W" * 40)
+    for width in (800, 1400):
+        console.set_viewport_size({"width": width, "height": 700})
+        sideways = "[...document.querySelectorAll('#settings .content, #sidebar, .brand')].filter(box => box.scrollWidth > box.clientWidth).map(box => box.id || box.className)"
+        assert console.evaluate(sideways) == [], width
+        boxes = "[...document.querySelectorAll('#settings :is(input, select, button)')].filter(b => b.checkVisibility()).map(b => b.getBoundingClientRect().toJSON())"
+        found = console.evaluate(boxes)
+        assert len(found) == 12
+        for i, a in enumerate(found):
+            for b in found[i + 1:]:
+                assert a["right"] <= b["left"] or b["right"] <= a["left"] or a["bottom"] <= b["top"] or b["bottom"] <= a["top"], (width, a, b)

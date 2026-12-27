@@ -4,12 +4,12 @@
  */
 import {
   $, action, address, api, ask, buildRequest, callsText, defaultTest, el, errorText, formatDate, functionPath, functionsOrigin, icon, isChain, launchIcon, launchText, link, loadSidebar,
-  nameInput, nameOf, noResult, openSign, project, queued, readResponse, readTest, renderCalls, renderResult, renderTabs,
+  nameInput, nameOf, noResult, openSign, project, queued, readResponse, readServer, readTest, renderCalls, renderResult, renderTabs,
   showPage, t, toast, variablesChip,
 } from "./console.js";
 import { openActivation } from "./activation.js";
 import { closeGroup } from "./group.js";
-import { pausedIn, pausedNotice, showProject } from "./overview.js";
+import { pausedIn, pausedNotice, showProject, stoppedNotice } from "./overview.js";
 import { cronText, runText } from "./schedule.js";
 
 /** Another project is about to be opened, or the page to be left. */
@@ -31,16 +31,16 @@ const deploymentPath = (rest = "") => `/deployments/${deployment.name}${rest}`;
 const deploymentAddress = () => `${functionsOrigin()}/${deployment.name}/`;
 
 export async function openDeployment(name, tab = "versions") {
-  const [found, parts] = await Promise.all([api("GET", `/deployments/${name}`), api("GET", `/projects/${project}/parts`)]);
+  const [found, parts, server] = await Promise.all([api("GET", `/deployments/${name}`), api("GET", `/projects/${project}/parts`), readServer()]);
   if (name !== deployment?.name) {
     deployment = {};
     for (const id of ["deployment-version", "deployment-target", "deployment-test"]) $(id).replaceChildren(); // choices made for another one
     clearTrial();
   }
   const versions = Object.fromEntries(parts.functions.map((f) => [f.name, f.versions]));
-  Object.assign(deployment, found, { parts: { functions: versions, chains: parts.chains } }); // the parts of the project, to say what is newer there
+  Object.assign(deployment, found, { allStopped: server.schedules_stopped !== null, parts: { functions: versions, chains: parts.chains } }); // the parts of the project, to say what is newer there
   $("deployment-title").textContent = name;
-  $("deployment-paused").replaceChildren(pausedNotice(pausedIn([deployment])));
+  $("deployment-paused").replaceChildren(Object.keys(found.schedules).length ? stoppedNotice(server) : "", pausedNotice(pausedIn([deployment])));
   await showDeploymentTab(tab in DEPLOYMENT_TABS ? tab : "versions");
 }
 
@@ -132,7 +132,7 @@ function scheduleCell(name) {
   return el("div", { class: "starts" },
     el("div", {},
       ...times.map(({ cron }) => el("p", {}, cronText(cron))),
-      el("p", { class: "muted" }, `${timezone} · ${stopped ? t("paused.short") : t("schedule.next_run", { time: next })}`)),
+      el("p", { class: "muted" }, `${timezone} · ${stopped || deployment.allStopped ? t("paused.short") : t("schedule.next_run", { time: next })}`)),
     button);
 }
 

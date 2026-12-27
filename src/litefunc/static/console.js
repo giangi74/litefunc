@@ -2,13 +2,14 @@ import { openActivation } from "./activation.js";
 import { closePages, connectPages, openDeployment, putIn } from "./deployments.js";
 import { canLeaveGroup, connectGroupPage, groupHasUnsaved, openGroup } from "./group.js";
 import { pausedNotice, showHome, showProject } from "./overview.js";
+import { connectSettings, showSettings } from "./settings.js";
 import { connectSchedule, readRetry, readSchedule, showRetry, showSchedule } from "./schedule.js";
 import { connectTemplates, showTemplates } from "./templates.js";
 import { connectTokens, forgetSecret, showNewToken, showTokens } from "./tokens.js";
 
 export {
-  $, action, address, api, ask, buildRequest, callsText, contentsText, defaultTest, diffFile, el, errorText, formatDate, formatPairs, functionPath, functionsOrigin, icon, isChain, launchIcon, launchText, link, loadSidebar,
-  nameInput, nameOf, noResult, offerToSave, openProject, openSign, parsePairs, project, queued, readResponse, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
+  $, action, address, api, ask, buildRequest, callsText, contentsText, defaultTest, diffFile, el, errorText, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, icon, isChain, launchIcon, launchText, link, loadSidebar,
+  nameInput, nameOf, noResult, offerToSave, openProject, openSign, outside, parsePairs, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
   showPage, t, toast, variablesChip,
 };
 
@@ -128,6 +129,7 @@ const outside = !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)
 const TOKEN_KEY = "litefunc-token";
 const TOKEN_HEADER = "X-LiteFunc-Token";
 let functionsUrl = null;
+let serverName = "";
 
 /** Where the functions answer, as whoever installed the service says, or else at the address of the page. */
 const functionsOrigin = () => functionsUrl?.replace(/\/$/, "") || location.origin;
@@ -154,7 +156,13 @@ function loggedOut(sent) {
 function readStatus(status) {
   $("version").textContent = `v${status.version}`;
   functionsUrl = status.functions_url;
+  serverName = status.name;
+  $("brand-name").textContent = $("login-name").textContent = serverName;
+  showTitle();
+  return status;
 }
+
+const readServer = async () => readStatus(await api("GET", "/status"));
 
 /** Calls the service. The body is a file, sent as it is, or a value, sent as JSON. */
 async function request(method, path, body, token) {
@@ -299,7 +307,7 @@ function renderTabs(container, items, selected, choose) {
 /* ---------- login ---------- */
 
 async function showLogin(configured) {
-  document.title = "LiteFunc";
+  document.title = brand();
   $("app").hidden = true;
   forgetSecret(); // whoever logs in next must not find it
   $("login").hidden = false;
@@ -346,6 +354,7 @@ async function openAddress() {
   if (location.hash === "#tokens") return await showTokens();
   if (location.hash === "#tokens/new") return await showNewToken();
   if (location.hash === "#templates") return await showTemplates();
+  if (location.hash === "#settings") return await showSettings();
   if (!project || wanted !== project) return await showHome();
   if (kind === "dashboard") return await showDashboard();
   const id = `${kind}/${name}`;
@@ -508,7 +517,7 @@ function connectGroup(group) {
 }
 
 function markCurrent() {
-  for (const [button, page] of [["home", "home-page"], ["project", "project-page"], ["dashboard", "dashboard"], ["monitor", "monitor"], ["templates", "templates"]]) {
+  for (const [button, page] of [["home", "home-page"], ["project", "project-page"], ["dashboard", "dashboard"], ["monitor", "monitor"], ["templates", "templates"], ["settings", "settings"]]) {
     $(`open-${button}`).setAttribute("aria-current", String(!$(page).hidden));
   }
   $("open-tokens").setAttribute("aria-current", String(!$("tokens").hidden || !$("new-token").hidden));
@@ -521,19 +530,22 @@ let shownPage = null;
 function showPage(page, id = null) {
   shown = id;
   shownPage = page;
-  for (const other of ["home-page", "project-page", "group-page", "deployment-page", "activation-page", "work", "dashboard", "monitor", "tokens", "new-token", "templates"]) $(other).hidden = other !== page;
+  for (const other of ["home-page", "project-page", "group-page", "deployment-page", "activation-page", "work", "dashboard", "monitor", "tokens", "new-token", "templates", "settings"]) $(other).hidden = other !== page;
   if (page !== "new-token") forgetSecret();
   for (const node of document.querySelectorAll("[data-project]")) node.textContent = project;
   showTitle();
   markCurrent();
 }
 
+/** This server, told from the others if it has a name. */
+const brand = () => [serverName, "LiteFunc"].filter(Boolean).join(" · ");
+
 /** The title of the tab of the browser. */
 function showTitle() {
-  const pages = { "home-page": t("home.title"), dashboard: t("dashboard.title"), monitor: t("monitor.title"), tokens: t("tokens.title"), "new-token": t("tokens.new"), templates: t("templates.title") };
-  const ofAll = ["home-page", "monitor", "tokens", "new-token", "templates"].includes(shownPage); // about every project, not only the open one
+  const pages = { "home-page": t("home.title"), dashboard: t("dashboard.title"), monitor: t("monitor.title"), tokens: t("tokens.title"), "new-token": t("tokens.new"), templates: t("templates.title"), settings: t("server.title") };
+  const ofAll = ["home-page", "monitor", "tokens", "new-token", "templates", "settings"].includes(shownPage); // about every project, not only the open one
   const names = [shown ? nameOf(shown) : pages[shownPage], !ofAll && project].filter(Boolean);
-  document.title = names.length ? `${names.join(" · ")} – LiteFunc` : "LiteFunc";
+  document.title = names.length ? `${names.join(" · ")} – ${brand()}` : brand();
 }
 
 const isDirty = (file) => file.model && file.model.getAlternativeVersionId() !== file.savedVersion;
@@ -2026,6 +2038,7 @@ function connect() {
   connectSchedule();
   connectTokens();
   connectTemplates();
+  connectSettings();
   $("group-choice").onchange = () => {
     localStorage.setItem(groupKey(), $("group-choice").value);
     if (fn.test) fn.testDirty = true; // it is part of the saved test

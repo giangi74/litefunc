@@ -1,0 +1,125 @@
+/**
+ * The page with the options of the whole service, and its maintenance: the schedules, the libraries nobody uses.
+ * This module and console.js import each other: use what is imported only inside functions.
+ */
+import { $, action, api, ask, el, errorText, formatNumber, formatSize, icon, outside, queued, readServer, showPage, t, toast } from "./console.js";
+import { createdOn } from "./deployments.js";
+
+const FIELDS = { name: "name", language: "language", functions_url: "url", concurrent: "concurrent", waiting: "waiting", log_days: "log" };
+const MEMORY = 512 * 1024 * 1024; // of a function that does not say how much it needs
+
+export async function showSettings() {
+  let found, languages, failure;
+  try {
+    [found, languages] = await Promise.all([api("GET", "/settings"), api("GET", "/languages")]);
+  } catch (e) {
+    if (e.status === 401) throw e; // after the login what is open now comes back
+    failure = e;
+  }
+  showPage("settings");
+  history.replaceState(null, "", "#settings");
+  $("settings-parts").hidden = Boolean(failure);
+  $("server-error").textContent = $("password-error").textContent = "";
+  $("password-form").reset();
+  if (failure) return void ($("settings-failure").textContent = errorText(failure));
+  $("server-language").replaceChildren(...Object.entries(languages).map(([code, name]) => el("option", { value: code, lang: code }, name)));
+  showOptions(found);
+  action(showUnused)(); // it can take a while: the rest of the page must not wait
+}
+
+function showOptions(found) {
+  for (const [name, field] of Object.entries(FIELDS)) $(`server-${field}`).value = found.values[name];
+  $("server-url").placeholder = found.initial_url ?? location.origin;
+  showMemory();
+  showState(found);
+}
+
+/** What is not in the form: it can change without losing what is being written there. */
+function showState({ error, stopped, schedules }) {
+  $("settings-failure").textContent = error ? `${t("options.unreadable", { reason: error })} ${t("server.repair")}` : "";
+  $("schedules-state").textContent =
+    stopped === null ? t("schedules.running", schedules) : stopped ? t("schedules.stopped_since", { date: createdOn(stopped) }) : t("schedules.stopped");
+  const button = $("stop-schedules");
+  button.replaceChildren(icon(stopped === null ? "pause" : "run"), t(stopped === null ? "schedules.stop" : "schedules.start"));
+  button.onclick = queued(async () => {
+    await api(stopped === null ? "PUT" : "DELETE", "/settings/schedules");
+    showState(await api("GET", "/settings"));
+  }, false);
+}
+
+/** How much memory the functions that run together can take. */
+function showMemory() {
+  const together = $("server-concurrent").valueAsNumber;
+  $("server-memory").textContent = together > 0 ? t("server.memory", { size: formatSize(together * MEMORY) }) : "";
+}
+
+async function saveOptions() {
+  const values = Object.fromEntries(Object.entries(FIELDS).map(([name, field]) => [name, $(`server-${field}`).value]));
+  for (const name of ["concurrent", "waiting", "log_days"]) values[name] = Number(values[name]);
+  const { older } = await api("GET", "/settings"); // now: other calls have become old, or the page was open elsewhere
+  const count = older[values.log_days];
+  if (count) {
+    const content = el("p", {}, t("server.shorten_text", { count: formatNumber(count) }));
+    if (!(await ask(t("server.shorten_title", { days: values.log_days }), content, [["ok", t("server.shorten"), icon("delete")]]))) return;
+  }
+  await api("PUT", "/settings", values);
+  showOptions(await api("GET", "/settings"));
+  await readServer();
+  toast(t("form.saved"));
+}
+
+async function showUnused() {
+  const button = $("clean-libraries");
+  button.disabled = true;
+  $("unused-state").textContent = t("unused.counting");
+  try {
+    const { bytes } = await api("GET", "/libraries/unused");
+    $("unused-state").textContent = bytes ? t("unused.found", { size: formatSize(bytes) }) : t("unused.nothing");
+    button.disabled = !bytes;
+    button.onclick = action(() => cleanLibraries(bytes));
+  } catch (e) {
+    $("unused-state").textContent = errorText(e);
+    if (e.status === 401) throw e;
+  }
+}
+
+async function cleanLibraries(bytes) {
+  const content = el("p", {}, t("unused.delete_text", { size: formatSize(bytes) }));
+  if (!(await ask(t("unused.delete_title"), content, [["ok", t("action.delete"), icon("delete")]]))) return;
+  $("clean-libraries").disabled = true;
+  $("unused-state").textContent = t("action.busy");
+  try {
+    await api("DELETE", "/libraries/unused");
+  } finally {
+    await showUnused();
+  }
+}
+
+/** Shows the errors of a form next to its button, which waits for the answer. */
+function connectForm(form, button, error, work) {
+  $(form).onsubmit = queued(async () => {
+    $(button).disabled = true;
+    $(error).textContent = "";
+    try {
+      await work();
+    } catch (e) {
+      if (e.status === 401) throw e;
+      $(error).textContent = errorText(e);
+    } finally {
+      $(button).disabled = false;
+    }
+  }, false);
+}
+
+export function connectSettings() {
+  $("open-settings").onclick = queued(showSettings, false);
+  $("server-concurrent").oninput = showMemory;
+  connectForm("server-form", "save-server", "server-error", saveOptions);
+  $("password-form").hidden = outside; // who enters with a token does not have it
+  $("password-token").hidden = !outside;
+  connectForm("password-form", "change-password", "password-error", async () => {
+    await api("POST", "/password/change", { current: $("current-password").value, password: $("new-password").value });
+    $("password-form").reset();
+    toast(t("password.changed"));
+  });
+}
