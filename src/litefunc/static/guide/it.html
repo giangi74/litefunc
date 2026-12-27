@@ -115,7 +115,8 @@
 
 <h2 id="call">Chiamarla da un programma</h2>
 <p>Una funzione risponde a un indirizzo fatto dal nome del deployment attivo che la contiene e dal suo. Per chiamarla serve un token con il permesso <code>call</code>: come si crea è spiegato in <a href="/console/guide/it.html#tokens">I token</a>. Si manda nell'intestazione <code>X-LiteFunc-Token</code>:</p>
-<pre><code>curl -H "X-LiteFunc-Token: $TOKEN" \
+<pre><code>export TOKEN=lf_...
+curl -H "X-LiteFunc-Token: $TOKEN" \
   -d '{"name": "Anna"}' http://localhost:8080/negozio/saluti</code></pre>
 <pre><code class="python">import json
 import os
@@ -128,12 +129,12 @@ request = urllib.request.Request(url, data, headers)
 with urllib.request.urlopen(request) as response:
     print(json.load(response))
 </code></pre>
-<p>Serve anche se chiami dallo stesso computer. Tieni il token in una variabile d'ambiente, come <code>TOKEN</code> qui sopra: non nel codice e non nell'indirizzo. La funzione non lo riceve.</p>
+<p>Serve anche se chiami dallo stesso computer. Al posto di <code>lf_...</code> metti il segreto. Tienilo in una variabile d'ambiente, come <code>TOKEN</code> qui sopra: non nel codice e non nell'indirizzo. La funzione non lo riceve.</p>
 <p>L'indirizzo intero è nella pagina del deployment, accanto al nome della funzione: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#copy"/></svg> <b>Copia</b> lo mette negli appunti.</p>
 <p>A chi presenta un token la risposta dice anche quale versione ha risposto, nell'intestazione <code>x-deployment</code>: per esempio <code>negozio/0002</code>.</p>
 
 <h3>Farla rispondere a chiunque</h3>
-<p>A volte chi chiama non può avere un token: il browser di chi visita il tuo sito, o un servizio che ti avvisa quando succede qualcosa. In quel caso rendi pubblica la funzione:</p>
+<p>A volte chi chiama non può avere un token: chi segue un collegamento o invia un modulo dal tuo sito, o un servizio che ti avvisa quando succede qualcosa. In quel caso rendi pubblica la funzione. Non basta invece per uno script nelle pagine del tuo sito, se il sito ha un altro indirizzo: di norma il browser non gli lascia leggere la risposta.</p>
 <ol>
   <li>Nella scheda <b>Impostazioni</b>, alla voce <b>Chi può chiamarla</b>, scegli <b>Chiunque</b> e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva impostazioni</b>. In <code>function.yaml</code> compare <code>public: true</code>.</li>
   <li>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Pubblica</b>. Chi chiama riceve ancora la risposta di prima.</li>
@@ -144,7 +145,7 @@ with urllib.request.urlopen(request) as response:
 <p>Una funzione pubblica può essere chiamata quante volte si vuole, e usa gli stessi posti delle altre: troppe chiamate rallentano tutto. Un limite si mette nel proxy, il programma che riceve le richieste da Internet e le passa a LiteFunc.</p>
 
 <h3>Chi vede i dettagli degli errori</h3>
-<p>Se qualcosa va storto, chi presenta un token con <code>call</code> riceve tutto: il messaggio, il file, la riga e, in una catena, il passo. Chi chiama senza token una funzione pubblica riceve solo un messaggio generico e il numero della chiamata; il resto è nel <b>Log</b>.</p>
+<p>Se qualcosa va storto, chi presenta un token con <code>call</code> riceve tutto: il messaggio, il file, la riga e, in una catena, il passo. Chi chiama senza token una funzione pubblica riceve solo un messaggio generico e il numero della chiamata. Con quel numero la ritrovi nel <b>Log</b>, dove c'è il resto.</p>
 <p>I messaggi che scrivi con <code>InvalidData</code> e <code>Failure</code> arrivano invece a tutti, anche da un passo di una catena pubblica: non metterci nulla di riservato. Arrivano a tutti anche quelli di <code>event.param</code>, <code>event.json</code> ed <code>event.file</code>, che dicono quale campo manca o è sbagliato, mai il suo valore.</p>
 
 <h3>Controllare la firma di un webhook</h3>
@@ -221,7 +222,7 @@ PASSWORD="due #parole" # chiedila ad Anna</code></pre>
 <p>Attenzione: un gruppo si può modificare anche quando è in uso, e vale dalla chiamata successiva. In quel caso, prima di salvare, la console dice quali deployment cambiano. I valori di prima non si recuperano.</p>
 
 <h2 id="log">Log</h2>
-<p>La scheda <b>Log</b> elenca le ultime 100 chiamate, prove comprese. Scegline una per leggere i messaggi scritti con <code>context.log</code> o <code>print</code>. Le chiamate restano nel registro per 30 giorni; il contenuto di richieste e risposte non viene conservato.</p>
+<p>La scheda <b>Log</b> elenca le ultime 100 chiamate, prove comprese. Di ognuna dice il numero, lo stesso che chi chiama riceve in <code>x-call-id</code>. Scegline una per leggere i messaggi scritti con <code>context.log</code> o <code>print</code>. Le chiamate restano nel registro per 30 giorni; il contenuto di richieste e risposte non viene conservato.</p>
 <p>Accanto al deployment, «orario 2» vuol dire che la funzione è partita da sola al secondo dei suoi orari, e «tentativo 3» che era la terza volta che provava. Anche una partenza saltata, interrotta o impossibile ha la sua riga, con il motivo.</p>
 <p>Per ogni chiamata vedi anche il tempo di <b>CPU</b> e il picco di <b>Memoria</b>. Una durata lunga con poca CPU vuol dire che la funzione ha aspettato, per esempio un sito. Se scegli il limite di memoria guardando il picco, lascia un buon margine: il limite conta la memoria prenotata, che può essere più di quella usata. Un trattino indica un valore sconosciuto.</p>
 
@@ -239,7 +240,7 @@ steps:
   - { function: read-orders, params: { customer: 42 } }
   - { function: send-email }</code></pre>
 <p>Poi mettila in servizio come ogni altra modifica: «Metti in negozio», oppure una nuova versione con <b>attuale del progetto</b>, e conferma. Conta solo ciò che dice la catena: le sue funzioni restano chiuse al loro indirizzo, e una funzione pubblica non rende pubblica la catena. Scrivi proprio <code>true</code>: altre parole, come <code>yes</code>, sono un errore.</p>
-<p>Se un passo fallisce, la catena si ferma e l'errore dice quale. Quando non c'è altro da fare, un passo può anche chiuderla senza errore: lo spiega <a href="/console/guide/module-it.html#chains">Dentro una catena</a>.</p>
+<p>Se un passo fallisce, la catena si ferma e l'errore dice quale, ma solo a chi presenta un token con <code>call</code>. Quando non c'è altro da fare, un passo può anche chiuderla senza errore: lo spiega <a href="/console/guide/module-it.html#chains">Dentro una catena</a>.</p>
 
 <h2 id="manage">Duplicare ed eliminare</h2>
 <ul>
@@ -336,17 +337,17 @@ ask("GET", f"/deployments/live/versions/{version}/run/orders")
 change = {"version": version, "active": live["active"]}
 ask("POST", "/deployments/live/activate", change)
 </code></pre>
-<p>Durante la prova chi chiama riceve ancora la risposta di prima. Se un passo non riesce lo script si ferma lì, e ciò che è in servizio non cambia. <code>active</code> dice quale versione credi attiva: se intanto qualcuno ne ha attivata un'altra, la risposta è 409 e non cambia nulla.</p>
-<p>Gli errori sono sempre così, nella lingua chiesta con <code>Accept-Language</code>:</p>
+<p>La prova chiama <code>orders</code> con <code>GET</code> e senza dati: adatta quella riga a ciò che la tua funzione si aspetta. Intanto chi chiama riceve ancora la risposta di prima. Se un passo non riesce lo script si ferma lì, e ciò che è in servizio non cambia. <code>active</code> dice quale versione credi attiva: se intanto qualcuno ne ha attivata un'altra, la risposta è 409 e non cambia nulla.</p>
+<p>Gli errori di LiteFunc sono così, nella lingua chiesta con <code>Accept-Language</code>:</p>
 <pre><code>{"error": {"code": 403,
            "message": "serve il permesso deploy sul progetto «shop»"}}</code></pre>
-<p>Con 401 il token manca, è sbagliato, revocato o scaduto. Con 403 è valido ma non ha quel permesso, e il messaggio dice quale serve.</p>
+<p>Con 401 il token è sbagliato, revocato o scaduto. Con 403 è valido ma non ha quel permesso, e il messaggio dice quale serve. Se da fuori ricevi un 404 vuoto, di solito il token non è partito, e la richiesta l'ha fermata il proxy: succede per esempio se <code>LITEFUNC_TOKEN</code> è vuota, perché <code>curl</code> non manda un'intestazione senza valore.</p>
 <p>Su queste operazioni puoi contare: resteranno uguali. Al posto di <code>shop</code>, <code>live</code>, <code>orders</code> e degli altri nomi metti i tuoi.</p>
 <table class="operations">
   <thead><tr><th>Operazione</th><th>Che cosa fa</th><th>Permesso</th></tr></thead>
   <tbody>
     <tr><td><code>POST /api/projects/shop/<wbr>functions/orders/<wbr>publish</code></td><td>Pubblica la bozza. Risponde <code>{"version": "0004"}</code>.</td><td><code>deploy</code>, anche su un solo deployment</td></tr>
-    <tr><td><code>POST /api/projects/shop/<wbr>deployments</code></td><td>Crea un deployment con la sua prima versione, da attivare: <code>{"name": "live", "functions": {"orders": "0004"}, "chains": {}, "variables": "produzione"}</code>. Delle catene va il testo, con il nome davanti; senza variabili si scrive <code>null</code>.</td><td><code>deploy</code> sul progetto</td></tr>
+    <tr><td><code>POST /api/projects/shop/<wbr>deployments</code></td><td>Crea un deployment con la sua prima versione, da attivare: <code>{"name": "live", "functions": {"orders": "0004"}, "chains": {}, "variables": "produzione"}</code>. Per ogni catena vanno il nome e il testo, per esempio <code>{"invoices": "steps: …"}</code>; senza variabili si scrive <code>null</code>.</td><td><code>deploy</code> sul progetto</td></tr>
     <tr><td><code>POST /api/deployments/live/<wbr>versions</code></td><td>Aggiunge una versione: gli stessi dati, senza <code>name</code>.</td><td><code>deploy</code></td></tr>
     <tr><td><code>GET /api/deployments/live/<wbr>versions/0012/run/orders</code></td><td>Prova una funzione o una catena di quella versione, senza attivarla. Metodo e dati sono quelli di una chiamata vera.</td><td><code>deploy</code></td></tr>
     <tr><td><code>POST /api/deployments/live/<wbr>activate</code></td><td>Attiva una versione: <code>{"version": "0012", "active": "0011"}</code>. In <code>active</code> va quella attiva adesso, o <code>null</code> se non ce n'è.</td><td><code>deploy</code></td></tr>
@@ -389,6 +390,7 @@ ask("POST", "/deployments/live/activate", change)
   <tbody>
     <tr><td>401, serve un token</td><td>Manda un token con <code>call</code> nell'intestazione <code>X-LiteFunc-Token</code>. Senza, la risposta è questa anche se l'indirizzo non esiste, così chi è fuori non scopre i nomi: per sapere che cosa non va, riprova con il token. Se la funzione doveva rispondere a chiunque, guarda se accanto all'indirizzo, nella pagina del deployment, c'è <b>Senza token</b>: se manca, pubblicala e attivala.</td></tr>
     <tr><td>401, token sconosciuto, revocato o scaduto</td><td>Controlla di averlo copiato per intero. Se in <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Token</b> non c'è più, o è scaduto, creane un altro.</td></tr>
+    <tr><td>404 vuoto, da un altro computer</td><td>La richiesta l'ha fermata il proxy, prima di LiteFunc. Se l'indirizzo inizia con <code>/api</code> di solito manca il token: controlla che la variabile che lo contiene non sia vuota, e di usare il nome della console, non quello delle funzioni.</td></tr>
     <tr><td>403, serve un permesso</td><td>Il token è valido ma non può fare quella cosa in quel posto. Il messaggio dice quale permesso manca: crea un token che lo abbia.</td></tr>
     <tr><td>Con un token, 404: il deployment non ha nessuna versione attiva</td><td>Apri il deployment e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Attiva</b> nella riga della versione che vuoi.</td></tr>
     <tr><td>Nella console un deployment «non risponde»</td><td>Alla sua versione attiva manca qualcosa, per esempio il gruppo di variabili o una versione di una funzione. Il motivo è scritto nella pagina del deployment: rimetti ciò che manca, o attiva un'altra versione.</td></tr>
@@ -401,7 +403,7 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td>405, metodo non ammesso</td><td>Aggiungi il metodo nella scheda <b>Impostazioni</b>, pubblica e aggiorna il deployment.</td></tr>
     <tr><td>413, richiesta troppo grande</td><td>Aumenta <b>Richiesta massima (MB)</b>, pubblica e aggiorna il deployment.</td></tr>
     <tr><td>422, dati non validi</td><td>La richiesta non è quella che la funzione si aspetta: leggi il messaggio.</td></tr>
-    <tr><td>500, errore nel codice</td><td>Fai una prova con gli stessi dati: <b>Errori</b> indica il file e la riga. Chi chiama senza token vede solo un messaggio generico e il numero della chiamata.</td></tr>
+    <tr><td>500, errore nel codice</td><td>Fai una prova con gli stessi dati: <b>Errori</b> indica il file e la riga. Chi chiama senza token vede solo un messaggio generico e il numero della chiamata: cercalo nel <b>Log</b>.</td></tr>
     <tr><td>500, il file dei token non si legge</td><td>Nessun token funziona finché non si sistema <code>data/tokens.json</code>. Se è rovinato, rimetti una copia, oppure cancellalo e crea dei token nuovi. Se «Permission denied», è di un altro utente del computer: succede se <code>litefunc token create</code> è stato lanciato da un utente diverso da quello del servizio.</td></tr>
     <tr><td>504, tempo scaduto</td><td>Aumenta <b>Tempo massimo (secondi)</b>, pubblica e aggiorna il deployment, oppure rendi la funzione più veloce.</td></tr>
     <tr><td>Password dimenticata</td><td>Cancella il file <code>data/console.json</code> e ricarica la pagina: potrai sceglierne una nuova. Le funzioni e i token non cambiano.</td></tr>

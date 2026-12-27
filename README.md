@@ -43,7 +43,7 @@ Il progetto `examples` contiene due funzioni commentate da cui partire. Per farl
 
 ```bash
 curl "localhost:8080/demo/hello?name=Ada"                                       # {"message": "Hello, Ada!"}
-TOKEN=lf_...
+export TOKEN=lf_...
 curl -H "X-LiteFunc-Token: $TOKEN" -d '{"text": "Light as a feather"}' localhost:8080/demo/text-stats
 ```
 
@@ -83,15 +83,23 @@ Un token si crea e si revoca nella pagina **Token** della console, e si manda ne
 
 **Funzioni pubbliche.** Senza un token una funzione risponde 401, anche dal computer su cui gira. Per farla rispondere a chiunque si sceglie **Chiunque** nella scheda Impostazioni, alla voce **Chi può chiamarla**, oppure si scrive `public: true` in `function.yaml` o nel file della catena. Fa parte della versione: vale dopo aver pubblicato e attivato.
 
-**Errori.** Chi presenta un token con `call` vede tutto: eccezione, file, riga e passo della catena. Gli altri ricevono un messaggio generico e il numero della chiamata. I messaggi scritti con `InvalidData` e `Failure`, e quelli di `event.param`, `event.json` ed `event.file`, arrivano invece a chiunque.
+**Errori.** Chi presenta un token con `call` vede tutto: eccezione, file, riga e passo della catena. Gli altri ricevono un messaggio generico e il numero della chiamata, che serve a ritrovarla nella scheda Log. I messaggi scritti con `InvalidData` e `Failure`, e quelli di `event.param`, `event.json` ed `event.file`, arrivano invece a chiunque.
 
 Con un token si può comandare tutto LiteFunc anche da uno script, per esempio per mettere in servizio le modifiche: gli indirizzi e un esempio sono nella guida, alla voce **Comandare LiteFunc da un programma**.
 
 ### Da un altro computer
 
-`compose.yaml` apre la porta 8080 solo sul computer su cui gira LiteFunc. Per arrivarci da fuori serve un proxy, cioè un programma sullo stesso server che riceve le richieste da Internet, si occupa di HTTPS e le passa a LiteFunc. Questa è la configurazione per [Caddy](https://caddyserver.com), che ottiene da sé i certificati:
+`compose.yaml` apre la porta 8080 solo sul computer su cui gira LiteFunc. Per arrivarci da fuori serve un proxy, cioè un programma sullo stesso server che riceve le richieste da Internet, si occupa di HTTPS e le passa a LiteFunc. Questa è la configurazione per [Caddy](https://caddyserver.com), che ottiene da sé i certificati, provata con la versione 2.11:
 
 ```caddyfile
+{
+	log {
+		format filter {
+			request>headers>X-Litefunc-Token delete
+		}
+	}
+}
+
 litefunc.example.com {
 	@console path /console /console/* /api/languages
 	@token {
@@ -114,23 +122,24 @@ functions.example.com {
 }
 ```
 
-1. Scegli due nomi e falli puntare al server: uno per la console e le API, uno per le funzioni. Con uno solo, una pagina prodotta da una funzione avrebbe lo stesso indirizzo della console, e potrebbe prenderne il token.
+1. Scegli due nomi e falli puntare al server: uno per la console e le API, uno per le funzioni. Con uno solo, una pagina prodotta da una funzione avrebbe lo stesso indirizzo della console e, se la funzione toglie l'isolamento, potrebbe prenderne il token.
 2. Metti la configurazione nel `Caddyfile`, con i tuoi nomi al posto di `litefunc.example.com` e `functions.example.com`, e ricarica Caddy. Le porte 80 e 443 del server devono essere aperte.
 3. Avvia LiteFunc con `LITEFUNC_FUNCTIONS_URL=https://functions.example.com`, sulla stessa riga del comando di avvio o nel file `.env` accanto a `compose.yaml`. È facoltativo: dice solo quale indirizzo la console mostra e copia per le funzioni, non chi può chiamarle.
 4. Apri `https://litefunc.example.com/console`. Al posto della password chiede un token di gestione, come quello creato all'avvio. La pagina lo ricorda finché non chiudi la scheda; **Esci** lo dimentica, ma non lo revoca.
 
-**La regola da non togliere** è `header X-LiteFunc-Token *`: le API passano solo con un token. Qui anche i nomi dei siti fermano chi finge di essere sul server scrivendo `Host: localhost`. Ma se il proxy risponde a qualsiasi nome resta solo questa regola: senza, chiunque da fuori potrebbe scegliere la password al posto tuo, o provarle senza limiti. Con un altro proxy, metti la stessa regola.
+**La regola da non togliere** è `header X-LiteFunc-Token *`: le API passano solo con un token. Qui anche i nomi dei siti fermano chi finge di essere sul server scrivendo `Host: localhost`. Ma se il proxy risponde a qualsiasi nome resta solo questa regola: senza, chiunque da fuori potrebbe scegliere la password al posto tuo, o provarle senza limiti. Con un altro proxy, metti la stessa regola e controlla che i suoi log non contengano quell'intestazione.
 
-**I token nei log di Caddy.** Caddy può scrivere nei propri log le intestazioni delle richieste, token compresi: lo fa se accendi `log`, e anche da solo quando LiteFunc non risponde. Per lasciarli fuori, metti questo all'inizio del `Caddyfile`, prima dei due siti. Se lì c'è già un blocco di opzioni, aggiungigli solo la parte `log`:
+**I token nei log di Caddy.** Il primo blocco li tiene fuori. Senza, Caddy li scrive in chiaro: a ogni richiesta se accendi `log`, e anche da solo quando LiteFunc non risponde. Il blocco deve stare all'inizio, e può essercene uno solo: se il tuo `Caddyfile` ne ha già uno, aggiungi lì la parte `log`, o solo `format filter` se un `log` c'è già.
+
+Quel blocco però non vale per un sito che ha un `log` con delle impostazioni sue, per esempio per scrivere in un file. Lì il filtro va ripetuto:
 
 ```
-{
 	log {
+		output file /var/log/caddy/litefunc.log
 		format filter {
 			request>headers>X-Litefunc-Token delete
 		}
 	}
-}
 ```
 
 ### Console
@@ -154,7 +163,7 @@ L'icona **Guida** (?), in basso a sinistra, spiega le basi passo per passo, comp
 - **Dashboard** mostra chiamate, errori e durate delle ultime 24 ore o degli ultimi 7 o 30 giorni, per le funzioni e le catene del progetto in ogni deployment. Non contiene le chiamate rifiutate prima di partire, per esempio per un metodo non ammesso. Ogni nuovo tentativo dopo un errore conta come una chiamata.
 - **Monitor** mostra CPU e memoria usate dal container nell'ultima ora, funzioni comprese, e lo spazio su disco. I grafici ripartono a ogni riavvio; senza Docker c'è solo lo spazio su disco.
 - **Token** elenca i token, con i permessi e la scadenza, ne crea di nuovi e li revoca.
-- La scheda **Log** mostra per ogni chiamata durata, tempo di CPU e picco di memoria. Il picco è quello del processo più grande, non la somma; per una catena è quello del passo più pesante, mentre la CPU è la somma dei passi. Un trattino indica un valore sconosciuto: chiamate precedenti a questa novità, o processi terminati di colpo.
+- La scheda **Log** mostra per ogni chiamata il numero, la durata, il tempo di CPU e il picco di memoria. Il picco è quello del processo più grande, non la somma; per una catena è quello del passo più pesante, mentre la CPU è la somma dei passi. Un trattino indica un valore sconosciuto: chiamate precedenti a questa novità, o processi terminati di colpo.
 - Le bozze sono file normali: si possono modificare anche con un altro editor. Se un file cambia mentre è aperto nella console con modifiche non salvate, un avviso chiede quale copia tenere.
 - `Ctrl`/`Cmd`+`S` salva, `Ctrl`/`Cmd`+`Invio` prova.
 - La lingua è quella del browser, se è italiano o inglese; si cambia dal menu in basso a sinistra.
@@ -286,7 +295,7 @@ Uno zip contiene codice che verrà eseguito: carica solo quelli di cui ti fidi.
 **Dopo l'aggiornamento i deployment che hai già rispondono 401 a chi chiama senza token**, anche da `localhost`. Per ognuno scegli:
 
 - crea un token con `call` su quel deployment e fallo mandare a chi chiama, nell'intestazione `X-LiteFunc-Token`;
-- oppure, se deve rispondere a chiunque, rendi pubblica la funzione o la catena, pubblica la funzione e attiva una nuova versione del deployment.
+- oppure, se deve rispondere a chiunque, rendi pubblica la funzione o la catena e mettila in servizio con una nuova versione del deployment. Le scelte iniziali sono quelle di adesso, quindi vanno cambiate: per una funzione, che prima va pubblicata, scegli la versione appena nata; per una catena scegli **attuale del progetto**. Poi attiva la nuova versione.
 
 Le funzioni a orario continuano a partire, e la console si apre con la stessa password.
 
@@ -323,7 +332,7 @@ Si caricano ancora anche gli zip di allora. Le loro variabili non vengono carica
 - Gli aggiornamenti di sicurezza delle librerie non arrivano da soli: bisogna pubblicare di nuovo la funzione e aggiornare il deployment.
 - La versione di Python e i programmi di sistema sono quelli del container, uguali per tutti: ricostruire l'immagine può cambiarli anche per i deployment esistenti.
 - LiteFunc non controlla che davanti ci sia HTTPS, né che il proxy segua la regola indicata in [Da un altro computer](#da-un-altro-computer).
-- Senza token le API rispondono solo da `localhost`, a chi è entrato con la password, e rifiutano le richieste che partono da altre pagine web, comprese quelle su altre porte di `localhost`. Le funzioni pubbliche invece si possono chiamare da qualsiasi pagina.
+- Senza token le API rispondono solo da `localhost`, a chi è entrato con la password, e rifiutano le richieste che partono da altre pagine web, comprese quelle su altre porte di `localhost`. Le funzioni pubbliche invece si possono chiamare da qualsiasi pagina, con un collegamento o un modulo; lo script di un sito con un altro indirizzo, di norma, non può leggerne la risposta.
 - Le pagine HTML prodotte dalle funzioni sono isolate con `Content-Security-Policy: sandbox`, perché da `localhost` condividono l'indirizzo con la console: i loro script non possono usarla. Una funzione che serve un'applicazione web completa può indicare la propria `Content-Security-Policy`, ma allora, aperta da `localhost`, i suoi script possono usare la console a nome di chi è entrato. Da fuori no, se le funzioni hanno un nome tutto loro.
 - Il limite di memoria vale per ogni processo, non per la somma dei processi figli, e solo su Linux (quindi sempre nel container).
 - Il registro (`data/calls.db`) conserva 30 giorni di esiti, consumi e log. Non contiene richieste e risposte, salvo ciò che la funzione stessa scrive nel log o in un messaggio d'errore. Le richieste di esempio salvate dalla console restano invece in `tests/`, file compresi.
@@ -399,7 +408,7 @@ The project `examples` contains two commented functions to start from. To make t
 
 ```bash
 curl "localhost:8080/demo/hello?name=Ada"                                       # {"message": "Hello, Ada!"}
-TOKEN=lf_...
+export TOKEN=lf_...
 curl -H "X-LiteFunc-Token: $TOKEN" -d '{"text": "Light as a feather"}' localhost:8080/demo/text-stats
 ```
 
@@ -439,15 +448,23 @@ You create and revoke a token in the **Tokens** page of the console, and send it
 
 **Public functions.** Without a token a function answers 401, even from the computer where it runs. To let it answer anyone choose **Anyone** in the Settings tab, under **Who can call it**, or write `public: true` in `function.yaml` or in the file of the chain. It is part of the version: it applies after you publish and activate.
 
-**Errors.** Whoever sends a token with `call` sees everything: exception, file, line and step of the chain. The others get a generic message and the number of the call. The messages written with `InvalidData` and `Failure`, and those of `event.param`, `event.json` and `event.file`, reach anyone instead.
+**Errors.** Whoever sends a token with `call` sees everything: exception, file, line and step of the chain. The others get a generic message and the number of the call, to find it again in the Log tab. The messages written with `InvalidData` and `Failure`, and those of `event.param`, `event.json` and `event.file`, reach anyone instead.
 
 With a token you can also control all of LiteFunc from a script, for example to release changes: the addresses and an example are in the guide, under **Control LiteFunc from a program**.
 
 ### From another computer
 
-`compose.yaml` opens port 8080 only on the computer where LiteFunc runs. To get there from outside you need a proxy, that is a program on the same server that receives the requests from the Internet, takes care of HTTPS and passes them to LiteFunc. This is the configuration for [Caddy](https://caddyserver.com), which gets the certificates by itself:
+`compose.yaml` opens port 8080 only on the computer where LiteFunc runs. To get there from outside you need a proxy, that is a program on the same server that receives the requests from the Internet, takes care of HTTPS and passes them to LiteFunc. This is the configuration for [Caddy](https://caddyserver.com), which gets the certificates by itself, tried with version 2.11:
 
 ```caddyfile
+{
+	log {
+		format filter {
+			request>headers>X-Litefunc-Token delete
+		}
+	}
+}
+
 litefunc.example.com {
 	@console path /console /console/* /api/languages
 	@token {
@@ -470,23 +487,24 @@ functions.example.com {
 }
 ```
 
-1. Choose two names and make them point to the server: one for the console and the API, one for the functions. With only one, a page produced by a function would have the same address as the console, and could take its token.
+1. Choose two names and make them point to the server: one for the console and the API, one for the functions. With only one, a page produced by a function would have the same address as the console and, if the function removes the isolation, could take its token.
 2. Put the configuration in the `Caddyfile`, with your names in place of `litefunc.example.com` and `functions.example.com`, and reload Caddy. Ports 80 and 443 of the server must be open.
 3. Start LiteFunc with `LITEFUNC_FUNCTIONS_URL=https://functions.example.com`, on the same line as the start command or in the `.env` file next to `compose.yaml`. It is optional: it only says which address the console shows and copies for the functions, not who can call them.
 4. Open `https://litefunc.example.com/console`. Instead of the password it asks for a management token, such as the one created at the start. The page remembers it until you close the tab; **Log out** forgets it, but does not revoke it.
 
-**The rule not to remove** is `header X-LiteFunc-Token *`: the API is reached only with a token. Here the names of the sites also stop whoever pretends to be on the server by writing `Host: localhost`. But if the proxy answers to any name only this rule is left: without it, anyone from outside could choose the password in your place, or try passwords without limits. With another proxy, put the same rule.
+**The rule not to remove** is `header X-LiteFunc-Token *`: the API is reached only with a token. Here the names of the sites also stop whoever pretends to be on the server by writing `Host: localhost`. But if the proxy answers to any name only this rule is left: without it, anyone from outside could choose the password in your place, or try passwords without limits. With another proxy, put the same rule and check that its logs do not contain that header.
 
-**The tokens in the logs of Caddy.** Caddy may write the headers of the requests in its own logs, tokens included: it does so if you turn on `log`, and also by itself when LiteFunc does not answer. To keep them out, put this at the beginning of the `Caddyfile`, before the two sites. If there is already a block of options there, add only the `log` part to it:
+**The tokens in the logs of Caddy.** The first block keeps them out. Without it Caddy writes them in clear: at every request if you turn on `log`, and also by itself when LiteFunc does not answer. The block must be at the beginning, and there can be only one: if your `Caddyfile` already has one, add the `log` part there, or only `format filter` if there is a `log` already.
+
+That block, though, does not apply to a site that has a `log` with settings of its own, for example to write to a file. There the filter must be repeated:
 
 ```
-{
 	log {
+		output file /var/log/caddy/litefunc.log
 		format filter {
 			request>headers>X-Litefunc-Token delete
 		}
 	}
-}
 ```
 
 ### Console
@@ -510,7 +528,7 @@ The **Guide** icon (?), at the bottom left, explains the basics step by step, th
 - **Dashboard** shows calls, errors and durations of the last 24 hours, 7 or 30 days, for the functions and the chains of the project in each deployment. It does not include calls rejected before starting, for example because of a method that is not allowed. Every new attempt after an error counts as a call.
 - **Monitor** shows the CPU and memory used by the container in the last hour, functions included, and the disk space. The charts start again at every restart; without Docker there is only the disk space.
 - **Tokens** lists the tokens, with their permissions and expiry, creates new ones and revokes them.
-- The **Log** tab shows duration, CPU time and memory peak of each call. The peak is that of the largest process, not the sum; for a chain it is that of the heaviest step, while the CPU is the sum of the steps. A dash means that the value is unknown: calls made before this feature, or processes that ended abruptly.
+- The **Log** tab shows the number, the duration, the CPU time and the memory peak of each call. The peak is that of the largest process, not the sum; for a chain it is that of the heaviest step, while the CPU is the sum of the steps. A dash means that the value is unknown: calls made before this feature, or processes that ended abruptly.
 - Drafts are ordinary files: you can edit them with another editor too. If a file changes while it is open in the console with unsaved edits, a dialog asks which copy to keep.
 - `Ctrl`/`Cmd`+`S` saves, `Ctrl`/`Cmd`+`Enter` runs.
 - The language is the one of the browser, if it is Italian or English; change it from the menu at the bottom left.
@@ -642,7 +660,7 @@ A zip contains code that will run: upload only those you trust.
 **After the update the deployments you already have answer 401 to whoever calls without a token**, even from `localhost`. For each of them choose:
 
 - create a token with `call` on that deployment and have the callers send it, in the `X-LiteFunc-Token` header;
-- or, if it must answer anyone, make the function or the chain public, publish the function and activate a new version of the deployment.
+- or, if it must answer anyone, make the function or the chain public and put it in service with a new version of the deployment. The initial choices are the present ones, so change them: for a function, which must be published first, choose the version just created; for a chain choose **current in the project**. Then activate the new version.
 
 Scheduled functions keep starting, and the console opens with the same password.
 
@@ -679,7 +697,7 @@ Zips of that time can still be uploaded. Their variables are not uploaded; the p
 - Security updates of the libraries do not arrive by themselves: you have to publish the function again and update the deployment.
 - The version of Python and the system programs are those of the container, the same for everyone: building the image again can change them for existing deployments too.
 - LiteFunc does not check that there is HTTPS in front of it, nor that the proxy follows the rule given in [From another computer](#from-another-computer).
-- Without a token the API answers only from `localhost`, to whoever logged in with the password, and rejects requests coming from other web pages, including those on other `localhost` ports. Public functions, instead, can be called from any page.
+- Without a token the API answers only from `localhost`, to whoever logged in with the password, and rejects requests coming from other web pages, including those on other `localhost` ports. Public functions, instead, can be called from any page, with a link or a form; the script of a site with another address normally cannot read their answer.
 - HTML pages produced by functions are isolated with `Content-Security-Policy: sandbox`, because from `localhost` they share their address with the console: their scripts cannot use it. A function that serves a complete web app can set its own `Content-Security-Policy`, but then, when opened from `localhost`, its scripts can use the console on behalf of whoever is logged in. From outside they cannot, if the functions have a name of their own.
 - The memory limit applies to each process, not to the sum of its children, and only on Linux (so always in the container).
 - The call log (`data/calls.db`) keeps 30 days of outcomes, usage and messages. It does not contain requests and responses, except what the function itself writes to the log or to an error message. Sample requests saved by the console do stay in `tests/`, files included.

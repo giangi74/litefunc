@@ -115,7 +115,8 @@
 
 <h2 id="call">Call it from a program</h2>
 <p>A function answers at an address made of the name of the active deployment that contains it and of its own. To call it you need a token with the <code>call</code> permission: <a href="/console/guide/en.html#tokens">Tokens</a> explains how to create one. Send it in the <code>X-LiteFunc-Token</code> header:</p>
-<pre><code>curl -H "X-LiteFunc-Token: $TOKEN" \
+<pre><code>export TOKEN=lf_...
+curl -H "X-LiteFunc-Token: $TOKEN" \
   -d '{"name": "Anna"}' http://localhost:8080/shop/greetings</code></pre>
 <pre><code class="python">import json
 import os
@@ -128,12 +129,12 @@ request = urllib.request.Request(url, data, headers)
 with urllib.request.urlopen(request) as response:
     print(json.load(response))
 </code></pre>
-<p>You need it even if you call from the same computer. Keep the token in an environment variable, such as <code>TOKEN</code> above: not in the code and not in the address. The function does not receive it.</p>
+<p>You need it even if you call from the same computer. In place of <code>lf_...</code> put the secret. Keep it in an environment variable, such as <code>TOKEN</code> above: not in the code and not in the address. The function does not receive it.</p>
 <p>The full address is in the page of the deployment, next to the name of the function: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#copy"/></svg> <b>Copy</b> puts it on the clipboard.</p>
 <p>Whoever sends a token also reads in the response which version answered, in the <code>x-deployment</code> header: for example <code>shop/0002</code>.</p>
 
 <h3>Let anyone call it</h3>
-<p>Sometimes the caller cannot have a token: the browser of somebody visiting your site, or a service that tells you when something happens. In that case make the function public:</p>
+<p>Sometimes the caller cannot have a token: somebody following a link or sending a form from your site, or a service that tells you when something happens. In that case make the function public. This is not enough, instead, for a script in the pages of your site, if the site has another address: normally the browser does not let it read the answer.</p>
 <ol>
   <li>In the <b>Settings</b> tab, under <b>Who can call it</b>, choose <b>Anyone</b> and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save settings</b>. <code>public: true</code> appears in <code>function.yaml</code>.</li>
   <li>Press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Publish</b>. Callers still get the same answer as before.</li>
@@ -144,7 +145,7 @@ with urllib.request.urlopen(request) as response:
 <p>A public function can be called as many times as anyone likes, and uses the same slots as the others: too many calls slow everything down. A limit goes in the proxy, the program that receives the requests from the Internet and passes them to LiteFunc.</p>
 
 <h3>Who sees the details of the errors</h3>
-<p>If something goes wrong, whoever sends a token with <code>call</code> receives everything: the message, the file, the line and, in a chain, the step. Whoever calls a public function without a token receives only a generic message and the number of the call; the rest is in the <b>Log</b>.</p>
+<p>If something goes wrong, whoever sends a token with <code>call</code> receives everything: the message, the file, the line and, in a chain, the step. Whoever calls a public function without a token receives only a generic message and the number of the call. With that number you find it again in the <b>Log</b>, where the rest is.</p>
 <p>The messages you write with <code>InvalidData</code> and <code>Failure</code>, instead, reach everybody, also from a step of a public chain: put nothing private in them. Those of <code>event.param</code>, <code>event.json</code> and <code>event.file</code> reach everybody too: they say which field is missing or wrong, never its value.</p>
 
 <h3>Check the signature of a webhook</h3>
@@ -221,7 +222,7 @@ PASSWORD="two #words" # ask Anna for it</code></pre>
 <p>Careful: a group can be edited while it is in use, and it applies from the next call. In that case, before saving, the console says which deployments change. The earlier values cannot be recovered.</p>
 
 <h2 id="log">Log</h2>
-<p>The <b>Log</b> tab lists the latest 100 calls, test runs included. Choose one to read the messages written with <code>context.log</code> or <code>print</code>. Calls stay in the log for 30 days; the content of requests and responses is not kept.</p>
+<p>The <b>Log</b> tab lists the latest 100 calls, test runs included. For each it gives the number, the same that the caller receives in <code>x-call-id</code>. Choose one to read the messages written with <code>context.log</code> or <code>print</code>. Calls stay in the log for 30 days; the content of requests and responses is not kept.</p>
 <p>Next to the deployment, “time 2” means that the function started by itself at the second of its times, and “attempt 3” that it was trying for the third time. A start that was skipped, interrupted or impossible has its line too, with the reason.</p>
 <p>For each call you also see the <b>CPU</b> time and the <b>Memory</b> peak. A long duration with little CPU means that the function was waiting, for example for a site. If you choose the memory limit from the peak, leave a good margin: the limit counts the memory reserved, which can be more than the memory used. A dash means that the value is unknown.</p>
 
@@ -239,7 +240,7 @@ steps:
   - { function: read-orders, params: { customer: 42 } }
   - { function: send-email }</code></pre>
 <p>Then put it in service like any other change: “Put in shop”, or a new version with <b>current in the project</b>, and confirm. Only what the chain says counts: its functions stay closed at their own addresses, and a public function does not make the chain public. Write exactly <code>true</code>: other words, such as <code>yes</code>, are an error.</p>
-<p>If a step fails, the chain stops and the error says which one. When there is nothing else to do, a step can also close it without an error: see <a href="/console/guide/module-en.html#chains">Inside a chain</a>.</p>
+<p>If a step fails, the chain stops and the error says which one, but only to whoever sends a token with <code>call</code>. When there is nothing else to do, a step can also close it without an error: see <a href="/console/guide/module-en.html#chains">Inside a chain</a>.</p>
 
 <h2 id="manage">Duplicate and delete</h2>
 <ul>
@@ -336,17 +337,17 @@ ask("GET", f"/deployments/live/versions/{version}/run/orders")
 change = {"version": version, "active": live["active"]}
 ask("POST", "/deployments/live/activate", change)
 </code></pre>
-<p>During the trial callers still get the same answer as before. If a step fails the script stops there, and what is in service does not change. <code>active</code> says which version you believe active: if somebody activated another one in the meantime, the answer is 409 and nothing changes.</p>
-<p>Errors always look like this, in the language asked for with <code>Accept-Language</code>:</p>
+<p>The trial calls <code>orders</code> with <code>GET</code> and no data: adapt that line to what your function expects. Meanwhile callers still get the same answer as before. If a step fails the script stops there, and what is in service does not change. <code>active</code> says which version you believe active: if somebody activated another one in the meantime, the answer is 409 and nothing changes.</p>
+<p>The errors of LiteFunc look like this, in the language asked for with <code>Accept-Language</code>:</p>
 <pre><code>{"error": {"code": 403,
            "message": "this needs the deploy permission on the project “shop”"}}</code></pre>
-<p>With 401 the token is missing, wrong, revoked or expired. With 403 it is valid but does not have that permission, and the message says which one is needed.</p>
+<p>With 401 the token is wrong, revoked or expired. With 403 it is valid but does not have that permission, and the message says which one is needed. If from outside you get an empty 404, usually the token was not sent, and the proxy stopped the request: it happens for example if <code>LITEFUNC_TOKEN</code> is empty, because <code>curl</code> does not send a header without a value.</p>
 <p>You can rely on these operations: they will stay the same. In place of <code>shop</code>, <code>live</code>, <code>orders</code> and the other names put your own.</p>
 <table class="operations">
   <thead><tr><th>Operation</th><th>What it does</th><th>Permission</th></tr></thead>
   <tbody>
     <tr><td><code>POST /api/projects/shop/<wbr>functions/orders/<wbr>publish</code></td><td>Publishes the draft. It answers <code>{"version": "0004"}</code>.</td><td><code>deploy</code>, also on a single deployment</td></tr>
-    <tr><td><code>POST /api/projects/shop/<wbr>deployments</code></td><td>Creates a deployment with its first version, to be activated: <code>{"name": "live", "functions": {"orders": "0004"}, "chains": {}, "variables": "production"}</code>. Of the chains it takes the text, after the name; without variables write <code>null</code>.</td><td><code>deploy</code> on the project</td></tr>
+    <tr><td><code>POST /api/projects/shop/<wbr>deployments</code></td><td>Creates a deployment with its first version, to be activated: <code>{"name": "live", "functions": {"orders": "0004"}, "chains": {}, "variables": "production"}</code>. Each chain needs its name and its text, for example <code>{"invoices": "steps: …"}</code>; without variables write <code>null</code>.</td><td><code>deploy</code> on the project</td></tr>
     <tr><td><code>POST /api/deployments/live/<wbr>versions</code></td><td>Adds a version: the same data, without <code>name</code>.</td><td><code>deploy</code></td></tr>
     <tr><td><code>GET /api/deployments/live/<wbr>versions/0012/run/orders</code></td><td>Tries a function or a chain of that version, without activating it. Method and data are those of a real call.</td><td><code>deploy</code></td></tr>
     <tr><td><code>POST /api/deployments/live/<wbr>activate</code></td><td>Activates a version: <code>{"version": "0012", "active": "0011"}</code>. In <code>active</code> goes the one that is active now, or <code>null</code> if there is none.</td><td><code>deploy</code></td></tr>
@@ -372,7 +373,7 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td><code>GET /api/calls/…</code></td><td>A call with its log. In place of the dots goes its number, which the caller receives in <code>x-call-id</code>.</td><td><code>read</code></td></tr>
     <tr><td><code>GET /api/monitor</code><br><code>GET /api/monitor/disk</code></td><td>CPU and memory of the last hour; disk space.</td><td><code>read</code> on all projects</td></tr>
     <tr><td><code>GET /api/tokens</code></td><td>Lists the tokens, without the secrets.</td><td>a management token</td></tr>
-    <tr><td><code>POST /api/tokens</code></td><td>Creates a token: <code>{"name": "ci", "type": "client", "permissions": {"shop/prova": ["deploy"]}, "expires": "2030-12-31"}</code>. The secret is in <code>token</code>. All the projects are written <code>*</code>; without an expiry, <code>null</code>. A date alone lasts until the end of that day in UTC: east of there the list shows the next one. A management token has <code>type</code> <code>management</code> and empty <code>permissions</code>.</td><td>a management token</td></tr>
+    <tr><td><code>POST /api/tokens</code></td><td>Creates a token: <code>{"name": "ci", "type": "client", "permissions": {"shop/prova": ["deploy"]}, "expires": "2030-12-31"}</code>. The secret is in <code>token</code>. All the projects are written <code>*</code>; without an expiry, <code>null</code>. A date alone lasts until the end of that day in UTC: in time zones ahead of UTC the list shows the next one. A management token has <code>type</code> <code>management</code> and empty <code>permissions</code>.</td><td>a management token</td></tr>
     <tr><td><code>DELETE /api/tokens/3f9c1a2b</code></td><td>Revokes the token with that identifier.</td><td>a management token</td></tr>
   </tbody>
 </table>
@@ -389,6 +390,7 @@ ask("POST", "/deployments/live/activate", change)
   <tbody>
     <tr><td>401, a token is needed</td><td>Send a token with <code>call</code> in the <code>X-LiteFunc-Token</code> header. Without it this is the answer even if the address does not exist, so that outsiders do not find out the names: to know what is wrong, try again with the token. If the function was meant to answer anyone, look in the page of the deployment for <b>No token</b> next to the address: if it is not there, publish the function and activate it.</td></tr>
     <tr><td>401, unknown, revoked or expired token</td><td>Check that you copied all of it. If it is no longer in <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Tokens</b>, or has expired, create another one.</td></tr>
+    <tr><td>Empty 404, from another computer</td><td>The proxy stopped the request, before LiteFunc. If the address starts with <code>/api</code>, usually the token is missing: check that the variable that holds it is not empty, and that you use the name of the console, not that of the functions.</td></tr>
     <tr><td>403, a permission is needed</td><td>The token is valid but cannot do that thing in that place. The message says which permission is missing: create a token that has it.</td></tr>
     <tr><td>With a token, 404: the deployment has no active version</td><td>Open the deployment and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Activate</b> in the row of the version you want.</td></tr>
     <tr><td>In the console a deployment is “not answering”</td><td>Something is missing for its active version, for example the group of variables or a version of a function. The reason is written in the page of the deployment: put back what is missing, or activate another version.</td></tr>
@@ -401,7 +403,7 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td>405, method not allowed</td><td>Add the method in the <b>Settings</b> tab, publish and update the deployment.</td></tr>
     <tr><td>413, request too large</td><td>Increase <b>Maximum request size (MB)</b>, publish and update the deployment.</td></tr>
     <tr><td>422, invalid data</td><td>The request is not the one the function expects: read the message.</td></tr>
-    <tr><td>500, error in the code</td><td>Run it with the same data: <b>Errors</b> gives the file and the line. Whoever calls without a token sees only a generic message and the number of the call.</td></tr>
+    <tr><td>500, error in the code</td><td>Run it with the same data: <b>Errors</b> gives the file and the line. Whoever calls without a token sees only a generic message and the number of the call: look for it in the <b>Log</b>.</td></tr>
     <tr><td>500, the file of the tokens cannot be read</td><td>No token works until <code>data/tokens.json</code> is fixed. If it is damaged, put a copy back, or delete it and create new tokens. If it says “Permission denied”, it belongs to another user of the computer: this happens if <code>litefunc token create</code> was run by a user other than the one of the service.</td></tr>
     <tr><td>504, time is up</td><td>Increase <b>Timeout (seconds)</b>, publish and update the deployment, or make the function faster.</td></tr>
     <tr><td>Forgotten password</td><td>Delete the file <code>data/console.json</code> and reload the page: you can choose a new one. The functions and the tokens do not change.</td></tr>
