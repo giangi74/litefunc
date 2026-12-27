@@ -218,12 +218,14 @@ def handler(event, context):
     key = context.env["API_KEY"]
     return {"length": len(key)}
 </code></pre>
-<p>Nell'elenco i valori sono nascosti: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#show"/></svg> ne mostra uno e permette di modificarlo. Una riga eliminata resta barrata finché non salvi, e <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg> <b>Ripristina</b> la riporta.</p>
-<p>La scheda <b>Testo</b> mostra lo stesso gruppo come file, con i valori visibili: una riga <code>NOME=valore</code> per ogni variabile. Usala per incollare un file <code>.env</code> intero. La descrizione è il commento dopo il valore.</p>
+<p>Segna le password e le chiavi con il lucchetto in fondo alla riga: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#lock"/></svg> vuol dire sensibile, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#unlock"/></svg> normale. Il valore di una variabile sensibile resta nascosto, e <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#show"/></svg> lo mostra e permette di modificarlo; gli altri si vedono subito. Una variabile non è sensibile finché non la segni: controlla quelle che incolli da un file.</p>
+<p>Una riga eliminata resta barrata finché non salvi, e <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg> <b>Ripristina</b> la riporta.</p>
+<p>La scheda <b>Testo</b> mostra lo stesso gruppo come file, con i valori visibili: una riga <code>NOME=valore</code> per ogni variabile. Se nel gruppo c'è un valore sensibile, il testo compare solo quando premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#show"/></svg> <b>Mostra il testo</b>. Usa questa scheda per incollare un file <code>.env</code> intero. La descrizione è il commento dopo il valore; se inizia con <code>[secret]</code>, la variabile è sensibile.</p>
 <pre><code># Database
 HOST=db.example.com # indirizzo
-PASSWORD="due #parole" # chiedila ad Anna</code></pre>
+PASSWORD="due #parole" # [secret] chiedila ad Anna</code></pre>
 <p>Dopo un valore, uno spazio e <code>#</code> iniziano il commento, che la funzione non riceve. Se fanno parte del valore, come nella password qui sopra, scrivilo tra virgolette; nell'<b>Elenco</b> ci pensa la console. I commenti su una riga propria, come il titolo qui sopra, restano nel file ma non sono descrizioni.</p>
+<p>Il segno serve a non mostrare un valore sullo schermo per sbaglio, e non cambia ciò che riceve la funzione. Il valore resta in chiaro nei file di LiteFunc, chi può aprire il gruppo può sempre mostrarlo, e una funzione può scriverlo nel log.</p>
 <p>Nelle prove si usa il gruppo scelto nel menu <b>Variabili</b> accanto a <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b>, che si salva con il test; nelle chiamate, quello del deployment. Anche la prova di una versione di deployment usa il gruppo di quella versione, pure se il test ne ha un altro. Se il gruppo di un test non esiste più, la prova si ferma e lo dice. In fondo alla pagina di un gruppo leggi quali deployment e quali test lo usano.</p>
 <p>Attenzione: un gruppo si può modificare anche quando è in uso, e vale dalla chiamata successiva. In quel caso, prima di salvare, la console dice quali deployment cambiano. I valori di prima non si recuperano.</p>
 
