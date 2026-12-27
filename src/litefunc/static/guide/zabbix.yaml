@@ -1,0 +1,649 @@
+zabbix_export:
+  version: '8.0'
+  template_groups:
+    - uuid: a571c0d144b14fd4a87a9d9b2aa9fcd6
+      name: Templates/Applications
+  templates:
+    - uuid: 37684f8d34314822b425e6fcbeb388e1
+      template: 'LiteFunc by HTTP'
+      name: 'LiteFunc by HTTP'
+      description: |
+        Reads the state of LiteFunc once a minute, with a token that has only the permission "monitor".
+        
+        Set two macros on the host: {$LITEFUNC.URL} and {$LITEFUNC.TOKEN}. Functions, chains, schedules, deployments and disks appear by themselves.
+      groups:
+        - name: Templates/Applications
+      items:
+        - uuid: c56e7ba1144b4a43aa9244a8297224c2
+          name: 'CPU used'
+          type: DEPENDENT
+          key: litefunc.cpu
+          value_type: FLOAT
+          units: '%'
+          description: 'By LiteFunc and the functions it runs, as a part of all the cores it can use.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.cpu
+            - type: NOT_MATCHES_REGEX
+              parameters:
+                - ^null$
+              error_handler: DISCARD_VALUE
+          master_item:
+            key: litefunc.metrics
+          tags:
+            - tag: component
+              value: system
+        - uuid: dacaf887d4e74d0fae7db2782b1c78e5
+          name: 'Memory used'
+          type: DEPENDENT
+          key: litefunc.memory
+          units: B
+          description: 'By LiteFunc and the functions it runs.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.memory
+            - type: NOT_MATCHES_REGEX
+              parameters:
+                - ^null$
+              error_handler: DISCARD_VALUE
+          master_item:
+            key: litefunc.metrics
+          tags:
+            - tag: component
+              value: system
+        - uuid: 90b4dfa802444150853f2ee254324f73
+          name: 'Memory limit'
+          type: DEPENDENT
+          key: litefunc.memory.limit
+          units: B
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.memory_limit
+            - type: NOT_MATCHES_REGEX
+              parameters:
+                - ^null$
+              error_handler: DISCARD_VALUE
+          master_item:
+            key: litefunc.metrics
+          tags:
+            - tag: component
+              value: system
+        - uuid: 023bbda0b7d54105b22cc6296e428949
+          name: 'Get metrics'
+          type: HTTP_AGENT
+          key: litefunc.metrics
+          history: '0'
+          value_type: TEXT
+          description: 'The only request to LiteFunc: every other value comes from this answer. Any other page is refused, so that it does not look like good news.'
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  if (!JSON.parse(value).schedules_checked)
+                  	throw 'this is not the answer of LiteFunc';
+                  return value;
+          timeout: 15s
+          url: '{$LITEFUNC.URL}/api/metrics'
+          follow_redirects: 'NO'
+          headers:
+            - name: X-LiteFunc-Token
+              value: '{$LITEFUNC.TOKEN}'
+          verify_peer: 'YES'
+          verify_host: 'YES'
+          tags:
+            - tag: component
+              value: raw
+        - uuid: 8d89cb48ba3d44eba12bbac22462d11f
+          name: 'Calls refused in the last 5 minutes'
+          type: DEPENDENT
+          key: litefunc.queue.refused
+          description: 'Calls answered with 503 because there was no room in the queue.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.queue.refused
+          master_item:
+            key: litefunc.metrics
+          tags:
+            - tag: component
+              value: queue
+          triggers:
+            - uuid: 5d4cfc889a63476294cd9ae0c8866d94
+              expression: 'last(/LiteFunc by HTTP/litefunc.queue.refused)>={$LITEFUNC.REFUSED}'
+              name: 'LiteFunc: calls are being refused'
+              priority: AVERAGE
+              description: 'LiteFunc has refused calls in the last five minutes, because too many were already running or waiting. Look at the Monitor page of the LiteFunc console.'
+              tags:
+                - tag: scope
+                  value: capacity
+        - uuid: 4d433e54efa34f4ba7dc36fa91b7ca1a
+          name: 'Calls running'
+          type: DEPENDENT
+          key: litefunc.queue.running
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.queue.running
+          master_item:
+            key: litefunc.metrics
+          tags:
+            - tag: component
+              value: queue
+        - uuid: 004efc53da3845e298c61e4af9d18b35
+          name: 'Calls waiting'
+          type: DEPENDENT
+          key: litefunc.queue.waiting
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.queue.waiting
+          master_item:
+            key: litefunc.metrics
+          tags:
+            - tag: component
+              value: queue
+        - uuid: 924627fb385146ff95bad6d8b53bb419
+          name: 'Schedules checked at'
+          type: DEPENDENT
+          key: litefunc.schedules.checked
+          units: unixtime
+          description: 'LiteFunc looks every minute at which schedules must start. This is the last time it did.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.schedules_checked
+            - type: JAVASCRIPT
+              parameters:
+                - 'return Math.floor(Date.parse(value) / 1000);'
+          master_item:
+            key: litefunc.metrics
+          tags:
+            - tag: component
+              value: schedules
+          triggers:
+            - uuid: e4c728056707440886f78aa85688fcaf
+              expression: 'nodata(/LiteFunc by HTTP/litefunc.schedules.checked,{$LITEFUNC.NODATA})=1'
+              name: 'LiteFunc: not answering'
+              priority: HIGH
+              description: 'For {$LITEFUNC.NODATA} LiteFunc has given no valid answer: it is off, it cannot be reached, it refuses the token, or it has a problem with its call log. Look at the LiteFunc console and at the messages of its container: they tell which.'
+              tags:
+                - tag: scope
+                  value: availability
+            - uuid: d129b283148c42e4a1d3850cc2f0e502
+              expression: 'count(/LiteFunc by HTTP/litefunc.schedules.checked,#6)=6 and max(/LiteFunc by HTTP/litefunc.schedules.checked,#6)=min(/LiteFunc by HTTP/litefunc.schedules.checked,#6) and max(/LiteFunc by HTTP/litefunc.schedules.checked,5m)=min(/LiteFunc by HTTP/litefunc.schedules.checked,5m)'
+              name: 'LiteFunc: schedules are not being checked'
+              priority: HIGH
+              description: 'LiteFunc answers, but for five minutes it has not looked at its schedules: no scheduled function is starting. Look at the messages of the LiteFunc container.'
+              tags:
+                - tag: scope
+                  value: availability
+        - uuid: f8824f0d3f2d47459070feff90f122f4
+          name: 'Token expires at'
+          type: DEPENDENT
+          key: litefunc.token.expires
+          units: unixtime
+          description: 'The token used to read these values. A token that does not expire is shown as expiring in 2100.'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.token_expires
+            - type: JAVASCRIPT
+              parameters:
+                - 'return value === ''null'' ? 4102444800 : Math.floor(Date.parse(value) / 1000);'
+          master_item:
+            key: litefunc.metrics
+          tags:
+            - tag: component
+              value: token
+          triggers:
+            - uuid: de84704c66594a438f2fcc014c216d40
+              expression: '(last(/LiteFunc by HTTP/litefunc.token.expires)-now())/86400<{$LITEFUNC.TOKEN.DAYS}'
+              name: 'LiteFunc: the monitoring token is about to expire'
+              priority: WARNING
+              description: 'In less than {$LITEFUNC.TOKEN.DAYS} days LiteFunc will stop accepting the token of this host, and the monitoring will stop with it. Create a new one in the Tokens page of the LiteFunc console, and write it in the macros of this host.'
+              tags:
+                - tag: scope
+                  value: notice
+      discovery_rules:
+        - uuid: d727cc8e26984075a57db2fda61c4753
+          name: Deployments
+          type: DEPENDENT
+          key: litefunc.deployments.discovery
+          enabled_lifetime_type: DISABLE_NEVER
+          description: 'Deployments with an active version.'
+          item_prototypes:
+            - uuid: 6c7d6c016e4243a999a06add602d3cdf
+              name: '{#DEPLOYMENT}: ready'
+              type: DEPENDENT
+              key: 'litefunc.deployment.ready[{#DEPLOYMENT}]'
+              description: 'No if something the whole deployment needs cannot be read. When the deployment no longer exists: Yes.'
+              valuemap:
+                name: 'LiteFunc yes or no'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.deployments[?(@.name==''{#DEPLOYMENT}'')].ready.first()'
+                  error_handler: CUSTOM_VALUE
+                  error_handler_params: 'true'
+                - type: BOOL_TO_DECIMAL
+              master_item:
+                key: litefunc.metrics
+              tags:
+                - tag: component
+                  value: deployments
+                - tag: deployment
+                  value: '{#DEPLOYMENT}'
+              trigger_prototypes:
+                - uuid: 577e41c411a1417d850402e72a040b9a
+                  expression: 'last(/LiteFunc by HTTP/litefunc.deployment.ready[{#DEPLOYMENT}])=0'
+                  name: 'LiteFunc: deployment {#DEPLOYMENT} cannot answer'
+                  priority: HIGH
+                  description: 'Something that the whole deployment {#DEPLOYMENT} needs, such as its version or its group of variables, is missing or cannot be read. Look at the page of the deployment in the LiteFunc console: it gives the reason.'
+                  tags:
+                    - tag: scope
+                      value: availability
+            - uuid: 23b486b328bb4bf68d77b8a6daf8d6ca
+              name: '{#DEPLOYMENT}: version'
+              type: DEPENDENT
+              key: 'litefunc.deployment.version[{#DEPLOYMENT}]'
+              value_type: CHAR
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.deployments[?(@.name==''{#DEPLOYMENT}'')].version.first()'
+                  error_handler: DISCARD_VALUE
+                - type: NOT_MATCHES_REGEX
+                  parameters:
+                    - ^null$
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: litefunc.metrics
+              tags:
+                - tag: component
+                  value: deployments
+                - tag: deployment
+                  value: '{#DEPLOYMENT}'
+          master_item:
+            key: litefunc.metrics
+          lld_macro_paths:
+            - lld_macro: '{#DEPLOYMENT}'
+              path: $.name
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.deployments
+        - uuid: 0cff4da6ad214908b5ac7f27055e1aa1
+          name: Disks
+          type: DEPENDENT
+          key: litefunc.disks.discovery
+          enabled_lifetime_type: DISABLE_NEVER
+          description: '"data" holds the functions and the call log; "libraries" is there only if it is on another disk.'
+          item_prototypes:
+            - uuid: 8baf9b5855aa464096481db75da4acf5
+              name: 'Disk {#DISK}: free'
+              type: DEPENDENT
+              key: 'litefunc.disk.free[{#DISK}]'
+              units: B
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.disks[?(@.name==''{#DISK}'')].free.first()'
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: litefunc.metrics
+              tags:
+                - tag: component
+                  value: disks
+            - uuid: bae66c7a47ad41ae96ff383d85c86b65
+              name: 'Disk {#DISK}: free, in %'
+              type: DEPENDENT
+              key: 'litefunc.disk.pfree[{#DISK}]'
+              value_type: FLOAT
+              units: '%'
+              description: 'When LiteFunc no longer uses the disk: 100.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.disks[?(@.name==''{#DISK}'')].first()'
+                  error_handler: CUSTOM_VALUE
+                  error_handler_params: '{"free": 1, "total": 1}'
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      var disk = JSON.parse(value);
+                      return disk.free / disk.total * 100;
+              master_item:
+                key: litefunc.metrics
+              tags:
+                - tag: component
+                  value: disks
+              trigger_prototypes:
+                - uuid: f1578cad66e7470390dd08fb8c6a37b4
+                  expression: 'last(/LiteFunc by HTTP/litefunc.disk.pfree[{#DISK}])<{$LITEFUNC.DISK.FREE}'
+                  name: 'LiteFunc: disk {#DISK} is almost full'
+                  priority: AVERAGE
+                  description: 'Less than {$LITEFUNC.DISK.FREE}% of the disk is free. Look at the Monitor page of the LiteFunc console: it tells what takes up the space.'
+                  tags:
+                    - tag: scope
+                      value: capacity
+            - uuid: 279912aecb1c49149c49b23ac2cbe769
+              name: 'Disk {#DISK}: total'
+              type: DEPENDENT
+              key: 'litefunc.disk.total[{#DISK}]'
+              units: B
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.disks[?(@.name==''{#DISK}'')].total.first()'
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: litefunc.metrics
+              tags:
+                - tag: component
+                  value: disks
+          master_item:
+            key: litefunc.metrics
+          lld_macro_paths:
+            - lld_macro: '{#DISK}'
+              path: $.name
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.disks
+        - uuid: befab5e9f7c644c49da6fc81a3ef47de
+          name: 'Functions and chains'
+          type: DEPENDENT
+          key: litefunc.functions.discovery
+          enabled_lifetime_type: DISABLE_NEVER
+          description: 'Functions and chains in service.'
+          item_prototypes:
+            - uuid: 32e858ed57f249debfee6a1b09981f55
+              name: '{#DEPLOYMENT}/{#NAME}: calls in the last 5 minutes'
+              type: DEPENDENT
+              key: 'litefunc.function.calls[{#DEPLOYMENT},{#NAME}]'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.functions[?(@.deployment==''{#DEPLOYMENT}'' && @.name==''{#NAME}'')].calls.first()'
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: litefunc.metrics
+              tags:
+                - tag: component
+                  value: functions
+                - tag: deployment
+                  value: '{#DEPLOYMENT}'
+            - uuid: 5bbc617ce6844f8cae338c2da96185ad
+              name: '{#DEPLOYMENT}/{#NAME}: failed calls in the last 5 minutes'
+              type: DEPENDENT
+              key: 'litefunc.function.failed[{#DEPLOYMENT},{#NAME}]'
+              description: 'Calls that ended with a code from 500 up. When the function is no longer in service: 0.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.functions[?(@.deployment==''{#DEPLOYMENT}'' && @.name==''{#NAME}'')].failed.first()'
+                  error_handler: CUSTOM_VALUE
+                  error_handler_params: '0'
+              master_item:
+                key: litefunc.metrics
+              tags:
+                - tag: component
+                  value: functions
+                - tag: deployment
+                  value: '{#DEPLOYMENT}'
+              trigger_prototypes:
+                - uuid: a1c54a1e838b48248766c2c65e41a8e6
+                  expression: 'last(/LiteFunc by HTTP/litefunc.function.failed[{#DEPLOYMENT},{#NAME}])>={$LITEFUNC.FAILED}'
+                  name: 'LiteFunc: {#DEPLOYMENT}/{#NAME} is failing'
+                  priority: WARNING
+                  description: 'In the last five minutes calls of {#NAME} have ended with an error. Look at its Log in the LiteFunc console.'
+                  tags:
+                    - tag: scope
+                      value: availability
+            - uuid: 697f981cd10e4cd78426330b8ad3cb2e
+              name: '{#DEPLOYMENT}/{#NAME}: ready'
+              type: DEPENDENT
+              key: 'litefunc.function.ready[{#DEPLOYMENT},{#NAME}]'
+              description: 'No if a call would stop before starting. When the function is no longer in service: Yes.'
+              valuemap:
+                name: 'LiteFunc yes or no'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.functions[?(@.deployment==''{#DEPLOYMENT}'' && @.name==''{#NAME}'')].ready.first()'
+                  error_handler: CUSTOM_VALUE
+                  error_handler_params: 'true'
+                - type: BOOL_TO_DECIMAL
+              master_item:
+                key: litefunc.metrics
+              tags:
+                - tag: component
+                  value: functions
+                - tag: deployment
+                  value: '{#DEPLOYMENT}'
+              trigger_prototypes:
+                - uuid: 8d6f141415b5465b9a6510fdd16aed68
+                  expression: 'last(/LiteFunc by HTTP/litefunc.function.ready[{#DEPLOYMENT},{#NAME}])=0'
+                  name: 'LiteFunc: {#DEPLOYMENT}/{#NAME} cannot answer'
+                  priority: HIGH
+                  description: 'Every call of {#NAME} stops before starting, because something it needs is missing or damaged. Look at the page of the deployment {#DEPLOYMENT} in the LiteFunc console: it gives the reason.'
+                  tags:
+                    - tag: scope
+                      value: availability
+            - uuid: 349a6d5a9b154694aa31d738b72ceca7
+              name: '{#DEPLOYMENT}/{#NAME}: calls rejected by the function in the last 5 minutes'
+              type: DEPENDENT
+              key: 'litefunc.function.rejected[{#DEPLOYMENT},{#NAME}]'
+              description: 'Calls that ended with a code from 400 to 499: the function did not accept the data of the caller.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.functions[?(@.deployment==''{#DEPLOYMENT}'' && @.name==''{#NAME}'')].rejected.first()'
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: litefunc.metrics
+              tags:
+                - tag: component
+                  value: functions
+                - tag: deployment
+                  value: '{#DEPLOYMENT}'
+            - uuid: 423078d4736b43a8a552d88b0fd969d0
+              name: '{#DEPLOYMENT}/{#NAME}: duration of the slowest calls'
+              type: DEPENDENT
+              key: 'litefunc.function.slow[{#DEPLOYMENT},{#NAME}]'
+              units: ms
+              description: 'In the last 5 minutes, 95 calls out of 100 took no longer than this.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.functions[?(@.deployment==''{#DEPLOYMENT}'' && @.name==''{#NAME}'')].slow_ms.first()'
+                  error_handler: DISCARD_VALUE
+                - type: NOT_MATCHES_REGEX
+                  parameters:
+                    - ^null$
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: litefunc.metrics
+              tags:
+                - tag: component
+                  value: functions
+                - tag: deployment
+                  value: '{#DEPLOYMENT}'
+          master_item:
+            key: litefunc.metrics
+          lld_macro_paths:
+            - lld_macro: '{#DEPLOYMENT}'
+              path: $.deployment
+            - lld_macro: '{#NAME}'
+              path: $.name
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.functions
+        - uuid: 89ad0cee3d744020b752a49505cb5f89
+          name: Schedules
+          type: DEPENDENT
+          key: litefunc.schedules.discovery
+          enabled_lifetime_type: DISABLE_NEVER
+          description: 'Every schedule of the functions in service.'
+          item_prototypes:
+            - uuid: b767bc52fb94488eaa3b6291db7ee6aa
+              name: '{#DEPLOYMENT}/{#NAME} schedule {#NUMBER}: last start, if it failed'
+              type: DEPENDENT
+              key: 'litefunc.schedule.failed[{#DEPLOYMENT},{#NAME},{#NUMBER}]'
+              units: unixtime
+              description: 'When the last start had begun, if it failed or did not happen; otherwise 0. The alert looks at when this changes, not at the outcome: this way, closed by hand, it stays closed until the next failure. When the schedule is no longer in service: 0.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.schedules[?(@.deployment==''{#DEPLOYMENT}'' && @.name==''{#NAME}'' && @.number=={#NUMBER})].first()'
+                  error_handler: CUSTOM_VALUE
+                  error_handler_params: '{"status": 200}'
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      var row = JSON.parse(value);
+                      if (row.status === null)
+                      	return 'null';
+                      return row.status < 400 ? 0 : Math.floor(Date.parse(row.last) / 1000);
+                - type: NOT_MATCHES_REGEX
+                  parameters:
+                    - ^null$
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: litefunc.metrics
+              tags:
+                - tag: component
+                  value: schedules
+                - tag: deployment
+                  value: '{#DEPLOYMENT}'
+              trigger_prototypes:
+                - uuid: 71112f309baf4111a65d8f54fef35884
+                  expression: 'last(/LiteFunc by HTTP/litefunc.schedule.failed[{#DEPLOYMENT},{#NAME},{#NUMBER}])>0 and (count(/LiteFunc by HTTP/litefunc.schedule.failed[{#DEPLOYMENT},{#NAME},{#NUMBER}],#3)<3 or change(/LiteFunc by HTTP/litefunc.schedule.failed[{#DEPLOYMENT},{#NAME},{#NUMBER}])<>0)'
+                  recovery_mode: RECOVERY_EXPRESSION
+                  recovery_expression: 'last(/LiteFunc by HTTP/litefunc.schedule.failed[{#DEPLOYMENT},{#NAME},{#NUMBER}])=0'
+                  name: 'LiteFunc: {#DEPLOYMENT}/{#NAME} schedule {#NUMBER} failed or did not start'
+                  priority: HIGH
+                  description: 'The last start of {#NAME} ended with an error, or did not happen. Look at the Log of the function in the LiteFunc console; the alert closes at the next good start, or by hand.'
+                  manual_close: 'YES'
+                  tags:
+                    - tag: scope
+                      value: availability
+            - uuid: ebca4072636f430db31b021df85fad67
+              name: '{#DEPLOYMENT}/{#NAME} schedule {#NUMBER}: last start'
+              type: DEPENDENT
+              key: 'litefunc.schedule.last[{#DEPLOYMENT},{#NAME},{#NUMBER}]'
+              units: unixtime
+              description: 'When the last start that has ended had begun.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.schedules[?(@.deployment==''{#DEPLOYMENT}'' && @.name==''{#NAME}'' && @.number=={#NUMBER})].last.first()'
+                  error_handler: DISCARD_VALUE
+                - type: NOT_MATCHES_REGEX
+                  parameters:
+                    - ^null$
+                  error_handler: DISCARD_VALUE
+                - type: JAVASCRIPT
+                  parameters:
+                    - 'return Math.floor(Date.parse(value) / 1000);'
+              master_item:
+                key: litefunc.metrics
+              tags:
+                - tag: component
+                  value: schedules
+                - tag: deployment
+                  value: '{#DEPLOYMENT}'
+            - uuid: 21fd54c6d2b845988fea74588b5a605c
+              name: '{#DEPLOYMENT}/{#NAME} schedule {#NUMBER}: paused'
+              type: DEPENDENT
+              key: 'litefunc.schedule.paused[{#DEPLOYMENT},{#NAME},{#NUMBER}]'
+              valuemap:
+                name: 'LiteFunc yes or no'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.schedules[?(@.deployment==''{#DEPLOYMENT}'' && @.name==''{#NAME}'' && @.number=={#NUMBER})].paused.first()'
+                  error_handler: DISCARD_VALUE
+                - type: BOOL_TO_DECIMAL
+              master_item:
+                key: litefunc.metrics
+              tags:
+                - tag: component
+                  value: schedules
+                - tag: deployment
+                  value: '{#DEPLOYMENT}'
+            - uuid: cf36188c34aa42c1b5b5c079f5dd5771
+              name: '{#DEPLOYMENT}/{#NAME} schedule {#NUMBER}: outcome of the last start'
+              type: DEPENDENT
+              key: 'litefunc.schedule.status[{#DEPLOYMENT},{#NAME},{#NUMBER}]'
+              description: 'From 400 up the function failed, or did not start. When the schedule is no longer in service: 200.'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$.schedules[?(@.deployment==''{#DEPLOYMENT}'' && @.name==''{#NAME}'' && @.number=={#NUMBER})].status.first()'
+                  error_handler: CUSTOM_VALUE
+                  error_handler_params: '200'
+                - type: NOT_MATCHES_REGEX
+                  parameters:
+                    - ^null$
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: litefunc.metrics
+              tags:
+                - tag: component
+                  value: schedules
+                - tag: deployment
+                  value: '{#DEPLOYMENT}'
+          master_item:
+            key: litefunc.metrics
+          lld_macro_paths:
+            - lld_macro: '{#DEPLOYMENT}'
+              path: $.deployment
+            - lld_macro: '{#NAME}'
+              path: $.name
+            - lld_macro: '{#NUMBER}'
+              path: $.number
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.schedules
+      tags:
+        - tag: class
+          value: application
+        - tag: target
+          value: litefunc
+      macros:
+        - macro: '{$LITEFUNC.DISK.FREE}'
+          value: '10'
+          description: 'Warn when less than this part of a disk is free, in %.'
+        - macro: '{$LITEFUNC.FAILED}'
+          value: '1'
+          description: 'Warn when a function or a chain has at least this many failed calls in five minutes.'
+        - macro: '{$LITEFUNC.NODATA}'
+          value: 5m
+          description: 'Warn when LiteFunc gives no valid answer for this long. The values are read once a minute.'
+        - macro: '{$LITEFUNC.REFUSED}'
+          value: '1'
+          description: 'Warn when the queue has refused at least this many calls in five minutes.'
+        - macro: '{$LITEFUNC.TOKEN}'
+          type: SECRET_TEXT
+          description: 'The secret of a LiteFunc token with the permission "monitor".'
+        - macro: '{$LITEFUNC.TOKEN.DAYS}'
+          value: '14'
+          description: 'Warn when the token expires in less than this many days.'
+        - macro: '{$LITEFUNC.URL}'
+          value: 'http://litefunc:8080'
+          description: 'The address of the LiteFunc console, without a final slash.'
+      valuemaps:
+        - uuid: e8f0db53def94257a2fd9868ce6384fe
+          name: 'LiteFunc yes or no'
+          mappings:
+            - value: '0'
+              newvalue: 'No'
+            - value: '1'
+              newvalue: 'Yes'
+
