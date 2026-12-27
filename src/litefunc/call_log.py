@@ -2,6 +2,7 @@
 
 import sqlite3
 import sys
+import threading
 import time
 from bisect import bisect_right
 from collections import defaultdict, deque
@@ -48,6 +49,7 @@ class CallLog:
         # no cache: two threads that ask the same question would share its statement, and mix their values and their rows
         self.db = sqlite3.connect(file, check_same_thread=False, autocommit=True, cached_statements=0)
         self.db.row_factory = sqlite3.Row
+        self.writing = threading.Lock()  # how many rows have changed belongs to the connection: two threads would mix them
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS calls (
                 id TEXT PRIMARY KEY, function TEXT, version TEXT, start REAL,
@@ -87,16 +89,17 @@ class CallLog:
         """Whether the row is in the file, even if it was there already."""
         written = False
         try:
-            # DO UPDATE changes nothing in a row that is already there, but counts it, unlike DO NOTHING
-            inserted = self.db.execute(
-                f"INSERT INTO calls ({SUMMARY}, log, ended) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                " ON CONFLICT (id) DO UPDATE SET id = id",
-                row,
-            )
-            written = inserted.rowcount == 1
-            if not written:  # a reading in another thread can clear the error of the connection before Python sees it
-                raise sqlite3.OperationalError("the row was not written")
-            self.db.execute("DELETE FROM calls WHERE start < ?", (time.time() - self.days * 86400,))
+            with self.writing:
+                # DO UPDATE changes nothing in a row that is already there, but counts it, unlike DO NOTHING
+                inserted = self.db.execute(
+                    f"INSERT INTO calls ({SUMMARY}, log, ended) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                    " ON CONFLICT (id) DO UPDATE SET id = id",
+                    row,
+                )
+                written = inserted.rowcount == 1
+                if not written:  # a reading in another thread can clear the error of the connection before Python sees it
+                    raise sqlite3.OperationalError("the row was not written")
+                self.db.execute("DELETE FROM calls WHERE start < ?", (time.time() - self.days * 86400,))
         except sqlite3.Error as e:  # the function has already run: the caller must get the response
             if not written:
                 self.refused_at = time.time()
@@ -111,7 +114,8 @@ class CallLog:
         """Changes for how many days the calls stay. With fewer, the older ones go at once, and whoever writes meanwhile waits."""
         if days < self.days:
             limit = time.time() - days * 86400
-            self.db.execute("DELETE FROM calls WHERE start < ?", (limit,))
+            with self.writing:
+                self.db.execute("DELETE FROM calls WHERE start < ?", (limit,))
             if self._ask("SELECT count(*) FROM calls WHERE start < ?", (limit,)).fetchone()[0]:  # the error was cleared: see `_insert`
                 raise sqlite3.OperationalError("the rows were not deleted")
             self._compact()
@@ -121,7 +125,8 @@ class CallLog:
         """Gives back to the disk the room of the deleted rows. If it cannot, that room is used for the next ones."""
         for _ in range(10):
             try:
-                self.db.execute("VACUUM")
+                with self.writing:
+                    self.db.execute("VACUUM")
                 if not self._ask("PRAGMA freelist_count", ()).fetchone()[0]:
                     return
                 reason = "SQL statements in progress"

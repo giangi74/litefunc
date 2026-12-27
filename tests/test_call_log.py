@@ -68,7 +68,26 @@ def test_shorten_while_someone_never_stops_reading(log, monkeypatch, capsys):
     assert len(ids(log)) == 30 and "compattato" in capsys.readouterr().err
 
 
+class OneAtATime:
+    """A connection that notices two writings together: each one would read how many rows the other has changed."""
+
+    def __init__(self, db):
+        self.db, self.writing, self.together = db, 0, 0
+
+    def execute(self, sql, *values):
+        if sql.startswith(("SELECT", "PRAGMA")):
+            return self.db.execute(sql, *values)
+        self.writing += 1
+        self.together += self.writing > 1
+        time.sleep(0.002)  # time for the other thread to arrive
+        try:
+            return self.db.execute(sql, *values)
+        finally:
+            self.writing -= 1
+
+
 def test_calls_that_arrive_meanwhile_are_not_lost(log):
+    log.db = OneAtATime(log.db)
     stop, added = threading.Event(), []
 
     def calls():
@@ -86,3 +105,4 @@ def test_calls_that_arrive_meanwhile_are_not_lost(log):
         stop.set()
         writer.join()
     assert set(added) <= set(ids(log)) and log.refused_at == 0
+    assert log.db.together == 0
