@@ -1,6 +1,6 @@
 [project]
 name = "litefunc"
-version = "0.4.0"
+version = "0.5.0"
 description = "Lightweight Python functions on your own server"
 readme = "README.md"
 authors = [
