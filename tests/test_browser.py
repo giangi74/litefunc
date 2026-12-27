@@ -3328,15 +3328,29 @@ def test_functions_address(service, data, project, functions_url):
     expect(page.locator("#overview-deployments")).to_contain_text(address)
 
 
-# the second says it is an image and is a page: opened by itself it would run with the console's address, next to the token
-@pytest.mark.parametrize("content_type", ["application/x-page", "image/png, text/html"])
-def test_a_response_cannot_be_opened_as_a_page(console, content_type):
+# some say they are an image and are a page: opened by itself it would run with the console's address, next to the token
+@pytest.mark.parametrize("content_type, blob_type", [
+    ("application/x-page", "application/octet-stream"),
+    ("image/png, text/html", "application/octet-stream"),
+    ("image/png;x=y, text/html", "image/png"),
+    ("image/png; charset=utf-8, text/html", "image/png"),
+])
+def test_a_response_cannot_be_opened_as_a_page(console, content_type, blob_type):
     console.evaluate("""() => {
         const make = URL.createObjectURL;
-        window.blobTypes = [];
-        URL.createObjectURL = (blob) => (blobTypes.push(blob.type), make(blob));
+        window.blobs = [];
+        URL.createObjectURL = (blob) => {
+            const url = make(blob);
+            blobs.push([blob.type, url]);
+            return url;
+        };
     }""")
     edit(console, "handler.py", f"from litefunc import Response\ndef handler(event, context): return Response('<p>x</p>', {content_type!r})")
     console.click("#run")
-    expect(console.locator("#result-body a[download]")).to_be_visible()
-    assert console.evaluate("blobTypes") == ["application/octet-stream"]
+    expect(console.locator("#result-body :is(a[download], img)")).to_have_count(1)
+    [[found, url]] = console.evaluate("blobs")
+    assert found == blob_type
+    if blob_type.startswith("image/"):  # as "open image in new tab" does
+        tab = console.context.new_page()
+        tab.goto(url)
+        assert tab.evaluate("document.contentType") == blob_type

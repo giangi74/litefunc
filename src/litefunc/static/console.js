@@ -1552,8 +1552,8 @@ async function showResponse(response, path) {
 async function renderBody(blob, type, name) {
   const kind = type.split(";")[0].trim().toLowerCase();
   if (!blob.size) return [el("p", { class: "muted" }, t("result.empty"))];
-  // the whole type must be that of an image: "image/png, text/html" would open as a page
-  if (/^image\/(?!svg)[\w.+-]+$/.test(kind)) return [el("img", { src: URL.createObjectURL(blob), alt: t("result.image") })];
+  // opened in a tab the blob has the type given here, not the response's: in "image/png;x, text/html" that would be a page
+  if (/^image\/(?!svg)[\w.+-]+$/.test(kind)) return [el("img", { src: URL.createObjectURL(new Blob([blob], { type: kind })), alt: t("result.image") })];
   if (/^text\/|json$|xml$|javascript$/.test(kind) && blob.size < 2_000_000) {
     const charset = /charset=([^;]+)/i.exec(type)?.[1].trim() ?? "utf-8";
     let text = await blob.arrayBuffer().then((b) => new TextDecoder(charset).decode(b)).catch(() => blob.text());
