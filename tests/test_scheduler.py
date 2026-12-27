@@ -4,6 +4,7 @@ import json
 import os
 import signal
 import time
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -19,6 +20,7 @@ from litefunc.server import Engine
 
 T = datetime(2026, 12, 28, 7, tzinfo=ZoneInfo("Europe/Rome")).timestamp()
 OK = "def handler(event, context): return 1"
+CLOCK = time.time  # the true one, which some tests replace
 
 
 def at(*times, extra=""):
@@ -213,8 +215,8 @@ def test_if_no_deployment_can_be_read_the_turn_is_repeated(data, two, monkeypatc
         due(data, T, T + 60)
 
 
-def test_turns(monkeypatch, capsys):
-    """A failed turn is tried again, a long stop is not made up for, and a clock moved back does not stop the schedules."""
+def test_turns(monkeypatch, capsys, tmp_path):
+    """A failed turn is tried again, a long stop is only written in the log, and a clock moved back does not stop the schedules."""
     now, asked = [T], []
     clock = iter([T + 60, T + 120, T + 180, T + 9000, T + 9060, T + 3600, T + 3660, None])
 
@@ -223,7 +225,7 @@ def test_turns(monkeypatch, capsys):
         if now[0] is None:
             raise asyncio.CancelledError
 
-    def fake_due(data, since, until, unread):
+    def fake_due(data, since, until, unread=None):
         asked.append((since - T, until - T))
         if len(asked) == 2:
             raise OSError("disk")
@@ -234,15 +236,15 @@ def test_turns(monkeypatch, capsys):
     monkeypatch.setattr(scheduler.time, "time", lambda: now[0])
 
     class NoEngine:
-        data = None
+        data = tmp_path
 
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(Scheduler(NoEngine()).run())
-    assert asked == [(0, 60), (60, 120), (60, 180), (8880, 9000), (9000, 9060), (3600, 3660)]
+    assert asked == [(0, 60), (60, 120), (60, 180), (180, 8880), (8880, 9000), (9000, 9060), (3600, 3660)]  # the fourth is for the log
     assert "disk" in capsys.readouterr().err
 
 
-def test_stop_is_in_the_log(play, deploy, tmp_path):
+def test_stop_is_in_the_log(play, deploy, data, tmp_path):
     pid = tmp_path / "pid"
     deploy("long", f"""
         import os, time
@@ -258,6 +260,7 @@ def test_stop_is_in_the_log(play, deploy, tmp_path):
 
     [row] = play((T - 60, T), before_waiting=stop)
     assert row["status"] == 503 and "interrotta" in row["error"]
+    assert saved(data)["running"] == []  # or there would be another row when it starts again
     with pytest.raises(ProcessLookupError):
         os.kill(int(pid.read_text()), signal.SIG_DFL)
 
@@ -283,3 +286,186 @@ def test_an_unexpected_error_is_in_the_log(play, deploy, monkeypatch, capsys):
 
 def test_time_zones_are_available():
     assert ZoneInfo("Europe/Rome") and ZoneInfo("America/New_York")
+
+
+# ---------- what is lost while LiteFunc is off ----------
+
+
+def state(data, checked, *running):
+    """What the scheduler leaves on the disk when the process ends all of a sudden."""
+    data.mkdir(exist_ok=True)
+    (data / "schedules.json").write_text(json.dumps({"checked": checked, "running": running}))
+
+
+def saved(data):
+    file = data / "schedules.json"
+    return json.loads(file.read_text()) if file.exists() else {}
+
+
+def restarted(data, environments, now, monkeypatch, turns=1, until=None):
+    """
+    Starts the scheduler as the service does, for some turns, and gives back the log, oldest first. The clock starts at
+    `now` and skips the wait for the next minute; for the last turn it goes to `until`, if given. In between it runs,
+    or two rows could have the same time.
+    """
+    ahead = now - CLOCK()
+
+    async def next_minute():
+        nonlocal ahead, turns
+        if not turns:
+            raise asyncio.CancelledError
+        turns -= 1
+        ahead += until - time.time() if until and not turns else 60 - time.time() % 60
+
+    monkeypatch.setattr(scheduler, "next_minute", next_minute)
+    monkeypatch.setattr(scheduler.time, "time", lambda: CLOCK() + ahead)
+
+    async def service():
+        engine = Scheduler(Engine(data, environments, 4, 20))
+        with suppress(asyncio.CancelledError):
+            await engine.run()
+        await asyncio.gather(*engine.running)
+        await engine.stop()
+
+    asyncio.run(service())
+    return list(reversed(CallLog(data / "calls.db").recent()))
+
+
+CUT = {
+    "project": "p", "deployment": "d", "deployment_version": "0003", "function": "report", "version": "0001",
+    "schedule": 2, "timezone": "Europe/Rome", "at": T - 1800,
+}  # fmt: skip
+
+
+def test_a_start_missed_while_off_is_in_the_log(data, environments, deploy, monkeypatch):
+    deploy("report", OK, at(("0 7 * * *", {}), ("*/5 * * * *", {})))
+    state(data, T - 3600)
+    rows = restarted(data, environments, T + 600, monkeypatch)
+    rows.sort(key=lambda r: r["schedule"])  # written in the same moment
+    assert [(r["schedule"], r["status"], r["test"]) for r in rows] == [(1, 503, 0), (2, 503, 0)]  # once each, however many
+    assert "2026-12-28 06:00" in rows[0]["error"] and "2026-12-28 07:10" in rows[0]["error"] and "Europe/Rome" in rows[0]["error"]
+    assert (rows[0]["project"], rows[0]["deployment"], rows[0]["function"], rows[0]["version"]) == ("p", "d", "report", "0001")
+
+
+@pytest.mark.parametrize("cron, checked", [
+    ("0 7 * * *", T + 60),  # already looked at
+    ("30 6 1 * *", T - 3600),  # monthly: nothing was due
+    ("0 7 * * *", T + 9000),  # in the future: the clock was moved back
+    ("0 7 * * *", -1e18),  # not a date: looking from there would fail at every turn
+])  # fmt: skip
+def test_nothing_is_missed(data, environments, deploy, monkeypatch, cron, checked):
+    deploy("report", OK, at((cron, {})))
+    state(data, checked)
+    assert restarted(data, environments, T + 600, monkeypatch) == []
+    assert T + 660 <= saved(data)["checked"] < T + 720  # and the turn has gone well
+
+
+def test_a_paused_function_misses_nothing(data, environments, deploy, monkeypatch):
+    deploy("report", OK, SEVEN)
+    pause(data, "d", "report")
+    state(data, T - 3600)
+    assert restarted(data, environments, T + 600, monkeypatch) == []
+
+
+def test_the_first_start_ever_misses_nothing(data, environments, deploy, monkeypatch, capsys):
+    deploy("report", OK, SEVEN)
+    assert restarted(data, environments, T + 600, monkeypatch) == []
+    assert capsys.readouterr().err == ""
+
+
+def test_what_was_missed_is_written_once(data, environments, deploy, monkeypatch):
+    deploy("report", OK, SEVEN)
+    state(data, T - 3600)
+    assert restarted(data, environments, T + 600, monkeypatch, turns=0) == []  # stopped before the first turn: not lost
+
+    async def fail(*args):
+        raise OSError("disk")
+
+    with monkeypatch.context() as broken:  # the rest of that turn fails
+        broken.setattr(Scheduler, "start_due", fail)
+        [row] = restarted(data, environments, T + 620, monkeypatch)
+    assert "2026-12-28 06:00" in row["error"]
+    assert len(restarted(data, environments, T + 900, monkeypatch)) == 1
+
+
+def test_a_run_cut_by_a_crash_is_in_the_log(data, environments, deploy, monkeypatch):
+    deploy("report", OK, SEVEN)
+    state(data, T - 1800, CUT, CUT | {"schedule": 1, "at": T - 1200})
+    rows = restarted(data, environments, T - 600, monkeypatch, turns=0)  # at once, before the first turn
+    assert [(r["schedule"], r["status"], r["version"], r["deployment_version"]) for r in rows] == [(2, 503, "0001", "0003"), (1, 503, "0001", "0003")]
+    assert "2026-12-28 06:30" in rows[0]["error"] and "2026-12-28 06:40" in rows[1]["error"] and "Europe/Rome" in rows[0]["error"]
+    assert saved(data) == {"checked": T - 1800, "running": []}
+
+
+def test_a_run_of_a_deleted_deployment_is_in_the_log(data, environments, monkeypatch, capsys):
+    state(data, T - 1800, CUT)
+    [row] = restarted(data, environments, T + 600, monkeypatch)
+    assert (row["project"], row["deployment"], row["function"], row["schedule"], row["status"]) == ("p", "d", "report", 2, 503)
+    assert capsys.readouterr().err == ""
+
+
+def test_missed_then_run(data, environments, deploy, monkeypatch):
+    """An update of LiteFunc across a minute: the next start closes the alert."""
+    deploy("report", OK, at(("* * * * *", {})))
+    state(data, T - 60)
+    assert [row["status"] for row in restarted(data, environments, T + 30, monkeypatch)] == [503, 200]
+    assert CallLog(data / "calls.db").last_start("d", "report", 1)[1] == 200
+
+
+def test_after_a_long_sleep(data, environments, deploy, monkeypatch):
+    """The computer slept, and the process with it: it counts as off, except for the last LATE seconds."""
+    deploy("report", OK, at(("0 9 * * *", {}), ("*/5 * * * *", {})))
+    *missed, last = restarted(data, environments, T, monkeypatch, turns=2, until=T + 8 * 3600)
+    assert sorted((row["schedule"], row["status"]) for row in missed) == [(1, 503), (2, 503)]
+    assert all("2026-12-28 07:01" in row["error"] and "2026-12-28 14:58" in row["error"] for row in missed)
+    assert (last["schedule"], last["status"]) == (2, 200)
+
+
+@pytest.mark.parametrize("content", ["", "[]", "{", '{"checked": "x"}', '{"checked": 1, "running": [{}]}'])
+def test_a_damaged_state_starts_from_now(data, environments, deploy, monkeypatch, capsys, content):
+    deploy("report", OK, SEVEN)
+    (data / "schedules.json").write_text(content)
+    assert restarted(data, environments, T + 600, monkeypatch) == []
+    [line] = capsys.readouterr().err.splitlines()
+    assert "schedules.json" in line
+    assert saved(data) == {"checked": pytest.approx(T + 660, abs=5), "running": []}
+
+
+def test_the_state_cannot_be_saved(play, deploy, data, capsys):
+    deploy("report", OK, at(("* * * * *", {})))
+    (data / "schedules.json").mkdir()
+    assert [row["status"] for row in play((T - 60, T))] == [200]
+    [line] = capsys.readouterr().err.splitlines()  # not one each time
+    assert "schedules.json" in line and str(data) not in line
+
+
+def test_the_state_on_disk(play, deploy, data):
+    deploy("report", OK, at(("0 8 * * *", {}), ("0 7 * * *", {})))
+    found = []
+
+    async def look(engine):  # nothing has begun yet: what starts is on the disk first
+        found.extend((saved(data), engine.engine))
+
+    play((T - 60, T), before_waiting=look)
+    assert found[0] == {"checked": T, "running": [CUT | {"deployment_version": "0001", "at": T}]}
+    assert found[1].schedules_checked == T
+    assert saved(data) == {"checked": T, "running": []}
+
+
+def test_a_run_that_ends_during_a_turn(play, deploy, data, monkeypatch):
+    """What it saves does not say that the turn is over: after a crash, the starts of that turn would be lost."""
+    deploy("report", OK, at(("* * * * *", {})))
+    found = []
+
+    def slow_due(data, since, until, unread):
+        if until > T:  # the second turn waits for the end of what the first has started
+            for _ in range(500):
+                if saved(data).get("running") == []:
+                    found.append(saved(data)["checked"])
+                    break
+                time.sleep(0.02)
+        return due(data, since, until, unread)
+
+    monkeypatch.setattr(scheduler, "due", slow_due)
+    assert [row["status"] for row in play((T - 60, T), (T, T + 60))] == [200, 200]
+    assert found == [T]

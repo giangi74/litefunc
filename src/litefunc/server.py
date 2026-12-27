@@ -203,6 +203,7 @@ class Engine:
         self.monitor = Monitor(self.data, environments)
         self.tokens = Tokens(self.data)
         self.slots = concurrent + waiting
+        self.schedules_checked = time.time()  # until when Scheduler has looked at the times. At first, the start of the service
 
     async def __call__(self, scope, receive, send):
         deployment, _, rest = scope["path"].removeprefix("/").partition("/")

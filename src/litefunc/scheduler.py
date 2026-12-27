@@ -1,16 +1,19 @@
 """
 Starts the functions that have a schedule. What is in service is read again every minute, so activating a version or
-stopping a function needs nothing else.
+stopping a function needs nothing else. What was due while the service was off does not start: it is only written in the log.
 """
 
 import asyncio
+import json
 import sys
 import time
 import traceback
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
-from litefunc.deployments import Release, active_release, deployment_names, paused, scheduled
+from litefunc.deployments import Release, _replace, active_release, deployment_names, paused, scheduled
 from litefunc.functions import EngineError
 from litefunc.i18n import t
 from litefunc.schedules import Time, next_run
@@ -24,6 +27,8 @@ class Start:
     function: str
     number: int  # the place of the time in the settings, from 1
     time: Time
+    timezone: str
+    at: float  # the end of the turn it belongs to
 
 
 def due(data: Path, since: float, until: float, unread: dict[str, float] | None = None) -> list[Start]:
@@ -61,7 +66,7 @@ def _due_in(data: Path, deployment: str, since: float, until: float, errors: lis
         return []
     stopped = paused(data, release, errors)
     return [
-        Start(release, name, number, item)
+        Start(release, name, number, item, schedule.timezone, until)
         for name, schedule in scheduled(data, release, errors).items()
         if name not in stopped
         for number, item in enumerate(schedule.times, 1)
@@ -88,11 +93,72 @@ def _same(a: Start, b: Start) -> bool:
     return (a.release.deployment, a.function, a.time) == (b.release.deployment, b.function, b.time)
 
 
+def _moment(at: float, timezone: str) -> str:
+    return datetime.fromtimestamp(at, ZoneInfo(timezone)).strftime("%Y-%m-%d %H:%M")
+
+
 class Scheduler:
     def __init__(self, engine):
         self.engine = engine
         self.running: dict[asyncio.Task, Start] = {}
         self.unread: dict[str, float] = {}  # see due
+        self.file = engine.data / "schedules.json"
+        self.checked = time.time()  # what was due until then has started, or is in the log
+        self.saved = True  # false while the state cannot be written
+
+    def recover(self) -> float:
+        """
+        Writes in the log the runs cut short when the process ended all of a sudden. Returns since when nobody has looked
+        at the times: from now, if it is not known.
+        """
+        self.checked, cut = time.time(), []
+        try:
+            state = json.loads(self.file.read_bytes())
+            known = 0 <= state["checked"] <= self.checked  # not if the clock was moved back
+            for run in state["running"]:  # the deployment may no longer exist: what the log needs is all here
+                release = Release(run["project"], {run["function"]: run["version"]}, deployment=run["deployment"], version=run["deployment_version"])
+                start = Start(release, run["function"], run["schedule"], Time(""), run["timezone"], run["at"])
+                cut.append((start, t("schedule.cut", time=_moment(start.at, start.timezone), timezone=start.timezone)))
+            if known:
+                self.checked = state["checked"]
+        except FileNotFoundError:  # the first time
+            pass
+        except Exception as e:  # whatever it contains, the functions must start
+            cut = []
+            print(t("schedule.state_unreadable", reason=getattr(e, "strerror", None) or repr(e)), file=sys.stderr)
+        for start, reason in cut:
+            self.engine.not_run(start, 503, reason)
+        self._save()
+        return self.checked
+
+    def _save(self) -> None:
+        running = [
+            {
+                "project": start.release.project, "deployment": start.release.deployment, "deployment_version": start.release.version,
+                "function": start.function, "version": start.release.functions[start.function],
+                "schedule": start.number, "timezone": start.timezone, "at": start.at,
+            }
+            for start in self.running.values()
+        ]  # fmt: skip
+        try:
+            _replace(self.file, json.dumps({"checked": self.checked, "running": running}))
+            self.saved = True
+        except OSError as e:  # the functions start anyway
+            if self.saved:  # not a line every minute
+                print(t("schedule.state_not_saved", reason=e.strerror), file=sys.stderr)
+            self.saved = False
+
+    def _ended(self, task: asyncio.Task) -> None:
+        del self.running[task]
+        self._save()
+
+    async def log_missed(self, since: float, until: float) -> None:
+        """One row for each time that was due, however many starts it has lost."""
+        for start in await asyncio.to_thread(due, self.engine.data, since, until):
+            zone = start.timezone
+            self.engine.not_run(start, 503, t("schedule.missed", since=_moment(since, zone), until=_moment(until, zone), timezone=zone))
+        self.checked = until
+        self._save()
 
     async def start_due(self, since: float, until: float) -> None:
         for start in await asyncio.to_thread(due, self.engine.data, since, until, self.unread):
@@ -101,19 +167,25 @@ class Scheduler:
                 continue
             task = asyncio.create_task(self.engine.run_scheduled(start))
             self.running[task] = start
-            task.add_done_callback(self.running.pop)
+            task.add_done_callback(self._ended)
+        self.checked = self.engine.schedules_checked = until
+        self._save()  # nothing has begun yet: from here on, a sudden stop leaves a trace
 
     async def run(self) -> None:
-        last = time.time()
+        last, floor = self.recover(), time.time()  # what was missed before now is not made up for
         while True:
             await next_minute()
             now = time.time()
-            if now <= last:
-                if last - now > LATE:  # someone has moved the clock back
-                    last = now
+            if now <= max(last, floor):
+                if max(last, floor) - now > LATE:  # someone has moved the clock back
+                    last = floor = now
                 continue
             try:
-                await self.start_due(max(last, now - LATE), now)
+                since = max(last, floor, now - LATE)
+                if last < since:
+                    await self.log_missed(last, since)
+                    last = since  # even if the rest fails: once is enough
+                await self.start_due(since, now)
                 last = now  # not after an error: the next turn tries these minutes again
             except Exception:
                 traceback.print_exc()
@@ -123,3 +195,4 @@ class Scheduler:
         for task in self.running:
             task.cancel()
         await asyncio.gather(*self.running, return_exceptions=True)
+        self._save()

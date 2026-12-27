@@ -182,7 +182,7 @@ def handler(event, context):
 <p>Like the other settings, the schedule applies after you publish the function and activate the deployment. The function starts in every active deployment that contains it, with the variables of that deployment. It does not answer at its address, but you can use it in a chain and try it with <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Run</b>. Chains do not start on a schedule.</p>
 <ul>
   <li>If the previous run of the same time is still in progress, the new one is skipped and the log says so.</li>
-  <li>If LiteFunc is off at that time, that start is not made up for.</li>
+  <li>If LiteFunc is off at that time, that start is not made up for, but when LiteFunc starts again the log says so.</li>
   <li>If in “Cron” you give both the day of the month and the day of the week, one of the two is enough.</li>
   <li>When the clocks change, a time that does not exist on that day starts one hour later, and one that comes twice starts only once. What starts at every hour keeps its pace.</li>
 </ul>
@@ -225,7 +225,7 @@ PASSWORD="two #words" # ask Anna for it</code></pre>
 
 <h2 id="log">Log</h2>
 <p>The <b>Log</b> tab lists the latest 100 calls, test runs included. For each it gives the number, the same that the caller receives in <code>x-call-id</code>. Choose one to read the messages written with <code>context.log</code> or <code>print</code>. You read an older one with <code>GET /api/calls/&lt;number&gt;</code> and a token that has <code>read</code> on the project where it happened: “Control LiteFunc from a program” says how. Calls stay in the log for 30 days; the content of requests and responses is not kept.</p>
-<p>Next to the deployment, “time 2” means that the function started by itself at the second of its times, and “attempt 3” that it was trying for the third time. A start that was skipped, interrupted or impossible has its line too, with the reason.</p>
+<p>Next to the deployment, “time 2” means that the function started by itself at the second of its times, and “attempt 3” that it was trying for the third time. A start that was skipped, missed, interrupted or impossible has its line too, with the reason.</p>
 <p>For each call you also see the <b>CPU</b> time and the <b>Memory</b> peak. A long duration with little CPU means that the function was waiting, for example for a site. If you choose the memory limit from the peak, leave a good margin: the limit counts the memory reserved, which can be more than the memory used. A dash means that the value is unknown.</p>
 
 <h2 id="chains">Chains</h2>
@@ -427,7 +427,7 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td>In the console a deployment is “not answering”</td><td>Something is missing for its active version, for example the group of variables or a version of a function. The reason is written in the page of the deployment: put back what is missing, or activate another version.</td></tr>
     <tr><td>With a token, 404: the deployment does not contain that name</td><td>Create a <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New version</b> that includes the function or the chain, then activate it.</td></tr>
     <tr><td>With a token, 404: the function starts on a schedule</td><td>A scheduled function does not answer at its address. To call it choose <b>HTTP call</b> in the <b>Settings</b> tab, publish and update the deployment.</td></tr>
-    <tr><td>A scheduled function did not start</td><td>Look at the page of the deployment: it says whether the function is suspended and when it will start. If it shows no times, the active version is an earlier one: update the deployment. If LiteFunc was off, that start is not made up for.</td></tr>
+    <tr><td>A scheduled function did not start</td><td>Look at the page of the deployment: it says whether the function is suspended and when it will start. If it shows no times, the active version is an earlier one: update the deployment. If LiteFunc was off, that start is not made up for: the log has a line that says from when to when it was not running.</td></tr>
     <tr><td>In the log a run was skipped</td><td>The one before it, of the same time, had not finished yet: leave more time between the starts, or make the function faster.</td></tr>
     <tr><td>I published, but the response is still the earlier one</td><td>The deployment still uses the earlier version: create a <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New version</b> with the one just published and activate it.</td></tr>
     <tr><td>It does not publish: a library needs its exact version</td><td>Copy into <b>Libraries, one per line</b> the line suggested by the error.</td></tr>

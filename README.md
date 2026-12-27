@@ -194,6 +194,7 @@ data/
     versions/<numero>.yaml funzioni, catene e gruppo di variabili di ogni versione
   templates/<nome>/        i tuoi modelli: draft/, tests/ e info.json con la descrizione
   tokens.json              nomi, permessi e impronte dei token
+  schedules.json           ultimo controllo degli orari ed esecuzioni in corso
 ```
 
 I nomi usano lettere minuscole, cifre e trattini. Per i deployment `api`, `console` e `health` sono riservati. Git tiene bozze, test, catene e modelli; variabili, versioni, deployment e token restano solo su questo computer: per conservarli, copia la cartella `data/`.
@@ -328,7 +329,7 @@ Si caricano ancora anche gli zip di allora. Le loro variabili non vengono carica
 - Una funzione pubblica può essere chiamata da chiunque quante volte vuole, e usa gli stessi posti e la stessa coda delle altre, orari compresi: può rallentare tutto. Un limite alle richieste si mette nel proxy.
 - I deployment non sono isolati: condividono i posti per le chiamate contemporanee e la coda. Uno molto carico rallenta gli altri.
 - Le funzioni a orario usano gli stessi posti delle chiamate: molte nello stesso minuto fanno aspettare chi chiama. Nessuna viene rifiutata perché il servizio è occupato.
-- Se il servizio è spento all'ora di una partenza, quella partenza non si recupera. Se la precedente dello stesso orario è ancora in corso, si salta e il log lo dice.
+- Se il servizio è spento all'ora di una partenza, quella partenza non si recupera, ma quando riparte il log lo dice. Se la precedente dello stesso orario è ancora in corso, si salta e il log lo dice.
 - Le chiamate che aspettano un nuovo tentativo lasciano il posto alle altre, e non c'è un limite a quante possono aspettare.
 - Quando il servizio si ferma, le chiamate in corso hanno 5 secondi per finire; poi si interrompono, e i tentativi che mancano non si fanno. Se era in corso una funzione a orario, il log dice che è stata interrotta.
 - Una funzione a orario presente in due deployment attivi, o su due istanze, parte in ognuno: per fermarne uno c'è **Sospendi**.
@@ -563,6 +564,7 @@ data/
     versions/<number>.yaml functions, chains and group of variables of each version
   templates/<name>/        your templates: draft/, tests/ and info.json with the description
   tokens.json              names, permissions and hashes of the tokens
+  schedules.json           last check of the schedules and runs in progress
 ```
 
 Names use lowercase letters, digits and hyphens. For deployments `api`, `console` and `health` are reserved. Git keeps drafts, tests, chains and templates; variables, versions, deployments and tokens stay only on this computer: to keep them, copy the `data/` folder.
@@ -697,7 +699,7 @@ Zips of that time can still be uploaded. Their variables are not uploaded; the p
 - A public function can be called by anyone as many times as they like, and uses the same slots and the same queue as the others, schedules included: it can slow everything down. A limit to the requests goes in the proxy.
 - Deployments are not isolated: they share the slots for concurrent calls and the queue. A very busy one slows down the others.
 - Scheduled functions use the same slots as the calls: many in the same minute make callers wait. None is refused because the service is busy.
-- If the service is off when a function should start, that start is not made up for. If the previous one of the same time is still in progress, it is skipped and the log says so.
+- If the service is off when a function should start, that start is not made up for, but when it starts again the log says so. If the previous one of the same time is still in progress, it is skipped and the log says so.
 - Calls waiting for a new attempt leave their place to the others, and there is no limit on how many can wait.
 - When the service stops, the calls in progress have 5 seconds to finish; then they are interrupted, and the attempts still to be made are not made. If a scheduled function was running, the log says that it was interrupted.
 - A scheduled function that is in two active deployments, or on two instances, starts in each: to stop one there is **Suspend**.

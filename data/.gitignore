@@ -3,6 +3,7 @@
 /deployments/
 calls.db*
 console.json
+/schedules.json
 /tokens.*
 .environments/
 /projects/*/functions/*/versions/

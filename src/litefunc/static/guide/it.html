@@ -182,7 +182,7 @@ def handler(event, context):
 <p>Come le altre impostazioni, l'orario vale dopo aver pubblicato la funzione e attivato il deployment. La funzione parte in ogni deployment attivo che la contiene, con le variabili di quel deployment. Al suo indirizzo non risponde, ma puoi usarla in una catena e provarla con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b>. Le catene non partono a orario.</p>
 <ul>
   <li>Se la partenza precedente dello stesso orario è ancora in corso, la nuova si salta e il log lo dice.</li>
-  <li>Se LiteFunc è spento a quell'ora, quella partenza non si recupera.</li>
+  <li>Se LiteFunc è spento a quell'ora, quella partenza non si recupera, ma quando riparte il log lo dice.</li>
   <li>Se in «Cron» indichi sia il giorno del mese sia quello della settimana, basta che ne valga uno.</li>
   <li>Quando cambia l'ora, un orario che quel giorno non esiste parte un'ora dopo, e uno che capita due volte parte una volta sola. Ciò che parte a ogni ora continua con lo stesso ritmo.</li>
 </ul>
@@ -225,7 +225,7 @@ PASSWORD="due #parole" # chiedila ad Anna</code></pre>
 
 <h2 id="log">Log</h2>
 <p>La scheda <b>Log</b> elenca le ultime 100 chiamate, prove comprese. Di ognuna dice il numero, lo stesso che chi chiama riceve in <code>x-call-id</code>. Scegline una per leggere i messaggi scritti con <code>context.log</code> o <code>print</code>. Una più vecchia si legge con <code>GET /api/calls/&lt;numero&gt;</code> e un token che ha <code>read</code> sul progetto in cui è avvenuta: come si fa è in «Comandare LiteFunc da un programma». Le chiamate restano nel registro per 30 giorni; il contenuto di richieste e risposte non viene conservato.</p>
-<p>Accanto al deployment, «orario 2» vuol dire che la funzione è partita da sola al secondo dei suoi orari, e «tentativo 3» che era la terza volta che provava. Anche una partenza saltata, interrotta o impossibile ha la sua riga, con il motivo.</p>
+<p>Accanto al deployment, «orario 2» vuol dire che la funzione è partita da sola al secondo dei suoi orari, e «tentativo 3» che era la terza volta che provava. Anche una partenza saltata, persa, interrotta o impossibile ha la sua riga, con il motivo.</p>
 <p>Per ogni chiamata vedi anche il tempo di <b>CPU</b> e il picco di <b>Memoria</b>. Una durata lunga con poca CPU vuol dire che la funzione ha aspettato, per esempio un sito. Se scegli il limite di memoria guardando il picco, lascia un buon margine: il limite conta la memoria prenotata, che può essere più di quella usata. Un trattino indica un valore sconosciuto.</p>
 
 <h2 id="chains">Catene</h2>
@@ -427,7 +427,7 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td>Nella console un deployment «non risponde»</td><td>Alla sua versione attiva manca qualcosa, per esempio il gruppo di variabili o una versione di una funzione. Il motivo è scritto nella pagina del deployment: rimetti ciò che manca, o attiva un'altra versione.</td></tr>
     <tr><td>Con un token, 404: il deployment non contiene quel nome</td><td>Crea una <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova versione</b> che includa la funzione o la catena, poi attivala.</td></tr>
     <tr><td>Con un token, 404: la funzione parte a orario</td><td>Una funzione a orario non risponde al suo indirizzo. Per chiamarla scegli <b>Chiamata HTTP</b> nella scheda <b>Impostazioni</b>, pubblica e aggiorna il deployment.</td></tr>
-    <tr><td>Una funzione a orario non è partita</td><td>Guarda la pagina del deployment: dice se la funzione è sospesa e quando partirà. Se non c'è nessun orario, la versione attiva è precedente: aggiorna il deployment. Se LiteFunc era spento, quella partenza non si recupera.</td></tr>
+    <tr><td>Una funzione a orario non è partita</td><td>Guarda la pagina del deployment: dice se la funzione è sospesa e quando partirà. Se non c'è nessun orario, la versione attiva è precedente: aggiorna il deployment. Se LiteFunc era spento, quella partenza non si recupera: nel log c'è una riga che dice da quando a quando era fermo.</td></tr>
     <tr><td>Nel log un'esecuzione è stata saltata</td><td>Quella prima, dello stesso orario, non era ancora finita: lascia più tempo tra una partenza e l'altra, o rendi la funzione più veloce.</td></tr>
     <tr><td>Ho pubblicato, ma la risposta è quella di prima</td><td>Il deployment usa ancora la versione precedente: crea una <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova versione</b> con quella appena pubblicata e attivala.</td></tr>
     <tr><td>Non pubblica: serve la versione esatta di una libreria</td><td>Copia in <b>Librerie, una per riga</b> la riga suggerita dall'errore.</td></tr>
