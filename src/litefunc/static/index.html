@@ -37,6 +37,7 @@
       <button id="open-project" class="page" data-tip="project.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg><span class="wide" data-text="project.title"></span></button>
       <button id="open-dashboard" class="page" data-tip="dashboard.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg><span class="wide" data-text="dashboard.title"></span></button>
       <button id="open-monitor" class="page" data-tip="monitor.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg><span class="wide" data-text="monitor.title"></span></button>
+      <button id="open-tokens" class="page" data-tip="tokens.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg><span class="wide" data-text="tokens.title"></span></button>
       <button id="deployments-shortcut" class="page narrow" data-tip="sidebar.deployments"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg></button>
       <button id="functions-shortcut" class="page narrow" data-tip="sidebar.functions"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg></button>
       <button id="chains-shortcut" class="page narrow" data-tip="sidebar.chains"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#chains"/></svg></button>
@@ -386,6 +387,72 @@
           <tbody id="disk"></tbody>
         </table>
         <p class="muted" data-text="monitor.note"></p>
+      </div>
+    </main>
+
+    <main id="tokens" class="report" hidden>
+      <header class="title">
+        <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg></span>
+        <div class="name"><p class="kind"><span data-text="monitor.scope"></span></p><h2 data-text="tokens.title"></h2></div>
+        <span class="spacer"></span>
+        <button id="add-token" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="tokens.new"></span></button>
+      </header>
+      <div class="content">
+        <p id="tokens-error" class="error" role="alert"></p>
+        <p id="no-tokens" class="muted" data-text="tokens.empty" hidden></p>
+        <table id="token-list" class="token-list">
+          <thead><tr>
+            <th data-text="name.label"></th><th data-text="tokens.id"></th><th data-text="tokens.permissions"></th>
+            <th data-text="tokens.created"></th><th data-text="tokens.expires"></th><th></th>
+          </tr></thead>
+          <tbody id="token-rows"></tbody>
+        </table>
+      </div>
+    </main>
+
+    <main id="new-token" class="report" hidden>
+      <header class="title">
+        <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg></span>
+        <div class="name"><p class="kind"><span data-text="monitor.scope"></span></p><h2 data-text="tokens.new"></h2></div>
+      </header>
+      <div class="content">
+        <form id="token-form" class="form">
+          <label><span data-text="name.label"></span> <input id="token-name" required maxlength="64" autocomplete="off" spellcheck="false"></label>
+          <fieldset class="token-type">
+            <legend data-text="new_token.type"></legend>
+            <label><input type="radio" name="token-type" id="token-client" checked> <span data-text="new_token.client"></span></label>
+            <label><input type="radio" name="token-type" id="token-management"> <span data-text="new_token.management"></span></label>
+          </fieldset>
+          <fieldset id="token-permissions">
+            <legend data-text="tokens.permissions"></legend>
+            <table id="token-grants">
+              <thead><tr><td></td><th scope="col">call</th><th scope="col">read</th><th scope="col">deploy</th><th scope="col">secrets</th><th scope="col">write</th></tr></thead>
+              <tbody></tbody>
+            </table>
+            <div id="token-strong" class="warnings" role="status"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#warning"/></svg> <span data-text="new_token.strong"></span></div>
+          </fieldset>
+          <div class="row">
+            <label><span data-text="new_token.expiry"></span>
+              <select id="token-expiry">
+                <option value="30" data-text="new_token.days_30"></option>
+                <option value="90" data-text="new_token.days_90" selected></option>
+                <option value="year" data-text="new_token.year"></option>
+                <option value="date" data-text="new_token.date"></option>
+                <option value="never" data-text="tokens.never"></option>
+              </select>
+            </label>
+            <label id="token-date-field"><span data-text="new_token.date_label"></span> <input id="token-date" type="date" required></label>
+          </div>
+          <p id="token-error" class="error" role="alert"></p>
+          <button id="create-token" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg><span data-text="new_token.create"></span></button>
+        </form>
+        <div id="token-created" hidden>
+          <p id="token-done"></p>
+          <div class="secret">
+            <code id="token-secret"></code>
+            <button id="copy-token" type="button" aria-describedby="token-done"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#copy"/></svg><span data-text="new_token.copy"></span></button>
+          </div>
+        </div>
       </div>
     </main>
 

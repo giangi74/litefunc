@@ -3,6 +3,7 @@ import { closePages, connectPages, openDeployment, putIn } from "./deployments.j
 import { canLeaveGroup, connectGroupPage, groupHasUnsaved, openGroup } from "./group.js";
 import { pausedNotice, showHome, showProject } from "./overview.js";
 import { connectSchedule, readRetry, readSchedule, showRetry, showSchedule } from "./schedule.js";
+import { connectTokens, forgetSecret, showNewToken, showTokens } from "./tokens.js";
 
 export {
   $, action, address, api, ask, buildRequest, callsText, contentsText, defaultTest, diffFile, el, errorText, formatDate, formatPairs, functionPath, icon, isChain, launchIcon, launchText, link, loadSidebar,
@@ -298,6 +299,8 @@ async function openAddress() {
   const [, wanted, kind, name, wantedTab, version] = /^#\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(location.hash) ?? [];
   await loadSidebar(wanted, localStorage.getItem(PROJECT_KEY));
   if (location.hash === "#monitor") return await showMonitor();
+  if (location.hash === "#tokens") return await showTokens();
+  if (location.hash === "#tokens/new") return await showNewToken();
   if (!project || wanted !== project) return await showHome();
   if (kind === "dashboard") return await showDashboard();
   const id = `${kind}/${name}`;
@@ -463,6 +466,7 @@ function markCurrent() {
   for (const [button, page] of [["home", "home-page"], ["project", "project-page"], ["dashboard", "dashboard"], ["monitor", "monitor"]]) {
     $(`open-${button}`).setAttribute("aria-current", String(!$(page).hidden));
   }
+  $("open-tokens").setAttribute("aria-current", String(!$("tokens").hidden || !$("new-token").hidden));
   for (const button of sidebarButtons()) button.setAttribute("aria-current", String(button.dataset.id === shown));
 }
 
@@ -472,7 +476,8 @@ let shownPage = null;
 function showPage(page, id = null) {
   shown = id;
   shownPage = page;
-  for (const other of ["home-page", "project-page", "group-page", "deployment-page", "activation-page", "work", "dashboard", "monitor"]) $(other).hidden = other !== page;
+  for (const other of ["home-page", "project-page", "group-page", "deployment-page", "activation-page", "work", "dashboard", "monitor", "tokens", "new-token"]) $(other).hidden = other !== page;
+  if (page !== "new-token") forgetSecret();
   for (const node of document.querySelectorAll("[data-project]")) node.textContent = project;
   showTitle();
   markCurrent();
@@ -480,8 +485,8 @@ function showPage(page, id = null) {
 
 /** The title of the tab of the browser. */
 function showTitle() {
-  const pages = { "home-page": t("home.title"), dashboard: t("dashboard.title"), monitor: t("monitor.title") };
-  const ofAll = shownPage === "home-page" || shownPage === "monitor"; // about every project, not only the open one
+  const pages = { "home-page": t("home.title"), dashboard: t("dashboard.title"), monitor: t("monitor.title"), tokens: t("tokens.title"), "new-token": t("tokens.new") };
+  const ofAll = ["home-page", "monitor", "tokens", "new-token"].includes(shownPage); // about every project, not only the open one
   const names = [shown ? nameOf(shown) : pages[shownPage], !ofAll && project].filter(Boolean);
   document.title = names.length ? `${names.join(" · ")} – LiteFunc` : "LiteFunc";
 }
@@ -1954,6 +1959,7 @@ function connect() {
   connectPages();
   connectGroupPage();
   connectSchedule();
+  connectTokens();
   $("group-choice").onchange = () => {
     localStorage.setItem(groupKey(), $("group-choice").value);
     if (fn.test) fn.testDirty = true; // it is part of the saved test

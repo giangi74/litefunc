@@ -4,6 +4,7 @@
   <symbol id="project" viewBox="0 0 24 24"><path d="M3 6h6l2 3h10v11H3z"/></symbol>
   <symbol id="dashboard" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></symbol>
   <symbol id="monitor" viewBox="0 0 24 24"><path d="M2 12h4l3-8 5 16 3-8h5"/></symbol>
+  <symbol id="token" viewBox="0 0 24 24"><circle cx="8" cy="12" r="4.500"/><path d="M12.500 12H21M18 12v4M21 12v3"/></symbol>
   <symbol id="deployments" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5zM3 12.500l9 5 9-5M3 17l9 5 9-5"/></symbol>
   <symbol id="functions" viewBox="0 0 24 24"><path d="M6 4h3l9 16M11.500 9.500L6 20"/></symbol>
   <symbol id="http" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 2.700 4 5.700 4 9s-1 6.300-4 9c-3-2.700-4-5.700-4-9s1-6.300 4-9z"/></symbol>

@@ -8,6 +8,7 @@ import socket
 import threading
 import time
 import zipfile
+from datetime import date, timedelta
 
 import pytest
 import uvicorn
@@ -25,7 +26,7 @@ from litefunc.i18n import t
 from litefunc.projects import create_group, group_file
 from litefunc.schedules import Retry, Time, next_run
 from litefunc.server import create_app
-from litefunc.tokens import TOKEN_HEADER
+from litefunc.tokens import TOKEN_HEADER, Tokens
 
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
@@ -33,7 +34,7 @@ if not (STATIC / "monaco").exists():
     pytest.skip("the Monaco editor is not installed", allow_module_level=True)
 
 PASSWORD = "una password lunga"
-MODULES = ("console.js", "deployments.js", "overview.js", "activation.js", "group.js", "variables.js", "schedule.js")
+MODULES = ("console.js", "deployments.js", "overview.js", "activation.js", "group.js", "variables.js", "schedule.js", "tokens.js")
 SCRIPTS = "\n".join((STATIC / name).read_text(encoding="utf-8") for name in MODULES)
 
 
@@ -872,7 +873,7 @@ def test_every_action_has_an_icon(console, project):
         check(button)
         console.click("#dialog-buttons >> text=Annulla")
         expect(console.locator("#dialog")).to_be_hidden()
-    for button, page in {"#open-dashboard": "#dashboard", "#open-monitor": "#monitor", "#open-project": "#project-page", "#open-home": "#home-page"}.items():
+    for button, page in {"#open-dashboard": "#dashboard", "#open-monitor": "#monitor", "#open-project": "#project-page", "#open-home": "#home-page", "#open-tokens": "#tokens", "#add-token": "#new-token"}.items():
         console.click(button)
         expect(console.locator(page)).to_be_visible()
         check(page)
@@ -2943,3 +2944,197 @@ def test_log_says_schedule_and_attempt(report, data):
     section_of = report.locator("#deployment-tabs >> text=Log")
     section_of.click()
     expect(report.locator("#deployment-calls tr td:nth-child(2)")).to_have_text(["report · orario 2 · tentativo 3", "report · orario 1", "report"])
+
+
+def day(days=0) -> str:
+    """As the list shows it in Italian."""
+    return (date.today() + timedelta(days)).strftime("%d/%m/%Y")
+
+
+def open_tokens(page):
+    page.click("#open-tokens")
+    expect(page.locator("#tokens")).to_be_visible()
+
+
+def new_token(page, name):
+    open_tokens(page)
+    page.click("#add-token")
+    expect(page.locator("#token-grants tbody tr").first).to_be_visible()
+    page.fill("#token-name", name)
+
+
+def grant(page, permission, place):
+    return page.get_by_role("checkbox", name=f"{permission} su {place}", exact=True)
+
+
+def create_token(page):
+    """The secret of the token that the form describes."""
+    page.click("#token-form button.primary")
+    expect(page.locator("#token-created")).to_be_visible()
+    return page.locator("#token-secret").text_content()
+
+
+def status_with(browser, page, secret):
+    context = browser.new_context(extra_http_headers={TOKEN_HEADER: secret})
+    status = context.request.get(f"{page.base}/api/projects").status
+    context.close()
+    return status
+
+
+def test_create_a_token(browser, console, data, project):
+    create_deployment(data, "p", "negozio", {"functions": {"alfa": publish(project, "alfa")}, "chains": {}, "variables": None})
+    expect(console.locator("#open-monitor + #open-tokens")).to_have_text("Token")
+    new_token(console, "ci")
+    expect(console.locator("#open-tokens")).to_have_attribute("aria-current", "true")
+    expect(console).to_have_title("Nuovo token – LiteFunc")
+    grant(console, "deploy", "p/negozio").check()
+    expect(console.locator("#token-expiry option:checked")).to_have_text("90 giorni")
+    secret = create_token(console)
+    expect(console.locator("#token-done")).to_have_text("Token «ci» creato. Copialo adesso: non potrai più vederlo.")
+    expect(console.locator("#copy-token")).to_be_focused()
+    assert secret.startswith("lf_") and status_with(browser, console, secret) == 200
+    console.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    console.click("#copy-token")
+    expect(console.locator("#toast")).to_have_text("Token copiato")
+    assert console.evaluate("navigator.clipboard.readText()") == secret
+    assert secret not in console.url + console.evaluate("JSON.stringify([localStorage, sessionStorage])")
+
+    console.click("#create-token")  # another one takes the place of the first secret
+    expect(console.locator("#token-secret")).not_to_have_text(secret)
+    assert secret not in console.content()
+    open_tokens(console)
+    assert "lf_" not in console.content()
+    row = console.locator("#token-rows tr").filter(has_text="p/negozio").first
+    expect(row.locator("td").nth(2)).to_have_text("p/negozio: deploy")
+    expect(row.locator("td").nth(4)).to_have_text(day(90))
+
+
+@pytest.mark.parametrize("leave", ["#open-monitor", "#open-tokens", "pagehide"])
+def test_secret_leaves_the_document(console, leave):
+    new_token(console, "ci")
+    grant(console, "read", "tutti i progetti").check()
+    create_token(console)
+    if leave == "pagehide":  # the Back button of the browser can bring the page back from its cache
+        console.evaluate("dispatchEvent(new PageTransitionEvent('pagehide'))")
+    else:
+        console.click(leave)
+    expect(console.locator("#token-secret")).to_have_text("")
+    assert "lf_" not in console.content()
+
+
+def test_rows_of_the_deployments(console, data, project):
+    create_deployment(data, "p", "negozio", {"functions": {"alfa": publish(project, "alfa")}, "chains": {}, "variables": None})
+    (data / "projects/vuoto").mkdir()
+    new_token(console, "ci")
+    rows = console.locator("#token-grants tbody tr")
+    expect(rows.locator("th")).to_have_text(["Tutti i progetti", "p", "solo negozio", "vuoto"])
+    expect(rows.nth(2).locator("input")).to_have_count(2)
+    expect(grant(console, "call", "p/negozio")).to_be_visible()
+    expect(grant(console, "read", "p/negozio")).to_have_count(0)
+    expect(rows.nth(2).locator("[aria-hidden=true]")).to_have_count(3)
+    expect(rows.nth(3).locator("input")).to_have_count(5)
+    # the deployments of a project cannot be read: its row stays
+    console.route("**/api/projects/p/deployments", lambda route: route.fulfill(status=500, json={"error": {"message": "no"}}))
+    new_token(console, "ci")
+    expect(rows.locator("th")).to_have_text(["Tutti i progetti", "p", "vuoto"])
+
+
+def test_strong_permissions_warn(console):
+    new_token(console, "ci")
+    warning = console.locator("#token-strong")
+    grant(console, "deploy", "p").check()
+    expect(warning).to_be_hidden()
+    for permission in ("secrets", "write"):
+        grant(console, permission, "p").check()
+        expect(warning).to_have_text("Con secrets o write si può arrivare a tutto, anche agli altri progetti.")
+        grant(console, permission, "p").uncheck()
+        expect(warning).to_be_hidden()
+    console.check("#token-management")
+    expect(console.locator("#token-permissions")).to_be_hidden()
+    create_token(console)  # the boxes that were chosen are not sent
+    open_tokens(console)
+    expect(console.locator("#token-rows")).to_contain_text("gestione: può fare tutto")
+
+
+def test_token_refused_by_the_service(console):
+    new_token(console, "ci")
+    console.click("#token-form button.primary")
+    expect(console.locator("#token-error")).to_have_text(t("token.no_permissions"))
+    expect(console.locator("#token-created")).to_be_hidden()
+    expect(console.locator("#token-form button.primary")).to_be_focused()
+
+
+@pytest.mark.parametrize("choice, shown", [("30", 30), ("90", 90), ("year", None), ("date", 10), ("never", "mai")])
+def test_expiry_choices(console, choice, shown):
+    new_token(console, "ci")
+    grant(console, "call", "tutti i progetti").check()
+    console.select_option("#token-expiry", choice)
+    expect(console.locator("#token-date")).to_be_visible(visible=choice == "date")
+    if choice == "date":
+        expect(console.locator("#token-date")).to_have_attribute("min", date.today().isoformat())
+        console.fill("#token-date", (date.today() + timedelta(10)).isoformat())
+    create_token(console)
+    open_tokens(console)
+    expected = shown if isinstance(shown, str) else day(shown) if shown else f"{day()[:6]}{date.today().year + 1}"
+    expect(console.locator("#token-rows td").nth(4)).to_have_text(expected)
+    expect(console.locator("#token-rows td").nth(2)).to_have_text("tutti i progetti: call")
+
+
+def test_revoke_a_token(browser, console, data):
+    first, secret = Tokens(data).create("vecchio", "client", {"*": ["read"]}, None)
+    Tokens(data).create("altro", "management", {}, None)
+    open_tokens(console)
+    assert status_with(browser, console, secret) == 200
+    button = console.get_by_role("button", name=f"Revoca il token «vecchio» ({first.id})")
+    button.click()
+    expect(console.locator("#dialog")).to_contain_text("vecchio")
+    expect(console.locator("#dialog")).to_contain_text(first.id)
+    console.click("#dialog-buttons >> text=Annulla")
+    expect(console.locator("#token-rows tr")).to_have_count(2)
+    button.click()
+    console.click("#dialog-buttons >> text=Revoca")
+    expect(console.locator("#token-rows tr")).to_have_count(1)
+    expect(console.locator("#token-rows button")).to_be_focused()
+    assert status_with(browser, console, secret) == 401
+    console.click("#token-rows button")
+    console.click("#dialog-buttons >> text=Revoca")
+    expect(console.locator("#no-tokens")).to_be_visible()
+    expect(console.locator("#add-token")).to_be_focused()
+
+
+def test_expired_and_orphan_tokens(console, data):
+    (data / "projects/sparito").mkdir()
+    Tokens(data).create("<b>orfano</b>", "client", {"sparito": ["read", "write"], "p": ["call"]}, None)
+    old = Tokens(data).create("vecchio", "management", {}, None)[0]
+    file = data / "tokens.json"
+    entries = json.loads(file.read_text())
+    entries[old.id]["expires"] = "2026-01-01T00:00:00Z"
+    file.write_text(json.dumps(entries))
+    shutil.rmtree(data / "projects/sparito")
+    open_tokens(console)
+    expect(console.locator("#token-rows tr").filter(has_text="vecchio").locator("td").nth(4)).to_have_text("scaduto")
+    orphan = console.locator("#token-rows tr").filter(has_text="<b>orfano</b>")
+    expect(orphan.locator("td").nth(2).locator("div")).to_have_text(["sparito: read, write", "p: call"])
+    orphan.locator("button").click()
+    console.click("#dialog-buttons >> text=Revoca")
+    expect(console.locator("#token-rows tr")).to_have_count(1)
+
+
+def test_damaged_token_file(console, data):
+    (data / "tokens.json").write_text("{")
+    open_tokens(console)
+    expect(console.locator("#tokens-error")).to_contain_text(t("token.damaged"))
+    expect(console.locator("#add-token")).to_be_disabled()
+    console.click("#open-monitor")
+    expect(console.locator("#disk tr")).to_have_count(3)
+
+
+@pytest.mark.parametrize("address, page", [("tokens", "#tokens"), ("tokens/new", "#new-token")])
+def test_token_addresses(console, address, page):
+    open_tokens(console)
+    if address == "tokens/new":
+        console.click("#add-token")
+    expect(console.locator(page)).to_be_visible()
+    assert console.url.endswith(f"#{address}")
+    console.reload()
+    expect(console.locator(page)).to_be_visible()
