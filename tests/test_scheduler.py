@@ -80,6 +80,15 @@ def test_params_and_variables_reach_the_function(play, deploy, project):
     assert (row["project"], row["deployment"], row["deployment_version"]) == ("p", "d", "0001")
 
 
+def test_a_scheduled_function_knows_which_time_started_it(play, deploy, data):
+    deploy("report", """
+        def handler(event, context):
+            print(context.call, context.function, context.deployment, context.test, context.attempt, context.schedule)
+    """, at(("0 8 * * *", {}), ("0 7 * * *", {})))  # fmt: skip
+    [row] = play((T - 60, T))
+    assert CallLog(data / "calls.db").get(row["id"])["log"].split() == [row["id"], "report", "d", "False", "1", "2"]
+
+
 def test_same_schedule_never_overlaps(play, deploy, data):
     deploy("slow", "import time\ndef handler(event, context): time.sleep(1)", at(("* * * * *", {"a": "1"}), ("* * * * *", {"a": "2"})))
     rows = play((T - 60, T), (T, T + 60))

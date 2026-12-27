@@ -73,3 +73,10 @@ class Context:
     folder: Path
     env: dict[str, str]
     log: object
+    call: str  # the same in every attempt
+    function: str
+    version: str  # or "draft"
+    deployment: str | None  # nothing for a trial from the page of a function or a chain
+    test: bool
+    attempt: int  # from 1
+    schedule: int | None  # which of the times of the function started it, from 1

@@ -94,6 +94,10 @@ def handler(event, context):
     return {"method": event.method, "path": event.path, "params": event.params, "files": files,
             "text": event.text, "headers": event.headers}
 """
+ABOUT = """
+def handler(event, context):
+    return [context.call, context.function, context.version, context.deployment, context.test, context.attempt, context.schedule]
+"""
 APPEND = "def handler(event, context):\n    print('log of', event.params['x'])\n    return event.text + event.params['x']\n"
 
 
@@ -141,6 +145,15 @@ def test_first_step_receives_the_whole_request(client, deploy, data, write_chain
     assert r["params"] == {"size": "1", "q": "è", "field": "x"}
     assert r["files"] == {"doc": ["a.txt", "content"]}
     assert (r["method"], r["path"], r["headers"]["x-caller"]) == ("POST", "", "1")
+
+
+def test_a_step_knows_its_own_call(client, deploy, data, write_chain):
+    deploy("f", ABOUT)
+    write_chain("c", "f")
+    deploy()
+    r = client.post("/d/c")
+    [row] = CallLog(data / "calls.db").recent("f")
+    assert r.json() == [row["id"], "f", "0001", "d", False, 1, None] and row["id"] != r.headers["x-call-id"]
 
 
 def test_a_step_without_output(client, deploy, data, write_chain):

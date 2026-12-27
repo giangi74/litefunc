@@ -29,6 +29,10 @@ def handler(event, context):
             "files": {k: [f.name, open(f.path).read()] for k, f in event.files.items()}}
 """
 
+ABOUT = """
+def handler(event, context):
+    return [context.call, context.function, context.version, context.deployment, context.test, context.attempt, context.schedule]
+"""
 
 @pytest.fixture
 def app(data, project, environments):
@@ -123,6 +127,17 @@ def test_function_pages_are_sandboxed(client, make, deploy):
             return Response('x', 'text/html', headers={"Content-Security-Policy": "default-src 'self'"})
     """)
     assert client.get("/api/projects/p/functions/g/run").headers["content-security-policy"] == "default-src 'self'"
+
+
+def test_a_function_knows_it_is_a_trial(client, deploy):
+    deploy("f", ABOUT)
+    trials = {
+        f"{P}/functions/f/run": ["f", "draft", None, True, 1, None],
+        "/api/deployments/d/versions/0001/run/f": ["f", "0001", "d", True, 1, None],
+    }
+    for url, expected in trials.items():
+        r = client.get(url)
+        assert r.json() == [r.headers["x-call-id"], *expected]
 
 
 def test_full_cycle(client, deploy):

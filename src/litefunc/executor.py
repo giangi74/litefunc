@@ -30,6 +30,19 @@ class FunctionRequest:
     files: dict[str, dict | list[dict]]
 
 
+@dataclass(frozen=True)
+class CallInfo:
+    """What a function can know about its own call."""
+
+    call: str = ""
+    function: str = ""
+    version: str = ""
+    deployment: str | None = None
+    test: bool = False
+    attempt: int = 1
+    schedule: int | None = None  # which of the times of the function started it, from 1
+
+
 @dataclass
 class Outcome:
     status: int
@@ -60,12 +73,12 @@ class Executor:
         self.slots = asyncio.Semaphore(concurrent)
 
     async def run(
-        self, folder: Path, settings: Settings, env: dict[str, str], request: FunctionRequest, exchange: Path
+        self, folder: Path, settings: Settings, env: dict[str, str], request: FunctionRequest, exchange: Path, info: CallInfo = CallInfo()
     ) -> Outcome:
         folder, exchange = folder.resolve(), exchange.resolve()
         python = await prepare(self.environments, folder)
         messages = {k: v for k, v in LANGUAGES[language.get()].items() if k.startswith("adapter.")}
-        content = asdict(request) | {"env": env, "messages": messages}
+        content = asdict(request) | {"env": env, "messages": messages, "context": asdict(info)}
         (exchange / "request.json").write_text(json.dumps(content), encoding="utf-8")
         async with self.slots:
             start = time.monotonic()

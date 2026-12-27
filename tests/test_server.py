@@ -274,7 +274,17 @@ def test_content_stays_out_of_the_log_and_folders_are_deleted(client, deploy, da
     assert b"topsecret" not in (data / "calls.db").read_bytes()
 
 
+ABOUT = """
+def handler(event, context):
+    return [context.call, context.function, context.version, context.deployment, context.test, context.attempt, context.schedule]
+"""
 RETRY = "retry: {attempts: 2, wait: 0}"
+
+
+def test_a_function_knows_its_call(client, deploy):
+    deploy("f", ABOUT)
+    r = client.get("/d/f")
+    assert r.json() == [r.headers["x-call-id"], "f", "0001", "d", False, 1, None]
 
 
 def test_retry_until_it_works(client, deploy, data, flaky):
@@ -314,6 +324,19 @@ def handler(event, context):
     first, *others = seen.read_text().split(";")[:-1]
     assert first.startswith("content1") and first.endswith("[]") and others == [first, first]
     assert list(client.exchanges.iterdir()) == []
+
+
+def test_attempts_share_the_call(client, deploy, tmp_path):
+    seen = tmp_path / "seen"
+    deploy("f", f"""
+def handler(event, context):
+    with open({str(seen)!r}, "a") as f:
+        print(context.attempt, context.call, file=f)
+    if context.attempt < 3:
+        1 / 0
+""", RETRY)  # fmt: skip
+    call = client.get("/d/f").headers["x-call-id"]
+    assert seen.read_text() == f"1 {call}\n2 {call}\n3 {call}\n"
 
 
 def test_scheduled_function_has_no_address(client, deploy, write_chain, data):

@@ -24,7 +24,7 @@ from litefunc.call_log import CallLog
 from litefunc.chains import Step, parse_chain
 from litefunc.deployments import Release, active_release
 from litefunc.drafts import version_folder
-from litefunc.executor import Executor, FunctionRequest, Outcome
+from litefunc.executor import CallInfo, Executor, FunctionRequest, Outcome
 from litefunc.functions import EngineError, Settings, draft_folder, read_settings
 from litefunc.i18n import choose_language, language, t
 from litefunc.monitor import Monitor
@@ -387,7 +387,8 @@ class Engine:
             shutil.copytree(exchange, exchange / "original")
         for attempt in range(1, attempts + 1):
             start = time.time()
-            outcome, response, failed = await self._attempt(target, request, exchange)
+            info = CallInfo(id, name, version, release.deployment, release.test, attempt, schedule)
+            outcome, response, failed = await self._attempt(target, request, exchange, info)
             last = not failed or attempt == attempts
             self._log(id if last else uuid.uuid4().hex, release, name, version, start, outcome, schedule=schedule, attempt=attempt)
             if last:
@@ -402,11 +403,13 @@ class Engine:
                 self.slots -= place
             restore(exchange)
 
-    async def _attempt(self, target: Target, request: FunctionRequest, exchange: Path) -> tuple[Outcome, Response | None, bool]:
+    async def _attempt(
+        self, target: Target, request: FunctionRequest, exchange: Path, info: CallInfo
+    ) -> tuple[Outcome, Response | None, bool]:
         """No response if the function failed: the outcome says why. The last value is true if another attempt could go better."""
         _, _, folder, settings, env = target
         try:
-            outcome = await self.executor.run(folder, settings, env, request, exchange)
+            outcome = await self.executor.run(folder, settings, env, request, exchange, info)
             failed = outcome.error is not None and outcome.status >= 500  # not 422: the same data would be rejected again
         except EngineError as e:  # for example a library that cannot be installed
             outcome, failed = Outcome(e.code, None, {}, b"", e.message, "", 0), False
