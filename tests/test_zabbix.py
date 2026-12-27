@@ -13,6 +13,13 @@ EXPORT = yaml.safe_load((STATIC / "guide/zabbix.yaml").read_text(encoding="utf-8
 RULES = TEMPLATE["discovery_rules"]
 ITEMS = TEMPLATE["items"] + [item for rule in RULES for item in rule["item_prototypes"]]
 TRIGGERS = [trigger for item in ITEMS for trigger in item.get("triggers", []) + item.get("trigger_prototypes", [])]
+FUNCTION = "@.deployment =~ '^{#DEPLOYMENT}$' && @.name =~ '^{#NAME}$'"
+ROW = {  # how each part finds its own row. Not with ==, for which 1 and 01, or 100 and 1e2, are the same number
+    "deployments": "@.name =~ '^{#DEPLOYMENT}$'",
+    "disks": "@.name=='{#DISK}'",
+    "functions": FUNCTION,
+    "schedules": f"{FUNCTION} && @.number=={{#NUMBER}}",
+}
 CAN_BE_NULL = {"token_expires", "cpu", "memory", "memory_limit", "version", "slow_ms", "last", "status"}
 
 
@@ -51,17 +58,28 @@ def test_the_macros():
 
 
 def test_the_alerts():
-    assert {trigger["name"].removeprefix("LiteFunc: "): trigger["priority"] for trigger in TRIGGERS} == {
-        "not answering": "HIGH",
-        "{#DEPLOYMENT}/{#NAME} schedule {#NUMBER} failed or did not start": "HIGH",
-        "{#DEPLOYMENT}/{#NAME} is failing": "WARNING",
-        "calls are being refused": "AVERAGE",
-        "disk {#DISK} is almost full": "AVERAGE",
-        "{#DEPLOYMENT}/{#NAME} cannot answer": "HIGH",
-        "deployment {#DEPLOYMENT} cannot answer": "HIGH",
-        "schedules are not being checked": "HIGH",
-        "the monitoring token is about to expire": "WARNING",
+    checked, failed = "/litefunc.schedules.checked", "/litefunc.schedule.failed[{#DEPLOYMENT},{#NAME},{#NUMBER}]"
+    found = {
+        trigger["name"].removeprefix("LiteFunc: "): (trigger["priority"], trigger["expression"].replace("/LiteFunc by HTTP/", "/"))
+        for trigger in TRIGGERS
     }
+    assert found == {
+        "not answering": ("HIGH", f"nodata({checked},{{$LITEFUNC.NODATA}})=1"),
+        "{#DEPLOYMENT}/{#NAME} schedule {#NUMBER} failed or did not start": (
+            "HIGH", f"last({failed})>0 and (count({failed},#3)<3 or change({failed})<>0)",
+        ),
+        "{#DEPLOYMENT}/{#NAME} is failing": ("WARNING", "last(/litefunc.function.failed[{#DEPLOYMENT},{#NAME}])>={$LITEFUNC.FAILED}"),
+        "calls are being refused": ("AVERAGE", "last(/litefunc.queue.refused)>={$LITEFUNC.REFUSED}"),
+        "disk {#DISK} is almost full": ("AVERAGE", "last(/litefunc.disk.pfree[{#DISK}])<{$LITEFUNC.DISK.FREE}"),
+        "{#DEPLOYMENT}/{#NAME} cannot answer": ("HIGH", "last(/litefunc.function.ready[{#DEPLOYMENT},{#NAME}])=0"),
+        "deployment {#DEPLOYMENT} cannot answer": ("HIGH", "last(/litefunc.deployment.ready[{#DEPLOYMENT}])=0"),
+        "schedules are not being checked": (
+            "HIGH", f"count({checked},#1:now-5m)=1 and last({checked})=last({checked},#1:now-5m) and count({checked},5m)>1",
+        ),
+        "the monitoring token is about to expire": ("WARNING", "(last(/litefunc.token.expires)-now())/86400<{$LITEFUNC.TOKEN.DAYS}"),
+    }  # fmt: skip
+    recoveries = [t["recovery_expression"].replace("/LiteFunc by HTTP/", "/") for t in TRIGGERS if "recovery_expression" in t]
+    assert recoveries == [f"last({failed})=0"]
     assert len(TRIGGERS) == 9 and all(trigger["name"].startswith("LiteFunc: ") for trigger in TRIGGERS)
     assert ["schedule {#NUMBER}" in trigger["name"] for trigger in TRIGGERS] == [trigger.get("manual_close") == "YES" for trigger in TRIGGERS]
     for text in (trigger["name"] + trigger["description"] for trigger in TRIGGERS):  # they end up in the messages
@@ -92,7 +110,7 @@ def test_every_path_is_in_the_answer(client, data, project, make, write_chain, d
         path = item["preprocessing"][0]["parameters"][0]
         part, condition, field = re.fullmatch(r"\$\.(\w+)(?:\[\?\((.+)\)\])?(?:\.(\w+))?(?:\.first\(\))?", path).groups()
         [row, *_] = answer[part] if isinstance(answer[part], list) else [answer[part]]
-        assert bool(condition) == ("[" in item["key"]), path
+        assert condition == (ROW[part] if "[" in item["key"] else None), path
         code = " ".join(text for step in item["preprocessing"][1:] for text in step.get("parameters", []))
         used = {*re.findall(r"@\.(\w+)", condition or ""), *re.findall(r"\b(?:row|disk)\.(\w+)", code)} | ({field} if field else set())
         used |= {macro["path"].removeprefix("$.") for macro in item.get("lld_macro_paths", [])}

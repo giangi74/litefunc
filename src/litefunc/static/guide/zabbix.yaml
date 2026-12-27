@@ -173,7 +173,7 @@ zabbix_export:
                 - tag: scope
                   value: availability
             - uuid: d129b283148c42e4a1d3850cc2f0e502
-              expression: 'count(/LiteFunc by HTTP/litefunc.schedules.checked,#6)=6 and max(/LiteFunc by HTTP/litefunc.schedules.checked,#6)=min(/LiteFunc by HTTP/litefunc.schedules.checked,#6) and max(/LiteFunc by HTTP/litefunc.schedules.checked,5m)=min(/LiteFunc by HTTP/litefunc.schedules.checked,5m)'
+              expression: 'count(/LiteFunc by HTTP/litefunc.schedules.checked,#1:now-5m)=1 and last(/LiteFunc by HTTP/litefunc.schedules.checked)=last(/LiteFunc by HTTP/litefunc.schedules.checked,#1:now-5m) and count(/LiteFunc by HTTP/litefunc.schedules.checked,5m)>1'
               name: 'LiteFunc: schedules are not being checked'
               priority: HIGH
               description: 'LiteFunc answers, but for five minutes it has not looked at its schedules: no scheduled function is starting. Look at the messages of the LiteFunc container.'
@@ -225,7 +225,7 @@ zabbix_export:
               preprocessing:
                 - type: JSONPATH
                   parameters:
-                    - '$.deployments[?(@.name==''{#DEPLOYMENT}'')].ready.first()'
+                    - '$.deployments[?(@.name =~ ''^{#DEPLOYMENT}$'')].ready.first()'
                   error_handler: CUSTOM_VALUE
                   error_handler_params: 'true'
                 - type: BOOL_TO_DECIMAL
@@ -253,7 +253,7 @@ zabbix_export:
               preprocessing:
                 - type: JSONPATH
                   parameters:
-                    - '$.deployments[?(@.name==''{#DEPLOYMENT}'')].version.first()'
+                    - '$.deployments[?(@.name =~ ''^{#DEPLOYMENT}$'')].version.first()'
                   error_handler: DISCARD_VALUE
                 - type: NOT_MATCHES_REGEX
                   parameters:
@@ -367,7 +367,7 @@ zabbix_export:
               preprocessing:
                 - type: JSONPATH
                   parameters:
-                    - '$.functions[?(@.deployment==''{#DEPLOYMENT}'' && @.name==''{#NAME}'')].calls.first()'
+                    - '$.functions[?(@.deployment =~ ''^{#DEPLOYMENT}$'' && @.name =~ ''^{#NAME}$'')].calls.first()'
                   error_handler: DISCARD_VALUE
               master_item:
                 key: litefunc.metrics
@@ -384,7 +384,7 @@ zabbix_export:
               preprocessing:
                 - type: JSONPATH
                   parameters:
-                    - '$.functions[?(@.deployment==''{#DEPLOYMENT}'' && @.name==''{#NAME}'')].failed.first()'
+                    - '$.functions[?(@.deployment =~ ''^{#DEPLOYMENT}$'' && @.name =~ ''^{#NAME}$'')].failed.first()'
                   error_handler: CUSTOM_VALUE
                   error_handler_params: '0'
               master_item:
@@ -413,7 +413,7 @@ zabbix_export:
               preprocessing:
                 - type: JSONPATH
                   parameters:
-                    - '$.functions[?(@.deployment==''{#DEPLOYMENT}'' && @.name==''{#NAME}'')].ready.first()'
+                    - '$.functions[?(@.deployment =~ ''^{#DEPLOYMENT}$'' && @.name =~ ''^{#NAME}$'')].ready.first()'
                   error_handler: CUSTOM_VALUE
                   error_handler_params: 'true'
                 - type: BOOL_TO_DECIMAL
@@ -441,7 +441,7 @@ zabbix_export:
               preprocessing:
                 - type: JSONPATH
                   parameters:
-                    - '$.functions[?(@.deployment==''{#DEPLOYMENT}'' && @.name==''{#NAME}'')].rejected.first()'
+                    - '$.functions[?(@.deployment =~ ''^{#DEPLOYMENT}$'' && @.name =~ ''^{#NAME}$'')].rejected.first()'
                   error_handler: DISCARD_VALUE
               master_item:
                 key: litefunc.metrics
@@ -459,7 +459,7 @@ zabbix_export:
               preprocessing:
                 - type: JSONPATH
                   parameters:
-                    - '$.functions[?(@.deployment==''{#DEPLOYMENT}'' && @.name==''{#NAME}'')].slow_ms.first()'
+                    - '$.functions[?(@.deployment =~ ''^{#DEPLOYMENT}$'' && @.name =~ ''^{#NAME}$'')].slow_ms.first()'
                   error_handler: DISCARD_VALUE
                 - type: NOT_MATCHES_REGEX
                   parameters:
@@ -499,7 +499,7 @@ zabbix_export:
               preprocessing:
                 - type: JSONPATH
                   parameters:
-                    - '$.schedules[?(@.deployment==''{#DEPLOYMENT}'' && @.name==''{#NAME}'' && @.number=={#NUMBER})].first()'
+                    - '$.schedules[?(@.deployment =~ ''^{#DEPLOYMENT}$'' && @.name =~ ''^{#NAME}$'' && @.number=={#NUMBER})].first()'
                   error_handler: CUSTOM_VALUE
                   error_handler_params: '{"status": 200}'
                 - type: JAVASCRIPT
@@ -541,7 +541,7 @@ zabbix_export:
               preprocessing:
                 - type: JSONPATH
                   parameters:
-                    - '$.schedules[?(@.deployment==''{#DEPLOYMENT}'' && @.name==''{#NAME}'' && @.number=={#NUMBER})].last.first()'
+                    - '$.schedules[?(@.deployment =~ ''^{#DEPLOYMENT}$'' && @.name =~ ''^{#NAME}$'' && @.number=={#NUMBER})].last.first()'
                   error_handler: DISCARD_VALUE
                 - type: NOT_MATCHES_REGEX
                   parameters:
@@ -566,7 +566,7 @@ zabbix_export:
               preprocessing:
                 - type: JSONPATH
                   parameters:
-                    - '$.schedules[?(@.deployment==''{#DEPLOYMENT}'' && @.name==''{#NAME}'' && @.number=={#NUMBER})].paused.first()'
+                    - '$.schedules[?(@.deployment =~ ''^{#DEPLOYMENT}$'' && @.name =~ ''^{#NAME}$'' && @.number=={#NUMBER})].paused.first()'
                   error_handler: DISCARD_VALUE
                 - type: BOOL_TO_DECIMAL
               master_item:
@@ -584,7 +584,7 @@ zabbix_export:
               preprocessing:
                 - type: JSONPATH
                   parameters:
-                    - '$.schedules[?(@.deployment==''{#DEPLOYMENT}'' && @.name==''{#NAME}'' && @.number=={#NUMBER})].status.first()'
+                    - '$.schedules[?(@.deployment =~ ''^{#DEPLOYMENT}$'' && @.name =~ ''^{#NAME}$'' && @.number=={#NUMBER})].status.first()'
                   error_handler: CUSTOM_VALUE
                   error_handler_params: '200'
                 - type: NOT_MATCHES_REGEX
