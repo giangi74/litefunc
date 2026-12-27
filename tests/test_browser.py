@@ -1371,7 +1371,7 @@ def test_unsaved_group_is_protected(console, data, project):
     assert (project / "variables/uno.env").read_text() == "A=1"
 
 
-PROD = "API_KEY=segreto-1 # Chiave del fornitore\n# VALUTA=segreto-2\nVALUTA=segreto-3\nVUOTA=\n"
+PROD = "API_KEY=segreto-1 # [secret] Chiave del fornitore\n# VALUTA=segreto-2\nVALUTA=EUR\nVUOTA= # [secret]\n"
 
 
 @pytest.fixture
@@ -1389,10 +1389,12 @@ def field(page, row, name):
     return page.locator("#group-rows tr").nth(row).locator(f"[data-field={name}]")
 
 
-def test_group_hides_the_values(console, prod):
+def test_only_the_secrets_are_hidden(console, prod):
     assert "segreto" not in console.content() and console.input_value("#group-text") == ""
     assert [field(console, i, "name").input_value() for i in range(3)] == ["API_KEY", "VALUTA", "VUOTA"]
-    assert [field(console, i, "value").inner_text() for i in range(3)] == ["••••••••", "••••••••", "vuoto"]
+    assert [field(console, i, "value").inner_text() for i in (0, 2)] == ["••••••••", "vuoto"]
+    expect(field(console, 1, "value")).to_have_value("EUR")
+    assert [console.locator("#group-rows tr").nth(i).locator(".reveal").count() for i in range(3)] == [1, 0, 1]
     expect(field(console, 0, "description")).to_have_value("Chiave del fornitore")
     expect(console.locator("#group-comments")).to_contain_text("1 commento")
     field(console, 0, "value").click()
@@ -1402,8 +1404,41 @@ def test_group_hides_the_values(console, prod):
     expect(field(console, 0, "value")).to_have_text("••••••••")
 
 
+def test_marking_a_secret(console, prod):
+    lock = lambda row: console.locator("#group-rows tr").nth(row).locator(".secret-row")  # noqa: E731
+    expect(lock(0)).to_have_attribute("aria-pressed", "true")
+    expect(lock(1)).to_have_attribute("aria-pressed", "false")
+    expect(lock(1)).to_have_attribute("aria-label", "Sensibile: VALUTA")
+    field(console, 1, "value").fill("USD")
+    lock(1).click()
+    expect(field(console, 1, "value")).to_have_text("••••••••")
+    expect(lock(1)).to_be_focused()
+    assert "USD" not in console.locator("#group-rows").inner_html()
+    lock(0).click()
+    expect(field(console, 0, "value")).to_have_value("segreto-1")
+    console.click("#add-variable")
+    lock(3).click()  # nothing to hide yet: it can still be written
+    field(console, 3, "name").fill("NUOVA")
+    field(console, 3, "value").fill("x")
+    console.click("#save-group")
+    expect(console.locator("#toast")).to_contain_text("salvato")
+    expect(field(console, 3, "value")).to_have_text("••••••••")
+    assert prod.read_text() == (
+        "API_KEY=segreto-1 # Chiave del fornitore\n# VALUTA=segreto-2\nVALUTA=USD # [secret]\nVUOTA= # [secret]\nNUOVA=x # [secret]\n"
+    )
+
+
+def test_marking_alone_does_not_warn(console, deployed, project):
+    console.click("#variables >> text=prod")
+    console.click("#group-rows .secret-row")
+    console.click("#save-group")
+    expect(console.locator("#toast")).to_contain_text("salvato")
+    expect(console.locator("#dialog")).to_be_hidden()
+    assert group_file(project, "prod").read_text() == "KEY=uno # [secret]"
+
+
 def test_only_what_changed_is_saved(console, prod):
-    field(console, 1, "value").click()
+    field(console, 0, "value").click()
     field(console, 1, "value").fill(" nuovo")
     console.click("#add-variable")
     expect(console.locator("#group-rows tr >> nth=1")).to_contain_text("inizia o finisce con uno spazio")
@@ -1414,9 +1449,10 @@ def test_only_what_changed_is_saved(console, prod):
     console.click("#add-variable")  # left empty: ignored
     console.click("#save-group")
     expect(console.locator("#toast")).to_contain_text("salvato")
-    assert prod.read_text() == PROD.replace("VALUTA=segreto-3", 'VALUTA=" nuovo"') + "ALTRA=x=1 # A che serve\n"
+    assert prod.read_text() == PROD.replace("VALUTA=EUR", 'VALUTA=" nuovo"') + "ALTRA=x=1 # A che serve\n"
     expect(console.locator("#group-rows tr")).to_have_count(4)
-    expect(field(console, 1, "value")).to_have_text("••••••••")
+    expect(field(console, 0, "value")).to_have_text("••••••••")
+    expect(field(console, 1, "value")).to_have_value(" nuovo")
 
 
 def test_wrong_rows_are_not_saved(console, prod, data):
@@ -1450,13 +1486,13 @@ def test_deleted_row_is_restored_until_saved(console, prod):
     console.click("#group-rows .delete-row >> nth=0")
     console.click("#save-group")
     expect(console.locator("#group-rows tr")).to_have_count(2)
-    assert prod.read_text() == PROD.removeprefix("API_KEY=segreto-1 # Chiave del fornitore\n")
+    assert prod.read_text() == PROD.removeprefix("API_KEY=segreto-1 # [secret] Chiave del fornitore\n")
 
 
 def test_list_and_text_have_the_same_edits(console, prod):
     field(console, 2, "description").fill("Riempire")
     group_tab(console, "Testo")
-    expect(console.locator("#group-text")).to_have_value(PROD.replace("VUOTA=", 'VUOTA="" # Riempire'))
+    expect(console.locator("#group-text")).to_have_value(PROD.replace("VUOTA= # [secret]", 'VUOTA="" # [secret] Riempire'))
     console.fill("#group-text", PROD + "rotta-segreto")
     group_tab(console, "Elenco")
     expect(console.locator("#toast")).to_have_text("riga 5: serve la forma NOME=valore")
@@ -1537,11 +1573,11 @@ def test_what_is_written_while_saving_stays(console, prod):
     route.continue_()
     expect(console.locator("#toast")).to_contain_text("salvato")
     expect(field(console, 1, "description")).to_have_value("Durante")
-    assert prod.read_text() == PROD.replace("# Chiave del fornitore", "# Prima")
+    assert prod.read_text() == PROD.replace("Chiave del fornitore", "Prima")
     console.unroute("**/variables/prod")
     with console.expect_response(lambda r: r.request.method == "PUT"):
         console.click("#save-group")
-    assert prod.read_text() == PROD.replace("# Chiave del fornitore", "# Prima").replace("VALUTA=segreto-3", "VALUTA=segreto-3 # Durante")
+    assert prod.read_text() == PROD.replace("Chiave del fornitore", "Prima").replace("VALUTA=EUR", "VALUTA=EUR # Durante")
 
 
 def test_group_names_the_tests_that_use_it(console, prod, project):
@@ -2535,6 +2571,7 @@ def test_variables_and_put_in_with_the_keyboard_only(console, shop, data, projec
             console.keyboard.press(key)
 
     focused = console.locator(":focus")
+    group_file(project, "prova").write_text("KEY=segreto-3 # [secret]")
     console.locator("#variables button", has_text="prova").focus()
     press("Enter")
     expect(console.locator("#group-title")).to_have_text("prova")
@@ -2546,7 +2583,7 @@ def test_variables_and_put_in_with_the_keyboard_only(console, shop, data, projec
     press("Tab", "Enter")  # the eye
     expect(focused).to_have_attribute("data-field", "value")
     expect(console.locator("#group-rows")).not_to_contain_text("nuovo")
-    press("Tab", "Tab", "Tab", "Enter")  # past the eye and the description, the bin
+    press("Tab", "Tab", "Tab", "Tab", "Enter")  # past the eye, the description and the lock, the bin
     expect(focused).to_have_text("Ripristina")
     press("Enter")
     expect(focused).to_have_attribute("aria-label", "Elimina KEY")
@@ -2557,7 +2594,7 @@ def test_variables_and_put_in_with_the_keyboard_only(console, shop, data, projec
     console.keyboard.type("due")
     press("ControlOrMeta+s")
     expect(console.locator("#toast")).to_contain_text("«prova» salvato")
-    assert group_file(project, "prova").read_text().split() == ["KEY=nuovo", "ALTRO=due"]
+    assert group_file(project, "prova").read_text() == "KEY=nuovo # [secret]\nALTRO=due\n"
 
     console.locator("#functions button", has_text="alfa").focus()
     press("Enter")

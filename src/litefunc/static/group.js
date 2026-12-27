@@ -72,10 +72,10 @@ function chooseTab(tab) {
   showContent(current(), tab);
 }
 
-/* The rows of the list. `shown` is true while the value is visible. */
+/* The rows of the list. `shown` is true while the value of a secret is visible: the others always are. */
 
 const newRow = () => {
-  const row = { origin: null, name: "", value: "", description: "", shown: true };
+  const row = { origin: null, name: "", value: "", description: "", secret: false, shown: true };
   group.rows.push(row);
   return row;
 };
@@ -103,10 +103,17 @@ function rowView(row) {
     el("input", { "data-field": field, "aria-label": label, autocomplete: "off", spellcheck: false, value: row[field], oninput: (e) => (row[field] = e.target.value), onchange: checkAfterClick, ...props });
   const error = (field) => el("p", { class: "error", "data-error": field, hidden: true });
   const reveal = change({ shown: !row.shown }, "[data-field=value]");
-  const value = row.shown
-    ? input("value", t("group.value"))
-    : el("button", { type: "button", class: "hidden-value", "data-field": "value", onclick: reveal }, row.value ? "•".repeat(8) : el("i", {}, t("group.empty")));
+  const value =
+    row.secret && !row.shown
+      ? el("button", { type: "button", class: "hidden-value", "data-field": "value", onclick: reveal }, row.value ? "•".repeat(8) : el("i", {}, t("group.empty")))
+      : input("value", t("group.value"));
   const eye = el("button", { type: "button", class: "square reveal", "data-tip": row.shown ? "group.hide" : "group.show", onclick: reveal }, row.shown ? icon("hide") : icon("show"));
+  const mark = () => changeRow(row, view, { secret: !row.secret, shown: !row.value }, ".secret-row"); // an empty value stays open, to be written
+  const lock = el(
+    "button",
+    { type: "button", class: "square secret-row", "aria-pressed": String(row.secret), "data-tip": row.secret ? "group.unmark" : "group.mark", onclick: mark },
+    row.secret ? icon("lock") : icon("unlock"),
+  );
   const remove = () => {
     if (!isBlank(row)) return changeRow(row, view, { deleted: true }, ".restore-row");
     group.rows.splice(group.rows.indexOf(row), 1);
@@ -115,9 +122,9 @@ function rowView(row) {
   };
   view.append(
     el("td", {}, input("name", t("name.label"), { placeholder: t("group.name_hint") }), error("name")),
-    el("td", {}, el("span", { class: "value" }, value, eye), error("value"), el("p", { class: "muted note", hidden: true }, t("group.edge_spaces"))),
+    el("td", {}, el("span", { class: "value" }, value, ...(row.secret ? [eye] : [])), error("value"), el("p", { class: "muted note", hidden: true }, t("group.edge_spaces"))),
     el("td", {}, input("description", t("group.description"), { placeholder: t("group.description_hint") }), error("description")),
-    el("td", {}, el("button", { type: "button", class: "square delete-row", "data-tip": "group.delete_row", onclick: remove }, icon("delete"))),
+    el("td", {}, el("span", { class: "tools" }, lock, el("button", { type: "button", class: "square delete-row", "data-tip": "group.delete_row", onclick: remove }, icon("delete")))),
   );
   return view;
 }
@@ -151,9 +158,10 @@ function check(accepted) {
     }
     view.querySelector(".note").hidden = !edgeSpaces(row.value);
     const named = { name: row.name };
-    view.querySelector(".reveal").setAttribute("aria-label", row.shown ? t("group.hide_value", named) : t("group.show_value", named));
+    view.querySelector(".secret-row").setAttribute("aria-label", t("group.secret_value", named));
+    view.querySelector(".reveal")?.setAttribute("aria-label", row.shown ? t("group.hide_value", named) : t("group.show_value", named));
     view.querySelector(".delete-row").setAttribute("aria-label", t("group.delete_variable", named));
-    if (!row.shown) view.querySelector(".hidden-value").setAttribute("aria-label", `${t("group.show_value", named)}${row.value ? "" : ` (${t("group.empty")})`}`);
+    view.querySelector(".hidden-value")?.setAttribute("aria-label", `${t("group.show_value", named)}${row.value ? "" : ` (${t("group.empty")})`}`);
   });
   return first;
 }
