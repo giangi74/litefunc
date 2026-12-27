@@ -89,13 +89,13 @@ PAGE_POLICY = (
 # no-cache: after an update the browser must not use old files
 PAGE_HEADERS = {"content-security-policy": PAGE_POLICY, "cache-control": "no-cache"}
 
-# What an operation asks of a token. Without a token it asks for the session of the console, except in the first three.
+# What an operation asks of a token. Without a token it asks for the session of the console, except in "anyone", "status" and "login".
 NEEDS = {
     "anyone",  # nothing, from any address: the token is not even looked at
-    "status",  # to be valid
+    "status",  # to be valid, if there is one: no session needed
     "login",  # refused: only for the console
     "session",  # refused: only for the console
-    "token",  # to be valid
+    "token",  # to be valid; without one, the session
     "management",  # to be a management one
     "publish",  # deploy on the project, or on one of its deployments
     "read", "deploy", "secrets", "write",  # that permission, where the operation acts
@@ -149,7 +149,11 @@ class Access:
 
 
 def allowed(request: Request, permission: str, project: str | None = None, deployment: str | None = None) -> bool:
-    """See `Token.allows`. The session of the console can do everything."""
+    """See `Token.allows`. The session of the console can do everything.
+
+    No token means "session of the console" only where `needs` asks for one: in "anyone", "status"
+    and "login" it is also the case of somebody who has not logged in.
+    """
     token = request.state.token
     return token is None or token.allows(permission, project, deployment)
 
@@ -331,6 +335,12 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
 
         return register
 
+    def check_again(request: Request) -> None:
+        """The body arrives when the client wants: by then the name of the deployment may belong to another project."""
+        name = request.path_params["name"]
+        if not allowed(request, "deploy") and not allowed(request, "deploy", owner(data, name), name):
+            raise EngineError(403, t("access.deployment", permission="deploy"))
+
     def project(request: Request) -> Path:
         return project_folder(data, request.path_params["project"])
 
@@ -469,6 +479,8 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
     async def requested_parts(request: Request) -> dict:
         functions, chains, variables = await fields(request, functions=dict, chains=dict, variables=str | None)
         deployment = request.path_params.get("name")  # None for a new one
+        if deployment:
+            check_again(request)
         owned_by = request.path_params.get("project") or deployment_project(data, deployment)
         write, deploy = (allowed(request, permission, owned_by) for permission in ("write", "deploy"))
         if not write or not deploy:  # without write no new texts, without deploy on the whole project no group of another deployment
@@ -523,6 +535,7 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
         """`active` is the version that this one replaces: what the user has read does not hold for another one."""
         name = request.path_params["name"]
         version, active = await fields(request, version=str, active=str | None)
+        check_again(request)
         if active != active_version(data, name):
             raise EngineError(409, t("deployment.changed", name=name))
         activate(data, name, version)

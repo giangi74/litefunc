@@ -12,7 +12,7 @@ from starlette.testclient import TestClient
 
 from litefunc import console, overview
 from litefunc.call_log import CallLog
-from litefunc.deployments import activate, create_deployment, create_version, delete_deployment
+from litefunc.deployments import activate, active_version, create_deployment, create_version, delete_deployment, describe
 from litefunc.executor import Outcome
 from litefunc.functions import publish
 from litefunc.projects import create_group, group_file
@@ -1288,3 +1288,22 @@ def test_a_damaged_token_file_keeps_the_console(client, data, make, using):
         assert "token" in error(r, 500)["message"] and "private" not in r.text
         assert client.get(url).status_code == 200, url
     assert (data / "tokens.json").read_text() == "{private"
+
+
+@pytest.mark.parametrize(
+    "operation, body",
+    [("versions", {"functions": {"f": "0001"}, "chains": {}, "variables": None}), ("activate", {"version": "0001", "active": None})],
+)
+def test_a_deployment_that_changes_hands_while_the_body_arrives(data, reserved, using, operation, body):
+    parts = {"functions": {"f": "0001"}, "chains": {}, "variables": None}
+    create_deployment(data, "p", "live", parts)
+    limited = using({"p/live": ["deploy"]})
+
+    def slow():  # read after the permission has been checked, when the client wants
+        delete_deployment(data, "live")
+        create_deployment(data, "reserved", "live", parts)
+        yield json.dumps(body).encode()
+
+    r = limited.post(f"/api/deployments/live/{operation}", content=slow())
+    assert error(r, 403)["message"] == "serve il permesso deploy su questo deployment o sul suo progetto"
+    assert [v["version"] for v in describe(data, "live")["versions"]] == ["0001"] and active_version(data, "live") is None
