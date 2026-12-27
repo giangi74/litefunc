@@ -99,7 +99,7 @@ NEEDS = {
     "token",  # to be valid; without one, the session
     "management",  # to be a management one
     "publish",  # deploy on the project, or on one of its deployments
-    "read", "deploy", "secrets", "write",  # that permission, where the operation acts
+    "read", "deploy", "secrets", "write", "monitor",  # that permission, where the operation acts
 }  # fmt: skip
 
 

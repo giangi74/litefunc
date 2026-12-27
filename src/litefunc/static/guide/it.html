@@ -311,15 +311,16 @@ steps:
     <tr><td><code>deploy</code></td><td>Pubblicare la bozza che c'è già; creare, provare e attivare versioni dei deployment; sospendere e riprendere.</td><td>Sì, ma esegue il codice scritto da altri con le variabili del deployment. Se quel codice le restituisce o le scrive nel log, si leggono.</td></tr>
     <tr><td><code>secrets</code></td><td>Leggere e modificare i gruppi di variabili.</td><td><strong>No.</strong> Chi cambia le variabili può far eseguire comandi: arriva a tutto.</td></tr>
     <tr><td><code>write</code></td><td>Modificare, provare ed eliminare funzioni, catene e test; caricare zip; eliminare deployment.</td><td><strong>No.</strong> Chi scrive il codice può eseguirlo: arriva a tutto.</td></tr>
+    <tr><td><code>monitor</code></td><td>Leggere lo stato di LiteFunc per un sistema di monitoraggio, e nient'altro. Solo su tutti i progetti.</td><td>Sì. Chi lo ha vede i nomi di progetti, deployment, funzioni e catene.</td></tr>
   </tbody>
 </table>
 <p>Attenzione: «a tutto» vuol dire anche alle password degli altri progetti, e a crearsi un token senza limiti. <code>secrets</code> e <code>write</code> proteggono dagli errori, non da chi vuole fare danni, anche se li dai su un progetto solo. Dalli a chi daresti la password della console.</p>
 <p>Creare e revocare token, e aggiungere o eliminare <a href="/console/guide/it.html#templates">modelli</a>, lo può fare solo un token di <b>Tipo</b> «Gestione».</p>
-<p><code>deploy</code>, <code>secrets</code> e <code>write</code> comprendono <code>read</code> sul progetto. <code>call</code> va sempre scelto a parte: nessun altro permesso lo comprende.</p>
+<p><code>deploy</code>, <code>secrets</code> e <code>write</code> comprendono <code>read</code> sul progetto. <code>call</code> va sempre scelto a parte: nessun altro permesso lo comprende. Chi ha <code>read</code> su tutti i progetti, anche attraverso uno degli altri tre, può leggere lo stato senza avere <code>monitor</code>.</p>
 
 <h3>Dove valgono</h3>
 <ul>
-  <li><b>Tutti i progetti</b>: anche quelli che creerai dopo.</li>
+  <li><b>Tutti i progetti</b>: anche quelli che creerai dopo. Solo qui si può dare <code>monitor</code>.</li>
   <li>Un progetto: con tutti i suoi deployment.</li>
   <li>Un solo deployment, per esempio «solo live»: qui si possono dare solo <code>call</code> e <code>deploy</code>, perché funzioni, catene e variabili sono del progetto.</li>
 </ul>

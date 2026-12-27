@@ -20,7 +20,8 @@ from litefunc.i18n import t
 from litefunc.projects import list_projects
 
 TOKEN_HEADER = "x-litefunc-token"
-PERMISSIONS = ("call", "read", "deploy", "secrets", "write")
+ON_PROJECTS = ("call", "read", "deploy", "secrets", "write")
+PERMISSIONS = (*ON_PROJECTS, "monitor")  # "monitor" is about LiteFunc as a whole: only on every project
 ON_DEPLOYMENTS = ("call", "deploy")  # the only ones allowed on "shop/live"
 EVERY = "*"
 _DATE = "%Y-%m-%dT%H:%M:%SZ"
@@ -50,6 +51,8 @@ class Token:
             return False
         if self.type == "management":
             return True
+        if permission == "monitor" and project is not None:
+            return False
         granted = set(self.permissions.get(EVERY, []))
         if project is not None:
             granted.update(self.permissions.get(project, []))
@@ -57,8 +60,10 @@ class Token:
                 granted.update(self.permissions.get(f"{project}/{deployment}", []))
         if permission in granted:
             return True
-        # whoever can change or release the code of a project can also read it
-        return permission == "read" and (bool(granted & {"deploy", "secrets", "write"}) or project is not None and self.releases(project))
+        # whoever can change or release the code of a project can also read it, and whoever reads all of them can monitor
+        return permission in ("read", "monitor") and (
+            bool(granted & {"read", "deploy", "secrets", "write"}) or project is not None and self.releases(project)
+        )
 
     def releases(self, project: str) -> bool:
         """Whether it has deploy on the project or on at least one of its deployments."""
@@ -82,7 +87,7 @@ def _check_grants(name, type, permissions) -> None:
     for scope, granted in permissions.items():
         if not re.fullmatch(_SCOPE, scope):
             raise ValueError(t("token.scope", scope=scope))
-        allowed = ON_DEPLOYMENTS if "/" in scope else PERMISSIONS
+        allowed = PERMISSIONS if scope == EVERY else ON_DEPLOYMENTS if "/" in scope else ON_PROJECTS
         if not isinstance(granted, list) or not granted or not all(p in allowed for p in granted):
             raise ValueError(t("token.permissions", scope=scope, allowed=", ".join(allowed)))
 

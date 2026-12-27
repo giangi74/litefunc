@@ -1,6 +1,7 @@
 """The console page in a real browser: needs Google Chrome and the Monaco editor (see README)."""
 
 import json
+import os
 import random
 import re
 import shutil
@@ -3123,12 +3124,54 @@ def test_rows_of_the_deployments(console, data, project):
     expect(rows.nth(2).locator("input")).to_have_count(2)
     expect(grant(console, "call", "p/negozio")).to_be_visible()
     expect(grant(console, "read", "p/negozio")).to_have_count(0)
-    expect(rows.nth(2).locator("[aria-hidden=true]")).to_have_count(3)
+    expect(rows.nth(2).locator("[aria-hidden=true]")).to_have_count(4)
     expect(rows.nth(3).locator("input")).to_have_count(5)
+    expect(rows.nth(0).locator("input")).to_have_count(6)
     # the deployments of a project cannot be read: its row stays
     console.route("**/api/projects/p/deployments", lambda route: route.fulfill(status=500, json={"error": {"message": "no"}}))
     new_token(console, "ci")
     expect(rows.locator("th")).to_have_text(["Tutti i progetti", "p", "vuoto"])
+
+
+def test_monitor_token_from_the_keyboard(console, data, project):
+    create_deployment(data, "p", "negozio", {"functions": {"alfa": publish(project, "alfa")}, "chains": {}, "variables": None})
+    new_token(console, "zabbix")
+    expect(console.locator("#token-grants thead th").last).to_have_text("monitor")
+    expect(console.locator("#token-grants input[value=monitor]")).to_have_count(1)  # not on a project or a deployment
+    box = grant(console, "monitor", "tutti i progetti")
+    for _ in range(12):
+        console.keyboard.press("Tab")
+        if box.evaluate("box => box === document.activeElement"):
+            break
+    expect(box).to_be_focused()
+    console.keyboard.press("Space")
+    console.locator("#token-form button.primary").focus()
+    console.keyboard.press("Enter")
+    expect(console.locator("#token-created")).to_be_visible()
+    assert [token.permissions for token in Tokens(data).list()] == [{"*": ["monitor"]}]
+    assert not console.locator("#token-strong").is_visible()
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("locale", ["it-IT", "en-US"])
+def test_the_table_of_permissions_fits(service, data, locale, scheme):
+    name = "x" * 63
+    (data / "projects" / name).mkdir()
+    page = service(locale=locale)
+    page.emulate_media(color_scheme=scheme)
+    page.set_viewport_size({"width": 800, "height": 900})
+    log_in(page)
+    page.click("#open-tokens")
+    page.click("#add-token")
+    expect(page.locator("#token-grants tbody tr")).to_have_count(3)
+    assert page.locator("#token-grants").evaluate("""table => {
+        const edge = table.closest(".content").getBoundingClientRect().right;
+        const cells = [...table.rows].map(row => [...row.cells].map(cell => cell.getBoundingClientRect()));
+        return table.getBoundingClientRect().right <= edge && document.documentElement.scrollWidth <= innerWidth
+            && cells.every(row => row.every((cell, i) => i === 0 || cell.left >= row[i - 1].right - 1));
+    }""")
+    if shots := os.environ.get("SHOTS"):
+        page.screenshot(path=f"{shots}/{locale}-{scheme}.png", full_page=True)
 
 
 def test_strong_permissions_warn(console):

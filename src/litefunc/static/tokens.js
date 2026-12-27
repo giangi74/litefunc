@@ -4,7 +4,8 @@
  */
 import { $, action, api, ask, el, errorText, icon, queued, showPage, t, toast } from "./console.js";
 
-const PERMISSIONS = ["call", "read", "deploy", "secrets", "write"];
+const ON_PROJECTS = ["call", "read", "deploy", "secrets", "write"];
+const PERMISSIONS = [...ON_PROJECTS, "monitor"]; // "monitor" only on every project
 const ON_DEPLOYMENTS = ["call", "deploy"];
 
 const day = (date) => new Date(date).toLocaleDateString(document.documentElement.lang, { day: "2-digit", month: "2-digit", year: "numeric" });
@@ -92,8 +93,9 @@ export async function showNewToken() {
 /** A row of the table: `place` names it in the boxes, `label` is what is read at its start. */
 function grantRow(scope, place, label) {
   const only = scope.includes("/");
+  const allowed = scope === "*" ? PERMISSIONS : only ? ON_DEPLOYMENTS : ON_PROJECTS;
   const box = (permission) =>
-    only && !ON_DEPLOYMENTS.includes(permission)
+    !allowed.includes(permission)
       ? el("span", { "aria-hidden": "true" }, "·")
       : el("input", { type: "checkbox", name: scope, value: permission, "aria-label": t("new_token.grant", { permission, place }) });
   return el("tr", only ? { class: "only" } : {}, el("th", { scope: "row" }, label), ...PERMISSIONS.map((p) => el("td", {}, box(p))));

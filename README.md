@@ -66,7 +66,7 @@ Ogni risposta ha l'intestazione `x-call-id`, il numero della chiamata. Chi prese
 
 ### Token e funzioni pubbliche
 
-Un token si crea e si revoca nella pagina **Token** della console, e si manda nell'intestazione `X-LiteFunc-Token`. Può avere cinque permessi:
+Un token si crea e si revoca nella pagina **Token** della console, e si manda nell'intestazione `X-LiteFunc-Token`. Può avere sei permessi:
 
 | Permesso | Permette di | È un vero limite? |
 | --- | --- | --- |
@@ -75,9 +75,10 @@ Un token si crea e si revoca nella pagina **Token** della console, e si manda ne
 | `deploy` | Pubblicare la bozza che c'è già; creare, provare e attivare versioni dei deployment | Sì, ma esegue il codice scritto da altri con le variabili del deployment: se quel codice le restituisce o le scrive nel log, si leggono |
 | `secrets` | Leggere e modificare i gruppi di variabili | **No**: chi cambia le variabili può far eseguire comandi, e arrivare a tutto |
 | `write` | Modificare, provare ed eliminare funzioni, catene e test; caricare zip; eliminare deployment | **No**: chi scrive il codice può eseguirlo, e arrivare a tutto |
+| `monitor` | Leggere lo stato di LiteFunc per un sistema di monitoraggio, e nient'altro | Sì. Chi lo ha vede i nomi di progetti, deployment, funzioni e catene |
 
-- Ogni permesso vale su tutti i progetti, su uno solo o, per `call` e `deploy`, su un solo deployment: `shop/live` e non `shop/prova`.
-- `deploy`, `secrets` e `write` comprendono `read` sul progetto. Nessuno comprende `call`.
+- Ogni permesso vale su tutti i progetti, su uno solo o, per `call` e `deploy`, su un solo deployment: `shop/live` e non `shop/prova`. `monitor` vale solo su tutti i progetti.
+- `deploy`, `secrets` e `write` comprendono `read` sul progetto. Nessuno comprende `call`. Chi ha `read` su tutti i progetti può già leggere lo stato, anche senza `monitor`.
 - Il segreto si vede una volta sola. In `data/tokens.json` c'è solo la sua impronta, da cui non si può risalire al segreto.
 - La revoca vale dalla richiesta successiva. Per revocarli tutti insieme, cancella `data/tokens.json`. Cancellare `data/console.json` cambia la password, ma non revoca i token.
 
@@ -324,6 +325,7 @@ Si caricano ancora anche gli zip di allora. Le loro variabili non vengono carica
 - `read` mostra log e test salvati: se una funzione scrive un segreto nel log, si legge. Mostra anche ciò che si è pubblicato attraverso un collegamento messo a mano nella bozza verso un file esterno, perché pubblicare ne copia il contenuto. Gli zip con dei collegamenti sono rifiutati.
 - I permessi seguono il nome del progetto: se lo elimini e ne crei un altro uguale, i token di prima valgono anche per quello.
 - Non resta traccia di quale token ha fatto che cosa.
+- Prima di tornare a una versione precedente di LiteFunc revoca i token con `monitor`: quella considera rovinato l'intero file dei token, e non funziona più nessuno.
 - Chi ruba un token di gestione ha tutta la console: per questo è meglio che scada.
 - Finché nessuno sceglie la password può farlo chiunque arrivi a `localhost` sul server: sceglila subito, anche se poi entri con un token.
 - Una funzione pubblica può essere chiamata da chiunque quante volte vuole, e usa gli stessi posti e la stessa coda delle altre, orari compresi: può rallentare tutto. Un limite alle richieste si mette nel proxy.
@@ -436,7 +438,7 @@ Every response has the header `x-call-id`, the number of the call. Whoever sends
 
 ### Tokens and public functions
 
-You create and revoke a token in the **Tokens** page of the console, and send it in the `X-LiteFunc-Token` header. It can have five permissions:
+You create and revoke a token in the **Tokens** page of the console, and send it in the `X-LiteFunc-Token` header. It can have six permissions:
 
 | Permission | What it allows | Is it a real limit? |
 | --- | --- | --- |
@@ -445,9 +447,10 @@ You create and revoke a token in the **Tokens** page of the console, and send it
 | `deploy` | Publishing the draft that is already there; creating, trying and activating versions of the deployments | Yes, but it runs code written by others with the variables of the deployment: if that code returns them or writes them to the log, they can be read |
 | `secrets` | Reading and changing the groups of variables | **No**: whoever changes the variables can make commands run, and get to everything |
 | `write` | Changing, trying and deleting functions, chains and tests; uploading zips; deleting deployments | **No**: whoever writes the code can run it, and get to everything |
+| `monitor` | Reading the state of LiteFunc for a monitoring system, and nothing else | Yes. Whoever has it sees the names of projects, deployments, functions and chains |
 
-- Each permission applies to all the projects, to a single one or, for `call` and `deploy`, to a single deployment: `shop/live` and not `shop/prova`.
-- `deploy`, `secrets` and `write` include `read` on the project. None includes `call`.
+- Each permission applies to all the projects, to a single one or, for `call` and `deploy`, to a single deployment: `shop/live` and not `shop/prova`. `monitor` applies only to all the projects.
+- `deploy`, `secrets` and `write` include `read` on the project. None includes `call`. Whoever has `read` on all the projects can already read the state, even without `monitor`.
 - The secret is shown only once. `data/tokens.json` holds only its hash, from which the secret cannot be worked out.
 - Revoking applies from the next request. To revoke them all together, delete `data/tokens.json`. Deleting `data/console.json` changes the password, but does not revoke the tokens.
 
@@ -694,6 +697,7 @@ Zips of that time can still be uploaded. Their variables are not uploaded; the p
 - `read` shows logs and saved tests: if a function writes a secret to the log, it can be read. It also shows what was published through a link put by hand in the draft to a file outside, because publishing copies its content. Zips with links are refused.
 - Permissions follow the name of the project: if you delete it and create another one with the same name, the earlier tokens apply to that one too.
 - There is no trace of which token did what.
+- Before going back to an earlier version of LiteFunc revoke the tokens with `monitor`: that version takes the whole token file as damaged, and none of them works.
 - Whoever steals a management token has the whole console: this is why it had better expire.
 - Until somebody chooses the password, anyone who gets to `localhost` on the server can do it: choose it at once, even if you then log in with a token.
 - A public function can be called by anyone as many times as they like, and uses the same slots and the same queue as the others, schedules included: it can slow everything down. A limit to the requests goes in the proxy.

@@ -19,7 +19,7 @@ from litefunc.executor import Outcome
 from litefunc.functions import publish
 from litefunc.projects import create_group, delete_project, group_file
 from litefunc.server import GROUP_HEADER, VERSIONS_HEADER, create_app
-from litefunc.tokens import PERMISSIONS, TOKEN_HEADER, Tokens
+from litefunc.tokens import ON_PROJECTS, PERMISSIONS, TOKEN_HEADER, Tokens
 
 VERSION = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text())["project"]["version"]
 BASE = "http://localhost:8080"
@@ -1120,7 +1120,7 @@ def test_who_can_use_each_operation(app, data, deploy, project, using, write_cha
     write_chain("c", "f")
     deploy("f")
     log_call(data, "of-p", "p")
-    clients = {(scope, x): using({scope: [x]}) for scope in ("p", "q", "*") for x in PERMISSIONS}
+    clients = {(scope, x): using({scope: [x]}) for scope in ("p", "q", "*") for x in (PERMISSIONS if scope == "*" else ON_PROJECTS)}
     management, invented = using(), TestClient(app, base_url=BASE, headers={TOKEN_HEADER: "lf_invented"})
 
     def ask(client, operation):
@@ -1223,7 +1223,7 @@ def test_a_deployment_that_belongs_to_nobody(data, client, reserved, using):
     file = data / "deployments/other/versions/0001.yaml"
     file.chmod(0o644)
     file.write_text("project: [reserved")
-    limited = using({"p": list(PERMISSIONS), "reserved": list(PERMISSIONS)})
+    limited = using({"p": list(ON_PROJECTS), "reserved": list(ON_PROJECTS)})
     for method, url in (("GET", ""), ("DELETE", ""), ("GET", "/versions/0001/run/f"), ("POST", "/activate")):
         r = limited.request(method, f"/api/deployments/other{url}")
         error(r, 500)

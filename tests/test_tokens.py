@@ -10,7 +10,7 @@ import pytest
 from litefunc import main
 from litefunc.deployments import create_deployment
 from litefunc.functions import EngineError, publish
-from litefunc.tokens import PERMISSIONS, Tokens
+from litefunc.tokens import ON_PROJECTS, PERMISSIONS, Tokens
 
 
 @pytest.fixture
@@ -87,6 +87,25 @@ def test_permissions_on_a_deployment(tokens, deployments, given, live, trial, wh
     assert token.releases("p") == releases
 
 
+@pytest.mark.parametrize("given, allowed", [
+    ({"*": ["monitor"]}, True), ({"*": ["read"]}, True), ({"*": ["deploy"]}, True), ({"*": ["secrets"]}, True), ({"*": ["write"]}, True),
+    ({"*": ["call"]}, False), ({"p": ["read"]}, False), ({"p": ["write"]}, False),
+])  # fmt: skip
+def test_who_can_monitor(tokens, given, allowed):
+    assert make_token(tokens, given).allows("monitor") is allowed
+
+
+def test_monitor_opens_nothing_else(tokens):
+    token = make_token(tokens, {"*": ["monitor"]})
+    assert [x for x in PERMISSIONS if token.allows(x) or token.allows(x, "p") or token.allows(x, "p", "live")] == ["monitor"]
+    assert not token.releases("p")
+
+
+@pytest.mark.parametrize("scope", ["p", "p/live"])
+def test_monitor_only_on_every_project(tokens, deployments, scope):
+    refused(422, tokens.create, "t", "client", {scope: ["monitor"]}, None)
+
+
 def test_every_project_needs_a_star(tokens, data):
     one, every = make_token(tokens, {"p": ["read"]}), make_token(tokens, {"*": ["read"]})
     (data / "projects/later").mkdir()
@@ -96,7 +115,8 @@ def test_every_project_needs_a_star(tokens, data):
 
 def test_management_can_do_everything(tokens):
     token = make_token(tokens, {}, "management")
-    assert all(token.allows(x) and token.allows(x, "p") and token.allows(x, "p", "live") for x in PERMISSIONS)
+    assert all(token.allows(x) and token.allows(x, "p") and token.allows(x, "p", "live") for x in ON_PROJECTS)
+    assert token.allows("monitor")
     assert token.releases("p") and not token.allows("admin")
 
 
@@ -167,7 +187,7 @@ def test_a_damaged_file_lets_nobody_in(tokens, data, text):
 
 
 @pytest.mark.parametrize("field, value", [
-    ("name", ""), ("type", "admin"), ("permissions", {}), ("permissions", {"p": ["admin"]}), ("permissions", {"p/live": ["write"]}),
+    ("name", ""), ("type", "admin"), ("permissions", {}), ("permissions", {"p": ["admin"]}), ("permissions", {"p/live": ["write"]}), ("permissions", {"p": ["monitor"]}),
     ("created", "yesterday"), ("expires", "2027-03-27"), ("expires", 5), ("hash", "à" * 64), ("extra", 1),
 ])  # fmt: skip
 def test_one_wrong_entry_makes_the_file_unreadable(tokens, data, field, value):

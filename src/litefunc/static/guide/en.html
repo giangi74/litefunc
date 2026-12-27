@@ -311,15 +311,16 @@ steps:
     <tr><td><code>deploy</code></td><td>Publishing the draft that is already there; creating, trying and activating versions of the deployments; suspending and resuming.</td><td>Yes, but it runs code written by others with the variables of the deployment. If that code returns them or writes them to the log, they can be read.</td></tr>
     <tr><td><code>secrets</code></td><td>Reading and changing the groups of variables.</td><td><strong>No.</strong> Whoever changes the variables can make commands run: they get to everything.</td></tr>
     <tr><td><code>write</code></td><td>Changing, trying and deleting functions, chains and tests; uploading zips; deleting deployments.</td><td><strong>No.</strong> Whoever writes the code can run it: they get to everything.</td></tr>
+    <tr><td><code>monitor</code></td><td>Reading the state of LiteFunc for a monitoring system, and nothing else. Only on all projects.</td><td>Yes. Whoever has it sees the names of projects, deployments, functions and chains.</td></tr>
   </tbody>
 </table>
 <p>Careful: “everything” also means the passwords of the other projects, and creating a token without limits. <code>secrets</code> and <code>write</code> protect from mistakes, not from somebody who wants to do harm, even if you give them on a single project. Give them to whom you would give the password of the console.</p>
 <p>Only a token whose <b>Type</b> is “Management” can create and revoke tokens, and add or delete <a href="/console/guide/en.html#templates">templates</a>.</p>
-<p><code>deploy</code>, <code>secrets</code> and <code>write</code> include <code>read</code> on the project. <code>call</code> must always be chosen by itself: no other permission includes it.</p>
+<p><code>deploy</code>, <code>secrets</code> and <code>write</code> include <code>read</code> on the project. <code>call</code> must always be chosen by itself: no other permission includes it. Whoever has <code>read</code> on all projects, also through one of the other three, can read the state without having <code>monitor</code>.</p>
 
 <h3>Where they apply</h3>
 <ul>
-  <li><b>All projects</b>: also those you will create later.</li>
+  <li><b>All projects</b>: also those you will create later. Only here can you give <code>monitor</code>.</li>
   <li>A project: with all its deployments.</li>
   <li>A single deployment, for example “only live”: here you can give only <code>call</code> and <code>deploy</code>, because functions, chains and variables belong to the project.</li>
 </ul>
