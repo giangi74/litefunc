@@ -63,10 +63,10 @@ def test_changed_variables():
     assert changed_variables("broken", "A=1") == {"added": ["A"], "changed": [], "removed": []}
 
 
-def test_functions_and_chains_share_the_names(project, make):
+def test_functions_and_chains_share_the_names(data, project, make):
     make("a")
     create_chain(project, "c")
-    fails(409, drafts.create, project, "c", "json")
+    fails(409, drafts.create, data, project, "c", "json")
     fails(409, drafts.duplicate_function, project, "a", "c")
     fails(409, create_chain, project, "a")
     fails(409, duplicate_chain, project, "c", "a")
