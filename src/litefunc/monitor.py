@@ -29,6 +29,16 @@ def _size(*paths: Path) -> int:
     return sum(files.values())
 
 
+def _existing(path: Path) -> Path:
+    """The folder itself, or the closest one above it: it is on the disk where the folder will be."""
+    return next(p for p in (path, *path.absolute().parents) if p.exists())
+
+
+def _device(path: Path) -> int:
+    """Which disk the folder is on."""
+    return os.stat(path).st_dev
+
+
 class Monitor:
     def __init__(self, data: Path, environments: Path):
         self.data, self.environments = data, environments
@@ -58,7 +68,7 @@ class Monitor:
         quota, period = (CGROUP / "cpu.max").read_text().split()
         return os.process_cpu_count() if quota == "max" else int(quota) / int(period)
 
-    def _memory_limit(self) -> int:
+    def memory_limit(self) -> int:
         limit = (CGROUP / "memory.max").read_text().strip()
         return os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") if limit == "max" else int(limit)
 
@@ -67,7 +77,7 @@ class Monitor:
             "available": self.available,
             "samples": list(self.samples),
             "cores": self._cores() if self.available else None,
-            "memory_limit": self._memory_limit() if self.available else None,
+            "memory_limit": self.memory_limit() if self.available else None,
         }
 
     def disk(self) -> list[dict]:
@@ -79,7 +89,16 @@ class Monitor:
         }
         found = []
         for name, paths in parts.items():
-            existing = next(p for p in (paths[0], *paths[0].absolute().parents) if p.exists())
-            disk = shutil.disk_usage(existing)  # with Docker, data and libraries are on different disks
+            disk = shutil.disk_usage(_existing(paths[0]))  # with Docker, data and libraries are on different disks
             found.append({"name": name, "used": _size(*paths), "free": disk.free, "total": disk.total})
+        return found
+
+    def free(self) -> list[dict]:
+        """The room left on the disks, without going through the files. The libraries only if their disk is another one."""
+        data, libraries = _existing(self.data), _existing(self.environments)
+        disks = {"data": data} | ({"libraries": libraries} if _device(libraries) != _device(data) else {})
+        found = []
+        for name, folder in disks.items():
+            disk = shutil.disk_usage(folder)
+            found.append({"name": name, "free": disk.free, "total": disk.total})
         return found

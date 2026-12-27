@@ -24,7 +24,7 @@ from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Re
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from litefunc import drafts, packages
+from litefunc import drafts, metrics, packages
 from litefunc.chains import (
     chain_file,
     chain_text,
@@ -366,6 +366,11 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
 
     def listed(used: list[dict]) -> str:
         return ", ".join(f"{d['name']}/{d['version']}" for d in used)
+
+    @api("GET", "/metrics", needs="monitor")
+    async def metrics_state(request):
+        token = request.state.token
+        return await run_in_threadpool(metrics.read, engine, token and token.expires)  # it reads files and the log
 
     @api("GET", "/status", needs="status")
     async def status(request):

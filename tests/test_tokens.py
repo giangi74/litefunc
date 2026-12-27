@@ -90,8 +90,9 @@ def test_permissions_on_a_deployment(tokens, deployments, given, live, trial, wh
 @pytest.mark.parametrize("given, allowed", [
     ({"*": ["monitor"]}, True), ({"*": ["read"]}, True), ({"*": ["deploy"]}, True), ({"*": ["secrets"]}, True), ({"*": ["write"]}, True),
     ({"*": ["call"]}, False), ({"p": ["read"]}, False), ({"p": ["write"]}, False),
+    ({"p/live": ["deploy"]}, False),
 ])  # fmt: skip
-def test_who_can_monitor(tokens, given, allowed):
+def test_who_can_monitor(tokens, deployments, given, allowed):
     assert make_token(tokens, given).allows("monitor") is allowed
 
 

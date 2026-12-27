@@ -33,6 +33,7 @@ def _percentile(durations: list[int], percent: int) -> int | None:
 class CallLog:
     def __init__(self, file: Path, days: int = 30):
         self.days = days
+        self.refused = False  # whether the last row could not be written
         file.parent.mkdir(parents=True, exist_ok=True)
         # default journal: WAL is not reliable on Docker shared folders
         self.db = sqlite3.connect(file, check_same_thread=False, autocommit=True)
@@ -68,10 +69,22 @@ class CallLog:
                  time.time() if final else None),
             )
             written = True
+            self.refused = False
             self.db.execute("DELETE FROM calls WHERE start < ?", (time.time() - self.days * 86400,))
         except sqlite3.Error as e:  # the function has already run: the caller must get the response
+            self.refused = not written
             print(t("service.not_logged", id=id, reason=e), file=sys.stderr)
         return written
+
+    def writable(self) -> bool:
+        """False while what gets counted is missing rows. After a refused one, a small write tells whether it is over."""
+        if self.refused:
+            try:
+                self.db.execute("PRAGMA user_version = 0")  # nothing else uses it
+                self.refused = False
+            except sqlite3.Error:
+                pass
+        return not self.refused
 
     def recent(
         self, function: str | None = None, limit: int = 100, *, project: str | None = None, deployment: str | None = None

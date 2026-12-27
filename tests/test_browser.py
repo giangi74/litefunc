@@ -1,7 +1,6 @@
 """The console page in a real browser: needs Google Chrome and the Monaco editor (see README)."""
 
 import json
-import os
 import random
 import re
 import shutil
@@ -3170,8 +3169,6 @@ def test_the_table_of_permissions_fits(service, data, locale, scheme):
         return table.getBoundingClientRect().right <= edge && document.documentElement.scrollWidth <= innerWidth
             && cells.every(row => row.every((cell, i) => i === 0 || cell.left >= row[i - 1].right - 1));
     }""")
-    if shots := os.environ.get("SHOTS"):
-        page.screenshot(path=f"{shots}/{locale}-{scheme}.png", full_page=True)
 
 
 def test_strong_permissions_warn(console):

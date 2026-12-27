@@ -1,12 +1,24 @@
+import re
+import shutil
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import ANY
 
 import pytest
+import yaml
 from conftest import Caller
+from starlette.testclient import TestClient
+from test_monitor import MB, cgroup  # noqa: F401  (cgroup is a fixture)
 
+from litefunc import metrics, monitor
 from litefunc.call_log import CallLog
+from litefunc.deployments import pause
 from litefunc.executor import Outcome
+from litefunc.functions import publish
+from litefunc.projects import create_group
 from litefunc.server import create_app
+from litefunc.tokens import TOKEN_HEADER, Tokens
 
 BASE = "http://localhost:8080"
 
@@ -73,3 +85,258 @@ def test_a_retried_call_counts_once(client, deploy, flaky, data):
     found = CallLog(data / "calls.db").finished(time.time() - 300)[("d", "f")]
     assert (found["calls"], found["failed"]) == (1, 0)
     assert "ended" not in client.get(f"/api/calls/{r.headers['x-call-id']}").json()  # a guaranteed operation: as it was
+
+
+# ---------- GET /api/metrics ----------
+
+OUTSIDE = "https://litefunc.example.com"
+PARTS = {"token_expires", "cpu", "memory", "memory_limit", "queue", "disks", "deployments", "functions", "schedules_checked", "schedules"}
+DAILY = 'schedule: {timezone: Europe/Rome, times: [{cron: "0 6 * * *"}]}'
+
+
+def reader(app, data, permissions={"*": ["monitor"]}, expires="2030-12-31"):
+    secret = Tokens(data).create("zabbix", "client", permissions, expires)[1]
+    return TestClient(app, base_url=OUTSIDE, headers={TOKEN_HEADER: secret})
+
+
+def metrics_of(app, data) -> dict:
+    r = reader(app, data).get("/api/metrics")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def service(project, make, write_chain, deploy) -> str:
+    """The function f, the chain c and report, which has a schedule."""
+    create_group(project, "v")
+    make("f")
+    publish(project, "f")
+    write_chain("c", "f")
+    deploy("report", yaml=DAILY)
+    return deploy("f")
+
+
+def by_name(found, part="functions") -> dict:
+    return {(row["deployment"], row["name"]) if part != "deployments" else row["name"]: row for row in found[part]}
+
+
+def test_a_healthy_service(client, data, project, make, write_chain, deploy):
+    number = service(project, make, write_chain, deploy)
+    assert client.get("/d/f").status_code == 200
+    found = metrics_of(client.app, data)
+    assert set(found) == PARTS
+    assert found["queue"] == {"running": 0, "waiting": 0, "refused": 0}
+    assert found["deployments"] == [{"name": "d", "project": "p", "version": number, "ready": True}]
+    assert found["functions"] == [
+        {"deployment": "d", "name": "c", "kind": "chain", "ready": True, "calls": 0, "failed": 0, "rejected": 0, "slow_ms": None},
+        {"deployment": "d", "name": "f", "kind": "function", "ready": True, "calls": 1, "failed": 0, "rejected": 0, "slow_ms": ANY},
+        {"deployment": "d", "name": "report", "kind": "function", "ready": True, "calls": 0, "failed": 0, "rejected": 0, "slow_ms": None},
+    ]
+    assert found["schedules"] == [{"deployment": "d", "name": "report", "number": 1, "paused": False, "last": None, "status": None}]
+    assert all(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", found[key]) for key in ("token_expires", "schedules_checked"))
+
+    log = client.app.routes[-1].endpoint.call_log
+    log.add("s", "report", "0001", 1_800_000_000, outcome(500), project="p", deployment="d", schedule=1)
+    [row] = metrics_of(client.app, data)["schedules"]
+    assert (row["last"], row["status"]) == ("2027-01-15T08:00:00Z", 500)
+
+
+def test_only_with_the_permission(client, data, deploy):
+    deploy("f")
+    r = reader(client.app, data).get("/d/f")
+    assert r.status_code == 403, r.text
+    r = reader(client.app, data, {"*": ["call"]}).get("/api/metrics")
+    assert r.status_code == 403 and "permesso monitor " in r.json()["error"]["message"]
+    assert reader(client.app, data, expires=None).get("/api/metrics").json()["token_expires"] is None
+    client.post("/api/password", json={"password": "una password lunga"})
+    assert client.get("/api/metrics").json()["token_expires"] is None
+
+
+def test_cpu_and_memory(cgroup, data, environments, monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(monitor.time, "monotonic", lambda: clock[0])
+    app = create_app(data, environments)
+    engine = app.routes[-1].endpoint
+    cgroup(memory_max=512 * MB)
+    for used in (0, 5, 8):
+        cgroup(seconds=used, memory=used * 10, cpu_max="200000 100000", memory_max=512 * MB)
+        engine.monitor.sample()
+        clock[0] += 10
+    found = metrics_of(app, data)
+    assert (found["cpu"], found["memory"], found["memory_limit"]) == (15, 80 * MB, 512 * MB)
+
+
+def test_without_cgroup(data, environments, monkeypatch, tmp_path):
+    monkeypatch.setattr(monitor, "CGROUP", tmp_path / "missing")
+    found = metrics_of(create_app(data, environments), data)
+    assert (found["cpu"], found["memory"], found["memory_limit"]) == (None, None, None)
+
+
+def test_disks(client, data, environments, monkeypatch):
+    monkeypatch.setattr(monitor, "_size", lambda *paths: pytest.fail("it goes through the files"))
+    [disk] = metrics_of(client.app, data)["disks"]
+    assert disk == {"name": "data", "free": ANY, "total": ANY} and 0 < disk["free"] <= disk["total"]
+    monkeypatch.setattr(monitor, "_device", str)  # every folder on its own disk
+    assert [d["name"] for d in metrics_of(client.app, data)["disks"]] == ["data", "libraries"]
+
+
+def test_queue(data, environments, make, deploy, tmp_path, monkeypatch):
+    go = tmp_path / "go"
+    deploy("f", f"""
+import time
+from pathlib import Path
+def handler(event, context):
+    while not Path({str(go)!r}).exists():
+        time.sleep(0.01)
+    return 1
+""")
+    app = create_app(data, environments, concurrent=1, waiting=1)
+    with Caller(app, data, base_url=BASE) as client, ThreadPoolExecutor(2) as pool:
+        first = pool.submit(client.get, "/d/f")
+        second = pool.submit(client.get, "/d/f")
+        for _ in range(500):
+            if metrics_of(app, data)["queue"] == {"running": 1, "waiting": 1, "refused": 0}:
+                break
+            time.sleep(0.02)
+        assert client.get("/d/f").status_code == 503
+        assert metrics_of(app, data)["queue"] == {"running": 1, "waiting": 1, "refused": 1}
+        go.touch()
+        assert {first.result().status_code, second.result().status_code} == {200}
+        assert metrics_of(app, data)["queue"] == {"running": 0, "waiting": 0, "refused": 1}
+        later = time.time() + metrics.WINDOW + 1
+        monkeypatch.setattr(time, "time", lambda: later)
+        assert metrics_of(app, data)["queue"]["refused"] == 0
+
+
+def test_missing_group(client, data, project, make, write_chain, deploy):
+    service(project, make, write_chain, deploy)
+    (project / "variables/v.env").unlink()
+    found = metrics_of(client.app, data)
+    assert [d["ready"] for d in found["deployments"]] == [False]
+    assert [f["ready"] for f in found["functions"]] == [True, True, True]
+
+
+def test_missing_project(client, data, project, make, write_chain, deploy):
+    service(project, make, write_chain, deploy)
+    shutil.rmtree(project)
+    found = metrics_of(client.app, data)
+    assert found["deployments"][0]["ready"] is False
+    assert [f["ready"] for f in found["functions"]] == [True, True, True]  # one alert, not thirty
+
+
+def test_missing_version(client, data, project, make, write_chain, deploy):
+    service(project, make, write_chain, deploy)
+    shutil.rmtree(project / "functions/f/versions/0002")  # the one in the deployment
+    found = metrics_of(client.app, data)
+    assert found["deployments"][0]["ready"] is True
+    assert {f["name"]: f["ready"] for f in found["functions"]} == {"c": False, "f": False, "report": True}
+
+
+def two_deployments(data, deploy) -> None:
+    deploy("f")
+    shutil.copytree(data / "deployments/d", data / "deployments/other")
+
+
+@pytest.mark.parametrize("damage, owner, version", [
+    ("version", "p", "0001"), ("every version", None, "0001"), ("missing", "p", "0009"), ("junk", "p", None), ("unreadable", "p", None),
+])  # fmt: skip
+def test_damaged_deployment(client, data, deploy, damage, owner, version):
+    two_deployments(data, deploy)
+    folder = data / "deployments/d"
+    if damage in ("version", "every version"):
+        if damage == "version":
+            shutil.copy(folder / "versions/0001.yaml", folder / "versions/0002.yaml")
+        file = folder / "versions/0001.yaml"
+        file.chmod(0o644)
+        file.write_text("{")
+    elif damage == "missing":
+        (folder / "active").write_text("0009")
+    elif damage == "junk":
+        (folder / "active").write_text("\udcff /secret/path", errors="surrogateescape")
+    else:
+        (folder / "active").unlink()
+        (folder / "active").mkdir()
+    (data / "deployments/Not a deployment").mkdir()
+    (data / "deployments/file").write_text("x")
+    found = metrics_of(client.app, data)
+    assert found["deployments"] == [
+        {"name": "d", "project": owner, "version": version, "ready": False},
+        {"name": "other", "project": "p", "version": "0001", "ready": True},
+    ]
+    assert [(f["deployment"], f["ready"]) for f in found["functions"]] == [("other", True)]
+
+
+def test_damaged_pauses(client, data, project, make, write_chain, deploy):
+    service(project, make, write_chain, deploy)
+    (data / "deployments/d/paused.json").write_text("{")
+    found = metrics_of(client.app, data)
+    assert found["deployments"][0]["ready"] is False and found["schedules"][0]["paused"] is True
+
+
+def test_paused(client, data, project, make, write_chain, deploy):
+    service(project, make, write_chain, deploy)
+    pause(data, "d", "report")
+    found = metrics_of(client.app, data)
+    assert found["deployments"][0]["ready"] is True and found["schedules"][0]["paused"] is True
+
+
+def test_deployment_without_active_version(client, data, deploy):
+    deploy("f")
+    (data / "deployments/d/active").unlink()
+    found = metrics_of(client.app, data)
+    assert (found["deployments"], found["functions"], found["schedules"]) == ([], [], [])
+
+
+def test_unreadable_log(client, data, deploy):
+    deploy("f")
+    client.app.routes[-1].endpoint.call_log.db.execute("DROP TABLE calls")
+    r = reader(client.app, data).get("/api/metrics")
+    assert r.status_code == 500
+    assert r.json() == {"error": {"code": 500, "message": "Il registro delle chiamate non si legge."}}
+
+
+def test_a_log_that_cannot_be_written(client, data, deploy):
+    """The counts would stay at zero and look like good news."""
+    deploy("f")
+    log = client.app.routes[-1].endpoint.call_log
+    log.db.execute("PRAGMA query_only = ON")
+    assert metrics_of(client.app, data)["deployments"]  # nothing has been refused yet: nothing is tried
+    assert client.get("/d/f").status_code == 200
+    r = reader(client.app, data).get("/api/metrics")
+    assert r.status_code == 500 and r.json()["error"]["message"] == "Il registro delle chiamate non si legge."
+    log.db.execute("PRAGMA query_only = OFF")
+    assert metrics_of(client.app, data)["functions"][0]["calls"] == 0  # without waiting for another call
+
+
+def test_nothing_private_comes_out(client, data, project, write_chain, deploy):
+    create_group(project, "v")
+    (project / "variables/v.env").write_text("KEY=SECRET-variable\n")
+    write_chain("c", "f")
+    deploy("f", "def handler(event, context):\n    print('SECRET-log')\n    raise RuntimeError('SECRET-error')  # SECRET-code\n")
+    assert client.get("/d/f").status_code == 500
+
+    def clean():
+        r = reader(client.app, data).get("/api/metrics")
+        assert r.status_code == 200, r.text
+        assert "SECRET" not in r.text and str(data) not in r.text and str(data.resolve()) not in r.text, r.text
+
+    clean()
+    version = data / "deployments/d/versions/0001.yaml"
+    content = yaml.safe_load(version.read_text())
+    content["chains"]["broken"] = "steps: SECRET-chain"
+    version.chmod(0o644)
+    version.write_text(yaml.safe_dump(content))
+    clean()
+    file = project / "functions/f/versions/0001/function.yaml"
+    file.chmod(0o644)
+    file.write_text("SECRET-settings: [")
+    clean()
+    (project / "variables/v.env").write_text("SECRET-line")
+    (data / "deployments/d/paused.json").write_text("SECRET-pauses")
+    clean()
+    (data / "deployments/d/active").write_text("SECRET-active")
+    clean()
+    (data / "deployments/d/active").write_text("0001")
+    version.write_text("project: /SECRET/project\nfunctions: {}\nchains: {}\n")
+    clean()
+    version.write_text("SECRET-version: [")
+    clean()

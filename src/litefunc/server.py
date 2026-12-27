@@ -8,6 +8,7 @@ import tempfile
 import time
 import traceback
 import uuid
+from collections import deque
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
@@ -203,6 +204,8 @@ class Engine:
         self.monitor = Monitor(self.data, environments)
         self.tokens = Tokens(self.data)
         self.slots = concurrent + waiting
+        # when each call without a place was refused. shortcut: in memory, and only the latest; enough for a few minutes
+        self.refused: deque[float] = deque(maxlen=100_000)
         self.schedules_checked = time.time()  # until when Scheduler has looked at the times. At first, the start of the service
 
     async def __call__(self, scope, receive, send):
@@ -414,6 +417,7 @@ class Engine:
         waits for its turn: nobody would repeat a refused start.
         """
         if limited and self.slots <= 0:
+            self.refused.append(time.time())
             raise EngineError(503, t("service.busy"), private=False)
         self.slots -= limited
         try:

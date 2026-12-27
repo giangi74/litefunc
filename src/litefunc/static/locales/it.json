@@ -434,6 +434,7 @@
   "monitor.disk_log": "Registro delle chiamate",
   "monitor.disk_libraries": "Librerie",
   "monitor.note": "CPU e memoria comprendono il servizio e le funzioni in esecuzione, non il resto del computer. La CPU è la media di 10 secondi su tutti i core; un picco di memoria più breve può sfuggire. I grafici ripartono da zero a ogni riavvio. Lo spazio su disco si ricalcola con «Aggiorna».",
+  "metrics.no_log": "Il registro delle chiamate non si legge.",
   "tokens.title": "Token",
   "tokens.new": "Nuovo token",
   "tokens.empty": "Nessun token.",

@@ -73,6 +73,7 @@ class Executor:
     def __init__(self, environments: Path, concurrent: int = 4):
         self.environments = environments
         self.slots = asyncio.Semaphore(concurrent)
+        self.running = self.waiting = 0  # how many functions run, and how many wait for their turn
 
     async def run(
         self, folder: Path, settings: Settings, env: dict[str, str], request: FunctionRequest, exchange: Path, info: CallInfo = CallInfo()
@@ -82,10 +83,19 @@ class Executor:
         messages = {k: v for k, v in LANGUAGES[language.get()].items() if k.startswith("adapter.")}
         content = asdict(request) | {"env": env, "messages": messages, "context": asdict(info)}
         (exchange / "request.json").write_text(json.dumps(content), encoding="utf-8")
-        async with self.slots:
+        self.waiting += 1
+        try:
+            await self.slots.acquire()
+        finally:
+            self.waiting -= 1
+        self.running += 1
+        try:
             start = time.monotonic()
             exit_code, usage = await self._start(python, folder, settings, env, exchange)
             duration = round((time.monotonic() - start) * 1000)
+        finally:
+            self.running -= 1
+            self.slots.release()
 
         with (exchange / "log.txt").open("rb") as f:
             log = f.read(MAX_LOG).decode(errors="replace")

@@ -29,6 +29,31 @@ def run(make, environments, tmp_path):
     return _run
 
 
+def test_counters_after_a_cancel(make, environments, tmp_path):
+    folder = make("f", "import time\ndef handler(event, context): time.sleep(30)")
+    executor = Executor(environments, concurrent=1)
+
+    async def call(name):
+        exchange = tmp_path / name
+        exchange.mkdir()
+        (exchange / "body").write_bytes(b"")
+        request = FunctionRequest("POST", "", {}, {}, {})
+        await executor.run(folder, read_settings(folder), {}, request, exchange)
+
+    async def scenario():
+        first, second = asyncio.create_task(call("a")), asyncio.create_task(call("b"))
+        while (executor.running, executor.waiting) != (1, 1):
+            await asyncio.sleep(0.01)
+        second.cancel()
+        await asyncio.gather(second, return_exceptions=True)
+        assert (executor.running, executor.waiting) == (1, 0)
+        first.cancel()
+        await asyncio.gather(first, return_exceptions=True)
+        assert (executor.running, executor.waiting) == (0, 0)
+
+    asyncio.run(asyncio.wait_for(scenario(), 60))
+
+
 def test_dict_becomes_json(run):
     e = run("def handler(event, context): return {'città': 'Forlì'}")
     assert (e.status, e.type, e.body) == (200, "application/json", '{"città": "Forlì"}'.encode())

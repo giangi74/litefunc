@@ -404,6 +404,7 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td><code>GET /api/deployments/live/<wbr>calls</code><br><code>GET /api/projects/shop/<wbr>functions/orders/<wbr>calls</code><br><code>GET /api/projects/shop/<wbr>chains/invoices/<wbr>calls</code></td><td>Le ultime 100 chiamate di un deployment, di una funzione o di una catena.</td><td><code>read</code></td></tr>
     <tr><td><code>GET /api/calls/…</code></td><td>Una chiamata con il suo log. Al posto dei puntini va il suo numero, che chi chiama riceve in <code>x-call-id</code>.</td><td><code>read</code></td></tr>
     <tr><td><code>GET /api/monitor</code><br><code>GET /api/monitor/disk</code></td><td>CPU e memoria dell'ultima ora; spazio su disco.</td><td><code>read</code> su tutti i progetti</td></tr>
+    <tr><td><code>GET /api/metrics</code></td><td>Lo stato di LiteFunc in una richiesta sola, per un sistema di monitoraggio: che cosa è in servizio e se può rispondere, le chiamate degli ultimi cinque minuti, gli orari, la coda e il disco.</td><td><code>monitor</code> su tutti i progetti</td></tr>
     <tr><td><code>GET /api/tokens</code></td><td>Elenca i token, senza i segreti.</td><td>un token di gestione</td></tr>
     <tr><td><code>POST /api/tokens</code></td><td>Crea un token: <code>{"name": "ci", "type": "client", "permissions": {"shop/prova": ["deploy"]}, "expires": "2030-12-31"}</code>. Il segreto è in <code>token</code>. Tutti i progetti si scrivono <code>*</code>; senza scadenza, <code>null</code>. Una data da sola vale fino alla fine di quel giorno in UTC: in Italia l'elenco mostra quello dopo. Un token di gestione ha <code>type</code> <code>management</code> e <code>permissions</code> vuoto.</td><td>un token di gestione</td></tr>
     <tr><td><code>DELETE /api/tokens/3f9c1a2b</code></td><td>Revoca il token con quell'identificativo.</td><td>un token di gestione</td></tr>
@@ -413,6 +414,27 @@ ask("POST", "/deployments/live/activate", change)
   <li><code>fingerprint</code> è l'impronta del file che hai letto, e si rimanda quando lo scrivi o lo elimini. Se intanto qualcuno lo ha cambiato la risposta è 409, così non cancelli il suo lavoro. Per un file nuovo scrivi <code>null</code>.</li>
   <li>Con <code>deploy</code> il testo di una catena deve essere quello salvato nel progetto, o uno già presente in quel deployment. Per un testo diverso serve anche <code>write</code>.</li>
   <li>Con <code>deploy</code> su un solo deployment, il gruppo di variabili deve essere uno che quel deployment ha già usato, o nessuno.</li>
+</ul>
+<p>La risposta di <code>GET /api/metrics</code> è così:</p>
+<pre><code>{
+  "token_expires": "2027-12-27T22:59:59Z",
+  "cpu": 3.1, "memory": 118000000, "memory_limit": 8000000000,
+  "queue": {"running": 2, "waiting": 0, "refused": 0},
+  "disks": [{"name": "data", "free": 52000000000, "total": 100000000000}],
+  "deployments": [{"name": "live", "project": "shop", "version": "0012", "ready": true}],
+  "functions": [{"deployment": "live", "name": "orders", "kind": "function", "ready": true,
+                 "calls": 120, "failed": 2, "rejected": 5, "slow_ms": 340}],
+  "schedules_checked": "2026-12-27T16:20:00Z",
+  "schedules": [{"deployment": "live", "name": "report", "number": 1, "paused": false,
+                 "last": "2026-12-27T06:00:00Z", "status": 200}]
+}</code></pre>
+<ul>
+  <li><code>failed</code> conta le chiamate finite con un codice da 500 in su: la funzione è rotta, o è scaduto il tempo.</li>
+  <li><code>rejected</code> conta quelle da 400 a 499: la funzione ha rifiutato i dati di chi chiama.</li>
+  <li><code>slow_ms</code> è la durata, in millisecondi, che 95 chiamate su 100 non superano. Senza chiamate è <code>null</code>.</li>
+  <li><code>ready</code> è <code>false</code> se una chiamata si fermerebbe prima di partire. In <code>functions</code> per un motivo della funzione o della catena, in <code>deployments</code> per uno che riguarda tutto il deployment.</li>
+  <li><code>schedules_checked</code> è l'ultima volta che LiteFunc ha controllato gli orari, cosa che fa ogni minuto.</li>
+  <li>Se il registro delle chiamate non si può leggere o scrivere, la risposta è un errore 500: dei conteggi a zero sembrerebbero buone notizie.</li>
 </ul>
 <p>La console usa anche altre operazioni. Accettano un token, ma possono cambiare da una versione all'altra di LiteFunc: non usarle in uno script.</p>
 

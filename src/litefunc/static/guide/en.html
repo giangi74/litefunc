@@ -404,6 +404,7 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td><code>GET /api/deployments/live/<wbr>calls</code><br><code>GET /api/projects/shop/<wbr>functions/orders/<wbr>calls</code><br><code>GET /api/projects/shop/<wbr>chains/invoices/<wbr>calls</code></td><td>The latest 100 calls of a deployment, of a function or of a chain.</td><td><code>read</code></td></tr>
     <tr><td><code>GET /api/calls/…</code></td><td>A call with its log. In place of the dots goes its number, which the caller receives in <code>x-call-id</code>.</td><td><code>read</code></td></tr>
     <tr><td><code>GET /api/monitor</code><br><code>GET /api/monitor/disk</code></td><td>CPU and memory of the last hour; disk space.</td><td><code>read</code> on all projects</td></tr>
+    <tr><td><code>GET /api/metrics</code></td><td>The state of LiteFunc in a single request, for a monitoring system: what is in service and whether it can answer, the calls of the last five minutes, the schedules, the queue and the disk.</td><td><code>monitor</code> on all projects</td></tr>
     <tr><td><code>GET /api/tokens</code></td><td>Lists the tokens, without the secrets.</td><td>a management token</td></tr>
     <tr><td><code>POST /api/tokens</code></td><td>Creates a token: <code>{"name": "ci", "type": "client", "permissions": {"shop/prova": ["deploy"]}, "expires": "2030-12-31"}</code>. The secret is in <code>token</code>. All the projects are written <code>*</code>; without an expiry, <code>null</code>. A date alone lasts until the end of that day in UTC: in time zones ahead of UTC the list shows the next one. A management token has <code>type</code> <code>management</code> and empty <code>permissions</code>.</td><td>a management token</td></tr>
     <tr><td><code>DELETE /api/tokens/3f9c1a2b</code></td><td>Revokes the token with that identifier.</td><td>a management token</td></tr>
@@ -413,6 +414,27 @@ ask("POST", "/deployments/live/activate", change)
   <li><code>fingerprint</code> identifies the file as you read it, and you send it back when you write or delete the file. If somebody changed it in the meantime the answer is 409, so that you do not erase their work. For a new file write <code>null</code>.</li>
   <li>With <code>deploy</code> the text of a chain must be the one saved in the project, or one already in that deployment. For a different text you also need <code>write</code>.</li>
   <li>With <code>deploy</code> on a single deployment, the group of variables must be one that this deployment has already used, or none.</li>
+</ul>
+<p>The answer of <code>GET /api/metrics</code> looks like this:</p>
+<pre><code>{
+  "token_expires": "2027-12-27T22:59:59Z",
+  "cpu": 3.1, "memory": 118000000, "memory_limit": 8000000000,
+  "queue": {"running": 2, "waiting": 0, "refused": 0},
+  "disks": [{"name": "data", "free": 52000000000, "total": 100000000000}],
+  "deployments": [{"name": "live", "project": "shop", "version": "0012", "ready": true}],
+  "functions": [{"deployment": "live", "name": "orders", "kind": "function", "ready": true,
+                 "calls": 120, "failed": 2, "rejected": 5, "slow_ms": 340}],
+  "schedules_checked": "2026-12-27T16:20:00Z",
+  "schedules": [{"deployment": "live", "name": "report", "number": 1, "paused": false,
+                 "last": "2026-12-27T06:00:00Z", "status": 200}]
+}</code></pre>
+<ul>
+  <li><code>failed</code> counts the calls that ended with a code of 500 or more: the function is broken, or ran out of time.</li>
+  <li><code>rejected</code> counts those from 400 to 499: the function refused what the caller sent.</li>
+  <li><code>slow_ms</code> is the duration, in milliseconds, that 95 calls out of 100 do not exceed. Without calls it is <code>null</code>.</li>
+  <li><code>ready</code> is <code>false</code> if a call would stop before starting. In <code>functions</code> for a reason of the function or of the chain, in <code>deployments</code> for one that concerns the whole deployment.</li>
+  <li><code>schedules_checked</code> is the last time LiteFunc checked the schedules, which it does every minute.</li>
+  <li>If the call log cannot be read or written, the answer is an error 500: counts at zero would look like good news.</li>
 </ul>
 <p>The console uses other operations too. They accept a token, but can change from one release of LiteFunc to the next: do not use them in a script.</p>
 

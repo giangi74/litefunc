@@ -208,7 +208,7 @@ def test_operations_of_the_guide(code, data, environments):
             asked = {"publish": "deploy", "token": None, "management": None}.get(route.endpoint.needs, route.endpoint.needs)
             assert asked == (permission and permission[1]), (method, path)
             found.append(f"{method} {route.path}")
-    assert len(found) == len(set(found)) == 40
+    assert len(found) == len(set(found)) == 41
 
 
 @pytest.mark.parametrize("code", LANGUAGES)
