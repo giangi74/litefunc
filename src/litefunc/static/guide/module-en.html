@@ -12,16 +12,17 @@
 <body>
 <p><a href="/console/guide/en.html">LiteFunc Guide</a></p>
 <h1>The litefunc module</h1>
-<p>Every function receives two objects, <code>event</code> (the request) and <code>context</code> (what it needs to work), and can import <code>Response</code> and <code>InvalidData</code> to decide the response. This page describes them in full.</p>
+<p>Every function receives two objects, <code>event</code> (the request) and <code>context</code> (what it needs to work), and can import <code>Response</code>, <code>InvalidData</code>, <code>Failure</code> and <code>Stop</code> to decide how the call ends. This page describes them in full.</p>
 
 <nav aria-label="Contents"><ol>
   <li><a href="#import">Import the module</a></li>
   <li><a href="#event">event: the request</a></li>
-  <li><a href="#files">event.files: the received files</a></li>
-  <li><a href="#context">context: folder, variables and log</a></li>
+  <li><a href="#checks">Read and check the data</a></li>
+  <li><a href="#files">The received files</a></li>
+  <li><a href="#context">context: folder, variables, log and call</a></li>
   <li><a href="#return">What to return</a></li>
   <li><a href="#response">Response: choose the response</a></li>
-  <li><a href="#errors">InvalidData and other errors</a></li>
+  <li><a href="#errors">InvalidData, Failure and other errors</a></li>
   <li><a href="#chains">Inside a chain</a></li>
 </ol></nav>
 
@@ -35,6 +36,13 @@ def handler(event, context):
     return Response("&lt;h1&gt;Hello&lt;/h1&gt;", "text/html")
 </code></pre>
 <p>The module is always there: do not list it among the libraries. Import only what you use; <code>event</code> and <code>context</code> arrive by themselves and are not imported.</p>
+<p>If your editor uses types, you can declare them: <code>Event</code>, <code>Context</code> and <code>File</code> can be imported too.</p>
+<pre><code class="python">from litefunc import Context, Event
+
+
+def handler(event: Event, context: Context):
+    return event.params
+</code></pre>
 
 <h2 id="event">event: the request</h2>
 <table>
@@ -42,51 +50,87 @@ def handler(event, context):
   <tbody>
     <tr><td><code>event.method</code></td><td>The HTTP method, for example <code>GET</code>.</td></tr>
     <tr><td><code>event.path</code></td><td>The part of the address after the name: <code>/a/b</code> for <code>/greetings/a/b</code>. Empty if missing.</td></tr>
-    <tr><td><code>event.params</code></td><td>A dictionary with the parameters of the address and the form fields. Values are always text; when a name is repeated, a list of texts.</td></tr>
+    <tr><td><code>event.params</code></td><td>A dictionary with the parameters of the address and the form fields. Values are always text; when a name is repeated, a list of texts. To read a single one there is <code>event.param()</code>.</td></tr>
     <tr><td><code>event.headers</code></td><td>A dictionary with the headers. Names are lowercase: <code>event.headers.get("user-agent")</code>.</td></tr>
     <tr><td><code>event.body</code></td><td>The body as it arrived, in bytes.</td></tr>
     <tr><td><code>event.text</code></td><td>The body as text. If it is unreadable, the caller gets a 422 error.</td></tr>
-    <tr><td><code>event.json()</code></td><td>The body converted from JSON. If it is empty or wrong, the caller gets a 422 error. It is a method: the parentheses are needed.</td></tr>
-    <tr><td><code>event.files</code></td><td>The files received from a form, by field name.</td></tr>
+    <tr><td><code>event.json()</code></td><td>The body converted from JSON. If it is empty or wrong, the caller gets a 422 error. It is a method: the parentheses are needed, and between them you can name the fields you need.</td></tr>
+    <tr><td><code>event.files</code></td><td>The files received from a form, by field name. To read a single one there is <code>event.file()</code>.</td></tr>
   </tbody>
 </table>
-<p>Parameters are text even when they look like numbers, so convert them:</p>
+<p>When the function starts on a schedule there is no request: <code>event.params</code> holds the parameters written next to the time, text as well, and <code>event.method</code> is <code>POST</code>, or the first allowed method if <code>POST</code> is not. Everything else is empty, so <code>event.json()</code> fails.</p>
+<h2 id="checks">Read and check the data</h2>
+<p>These methods read a value and check it. If something is wrong the function stops, and the caller gets a 422 error that says what to correct.</p>
+<p><code>event.param(name, type, default)</code> reads a parameter and converts it, because parameters are text even when they look like numbers:</p>
+<pre><code class="python">from datetime import date
+
+
+def handler(event, context):
+    name = event.param("name")                    # text, required
+    quantity = event.param("quantity", int, 1)    # 1 if missing
+    day = event.param("day", date, date.today())  # today if missing
+    return {"name": name, "quantity": quantity, "day": str(day)}
+</code></pre>
+<table>
+  <thead><tr><th>Type</th><th>Accepts</th></tr></thead>
+  <tbody>
+    <tr><td><code>str</code></td><td>Any text. It is the type used when you do not give one.</td></tr>
+    <tr><td><code>int</code>, <code>float</code></td><td>A whole number, or also one with decimals: <code>2.5</code>.</td></tr>
+    <tr><td><code>bool</code></td><td><code>true</code> or <code>false</code>, in upper or lower case.</td></tr>
+    <tr><td><code>date</code></td><td>A date like <code>2026-12-27</code>, the format that HTML forms send. For other formats read the text and convert it yourself.</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Without a default the parameter is required. With <code>None</code> it is optional.</li>
+  <li>An empty value counts as missing: it is what a form sends for a field left blank.</li>
+  <li>A wrong value is an error even when there is a default.</li>
+  <li>A repeated parameter is an error. To have more than one use <code>event.params</code>.</li>
+</ul>
+<p><code>event.json(field=type)</code> checks that the body is a JSON object with the given fields, and returns all of it:</p>
+<pre><code class="python">def handler(event, context):
+    order = event.json(customer=str, quantity=int)
+    note = order.get("note", "")  # optional: nobody checks it
+    return f"{order['quantity']} for {order['customer']}. {note}"
+</code></pre>
+<p>The types are <code>str</code>, <code>int</code>, <code>float</code>, <code>bool</code>, <code>list</code> and <code>dict</code>. Nothing is converted here: <code>"3"</code> in quotes is not an <code>int</code>, and a date is text. Without fields, <code>event.json()</code> only checks that the JSON is valid: it can also return a list or a number.</p>
+<p>Write the other rules with <code>InvalidData</code>:</p>
 <pre><code class="python">from litefunc import InvalidData
 
 
 def handler(event, context):
-    try:
-        quantity = int(event.params.get("quantity", "1"))
-    except (TypeError, ValueError):  # TypeError: the parameter is repeated
-        raise InvalidData("quantity must be a whole number")
+    quantity = event.param("quantity", int, 1)
+    if not 1 &lt;= quantity &lt;= 10:
+        raise InvalidData("quantity must be from 1 to 10")
     return {"double": quantity * 2}
 </code></pre>
-<p>When the function starts on a schedule there is no request: <code>event.params</code> holds the parameters written next to the time, text as well, and <code>event.method</code> is <code>POST</code>, or the first allowed method if <code>POST</code> is not. Everything else is empty, so <code>event.json()</code> fails.</p>
-<p><code>event.json()</code> only checks that the JSON is valid: it can also return a list or a number. Check yourself that it contains what you need.</p>
 
-<h2 id="files">event.files: the received files</h2>
-<p>Each file has <code>path</code>, where its copy is on disk, <code>name</code>, the original name, and <code>type</code>, the type declared by the sender. If the same field contains several files, you find a list.</p>
+<h2 id="files">The received files</h2>
+<p><code>event.file("file")</code> returns the file sent in the field <code>file</code>. If it is missing, or if there are several, the caller gets a 422 error.</p>
 <pre><code class="python">from pathlib import Path
-
-from litefunc import InvalidData
 
 
 def handler(event, context):
-    file = event.files.get("file")
-    if file is None or isinstance(file, list):
-        raise InvalidData("exactly one file is required, in the field file")
+    file = event.file("file")
     return {"name": file.name, "bytes": len(Path(file.path).read_bytes())}
 </code></pre>
 <pre><code>curl -F file=@photo.jpg http://localhost:8080/shop/measure</code></pre>
+<p>Each file has <code>path</code>, where its copy is on disk, <code>name</code>, the original name, and <code>type</code>, the type declared by the sender. If a field can contain several files use <code>event.files["file"]</code>: it is a single file, or a list when there are more.</p>
 <p>The files are deleted when the call ends. The sender chooses name and type: do not use the name as a path, and do not trust the type without checking the content.</p>
 
-<h2 id="context">context: folder, variables and log</h2>
+<h2 id="context">context: folder, variables, log and call</h2>
 <table>
   <thead><tr><th>What</th><th>Content</th></tr></thead>
   <tbody>
     <tr><td><code>context.folder</code></td><td>The folder of the running code, as a <code>Path</code>. Use it to read the files that come with <code>handler.py</code>; to write, use <code>tempfile</code>.</td></tr>
     <tr><td><code>context.env</code></td><td>A dictionary with the variables of the group in use: that of the deployment or, in trials, the one chosen next to <b>Run</b>. Values are text.</td></tr>
     <tr><td><code>context.log</code></td><td>Writes to the log of the call: <code>info</code>, <code>warning</code>, <code>error</code> and <code>exception</code>. <code>debug</code> messages do not appear.</td></tr>
+    <tr><td><code>context.test</code></td><td><code>True</code> in every trial from the console.</td></tr>
+    <tr><td><code>context.attempt</code></td><td>The number of the attempt, from 1. It grows only if you chose <b>Try again</b> in the settings.</td></tr>
+    <tr><td><code>context.call</code></td><td>The identifier of the call, the same in every attempt. The caller gets it in the header <code>x-call-id</code>.</td></tr>
+    <tr><td><code>context.schedule</code></td><td>The number of the time that started it, from 1. <code>None</code> in the other cases.</td></tr>
+    <tr><td><code>context.function</code></td><td>The name of the function.</td></tr>
+    <tr><td><code>context.version</code></td><td>The running version, for example <code>"0003"</code>, or <code>"draft"</code> for the draft.</td></tr>
+    <tr><td><code>context.deployment</code></td><td>The name of the deployment. <code>None</code> if you try a draft, or a chain from its page.</td></tr>
   </tbody>
 </table>
 <pre><code class="python">def handler(event, context):
@@ -97,6 +141,21 @@ def handler(event, context):
     return files
 </code></pre>
 <p>The first 256 KB of the log of each call are kept. Do not write passwords there: they stay readable for 30 days.</p>
+<p>With the last values a function knows how it is running. For example, in a trial it can avoid sending for real, and at every new attempt it can use the same key, so that whoever receives it discards duplicates:</p>
+<pre><code class="python">import urllib.request
+
+
+def handler(event, context):
+    if context.test:
+        return {"sent": False}
+    if context.attempt > 1:
+        context.log.warning("attempt %s", context.attempt)
+    headers = {"Idempotency-Key": context.call}
+    request = urllib.request.Request(context.env["ORDERS_URL"], event.body, headers)
+    urllib.request.urlopen(request, timeout=10)
+    return {"sent": True}
+</code></pre>
+<p>What you skip with <code>context.test</code> is not checked by the trial. Trials make no new attempts, so there <code>context.attempt</code> is always 1.</p>
 
 <h2 id="return">What to return</h2>
 <p>Often you do not need <code>Response</code>: the response follows from what you return.</p>
@@ -143,7 +202,7 @@ def handler(event, context):
 </code></pre>
 <p>HTML pages are isolated from the console: their scripts work, but cannot call the functions.</p>
 
-<h2 id="errors">InvalidData and other errors</h2>
+<h2 id="errors">InvalidData, Failure and other errors</h2>
 <p><code>raise InvalidData("reason")</code> stops the function and tells the caller that the data sent is not right. Use a message that helps to correct it:</p>
 <pre><code>{"error": {"code": 422, "message": "the name parameter is missing",
            "deployment": "shop", "function": "greetings", "call": "…"}}</code></pre>
@@ -151,12 +210,26 @@ def handler(event, context):
   <thead><tr><th>What happens</th><th>The caller gets</th></tr></thead>
   <tbody>
     <tr><td><code>raise InvalidData("reason")</code></td><td>422, with your message</td></tr>
+    <tr><td><code>raise Failure("reason", 404)</code></td><td>The code you chose, from 400 to 599, with your message. Without a code, 500</td></tr>
     <tr><td>Any other Python error</td><td>500, with the error message, the file and the line</td></tr>
     <tr><td><code>return Response(…, status=404)</code></td><td>404, with your content, without the format above</td></tr>
   </tbody>
 </table>
-<p>In the first two cases the log also contains the full details of the error. Since the message reaches the caller, do not put passwords in it.</p>
-<p>If you chose <b>Try again</b> in the settings, after a Python error the function runs again, from the beginning; after <code>InvalidData</code> it does not, because the same data would be rejected again. The caller gets only the last outcome.</p>
+<p>In the first three cases the log also contains the full details of the error. Since the message reaches the caller, do not put passwords in it.</p>
+<p>If you chose <b>Try again</b> in the settings, after a Python error the function runs again, from the beginning; after <code>InvalidData</code> it does not, because the same data would be rejected again. With <code>Failure</code> you decide: from 500 on it runs again, from 400 to 499 it does not. A <code>Response</code> with an error code never makes it run again. The caller gets only the last outcome.</p>
+<pre><code class="python">import urllib.request
+
+from litefunc import Failure
+
+
+def handler(event, context):
+    try:
+        with urllib.request.urlopen("https://example.com", timeout=10) as page:
+            return page.read().decode()
+    except OSError as e:
+        # it may pass by itself: with 502 it runs again
+        raise Failure(f"the site does not answer: {e}", 502)
+</code></pre>
 
 <h2 id="chains">Inside a chain</h2>
 <p>You write the function in the same way, but what it receives changes:</p>
@@ -164,7 +237,19 @@ def handler(event, context):
   <li>The first step receives the whole request, files included. The others find the result of the previous step in <code>event.body</code>, <code>event.text</code> and <code>event.json()</code>; <code>event.files</code> is empty and <code>event.headers</code> has only <code>content-type</code>.</li>
   <li><code>event.params</code> contains the parameters written in the chain, always as text. In the first step they are added to those of the request and, when the name is the same, they win.</li>
   <li><code>event.path</code> is empty.</li>
+  <li><code>context.call</code> is the identifier of the step, which has its own row in the log. The header <code>x-call-id</code> has that of the chain instead.</li>
   <li>An error, or a <code>Response</code> with a status outside 200-299, stops the chain.</li>
 </ul>
+<p>A step can also close the chain without an error, when there is nothing else to do. It returns <code>Stop</code>, which accepts the same values as <code>Response</code>:</p>
+<pre><code class="python">from litefunc import Stop
+
+
+def handler(event, context):
+    orders = event.json()
+    if not orders:
+        return Stop({"orders": 0})  # the other steps do not run
+    return orders
+</code></pre>
+<p>The response of <code>Stop</code> becomes that of the chain, and the log says which step closed it. Use it with <code>return</code>, not with <code>raise</code>: it is a result. Outside a chain it is like a <code>Response</code>.</p>
 </body>
 </html>

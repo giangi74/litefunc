@@ -11,7 +11,7 @@
 <!-- In <b> only labels of the console, exactly as in locales/: a test checks them -->
 <body>
 <h1>Guida di LiteFunc</h1>
-<p>Sai già come si crea una funzione? Vai a <a href="/console/guide/module-it.html">Il modulo litefunc</a>: tutto su <code>event</code>, <code>context</code>, <code>Response</code> e <code>InvalidData</code>.</p>
+<p>Sai già come si crea una funzione? Vai a <a href="/console/guide/module-it.html">Il modulo litefunc</a>: tutto su <code>event</code>, <code>context</code> e i modi di finire una chiamata.</p>
 <p>Una funzione è un piccolo programma Python che risponde a un indirizzo, oppure parte da sola agli orari che scegli. La scrivi nella console, la provi e, quando va bene, la pubblichi e la metti in un deployment: da lì risponde alle chiamate, o parte ai suoi orari.</p>
 
 <nav aria-label="Indice"><ol>
@@ -61,21 +61,16 @@
   <li>Scegli il modello <b>Riceve e restituisce JSON</b> e premi <b>Crea</b>.</li>
 </ol>
 <p>Il codice è nel file <code>handler.py</code>. A ogni chiamata viene eseguito <code>handler</code>:</p>
-<pre><code class="python">from litefunc import InvalidData
-
-
-def handler(event, context):
-    data = event.json()                          # ciò che è arrivato
-    if "name" not in data:
-        raise InvalidData("manca il nome")       # risponde con un errore 422
+<pre><code class="python">def handler(event, context):
+    data = event.json(name=str)                  # se manca name, errore 422
     context.log.info("saluto %s", data["name"])  # finisce nel log
     return {"message": f"Ciao {data['name']}!"}  # la risposta
 </code></pre>
 <ul>
-  <li><code>event</code> è la richiesta: <code>event.json()</code>, <code>event.text</code>, <code>event.params["nome"]</code> per i parametri, <code>event.files["file"].path</code> per un file ricevuto.</li>
+  <li><code>event</code> è la richiesta: <code>event.json()</code>, <code>event.text</code>, <code>event.param("nome")</code> per un parametro, <code>event.file("file").path</code> per un file ricevuto.</li>
   <li>Puoi restituire testo, un dizionario, una lista oppure <code>Response(contenuto, tipo)</code>, per esempio per una pagina o un'immagine.</li>
 </ul>
-<p>Tutto ciò che offrono <code>event</code>, <code>context</code>, <code>Response</code> e <code>InvalidData</code> è in <a href="/console/guide/module-it.html">Il modulo litefunc</a>.</p>
+<p>Tutto ciò che offrono <code>event</code> e <code>context</code>, e come controllare i dati e segnalare gli errori, è in <a href="/console/guide/module-it.html">Il modulo litefunc</a>.</p>
 
 <h2 id="run">Provarla</h2>
 <ol>
@@ -155,7 +150,7 @@ with urllib.request.urlopen("http://localhost:8080/negozio/saluti", data) as res
 <h2 id="retry">Riprovare dopo un errore</h2>
 <p>Un sito che non risponde per un momento non deve far fallire tutto. Nella scheda <b>Impostazioni</b>, alla voce <b>Se fallisce</b>, scegli <b>Riprova</b>, poi quanti <b>Nuovi tentativi</b> fare, da 1 a 10, e l'attesa prima di ognuno: sempre uguale, oppure che raddoppia ogni volta. Sotto leggi le attese che ne risultano; nessuna supera un'ora.</p>
 <ul>
-  <li>Si riprova dopo un errore Python, il tempo scaduto o un processo interrotto. Non si riprova dopo <code>InvalidData</code>, né se la funzione risponde da sé con un codice d'errore, né se una libreria non si installa.</li>
+  <li>Si riprova dopo un errore Python, il tempo scaduto o un processo interrotto. Non si riprova dopo <code>InvalidData</code>, né se la funzione risponde da sé con un codice d'errore, né se una libreria non si installa. Con <code>Failure</code> scegli tu il codice: da 500 in su si riprova, da 400 a 499 no.</li>
   <li>Attenzione: ogni tentativo ricomincia da capo e ripete anche ciò che era già riuscito. Se la funzione manda un'email e poi fallisce, l'email può partire più volte.</li>
   <li>Vale per le chiamate, per gli orari e per i passi delle catene. La prova invece mostra subito l'errore.</li>
   <li>Chi chiama aspetta anche i nuovi tentativi e riceve la risposta dell'ultimo. Intanto le altre funzioni rispondono come sempre. Se LiteFunc si ferma, i tentativi che mancano non si fanno.</li>
@@ -195,7 +190,7 @@ PASSWORD="due #parole" # chiedila ad Anna</code></pre>
 <p>La prova usa le bozze delle funzioni; nella scheda <b>Test</b> puoi scegliere, per ognuna, una versione pubblicata.</p>
 <p>Per usarla, includila in un deployment insieme a tutte le sue funzioni: ne userà le versioni. Il deployment conserva una copia della catena, quindi le modifiche che fai dopo non lo toccano. Per usarle, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> «Metti in negozio» nella pagina della catena, oppure crea una nuova versione e accanto alla catena scegli <b>attuale del progetto</b>. L'indirizzo ha la stessa forma di quello di una funzione:</p>
 <pre><code>curl -X POST http://localhost:8080/negozio/ordini</code></pre>
-<p>Se un passo fallisce, la catena si ferma e l'errore dice quale.</p>
+<p>Se un passo fallisce, la catena si ferma e l'errore dice quale. Quando non c'è altro da fare, un passo può anche chiuderla senza errore: lo spiega <a href="/console/guide/module-it.html#chains">Dentro una catena</a>.</p>
 
 <h2 id="manage">Duplicare ed eliminare</h2>
 <ul>

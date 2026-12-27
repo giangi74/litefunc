@@ -11,7 +11,7 @@
 <!-- In <b> only labels of the console, exactly as in locales/: a test checks them -->
 <body>
 <h1>LiteFunc Guide</h1>
-<p>Do you already know how to create a function? Go to <a href="/console/guide/module-en.html">The litefunc module</a>: everything about <code>event</code>, <code>context</code>, <code>Response</code> and <code>InvalidData</code>.</p>
+<p>Do you already know how to create a function? Go to <a href="/console/guide/module-en.html">The litefunc module</a>: everything about <code>event</code>, <code>context</code> and the ways to end a call.</p>
 <p>A function is a small Python program that answers at an address, or starts by itself at the times you choose. You write it in the console, try it and, when it works, publish it and put it in a deployment: from there it answers the calls, or starts at its times.</p>
 
 <nav aria-label="Contents"><ol>
@@ -61,21 +61,16 @@
   <li>Choose the template <b>Receives and returns JSON</b> and press <b>Create</b>.</li>
 </ol>
 <p>The code is in the file <code>handler.py</code>. Every call runs <code>handler</code>:</p>
-<pre><code class="python">from litefunc import InvalidData
-
-
-def handler(event, context):
-    data = event.json()                            # what has arrived
-    if "name" not in data:
-        raise InvalidData("the name is missing")   # answers with a 422 error
+<pre><code class="python">def handler(event, context):
+    data = event.json(name=str)                    # 422 error if name is missing
     context.log.info("greeting %s", data["name"])  # goes to the log
     return {"message": f"Hello {data['name']}!"}   # the response
 </code></pre>
 <ul>
-  <li><code>event</code> is the request: <code>event.json()</code>, <code>event.text</code>, <code>event.params["name"]</code> for the parameters, <code>event.files["file"].path</code> for a received file.</li>
+  <li><code>event</code> is the request: <code>event.json()</code>, <code>event.text</code>, <code>event.param("name")</code> for a parameter, <code>event.file("file").path</code> for a received file.</li>
   <li>You can return text, a dictionary, a list or <code>Response(content, type)</code>, for example for a page or an image.</li>
 </ul>
-<p>Everything that <code>event</code>, <code>context</code>, <code>Response</code> and <code>InvalidData</code> offer is in <a href="/console/guide/module-en.html">The litefunc module</a>.</p>
+<p>Everything that <code>event</code> and <code>context</code> offer, and how to check the data and report errors, is in <a href="/console/guide/module-en.html">The litefunc module</a>.</p>
 
 <h2 id="run">Run it</h2>
 <ol>
@@ -155,7 +150,7 @@ with urllib.request.urlopen("http://localhost:8080/shop/greetings", data) as res
 <h2 id="retry">Try again after an error</h2>
 <p>A site that does not answer for a moment should not make everything fail. In the <b>Settings</b> tab, under <b>If it fails</b>, choose <b>Try again</b>, then how many <b>New attempts</b> to make, from 1 to 10, and the wait before each: always the same, or doubling every time. Below you read the resulting waits; none is longer than one hour.</p>
 <ul>
-  <li>It tries again after a Python error, when time is up or when a process is interrupted. It does not after <code>InvalidData</code>, nor if the function itself answers with an error code, nor if a library cannot be installed.</li>
+  <li>It tries again after a Python error, when time is up or when a process is interrupted. It does not after <code>InvalidData</code>, nor if the function itself answers with an error code, nor if a library cannot be installed. With <code>Failure</code> you choose the code: from 500 on it tries again, from 400 to 499 it does not.</li>
   <li>Beware: every attempt starts from the beginning and repeats what had already succeeded too. If the function sends an email and then fails, the email can be sent more than once.</li>
   <li>It applies to the calls, to the schedules and to the steps of the chains. A test run, instead, shows the error at once.</li>
   <li>The caller waits for the new attempts too, and gets the response of the last one. Meanwhile the other functions answer as usual. If LiteFunc stops, the attempts still to be made are not made.</li>
@@ -195,7 +190,7 @@ PASSWORD="two #words" # ask Anna for it</code></pre>
 <p>A trial uses the drafts of the functions; in the <b>Test</b> tab you can choose a published version for each of them.</p>
 <p>To use it, include it in a deployment together with all its functions: it will use their versions. The deployment keeps a copy of the chain, so later changes do not touch it. To use them, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> “Put in shop” in the page of the chain, or create a new version and choose <b>current in the project</b> next to the chain. The address has the same form as that of a function:</p>
 <pre><code>curl -X POST http://localhost:8080/shop/orders</code></pre>
-<p>If a step fails, the chain stops and the error says which one.</p>
+<p>If a step fails, the chain stops and the error says which one. When there is nothing else to do, a step can also close it without an error: see <a href="/console/guide/module-en.html#chains">Inside a chain</a>.</p>
 
 <h2 id="manage">Duplicate and delete</h2>
 <ul>

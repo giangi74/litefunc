@@ -12,5 +12,5 @@ code { font: 14px/1.5 ui-monospace, Menlo, Consolas, monospace; background: var(
 pre { background: var(--side); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; overflow-x: auto; }
 pre code { padding: 0; }
 th { position: static; }
-td:first-child { min-width: 180px; }
+td:first-child { min-width: 190px; }
 td code { overflow-wrap: anywhere; }

@@ -164,6 +164,14 @@ def test_guide(code, prefix):
 
 
 @pytest.mark.parametrize("code", LANGUAGES)
+def test_the_module_guide_names_everything(code):
+    text = guide(code, "module-")
+    names = ["Response(", "InvalidData(", "Failure(", "Stop(", "event.param(", "event.json(", "event.file(", "import Context, Event"]
+    names += [f"context.{n}" for n in ("folder", "env", "log", "call", "function", "version", "deployment", "test", "attempt", "schedule")]
+    assert [n for n in names if n not in text] == []
+
+
+@pytest.mark.parametrize("code", LANGUAGES)
 def test_reserved_names_are_announced(code):
     for text in (LANGUAGES[code]["new_deployment.text"], guide(code, "")):
         assert set(re.findall(r"[“«>](\w+)[”»<]", text)) >= RESERVED

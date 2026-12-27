@@ -99,13 +99,12 @@ data/
 I nomi usano lettere minuscole, cifre e trattini. Per i deployment `api`, `console` e `health` sono riservati. Git tiene bozze, test e catene; variabili, versioni e deployment restano solo su questo computer: per conservarli, copia la cartella `data/`.
 
 ```python
-from litefunc import InvalidData, Response
+from litefunc import Response
 
 def handler(event, context):
-    if "name" not in event.params:
-        raise InvalidData("manca il parametro name")   # 422
+    name = event.param("name")   # se manca, 422
     context.log.info("saluto in corso")
-    return Response("<h1>Ciao</h1>", "text/html", 200, {"X-Test": "1"})
+    return Response(f"Ciao {name}", "text/plain", 200, {"X-Test": "1"})
 ```
 
 | `event` | Contenuto |
@@ -115,8 +114,13 @@ def handler(event, context):
 | `headers` | Nomi in minuscolo |
 | `body`, `text`, `json()` | Byte, testo, JSON; se illeggibile, 422 |
 | `files["campo"]` | `.path` su disco, `.name` originale, `.type` |
+| `param("nome", int, 1)` | Un parametro convertito in `str`, `int`, `float`, `bool` o `date`; senza valore predefinito è obbligatorio |
+| `json(nome=str)` | Il corpo, se è un oggetto con quei campi di quei tipi |
+| `file("campo")` | L'unico file di quel campo |
 
-`context` contiene `folder`, `env` e `log`. Una funzione può restituire testo, byte, `None` (204), qualsiasi valore convertibile in JSON oppure una `Response`. La descrizione completa, con esempi, è nella console: **Guida**, poi **Il modulo litefunc**.
+Gli ultimi tre rispondono 422, con il motivo, se il dato manca o è sbagliato.
+
+`context` contiene `folder`, `env`, `log` e ciò che riguarda la chiamata: `test`, `attempt`, `call`, `schedule`, `function`, `version` e `deployment`. Una funzione può restituire testo, byte, `None` (204), qualsiasi valore convertibile in JSON oppure una `Response`; `raise InvalidData("motivo")` risponde 422, `raise Failure("motivo", 502)` con il codice indicato. La descrizione completa, con esempi, è nella console: **Guida**, poi **Il modulo litefunc**.
 
 Impostazioni di `function.yaml`, con i valori iniziali:
 
@@ -146,7 +150,7 @@ retry:                       # senza, non si riprova
 - Un'espressione cron ha cinque campi: minuto, ora, giorno del mese, mese, giorno della settimana (0 o 7 è domenica). Scrivila tra virgolette: senza, un asterisco iniziale ha un altro significato in YAML. Se sono indicati sia il giorno del mese sia quello della settimana, basta che ne valga uno.
 - I parametri arrivano in `event.params`, sempre come testo. Fanno parte della funzione e finiscono in Git: le password vanno nel gruppo di variabili.
 - Una funzione a orario risponde 404 al suo indirizzo, ma si può usare in una catena. Le catene non partono a orario.
-- Si riprova dopo un'eccezione, il tempo scaduto o un processo interrotto; non dopo `InvalidData` o una risposta con un codice d'errore scelto dalla funzione. Ogni tentativo ricomincia da capo, con la richiesta com'era all'inizio, e ripete anche ciò che era già riuscito. Chi chiama aspetta l'esito dell'ultimo.
+- Si riprova dopo un'eccezione, il tempo scaduto o un processo interrotto; non dopo `InvalidData`, `Failure` con un codice da 400 a 499 o una `Response` con un codice d'errore. Ogni tentativo ricomincia da capo, con la richiesta com'era all'inizio, e ripete anche ciò che era già riuscito. Chi chiama aspetta l'esito dell'ultimo.
 
 I file temporanei (`tempfile`) vengono cancellati a fine chiamata. Thread e processi ancora attivi quando `handler` restituisce il risultato vengono chiusi: se il loro lavoro serve, va atteso prima.
 
@@ -174,6 +178,7 @@ curl -X POST localhost:8080/<deployment>/<nome>
 - Una catena non dice quali versioni usare: usa quelle del deployment, che deve quindi includere tutte le sue funzioni. In prova usa le bozze, oppure le versioni scelte nella scheda Test. `methods` non conta, perché riguarda solo le chiamate dirette.
 - Il deployment conserva una copia della catena. Per usare ciò che salvi dopo, crea una nuova versione e accanto alla catena scegli **attuale del progetto**: la scelta iniziale è la copia della versione attiva.
 - La prima funzione riceve la richiesta completa, allegati compresi; le altre solo il risultato precedente, con il suo tipo, e i propri `params`, che arrivano come testo.
+- Se una funzione restituisce `Stop(…)`, le successive non partono e quel risultato è la risposta della catena, senza errore.
 - Se una funzione fallisce, o risponde con un codice diverso da 200-299, la catena si ferma. L'errore indica il passo: `{"error": {"code": 422, "message": "…", "deployment": "…", "chain": "…", "function": "create-report", "step": 2, "call": "…"}}`.
 - Tempo massimo, memoria, dimensione della richiesta e nuovi tentativi valgono per ogni passo, secondo le impostazioni della sua funzione: si ripete solo il passo fallito, non quelli prima.
 
@@ -342,13 +347,12 @@ data/
 Names use lowercase letters, digits and hyphens. For deployments `api`, `console` and `health` are reserved. Git keeps drafts, tests and chains; variables, versions and deployments stay only on this computer: to keep them, copy the `data/` folder.
 
 ```python
-from litefunc import InvalidData, Response
+from litefunc import Response
 
 def handler(event, context):
-    if "name" not in event.params:
-        raise InvalidData("the name parameter is missing")   # 422
+    name = event.param("name")   # 422 if missing
     context.log.info("greeting")
-    return Response("<h1>Hello</h1>", "text/html", 200, {"X-Test": "1"})
+    return Response(f"Hello {name}", "text/plain", 200, {"X-Test": "1"})
 ```
 
 | `event` | Content |
@@ -358,8 +362,13 @@ def handler(event, context):
 | `headers` | Lowercase names |
 | `body`, `text`, `json()` | Bytes, text, JSON; 422 if unreadable |
 | `files["field"]` | `.path` on disk, original `.name`, `.type` |
+| `param("name", int, 1)` | A parameter converted to `str`, `int`, `float`, `bool` or `date`; required without a default |
+| `json(name=str)` | The body, if it is an object with those fields of those types |
+| `file("field")` | The only file of that field |
 
-`context` holds `folder`, `env` and `log`. A function can return text, bytes, `None` (204), any value that converts to JSON, or a `Response`. The full description, with examples, is in the console: **Guide**, then **The litefunc module**.
+The last three answer 422, with the reason, if the value is missing or wrong.
+
+`context` holds `folder`, `env`, `log` and what concerns the call: `test`, `attempt`, `call`, `schedule`, `function`, `version` and `deployment`. A function can return text, bytes, `None` (204), any value that converts to JSON, or a `Response`; `raise InvalidData("reason")` answers 422, `raise Failure("reason", 502)` with the given code. The full description, with examples, is in the console: **Guide**, then **The litefunc module**.
 
 Settings in `function.yaml`, with their defaults:
 
@@ -389,7 +398,7 @@ retry:                       # without it, there are no new attempts
 - A cron expression has five fields: minute, hour, day of the month, month, day of the week (0 or 7 is Sunday). Write it in quotes: without them, an initial asterisk has another meaning in YAML. If both the day of the month and the day of the week are given, one of the two is enough.
 - The parameters arrive in `event.params`, always as text. They are part of the function and end up in Git: passwords belong in the group of variables.
 - A scheduled function answers 404 at its address, but it can be used in a chain. Chains do not start on a schedule.
-- There is a new attempt after an exception, when time is up or when a process is interrupted; not after `InvalidData` or a response with an error code chosen by the function. Every attempt starts from the beginning, with the request as it was at first, and repeats what had already succeeded too. The caller waits for the outcome of the last one.
+- There is a new attempt after an exception, when time is up or when a process is interrupted; not after `InvalidData`, `Failure` with a code from 400 to 499 or a `Response` with an error code. Every attempt starts from the beginning, with the request as it was at first, and repeats what had already succeeded too. The caller waits for the outcome of the last one.
 
 Temporary files (`tempfile`) are deleted when the call ends. Threads and processes still running when `handler` returns are stopped: if you need their work, wait for it first.
 
@@ -417,6 +426,7 @@ curl -X POST localhost:8080/<deployment>/<name>
 - A chain does not say which versions to use: it uses those of the deployment, which must therefore include all its functions. In a trial it uses the drafts, or the versions chosen in the Test tab. `methods` does not matter, because it concerns direct calls only.
 - The deployment keeps a copy of the chain. To use what you save later, create a new version and choose **current in the project** next to the chain: the initial choice is the copy of the active version.
 - The first function receives the whole request, attachments included; the others only the previous result, with its type, and their own `params`, which arrive as text.
+- If a function returns `Stop(…)`, the next ones do not run and that result is the response of the chain, without an error.
 - If a function fails, or answers with a code outside 200-299, the chain stops. The error names the step: `{"error": {"code": 422, "message": "…", "deployment": "…", "chain": "…", "function": "create-report", "step": 2, "call": "…"}}`.
 - Timeout, memory, request size and new attempts apply to each step, with the settings of its function: only the failed step is repeated, not those before it.
 
