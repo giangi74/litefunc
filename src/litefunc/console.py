@@ -11,6 +11,7 @@ import secrets
 import tempfile
 import time
 import traceback
+import uuid
 import warnings
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
@@ -121,11 +122,14 @@ class Access:
         # deleting the file is how a forgotten password is reset: it must also close the sessions
         return self.configured() and request.cookies.get(COOKIE) in self.sessions
 
-    def choose(self, password: str) -> None:
+    def _content(self, password: str) -> str:
         if len(password) < MIN_PASSWORD:
             raise EngineError(422, t("password.short", count=MIN_PASSWORD))
         salt = secrets.token_bytes(16)
-        content = json.dumps({"salt": salt.hex(), "hash": self._hash(password, salt)})
+        return json.dumps({"salt": salt.hex(), "hash": self._hash(password, salt)})
+
+    def choose(self, password: str) -> None:
+        content = self._content(password)
         try:
             # O_EXCL: whoever arrives second cannot replace the password
             descriptor = os.open(self.file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -134,6 +138,22 @@ class Access:
         with os.fdopen(descriptor, "w") as f:
             f.write(content)
         self.sessions.clear()
+
+    def change(self, request: Request, current: str, password: str) -> None:
+        """Every other session ends. The one that asks goes on."""
+        try:
+            self.check(current)
+        except EngineError:  # not 401: for the page it would mean that the session is over
+            raise EngineError(422, t("password.not_current")) from None
+        content = self._content(password)
+        temporary = self.file.with_name(f".tmp-{uuid.uuid4().hex}")
+        try:
+            with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+                f.write(content)
+            os.replace(temporary, self.file)
+        finally:
+            temporary.unlink(missing_ok=True)
+        self.sessions.intersection_update({request.cookies.get(COOKIE)})
 
     def check(self, password: str) -> None:
         stored = json.loads(self.file.read_text()) if self.configured() else None
@@ -396,6 +416,10 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         [password] = await fields(request, password=str)
         access.check(password)
         return access.open_session()
+
+    @api("POST", "/password/change", needs="session")
+    async def change_password(request):
+        access.change(request, *await fields(request, current=str, password=str))
 
     @api("POST", "/logout", needs="session")
     async def logout(request):

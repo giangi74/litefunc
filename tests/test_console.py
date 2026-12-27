@@ -386,6 +386,29 @@ def test_console_addresses(anonymous):
     )
 
 
+def test_change_the_password(app, client, data):
+    other = TestClient(app, base_url=BASE)
+    assert other.post("/api/login", json={"password": PASSWORD}).status_code == 204
+    before = (data / "console.json").read_text()
+
+    def change(current, password):
+        return client.post("/api/password/change", json={"current": current, "password": password})
+
+    # not 401: the page would think that the session is over
+    assert error(change("sbagliata", "una nuova password"), 422)["message"] == "la password attuale non è giusta"
+    assert "8 caratteri" in error(change(PASSWORD, "corta77"), 422)["message"]
+    error(client.post("/api/password/change", json={"password": "una nuova password"}), 400)
+    assert (data / "console.json").read_text() == before and other.get("/api/projects").status_code == 200
+
+    assert change(PASSWORD, "una nuova password").status_code == 204
+    assert client.get("/api/projects").status_code == 200  # who has changed it stays
+    error(other.get("/api/projects"), 401)
+    error(other.post("/api/login", json={"password": PASSWORD}), 401)
+    assert other.post("/api/login", json={"password": "una nuova password"}).status_code == 204
+    assert stat.S_IMODE((data / "console.json").stat().st_mode) == 0o600
+    assert not list(data.glob(".tmp-*"))
+
+
 def test_deleting_the_password_closes_the_sessions(client, data):
     (data / "console.json").unlink()
     assert client.get("/api/status").json() == {"configured": False, "logged_in": False, "version": VERSION, "functions_url": None}
@@ -1075,7 +1098,7 @@ NEEDS = {  # the table of the design, written out by hand and not taken from the
     "write *": ["POST /projects"],
     "monitor *": ["GET /metrics"],
     "token": ["GET /projects", "GET /home", "GET /templates", "GET /packages/template", "POST /syntax", "POST /schedule/next"],
-    "console": ["POST /password", "POST /login", "POST /logout"],
+    "console": ["POST /password", "POST /login", "POST /logout", "POST /password/change"],
     "anyone": ["GET /languages"],
     "status": ["GET /status"],
     "management": ["GET /tokens", "POST /tokens", "DELETE /tokens/{id}", "POST /templates", "DELETE /templates/{name}"],
@@ -1107,7 +1130,7 @@ def test_the_table_has_every_operation(app):
         for route in app.routes if route.path.startswith("/api") and route.path != UNKNOWN
         for method in (route.methods or {"ANY"}) - {"HEAD"}
     ]  # fmt: skip
-    assert len(written) == 75 and sorted(found) == sorted(written)
+    assert len(written) == 76 and sorted(found) == sorted(written)
 
 
 def test_an_operation_cannot_exist_without_a_permission(data, environments, monkeypatch):

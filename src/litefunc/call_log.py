@@ -103,6 +103,35 @@ class CallLog:
             print(t("service.not_logged", id=row[0], reason=e), file=sys.stderr)
         return written
 
+    def older(self, days: int) -> int:
+        """How many calls would go by keeping only these days."""
+        return self._ask("SELECT count(*) FROM calls WHERE start < ?", (time.time() - days * 86400,)).fetchone()[0]
+
+    def keep(self, days: int) -> None:
+        """Changes for how many days the calls stay. With fewer, the older ones go at once, and whoever writes meanwhile waits."""
+        if days < self.days:
+            limit = time.time() - days * 86400
+            self.db.execute("DELETE FROM calls WHERE start < ?", (limit,))
+            if self._ask("SELECT count(*) FROM calls WHERE start < ?", (limit,)).fetchone()[0]:  # the error was cleared: see `_insert`
+                raise sqlite3.OperationalError("the rows were not deleted")
+            self._compact()
+        self.days = days
+
+    def _compact(self) -> None:
+        """Gives back to the disk the room of the deleted rows. If it cannot, that room is used for the next ones."""
+        for _ in range(10):
+            try:
+                self.db.execute("VACUUM")
+                if not self._ask("PRAGMA freelist_count", ()).fetchone()[0]:
+                    return
+                reason = "SQL statements in progress"
+            except sqlite3.Error as e:
+                reason = str(e)
+                if "in progress" not in reason:
+                    break
+            time.sleep(0.3)  # someone is reading the log on this connection: a page of the console, or an export
+        print(t("service.not_compacted", reason=reason), file=sys.stderr)
+
     def _ask(self, question: str, values: tuple) -> sqlite3.Cursor:
         """For the monitoring, where a file that does not answer must not look like one without rows."""
         rows = self.db.execute(question, values)
