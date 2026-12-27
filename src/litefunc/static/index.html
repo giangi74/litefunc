@@ -187,7 +187,11 @@
         </div>
         <div id="group-as-text" class="form" hidden>
           <p id="group-wrong" class="error" role="alert"></p>
-          <label><span data-text="group.text"></span>
+          <div id="group-covered" hidden>
+            <p data-text="group.covered"></p>
+            <button id="show-text"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#show"/></svg><span data-text="group.show_text"></span></button>
+          </div>
+          <label id="group-editor"><span data-text="group.text"></span>
             <textarea id="group-text" rows="14" spellcheck="false" autocomplete="off"></textarea></label>
           <p id="group-cut" class="muted" role="status"></p>
         </div>

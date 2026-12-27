@@ -265,12 +265,14 @@ button.link:hover:not(:disabled) { background: none; text-decoration: underline;
 .variables-list td { padding: 5px 8px 5px 0; border-bottom: 0; vertical-align: top; }
 .variables-list th:nth-child(1) { width: 30%; }
 .variables-list th:nth-child(2) { width: 34%; }
-.variables-list th:last-child { width: 40px; }
+.variables-list th:last-child { width: 72px; }
 .variables-list :is(input, .hidden-value) { width: 100%; min-width: 0; height: 32px; }
 .variables-list :is([data-field=name], input[data-field=value]) { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
 .variables-list [aria-invalid=true] { border-color: var(--error); }
 .variables-list p { margin: 2px 0 0; }
-.variables-list .value { display: flex; align-items: center; gap: 2px; }
+.variables-list :is(.value, .tools) { display: flex; align-items: center; gap: 2px; }
+.variables-list .tools { height: 32px; }
+.secret-row[aria-pressed=false] { color: var(--muted); }
 .hidden-value { border-color: var(--line); background: var(--bg); text-align: left; font-weight: 400; color: var(--muted); letter-spacing: 1px; }
 .hidden-value i { letter-spacing: 0; }
 .report .variables-list tr.removed { background: var(--removed); }
@@ -279,6 +281,7 @@ button.link:hover:not(:disabled) { background: none; text-decoration: underline;
 .variables-list .removed .row { justify-content: space-between; }
 .under { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 10px; }
 #group-as-text { padding: 0; }
+#show-text { margin-top: 10px; }
 .used { display: flex; flex-wrap: wrap; gap: 20px 60px; }
 .used li { overflow-wrap: anywhere; }
 #group-wrong:empty { display: none; }

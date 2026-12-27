@@ -4,7 +4,7 @@
  */
 import { $, api, ask, el, icon, link, loadSidebar, nameInput, nameOf, offerToSave, project, queued, redraw, renderTabs, resolveConflict, showPage, t, toast } from "./console.js";
 import { showProject } from "./overview.js";
-import { edgeSpaces, isBlank, readText, rowErrors, writeText } from "./variables.js";
+import { edgeSpaces, hasSecrets, isBlank, readText, rowErrors, writeText } from "./variables.js";
 
 const TABS = { list: "group.list", text: "group.as_text" };
 const COMMENTS = ["group.comment", "group.comments"];
@@ -13,6 +13,7 @@ const FIELDS = ["name", "value", "description"];
 /*
  * The open one. `text` and `fingerprint` are what is on disk. The edits start from `base`: in the list they are in `rows`,
  * in the text they are already part of it, and `rows` is null. `tests` are the saved tests that use it.
+ * `uncovered` is true while its text can be shown, even if it has secrets.
  */
 let group = null;
 
@@ -29,7 +30,7 @@ export function closeGroup() {
 
 /** Shows what is on disk, in place of what was in the page. The text is null if it cannot be edited. */
 function setGroup({ text, fingerprint }) {
-  Object.assign(group, { text, fingerprint });
+  Object.assign(group, { text, fingerprint, uncovered: false });
   $("save-group").disabled = $("group-bar").hidden = text === null;
   $("group-unreadable").hidden = text !== null;
   showContent(text, group.tab);
@@ -42,7 +43,10 @@ function showContent(text, tab) {
   Object.assign(group, { base: text, tab: wrong ? "text" : tab, rows: listed ? rows.map((row, origin) => ({ ...row, origin })) : null });
   $("group-list").hidden = !listed;
   $("group-as-text").hidden = listed || text === null;
-  $("group-text").value = listed ? "" : text; // no value in the page until the user asks for it
+  group.uncovered ||= !hasSecrets(text ?? ""); // from now on the user can write a secret in it, and must keep seeing it
+  $("group-covered").hidden = group.uncovered;
+  $("group-editor").hidden = !group.uncovered;
+  $("group-text").value = listed || !group.uncovered ? "" : text; // no secret in the page until the user asks for it
   $("group-wrong").textContent = wrong ? t("variables.line", { line: wrong }) : "";
   showCutValues();
   $("group-rows").replaceChildren();
@@ -55,9 +59,9 @@ function showContent(text, tab) {
   renderTabs($("group-tabs"), Object.entries(TABS).map(([key, label]) => ({ key, label: t(label) })), group.tab, queued(chooseTab, false));
 }
 
-/** In the text, the values that end where "#" has no space after it: more than a comment, it can be a piece of a password. */
+/** In the text, the values that may end too early. */
 function showCutValues() {
-  const found = group.rows ? [] : readText(group.base ?? "").rows.filter((row) => /^#[^#\s]/.test(row.comment));
+  const found = group.rows ? [] : readText(group.base ?? "").rows.filter((row) => row.cut);
   const text = found.length ? t("group.cut", { lines: found.map(({ line, name }) => `${line + 1} (${name})`).join(", ") }) : "";
   if ($("group-cut").textContent !== text) $("group-cut").textContent = text; // or it would be read aloud at every key
 }
@@ -69,13 +73,14 @@ function chooseTab(tab) {
   if (wrong) return wrong.focus();
   const line = tab === "list" && readText(group.base).wrong;
   if (line) throw new Error(t("variables.line", { line }));
+  group.uncovered = false;
   showContent(current(), tab);
 }
 
-/* The rows of the list. `shown` is true while the value is visible. */
+/* The rows of the list. `shown` is true while the value of a secret is visible: the others always are. */
 
 const newRow = () => {
-  const row = { origin: null, name: "", value: "", description: "", shown: true };
+  const row = { origin: null, name: "", value: "", description: "", secret: false, shown: true };
   group.rows.push(row);
   return row;
 };
@@ -103,10 +108,17 @@ function rowView(row) {
     el("input", { "data-field": field, "aria-label": label, autocomplete: "off", spellcheck: false, value: row[field], oninput: (e) => (row[field] = e.target.value), onchange: checkAfterClick, ...props });
   const error = (field) => el("p", { class: "error", "data-error": field, hidden: true });
   const reveal = change({ shown: !row.shown }, "[data-field=value]");
-  const value = row.shown
-    ? input("value", t("group.value"))
-    : el("button", { type: "button", class: "hidden-value", "data-field": "value", onclick: reveal }, row.value ? "•".repeat(8) : el("i", {}, t("group.empty")));
+  const value =
+    row.secret && !row.shown
+      ? el("button", { type: "button", class: "hidden-value", "data-field": "value", onclick: reveal }, row.value ? "•".repeat(8) : el("i", {}, t("group.empty")))
+      : input("value", t("group.value"));
   const eye = el("button", { type: "button", class: "square reveal", "data-tip": row.shown ? "group.hide" : "group.show", onclick: reveal }, row.shown ? icon("hide") : icon("show"));
+  const mark = () => changeRow(row, view, { secret: !row.secret, shown: !row.value }, ".secret-row"); // an empty value stays open, to be written
+  const lock = el(
+    "button",
+    { type: "button", class: "square secret-row", "aria-pressed": String(row.secret), "data-tip": row.secret ? "group.unmark" : "group.mark", onclick: mark },
+    row.secret ? icon("lock") : icon("unlock"),
+  );
   const remove = () => {
     if (!isBlank(row)) return changeRow(row, view, { deleted: true }, ".restore-row");
     group.rows.splice(group.rows.indexOf(row), 1);
@@ -115,9 +127,9 @@ function rowView(row) {
   };
   view.append(
     el("td", {}, input("name", t("name.label"), { placeholder: t("group.name_hint") }), error("name")),
-    el("td", {}, el("span", { class: "value" }, value, eye), error("value"), el("p", { class: "muted note", hidden: true }, t("group.edge_spaces"))),
+    el("td", {}, el("span", { class: "value" }, value, ...(row.secret ? [eye] : [])), error("value"), el("p", { class: "muted note", hidden: true }, t("group.edge_spaces"))),
     el("td", {}, input("description", t("group.description"), { placeholder: t("group.description_hint") }), error("description")),
-    el("td", {}, el("button", { type: "button", class: "square delete-row", "data-tip": "group.delete_row", onclick: remove }, icon("delete"))),
+    el("td", {}, el("span", { class: "tools" }, lock, el("button", { type: "button", class: "square delete-row", "data-tip": "group.delete_row", onclick: remove }, icon("delete")))),
   );
   return view;
 }
@@ -151,9 +163,10 @@ function check(accepted) {
     }
     view.querySelector(".note").hidden = !edgeSpaces(row.value);
     const named = { name: row.name };
-    view.querySelector(".reveal").setAttribute("aria-label", row.shown ? t("group.hide_value", named) : t("group.show_value", named));
+    view.querySelector(".secret-row").setAttribute("aria-label", t("group.secret_value", named));
+    view.querySelector(".reveal")?.setAttribute("aria-label", row.shown ? t("group.hide_value", named) : t("group.show_value", named));
     view.querySelector(".delete-row").setAttribute("aria-label", t("group.delete_variable", named));
-    if (!row.shown) view.querySelector(".hidden-value").setAttribute("aria-label", `${t("group.show_value", named)}${row.value ? "" : ` (${t("group.empty")})`}`);
+    view.querySelector(".hidden-value")?.setAttribute("aria-label", `${t("group.show_value", named)}${row.value ? "" : ` (${t("group.empty")})`}`);
   });
   return first;
 }
@@ -226,9 +239,10 @@ async function saveGroup() {
   return true;
 }
 
-/** Draws again what has been saved. The focus goes back to its row and field: one can save while writing. */
+/** Draws again what has been saved. The focus goes back to its row and field, and to its place: one can save while writing. */
 function showSaved() {
   const { activeElement } = document;
+  const { selectionStart, selectionEnd } = activeElement;
   const index = activeElement.closest("#group-rows tr")?.sectionRowIndex;
   const row = group.rows?.[index];
   const before = group.rows?.slice(0, index).filter((r) => !r.deleted && !isBlank(r)).length;
@@ -238,8 +252,11 @@ function showSaved() {
     addRow(newRow());
     check();
   }
-  const view = isBlank(row) ? $("group-rows").lastElementChild : $("group-rows").rows[before];
-  view.querySelector(`[data-field=${activeElement.dataset.field ?? "name"}]`).focus();
+  const i = isBlank(row) ? group.rows.length - 1 : before;
+  const field = `[data-field=${activeElement.dataset.field ?? "name"}]`;
+  const writing = activeElement.matches("input");
+  changeRow(group.rows[i], $("group-rows").rows[i], { shown: writing && field === "[data-field=value]" }, field);
+  if (writing) document.activeElement.setSelectionRange(selectionStart, selectionEnd);
 }
 
 async function newGroup() {
@@ -273,6 +290,11 @@ export function connectGroupPage() {
   $("group-rows").addEventListener("paste", (e) => {
     if (/[\r\n]/.test(e.clipboardData.getData("text").trim())) toast(t("group.pasted")); // the field joins the lines without saying so
   });
+  $("show-text").onclick = () => {
+    group.uncovered = true;
+    showContent(group.base, group.tab);
+    $("group-text").focus();
+  };
   $("group-text").oninput = () => {
     const windows = /^[^\n]*\r\n/.test(group.text); // a text field gives back only \n
     group.base = windows ? $("group-text").value.replace(/\n/g, "\r\n") : $("group-text").value;

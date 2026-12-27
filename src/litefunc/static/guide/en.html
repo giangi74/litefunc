@@ -218,12 +218,14 @@ def handler(event, context):
     key = context.env["API_KEY"]
     return {"length": len(key)}
 </code></pre>
-<p>In the list the values are hidden: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#show"/></svg> shows one and lets you edit it. A deleted row stays struck through until you save, and <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg> <b>Restore</b> brings it back.</p>
-<p>The <b>Text</b> tab shows the same group as a file, with visible values: one <code>NAME=value</code> line for each variable. Use it to paste a whole <code>.env</code> file. The description is the comment after the value.</p>
+<p>Mark passwords and keys with the padlock at the end of the row: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#lock"/></svg> means sensitive, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#unlock"/></svg> normal. The value of a sensitive variable stays hidden, and <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#show"/></svg> shows it and lets you edit it; the others are visible at once. A variable is not sensitive until you mark it: check those you paste from a file.</p>
+<p>A deleted row stays struck through until you save, and <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg> <b>Restore</b> brings it back.</p>
+<p>The <b>Text</b> tab shows the same group as a file, with visible values: one <code>NAME=value</code> line for each variable. If the group has a sensitive value, the text is covered until you press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#show"/></svg> <b>Show the text</b>. Use this tab to paste a whole <code>.env</code> file. The description is the comment after the value; if it starts with <code>[secret]</code>, the variable is sensitive.</p>
 <pre><code># Database
 HOST=db.example.com # address
-PASSWORD="two #words" # ask Anna for it</code></pre>
+PASSWORD="two #words" # [secret] ask Anna for it</code></pre>
 <p>After a value, a space and <code>#</code> start the comment, which the function does not receive. If they are part of the value, as in the password above, write it in quotes; in the <b>List</b> the console does it for you. Comments on a line of their own, like the title above, stay in the file but are not descriptions.</p>
+<p>The mark keeps a value from appearing on the screen by mistake, and does not change what the function receives. The value stays in plain text in the files of LiteFunc, whoever can open the group can always show it, and a function can write it in the log.</p>
 <p>Trials use the group chosen in the <b>Variables</b> menu next to <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Run</b>, which is saved with the test; calls use that of the deployment. Trying a version of a deployment uses the group of that version too, even if the test has another one. If the group of a test no longer exists, the trial stops and says so. At the bottom of the page of a group you read which deployments and which tests use it.</p>
 <p>Careful: a group can be edited while it is in use, and it applies from the next call. In that case, before saving, the console says which deployments change. The earlier values cannot be recovered.</p>
 
