@@ -174,6 +174,13 @@ def test_run_behaves_like_a_real_call(client, deploy):
     error(client.delete("/api/projects/p/functions/f/run"), 405)
 
 
+def test_scheduled_function_can_be_tried(client, make):
+    """Its methods are not shown in the settings: they must not stop the trial."""
+    yaml = "methods: [GET]\nschedule: { timezone: UTC, times: [{ cron: '0 7 * * *' }] }"
+    make("f", "def handler(event, context): return event.params", yaml)
+    assert client.post("/api/projects/p/functions/f/run?a=1").json() == {"a": "1"}
+
+
 def test_a_trial_is_not_retried(client, make, flaky):
     make("f", flaky(1), "retry: {attempts: 3, wait: 0}")
     error(client.get("/api/projects/p/functions/f/run"), 500)

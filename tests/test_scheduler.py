@@ -1,0 +1,195 @@
+import asyncio
+import json
+import os
+import signal
+import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from litefunc import scheduler
+from litefunc.call_log import CallLog
+from litefunc.deployments import activate, create_deployment, create_version, pause
+from litefunc.projects import create_group, group_file
+from litefunc.scheduler import Scheduler, due
+from litefunc.server import Engine
+
+T = datetime(2026, 12, 28, 7, tzinfo=ZoneInfo("Europe/Rome")).timestamp()
+OK = "def handler(event, context): return 1"
+
+
+def at(*times, extra=""):
+    """The settings of a function that starts at the given (cron, params)."""
+    items = [{"cron": cron, "params": params} for cron, params in times]
+    return f"schedule: {json.dumps({'timezone': 'Europe/Rome', 'times': items})}\n{extra}"
+
+
+SEVEN = at(("0 7 * * *", {}))
+
+
+@pytest.fixture
+def play(data, environments):
+    """Runs the turns, given as (since, until), one after the other. Then waits for what they started and returns the log, oldest first."""
+
+    def _play(*turns, concurrent=4, waiting=20, before_waiting=None):
+        async def run_all():
+            engine = Scheduler(Engine(data, environments, concurrent, waiting))
+            for turn in turns:
+                await engine.start_due(*turn)
+            if before_waiting:
+                await before_waiting(engine)
+            await asyncio.gather(*engine.running, return_exceptions=True)
+            assert not engine.running
+
+        asyncio.run(run_all())
+        return list(reversed(CallLog(data / "calls.db").recent()))
+
+    return _play
+
+
+def test_what_is_due(data, deploy):
+    deploy("report", OK, at(("0 7 * * *", {"a": "1"}), ("0 7 * * *", {"a": "2"}), ("0 8 * * *", {})))
+    deploy("web")
+    assert [(s.release.deployment, s.function, s.number, s.time.params) for s in due(data, T - 60, T)] == [
+        ("d", "report", 1, {"a": "1"}), ("d", "report", 2, {"a": "2"}),
+    ]  # fmt: skip
+    assert due(data, T, T + 60) == [] and len(due(data, T - 60, T + 3600)) == 3
+    pause(data, "d", "report")
+    assert due(data, T - 60, T) == []
+
+
+def test_a_late_turn_starts_each_time_once(data, deploy):
+    deploy("report", OK, at(("* * * * *", {})))
+    assert len(due(data, T - 120, T)) == 1
+
+
+def test_params_and_variables_reach_the_function(play, deploy, project):
+    create_group(project, "v")
+    group_file(project, "v").write_text("KEY=secret")
+    deploy("report", """
+        def handler(event, context):
+            assert (event.method, event.path, event.params, event.headers, event.body) == ("POST", "", {"a": "1", "b": ["x", "y"]}, {}, b"")
+            assert event.files == {} and context.env["KEY"] == "secret"
+    """, at(("0 7 * * *", {"a": "1", "b": ["x", "y"]})))  # fmt: skip
+    [row] = play((T - 60, T))
+    assert (row["function"], row["status"], row["error"]) == ("report", 204, None)
+    assert (row["version"], row["schedule"], row["attempt"], row["test"]) == ("0001", 1, 1, 0)
+    assert (row["project"], row["deployment"], row["deployment_version"]) == ("p", "d", "0001")
+
+
+def test_same_schedule_never_overlaps(play, deploy, data):
+    deploy("slow", "import time\ndef handler(event, context): time.sleep(1)", at(("* * * * *", {"a": "1"}), ("* * * * *", {"a": "2"})))
+    rows = play((T - 60, T), (T, T + 60))
+    assert sorted((row["schedule"], row["status"]) for row in rows) == [(1, 204), (1, 409), (2, 204), (2, 409)]
+    assert all("ancora in corso" in row["error"] for row in rows if row["status"] == 409)
+    assert {row["status"] for row in play((T + 60, T + 120))[4:]} == {204}  # it is free again
+
+
+def test_a_new_version_does_not_overlap_the_old_one(play, deploy, data):
+    slow = "import time\ndef handler(event, context): time.sleep(1)"
+    deploy("slow", slow, at(("* * * * *", {"a": "1"})))
+
+    async def new_version(engine):
+        deploy("slow", slow, at(("0 9 * * *", {}), ("* * * * *", {"a": "1"})))
+        await engine.start_due(T, T + 60)
+
+    rows = play((T - 60, T), before_waiting=new_version)
+    assert [(row["version"], row["schedule"], row["status"]) for row in sorted(rows, key=lambda row: row["status"])] == [("0001", 1, 204), ("0002", 2, 409)]
+
+
+def test_every_schedule_runs_even_if_the_service_is_busy(play, deploy):
+    deploy("report", OK, at(*(("0 7 * * *", {"n": str(n)}) for n in range(30))))
+    rows = play((T - 60, T), concurrent=4, waiting=0)
+    assert sorted((row["schedule"], row["status"]) for row in rows) == [(n, 200) for n in range(1, 31)]
+
+
+def test_what_cannot_start_is_in_the_log(play, deploy, project):
+    create_group(project, "v")
+    deploy("report", OK, SEVEN)
+    group_file(project, "v").unlink()
+    [row] = play((T - 60, T))
+    assert (row["function"], row["version"], row["schedule"], row["status"]) == ("report", "0001", 1, 500) and "«v»" in row["error"]
+
+
+def test_a_broken_deployment_does_not_stop_the_others(data, deploy):
+    deploy("report", OK, SEVEN)
+    for name in ("a-broken", "z-good"):
+        create_deployment(data, "p", name, {"functions": {"report": "0001"}, "chains": {}, "variables": None})
+        activate(data, name, "0001")
+    file = data / "deployments/a-broken/versions/0001.yaml"
+    file.chmod(0o644)
+    file.write_text("[")
+    assert [s.release.deployment for s in due(data, T - 60, T)] == ["d", "z-good"]
+
+
+def test_turns(monkeypatch, capsys):
+    """A failed turn is tried again, a long stop is not made up for, and a clock moved back does not stop the schedules."""
+    now, asked = [T], []
+    clock = iter([T + 60, T + 120, T + 180, T + 9000, T + 9060, T + 3600, T + 3660, None])
+
+    async def next_minute():
+        now[0] = next(clock)
+        if now[0] is None:
+            raise asyncio.CancelledError
+
+    def fake_due(data, since, until):
+        asked.append((since - T, until - T))
+        if len(asked) == 2:
+            raise OSError("disk")
+        return []
+
+    monkeypatch.setattr(scheduler, "next_minute", next_minute)
+    monkeypatch.setattr(scheduler, "due", fake_due)
+    monkeypatch.setattr(scheduler.time, "time", lambda: now[0])
+
+    class NoEngine:
+        data = None
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(Scheduler(NoEngine()).run())
+    assert asked == [(0, 60), (60, 120), (60, 180), (8880, 9000), (9000, 9060), (3600, 3660)]
+    assert "disk" in capsys.readouterr().err
+
+
+def test_stop_is_in_the_log(play, deploy, tmp_path):
+    pid = tmp_path / "pid"
+    deploy("long", f"""
+        import os, time
+        def handler(event, context):
+            open({str(pid)!r}, "w").write(str(os.getpid()))
+            time.sleep(30)
+    """, SEVEN)  # fmt: skip
+
+    async def stop(engine):
+        while not (pid.exists() and pid.read_text()):
+            await asyncio.sleep(0.05)
+        await engine.stop()
+
+    [row] = play((T - 60, T), before_waiting=stop)
+    assert row["status"] == 503 and "interrotta" in row["error"]
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid.read_text()), signal.SIG_DFL)
+
+
+def test_scheduled_run_is_retried(play, deploy, data, flaky):
+    deploy("report", flaky(1), at(("0 7 * * *", {}), extra="retry: {attempts: 1, wait: 0.5}"))
+
+    async def pause_it(engine):  # what has already started goes on to the end
+        while not flaky.count():
+            await asyncio.sleep(0.02)
+        pause(data, "d", "report")
+
+    rows = play((T - 60, T), before_waiting=pause_it)
+    assert [(row["schedule"], row["attempt"], row["status"]) for row in rows] == [(1, 1, 500), (1, 2, 200)]
+
+
+def test_an_unexpected_error_is_in_the_log(play, deploy, monkeypatch, capsys):
+    deploy("report", OK, SEVEN)
+    monkeypatch.setattr(Engine, "_run", lambda *args, **more: 1 / 0)
+    [row] = play((T - 60, T))
+    assert row["status"] == 500 and row["error"] and "ZeroDivisionError" in capsys.readouterr().err
+
+
+def test_time_zones_are_available():
+    assert ZoneInfo("Europe/Rome") and ZoneInfo("America/New_York")

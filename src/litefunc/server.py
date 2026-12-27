@@ -29,6 +29,7 @@ from litefunc.functions import EngineError, Settings, draft_folder, read_setting
 from litefunc.i18n import choose_language, language, t
 from litefunc.monitor import Monitor
 from litefunc.projects import project_folder, read_group
+from litefunc.scheduler import Scheduler, Start
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 # The console shares this address: without it, a page produced by a function could use the console
@@ -126,6 +127,11 @@ async def read_request(request: Request, path: str, exchange: Path, max_mb: int,
         for name in ("cookie", GROUP_HEADER, VERSIONS_HEADER):  # the first holds the console session
             headers.pop(name, None)
     return FunctionRequest(request.method, path, params, headers, files)
+
+
+def expected_method(settings: Settings) -> str:
+    """The methods filter HTTP calls. What starts a function in another way uses one that the function expects."""
+    return "POST" if "POST" in settings.methods else settings.methods[0]
 
 
 def next_request(response: Response, exchange: Path, max_mb: int) -> FunctionRequest:
@@ -242,7 +248,10 @@ class Engine:
     async def _call(self, request: Request, id: str, release: Release, name: str, path: str, extra: dict) -> Response:
         target = _, version, _, settings, _ = self._target(release, name)
         extra["x-version"] = version
-        if request.method not in settings.methods:
+        if settings.schedule:
+            if not release.test:
+                raise EngineError(404, t("schedule.no_address", name=name))
+        elif request.method not in settings.methods:
             extra["allow"] = ", ".join(settings.methods)
             raise EngineError(405, t("request.method", method=request.method, allowed=extra["allow"]))
         with self._exchange() as exchange:
@@ -284,8 +293,7 @@ class Engine:
                         else:
                             function_request = next_request(response, folder, settings.max_request)
                         function_request.params |= step.params
-                        # the methods filter HTTP calls, and this is not one: use a method that the function expects
-                        function_request.method = "POST" if "POST" in settings.methods else settings.methods[0]
+                        function_request.method = expected_method(settings)
                         outcome, response = await self._run(uuid.uuid4().hex, release, target, function_request, folder)
                         done.append(outcome)
                         log.append(f"[{number}] {function} {version}: {outcome.status}, {outcome.duration_ms} ms\n{outcome.log}")
@@ -311,6 +319,29 @@ class Engine:
             raise failure
         return response
 
+    async def run_scheduled(self, start: Start) -> None:
+        """Nobody waits for the answer: whatever happens is in the log."""
+        try:
+            target = _, _, _, settings, _ = self._target(start.release, start.function)
+            with self._exchange(limited=False) as exchange:
+                (exchange / "body").touch()
+                request = FunctionRequest(expected_method(settings), "", start.time.params, {}, {})
+                await self._run(uuid.uuid4().hex, start.release, target, request, exchange, start.number)
+        except EngineError as e:
+            self.not_run(start, e.code, e.message)
+        except asyncio.CancelledError:
+            self.not_run(start, 503, t("schedule.interrupted"))
+            raise
+        except Exception:
+            traceback.print_exc()
+            self.not_run(start, 500, t("service.failed"))
+
+    def not_run(self, start: Start, status: int, message: str) -> None:
+        """Logs a start that did not get to the end."""
+        release, name = start.release, start.function
+        outcome = Outcome(status, None, {}, b"", message, "", 0)
+        self._log(uuid.uuid4().hex, release, name, release.functions[name], time.time(), outcome, schedule=start.number)
+
     def _target(self, release: Release, name: str) -> Target:
         try:
             if name not in release.functions:
@@ -332,16 +363,19 @@ class Engine:
         )  # fmt: skip
 
     @contextmanager
-    def _exchange(self) -> Iterator[Path]:
-        """Takes one of the places available for the calls and gives it a temporary folder."""
-        if self.slots <= 0:
+    def _exchange(self, limited: bool = True) -> Iterator[Path]:
+        """
+        Takes one of the places available for the calls and gives it a temporary folder. Without the limit, it always
+        waits for its turn: nobody would repeat a refused start.
+        """
+        if limited and self.slots <= 0:
             raise EngineError(503, t("service.busy"))
-        self.slots -= 1
+        self.slots -= limited
         try:
             with tempfile.TemporaryDirectory(prefix="litefunc-", ignore_cleanup_errors=True) as temporary:
                 yield Path(temporary).resolve()
         finally:
-            self.slots += 1
+            self.slots += limited
 
     async def _run(
         self, id: str, release: Release, target: Target, request: FunctionRequest, exchange: Path, schedule: int | None = None
@@ -389,9 +423,12 @@ def create_app(data: Path, environments: Path, concurrent: int = 4, waiting: int
 
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:
-        sampling = asyncio.create_task(engine.monitor.run())
+        scheduler = Scheduler(engine)
+        tasks = [asyncio.create_task(work) for work in (engine.monitor.run(), scheduler.run())]
         yield
-        sampling.cancel()
+        for task in tasks:
+            task.cancel()
+        await scheduler.stop()
 
     routes = [Route("/health", health), *console_routes(engine), Route("/{path:path}", engine)]
     return Starlette(routes=routes, lifespan=lifespan)

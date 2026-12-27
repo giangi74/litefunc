@@ -312,6 +312,15 @@ def handler(event, context):
     assert list(client.exchanges.iterdir()) == []
 
 
+def test_scheduled_function_has_no_address(client, deploy, write_chain, data):
+    write_chain("c", "report")
+    deploy("report", ECHO, "methods: [GET]\nschedule: { timezone: UTC, times: [{ cron: '0 7 * * *', params: { a: 1 } }] }")
+    for r in (client.get("/d/report"), client.post("/d/report")):
+        assert "orario" in error(r, 404)["message"]
+    assert client.post("/d/c").status_code == 200
+    assert CallLog(data / "calls.db").recent()[0]["schedule"] is None
+
+
 def test_library_that_cannot_be_installed_is_not_retried(client, deploy, make, project, data):
     deploy("f", yaml=RETRY)
     version = project / "functions/f/versions/0001"
