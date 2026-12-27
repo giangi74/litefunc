@@ -33,6 +33,7 @@
   <li><a href="#log">Log</a></li>
   <li><a href="#chains">Catene</a></li>
   <li><a href="#manage">Duplicare ed eliminare</a></li>
+  <li><a href="#templates">Modelli</a></li>
   <li><a href="#zip">Scaricare e caricare zip</a></li>
   <li><a href="#dashboard">Dashboard</a></li>
   <li><a href="#monitor">Monitor</a></li>
@@ -46,6 +47,7 @@
 <p>Passa il mouse su un'icona, o raggiungila con il tasto <code>Tab</code>, per leggerne il nome. In questa guida ogni comando ha accanto la sua icona. I pulsanti che salvano, eseguono, pubblicano, attivano o cancellano hanno anche il testo. Nelle pagine e nelle finestre i pulsanti hanno un bordo grigio; quello verde è l'azione principale.</p>
 <p>Accanto a ogni funzione un'icona dice come parte: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#http"/></svg> con una chiamata HTTP, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#schedule"/></svg> a orario. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#pause"/></svg> accanto a un deployment vuol dire che lì c'è una funzione a orario sospesa.</p>
 <p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Token</b>, sotto <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>, crea e revoca le chiavi che servono a un programma, o a te da un altro computer, per usare LiteFunc: vedi <a href="/console/guide/it.html#tokens">I token</a>.</p>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg> <b>Modelli</b>, sotto <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Token</b>, elenca le funzioni già pronte da cui partire: vedi <a href="/console/guide/it.html#templates">Modelli</a>.</p>
 <p>In fondo al menu trovi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#guide"/></svg> <b>Guida</b>, la lingua, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#logout"/></svg> <b>Esci</b> e la versione di LiteFunc.</p>
 
 <h2 id="projects">Progetti</h2>
@@ -61,7 +63,7 @@
 <ol>
   <li>A sinistra, accanto a <b>Funzioni</b>, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova funzione</b>.</li>
   <li>Scrivi il nome, per esempio <code>saluti</code>. Sono ammesse lettere minuscole, cifre e trattini.</li>
-  <li>Scegli il modello <b>Riceve e restituisce JSON</b> e premi <b>Crea</b>.</li>
+  <li>Scegli il modello <b>Riceve e restituisce JSON</b> e premi <b>Crea</b>. Gli altri, per esempio per mandare un'email o leggere un CSV, sono in <a href="/console/guide/it.html#templates">Modelli</a>.</li>
 </ol>
 <p>Il codice è nel file <code>handler.py</code>. A ogni chiamata viene eseguito <code>handler</code>:</p>
 <pre><code class="python">def handler(event, context):
@@ -164,7 +166,7 @@ def handler(event, context):
         raise Failure("firma non valida", 401)
     context.log.info("richiesta di GitHub")
 </code></pre>
-<p>La firma si calcola su <code>event.body</code>, cioè sui byte così come sono arrivati, non sul JSON già letto. La password sta in un gruppo di variabili, qui con il nome <code>WEBHOOK_SECRET</code>. Il confronto si fa con <code>hmac.compare_digest</code> e non con <code>==</code>, che è più veloce quando la firma è molto sbagliata e così aiuta a indovinarla. Altri servizi usano un'altra intestazione o un altro formato: guarda la loro documentazione.</p>
+<p>La firma si calcola su <code>event.body</code>, cioè sui byte così come sono arrivati, non sul JSON già letto. La password sta in un gruppo di variabili, qui con il nome <code>WEBHOOK_SECRET</code>. Il confronto si fa con <code>hmac.compare_digest</code> e non con <code>==</code>, che è più veloce quando la firma è molto sbagliata e così aiuta a indovinarla. Altri servizi usano un'altra intestazione o un altro formato: guarda la loro documentazione. Questa funzione è già pronta nel modello <b>Riceve un webhook</b>, che rifiuta tutto anche se la variabile manca o è vuota.</p>
 
 <h2 id="schedule">Farla partire a orario</h2>
 <p>Un report del mattino o una pulizia notturna non hanno bisogno di qualcuno che li chiami. Nella scheda <b>Impostazioni</b> della funzione, alla voce <b>Avvio</b>, scegli <b>A orario</b> e il <b>Fuso orario</b>.</p>
@@ -251,6 +253,31 @@ steps:
   <li>Una catena si può sempre eliminare: i deployment ne hanno una copia. Il log delle chiamate già fatte si cancella da solo dopo 30 giorni.</li>
 </ul>
 
+<h2 id="templates">Modelli</h2>
+<p>Un modello è una funzione già pronta da cui partire. Lo scegli in <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova funzione</b>: quella che crei è una copia, e la modifichi come vuoi. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg> <b>Modelli</b>, nel menu, li elenca tutti. Valgono per ogni progetto.</p>
+<table>
+  <thead><tr><th>Modello</th><th>Che cosa fa</th><th>Che cosa gli serve</th></tr></thead>
+  <tbody>
+    <tr><td><b>Riceve e restituisce JSON</b></td><td>Controlla i dati e risponde.</td><td>Un JSON con <code>name</code></td></tr>
+    <tr><td><b>Riceve un file</b></td><td>Dice nome, tipo e dimensione.</td><td>Un file nel campo <code>file</code></td></tr>
+    <tr><td><b>Chiama un sito</b></td><td>Legge un dato da un altro servizio.</td><td>Niente</td></tr>
+    <tr><td><b>Manda un'email</b></td><td>Invia un messaggio con il tuo server di posta. La connessione è sempre cifrata.</td><td>Un JSON con <code>to</code>, <code>subject</code> e <code>text</code>; le variabili <code>SMTP_HOST</code>, <code>SMTP_USER</code>, <code>SMTP_PASSWORD</code> e <code>MAIL_FROM</code>, e <code>SMTP_PORT</code> se non è 587</td></tr>
+    <tr><td><b>Riceve un webhook</b></td><td>Accetta solo le richieste firmate, come quelle di GitHub.</td><td>La variabile <code>WEBHOOK_SECRET</code>. In GitHub scegli il tipo <code>application/json</code></td></tr>
+    <tr><td><b>Controlla un sito a orario</b></td><td>Ogni 15 minuti apre un indirizzo. Se non risponde riprova due volte, poi nel log resta l'errore.</td><td>Il tuo indirizzo in <code>URL</code>, nel codice. Per controllarne più di uno, aggiungi un orario per ciascuno con il parametro <code>url</code></td></tr>
+    <tr><td><b>Legge un CSV</b></td><td>Lo trasforma in una lista JSON, un oggetto per riga. Riconosce virgole, punti e virgola, tabulazioni e i file di Excel.</td><td>Un file nel campo <code>file</code>, con i nomi delle colonne nella prima riga</td></tr>
+    <tr><td><b>Pagina con modulo</b></td><td>Mostra una pagina con nome e messaggio, e riceve ciò che si scrive.</td><td>Niente</td></tr>
+  </tbody>
+</table>
+<p>Come ogni funzione, anche queste chiedono un token. GitHub e un browser non lo mandano: per il webhook e per la pagina, alla voce <b>Chi può chiamarla</b> delle <b>Impostazioni</b> scegli <b>Chiunque</b>.</p>
+<h3>Aggiungere i tuoi</h3>
+<ul>
+  <li>Apri una funzione che funziona già e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg> <b>Salva come modello</b>. Scrivi un nome e, se vuoi, una descrizione: la leggerai quando crei una funzione.</li>
+  <li>Il modello contiene codice, impostazioni, librerie e test della bozza. Le versioni e i valori delle variabili non ci sono; i test ricordano solo il nome del loro gruppo. Se la funzione è aperta a <b>Chiunque</b>, lo saranno anche quelle create da lì.</li>
+  <li>Attenzione: chi può creare funzioni, in qualsiasi progetto, può usare il modello e leggerne il codice. Una password scritta nel codice o in un test si vedrebbe.</li>
+  <li>Un modello non si modifica: eliminalo e salvalo di nuovo. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Elimina</b>, nella pagina <b>Modelli</b>, toglie uno dei tuoi; le funzioni già create non cambiano. Quelli di LiteFunc non si eliminano.</li>
+  <li>Aggiungere ed eliminare si fa dalla console, o da un programma con un token di <b>Tipo</b> «Gestione».</li>
+</ul>
+
 <h2 id="zip">Scaricare e caricare zip</h2>
 <ul>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Scarica zip</b>, nella funzione aperta, salva bozza, test e ultima versione pubblicata. Puoi aggiungere i log e lo storico delle versioni. Le variabili non ci sono mai: i test portano con sé solo il nome del loro gruppo, che nell'altra console va creato, oppure scelto di nuovo.</li>
@@ -287,6 +314,7 @@ steps:
   </tbody>
 </table>
 <p>Attenzione: «a tutto» vuol dire anche alle password degli altri progetti, e a crearsi un token senza limiti. <code>secrets</code> e <code>write</code> proteggono dagli errori, non da chi vuole fare danni, anche se li dai su un progetto solo. Dalli a chi daresti la password della console.</p>
+<p>Creare e revocare token, e aggiungere o eliminare <a href="/console/guide/it.html#templates">modelli</a>, lo può fare solo un token di <b>Tipo</b> «Gestione».</p>
 <p><code>deploy</code>, <code>secrets</code> e <code>write</code> comprendono <code>read</code> sul progetto. <code>call</code> va sempre scelto a parte: nessun altro permesso lo comprende.</p>
 
 <h3>Dove valgono</h3>
@@ -356,7 +384,10 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td><code>POST /api/projects</code></td><td>Crea un progetto: <code>{"name": "shop"}</code>.</td><td><code>write</code> su tutti i progetti</td></tr>
     <tr><td><code>DELETE /api/projects/shop</code></td><td>Elimina il progetto, se non ha deployment.</td><td><code>write</code></td></tr>
     <tr><td><code>GET /api/projects/shop/<wbr>functions</code><br><code>GET /api/projects/shop/<wbr>chains</code></td><td>Elenca le funzioni, o le catene.</td><td><code>read</code></td></tr>
-    <tr><td><code>POST /api/projects/shop/<wbr>functions</code></td><td>Crea una funzione: <code>{"name": "orders", "template": "json"}</code>. I modelli sono <code>json</code>, <code>file</code> e <code>site</code>.</td><td><code>write</code></td></tr>
+    <tr><td><code>POST /api/projects/shop/<wbr>functions</code></td><td>Crea una funzione: <code>{"name": "orders", "template": "json"}</code>. I modelli di LiteFunc sono <code>json</code>, <code>file</code>, <code>site</code>, <code>email</code>, <code>webhook</code>, <code>uptime</code>, <code>csv</code> e <code>form</code>; per i tuoi si scrive il nome che gli hai dato.</td><td><code>write</code></td></tr>
+    <tr><td><code>GET /api/templates</code></td><td>Elenca i modelli, con nome, titolo e descrizione. <code>builtin</code> è <code>true</code> per quelli di LiteFunc.</td><td>uno qualsiasi</td></tr>
+    <tr><td><code>POST /api/templates</code></td><td>Salva come modello la bozza e i test di una funzione: <code>{"name": "report", "description": "…", "project": "shop", "function": "orders"}</code>.</td><td>un token di gestione</td></tr>
+    <tr><td><code>DELETE /api/templates/report</code></td><td>Elimina un modello tuo. Quelli di LiteFunc non si eliminano.</td><td>un token di gestione</td></tr>
     <tr><td><code>POST /api/projects/shop/<wbr>chains</code></td><td>Crea una catena: <code>{"name": "invoices"}</code>. Nel progetto deve esserci almeno una funzione.</td><td><code>write</code></td></tr>
     <tr><td><code>DELETE /api/projects/shop/<wbr>functions/orders</code><br><code>DELETE /api/projects/shop/<wbr>chains/invoices</code></td><td>Elimina una funzione, o una catena.</td><td><code>write</code></td></tr>
     <tr><td><code>GET /api/projects/shop/<wbr>functions/orders/<wbr>files/handler.py</code><br><code>GET /api/projects/shop/<wbr>chains/invoices/<wbr>files/invoices.yaml</code></td><td>Legge un file: <code>text</code> è il contenuto, <code>fingerprint</code> la sua impronta.</td><td><code>read</code></td></tr>

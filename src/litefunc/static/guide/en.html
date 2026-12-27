@@ -33,6 +33,7 @@
   <li><a href="#log">Log</a></li>
   <li><a href="#chains">Chains</a></li>
   <li><a href="#manage">Duplicate and delete</a></li>
+  <li><a href="#templates">Templates</a></li>
   <li><a href="#zip">Download and upload zips</a></li>
   <li><a href="#dashboard">Dashboard</a></li>
   <li><a href="#monitor">Monitor</a></li>
@@ -46,6 +47,7 @@
 <p>Move the mouse over an icon, or reach it with the <code>Tab</code> key, to read its name. In this guide every command has its icon next to it. The buttons that save, run, publish, activate or delete have their text too. In the pages and in the dialogs the buttons have a grey border; the green one is the main action.</p>
 <p>Next to each function an icon says how it starts: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#http"/></svg> with an HTTP call, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#schedule"/></svg> on a schedule. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#pause"/></svg> next to a deployment means that a scheduled function is suspended there.</p>
 <p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Tokens</b>, under <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>, creates and revokes the keys that a program, or you from another computer, use to reach LiteFunc: see <a href="/console/guide/en.html#tokens">Tokens</a>.</p>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg> <b>Templates</b>, under <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Tokens</b>, lists the ready-made functions you can start from: see <a href="/console/guide/en.html#templates">Templates</a>.</p>
 <p>At the bottom of the menu you find <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#guide"/></svg> <b>Guide</b>, the language, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#logout"/></svg> <b>Log out</b> and the version of LiteFunc.</p>
 
 <h2 id="projects">Projects</h2>
@@ -61,7 +63,7 @@
 <ol>
   <li>On the left, next to <b>Functions</b>, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New function</b>.</li>
   <li>Type the name, for example <code>greetings</code>. Lowercase letters, digits and hyphens are allowed.</li>
-  <li>Choose the template <b>Receives and returns JSON</b> and press <b>Create</b>.</li>
+  <li>Choose the template <b>Receives and returns JSON</b> and press <b>Create</b>. The others, for example to send an email or read a CSV, are in <a href="/console/guide/en.html#templates">Templates</a>.</li>
 </ol>
 <p>The code is in the file <code>handler.py</code>. Every call runs <code>handler</code>:</p>
 <pre><code class="python">def handler(event, context):
@@ -164,7 +166,7 @@ def handler(event, context):
         raise Failure("invalid signature", 401)
     context.log.info("request from GitHub")
 </code></pre>
-<p>The signature is computed on <code>event.body</code>, that is on the bytes as they arrived, not on the JSON already read. The password is in a group of variables, here with the name <code>WEBHOOK_SECRET</code>. The comparison uses <code>hmac.compare_digest</code> and not <code>==</code>, which is faster when the signature is very wrong and so helps to guess it. Other services use another header or another format: look at their documentation.</p>
+<p>The signature is computed on <code>event.body</code>, that is on the bytes as they arrived, not on the JSON already read. The password is in a group of variables, here with the name <code>WEBHOOK_SECRET</code>. The comparison uses <code>hmac.compare_digest</code> and not <code>==</code>, which is faster when the signature is very wrong and so helps to guess it. Other services use another header or another format: look at their documentation. This function is ready-made in the template <b>Receives a webhook</b>, which also refuses everything if the variable is missing or empty.</p>
 
 <h2 id="schedule">Start it on a schedule</h2>
 <p>A morning report or a nightly clean-up need nobody to call them. In the <b>Settings</b> tab of the function, under <b>Start</b>, choose <b>On a schedule</b> and the <b>Time zone</b>.</p>
@@ -251,6 +253,31 @@ steps:
   <li>A chain can always be deleted: the deployments have a copy of it. The log of past calls is removed by itself after 30 days.</li>
 </ul>
 
+<h2 id="templates">Templates</h2>
+<p>A template is a ready-made function to start from. You choose it in <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New function</b>: the one you create is a copy, and you change it as you like. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg> <b>Templates</b>, in the menu, lists them all. They apply to every project.</p>
+<table>
+  <thead><tr><th>Template</th><th>What it does</th><th>What it needs</th></tr></thead>
+  <tbody>
+    <tr><td><b>Receives and returns JSON</b></td><td>Checks the data and answers.</td><td>A JSON with <code>name</code></td></tr>
+    <tr><td><b>Receives a file</b></td><td>Tells its name, type and size.</td><td>A file in the field <code>file</code></td></tr>
+    <tr><td><b>Calls a site</b></td><td>Reads something from another service.</td><td>Nothing</td></tr>
+    <tr><td><b>Sends an email</b></td><td>Sends a message with your mail server. The connection is always encrypted.</td><td>A JSON with <code>to</code>, <code>subject</code> and <code>text</code>; the variables <code>SMTP_HOST</code>, <code>SMTP_USER</code>, <code>SMTP_PASSWORD</code> and <code>MAIL_FROM</code>, and <code>SMTP_PORT</code> if it is not 587</td></tr>
+    <tr><td><b>Receives a webhook</b></td><td>Accepts only signed requests, like those of GitHub.</td><td>The variable <code>WEBHOOK_SECRET</code>. On GitHub choose the type <code>application/json</code></td></tr>
+    <tr><td><b>Checks a site on a schedule</b></td><td>Opens an address every 15 minutes. If it does not answer it tries twice more, then the error stays in the log.</td><td>Your address in <code>URL</code>, in the code. To check more than one, add a time for each with the parameter <code>url</code></td></tr>
+    <tr><td><b>Reads a CSV</b></td><td>Turns it into a JSON list, one object per line. It recognises commas, semicolons, tabs and the files of Excel.</td><td>A file in the field <code>file</code>, with the names of the columns in the first line</td></tr>
+    <tr><td><b>Page with a form</b></td><td>Shows a page with name and message, and receives what is typed.</td><td>Nothing</td></tr>
+  </tbody>
+</table>
+<p>Like every function, these too ask for a token. GitHub and a browser do not send one: for the webhook and for the page, under <b>Who can call it</b> in the <b>Settings</b> choose <b>Anyone</b>.</p>
+<h3>Add your own</h3>
+<ul>
+  <li>Open a function that already works and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg> <b>Save as template</b>. Type a name and, if you like, a description: you will read it when you create a function.</li>
+  <li>The template contains code, settings, libraries and tests of the draft. The versions and the values of the variables are not there; the tests only remember the name of their group. If the function is open to <b>Anyone</b>, those created from it will be too.</li>
+  <li>Careful: whoever can create functions, in any project, can use the template and read its code. A password written in the code or in a test would be seen.</li>
+  <li>A template cannot be edited: delete it and save it again. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Delete</b>, in the page <b>Templates</b>, removes one of yours; the functions already created do not change. Those from LiteFunc cannot be deleted.</li>
+  <li>Adding and deleting is done from the console, or from a program with a token whose <b>Type</b> is “Management”.</li>
+</ul>
+
 <h2 id="zip">Download and upload zips</h2>
 <ul>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Download zip</b>, in the open function, saves draft, tests and latest published version. You can add the logs and the version history. The variables are never there: the tests only carry the name of their group, which must be created in the other console, or chosen again.</li>
@@ -287,6 +314,7 @@ steps:
   </tbody>
 </table>
 <p>Careful: “everything” also means the passwords of the other projects, and creating a token without limits. <code>secrets</code> and <code>write</code> protect from mistakes, not from somebody who wants to do harm, even if you give them on a single project. Give them to whom you would give the password of the console.</p>
+<p>Only a token whose <b>Type</b> is “Management” can create and revoke tokens, and add or delete <a href="/console/guide/en.html#templates">templates</a>.</p>
 <p><code>deploy</code>, <code>secrets</code> and <code>write</code> include <code>read</code> on the project. <code>call</code> must always be chosen by itself: no other permission includes it.</p>
 
 <h3>Where they apply</h3>
@@ -356,7 +384,10 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td><code>POST /api/projects</code></td><td>Creates a project: <code>{"name": "shop"}</code>.</td><td><code>write</code> on all projects</td></tr>
     <tr><td><code>DELETE /api/projects/shop</code></td><td>Deletes the project, if it has no deployments.</td><td><code>write</code></td></tr>
     <tr><td><code>GET /api/projects/shop/<wbr>functions</code><br><code>GET /api/projects/shop/<wbr>chains</code></td><td>Lists the functions, or the chains.</td><td><code>read</code></td></tr>
-    <tr><td><code>POST /api/projects/shop/<wbr>functions</code></td><td>Creates a function: <code>{"name": "orders", "template": "json"}</code>. The templates are <code>json</code>, <code>file</code> and <code>site</code>.</td><td><code>write</code></td></tr>
+    <tr><td><code>POST /api/projects/shop/<wbr>functions</code></td><td>Creates a function: <code>{"name": "orders", "template": "json"}</code>. The templates from LiteFunc are <code>json</code>, <code>file</code>, <code>site</code>, <code>email</code>, <code>webhook</code>, <code>uptime</code>, <code>csv</code> and <code>form</code>; for yours, write the name you gave them.</td><td><code>write</code></td></tr>
+    <tr><td><code>GET /api/templates</code></td><td>Lists the templates, with name, title and description. <code>builtin</code> is <code>true</code> for those from LiteFunc.</td><td>any</td></tr>
+    <tr><td><code>POST /api/templates</code></td><td>Saves the draft and the tests of a function as a template: <code>{"name": "report", "description": "…", "project": "shop", "function": "orders"}</code>.</td><td>a management token</td></tr>
+    <tr><td><code>DELETE /api/templates/report</code></td><td>Deletes a template of yours. Those from LiteFunc cannot be deleted.</td><td>a management token</td></tr>
     <tr><td><code>POST /api/projects/shop/<wbr>chains</code></td><td>Creates a chain: <code>{"name": "invoices"}</code>. The project must have at least one function.</td><td><code>write</code></td></tr>
     <tr><td><code>DELETE /api/projects/shop/<wbr>functions/orders</code><br><code>DELETE /api/projects/shop/<wbr>chains/invoices</code></td><td>Deletes a function, or a chain.</td><td><code>write</code></td></tr>
     <tr><td><code>GET /api/projects/shop/<wbr>functions/orders/<wbr>files/handler.py</code><br><code>GET /api/projects/shop/<wbr>chains/invoices/<wbr>files/invoices.yaml</code></td><td>Reads a file: <code>text</code> is the content, <code>fingerprint</code> identifies it.</td><td><code>read</code></td></tr>

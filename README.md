@@ -165,6 +165,7 @@ L'icona **Guida** (?), in basso a sinistra, spiega le basi passo per passo, comp
 - **Dashboard** mostra chiamate, errori e durate delle ultime 24 ore o degli ultimi 7 o 30 giorni, per le funzioni e le catene del progetto in ogni deployment. Non contiene le chiamate rifiutate prima di partire, per esempio per un metodo non ammesso. Ogni nuovo tentativo dopo un errore conta come una chiamata.
 - **Monitor** mostra CPU e memoria usate dal container nell'ultima ora, funzioni comprese, e lo spazio su disco. I grafici ripartono a ogni riavvio; senza Docker c'è solo lo spazio su disco.
 - **Token** elenca i token, con i permessi e la scadenza, ne crea di nuovi e li revoca.
+- **Modelli** elenca le funzioni già pronte da cui partire: otto di LiteFunc, per esempio per mandare un'email, ricevere un webhook, controllare un sito a orario o leggere un CSV, e le tue. **Salva come modello**, nella pagina di una funzione, ne aggiunge una, senza versioni né valori delle variabili. Solo la console, o un token di gestione, aggiunge ed elimina i modelli; chi può creare funzioni li può usare e leggere.
 - La scheda **Log** mostra per ogni chiamata il numero, la durata, il tempo di CPU e il picco di memoria. Il picco è quello del processo più grande, non la somma; per una catena è quello del passo più pesante, mentre la CPU è la somma dei passi. Un trattino indica un valore sconosciuto: chiamate precedenti a questa novità, o processi terminati di colpo.
 - Le bozze sono file normali: si possono modificare anche con un altro editor. Se un file cambia mentre è aperto nella console con modifiche non salvate, un avviso chiede quale copia tenere.
 - `Ctrl`/`Cmd`+`S` salva, `Ctrl`/`Cmd`+`Invio` prova.
@@ -191,10 +192,11 @@ data/
     active                 numero della versione attiva
     paused.json            funzioni a orario sospese, se ce ne sono
     versions/<numero>.yaml funzioni, catene e gruppo di variabili di ogni versione
+  templates/<nome>/        i tuoi modelli: draft/, tests/ e info.json con la descrizione
   tokens.json              nomi, permessi e impronte dei token
 ```
 
-I nomi usano lettere minuscole, cifre e trattini. Per i deployment `api`, `console` e `health` sono riservati. Git tiene bozze, test e catene; variabili, versioni, deployment e token restano solo su questo computer: per conservarli, copia la cartella `data/`.
+I nomi usano lettere minuscole, cifre e trattini. Per i deployment `api`, `console` e `health` sono riservati. Git tiene bozze, test, catene e modelli; variabili, versioni, deployment e token restano solo su questo computer: per conservarli, copia la cartella `data/`.
 
 ```python
 from litefunc import Response
@@ -532,6 +534,7 @@ The **Guide** icon (?), at the bottom left, explains the basics step by step, th
 - **Dashboard** shows calls, errors and durations of the last 24 hours, 7 or 30 days, for the functions and the chains of the project in each deployment. It does not include calls rejected before starting, for example because of a method that is not allowed. Every new attempt after an error counts as a call.
 - **Monitor** shows the CPU and memory used by the container in the last hour, functions included, and the disk space. The charts start again at every restart; without Docker there is only the disk space.
 - **Tokens** lists the tokens, with their permissions and expiry, creates new ones and revokes them.
+- **Templates** lists the ready-made functions you can start from: eight from LiteFunc, for example to send an email, receive a webhook, check a site on a schedule or read a CSV, and yours. **Save as template**, in the page of a function, adds one, without versions or values of the variables. Only the console, or a management token, adds and deletes templates; whoever can create functions can use and read them.
 - The **Log** tab shows the number, the duration, the CPU time and the memory peak of each call. The peak is that of the largest process, not the sum; for a chain it is that of the heaviest step, while the CPU is the sum of the steps. A dash means that the value is unknown: calls made before this feature, or processes that ended abruptly.
 - Drafts are ordinary files: you can edit them with another editor too. If a file changes while it is open in the console with unsaved edits, a dialog asks which copy to keep.
 - `Ctrl`/`Cmd`+`S` saves, `Ctrl`/`Cmd`+`Enter` runs.
@@ -558,10 +561,11 @@ data/
     active                 number of the active version
     paused.json            suspended scheduled functions, if any
     versions/<number>.yaml functions, chains and group of variables of each version
+  templates/<name>/        your templates: draft/, tests/ and info.json with the description
   tokens.json              names, permissions and hashes of the tokens
 ```
 
-Names use lowercase letters, digits and hyphens. For deployments `api`, `console` and `health` are reserved. Git keeps drafts, tests and chains; variables, versions, deployments and tokens stay only on this computer: to keep them, copy the `data/` folder.
+Names use lowercase letters, digits and hyphens. For deployments `api`, `console` and `health` are reserved. Git keeps drafts, tests, chains and templates; variables, versions, deployments and tokens stay only on this computer: to keep them, copy the `data/` folder.
 
 ```python
 from litefunc import Response

@@ -188,6 +188,14 @@ def test_the_guide_explains_the_tokens(code):
 
 
 @pytest.mark.parametrize("code", LANGUAGES)
+def test_the_guide_lists_the_templates(code):
+    text = guide_section(code, "templates")
+    titles = [LANGUAGES[code][title] for title, _ in drafts.BUILT_IN.values()]
+    assert [title for title in titles if f"<b>{title}</b>" not in html.unescape(text)] == []
+    assert [name for name in drafts.BUILT_IN if f"<code>{name}</code>" not in guide_section(code, "api")] == []
+
+
+@pytest.mark.parametrize("code", LANGUAGES)
 def test_operations_of_the_guide(code, data, environments):
     """Programs rely on them: each one exists, and asks for the permission that the guide says."""
     routes = create_app(data, environments).routes
@@ -200,7 +208,7 @@ def test_operations_of_the_guide(code, data, environments):
             asked = {"publish": "deploy", "token": None, "management": None}.get(route.endpoint.needs, route.endpoint.needs)
             assert asked == (permission and permission[1]), (method, path)
             found.append(f"{method} {route.path}")
-    assert len(found) == len(set(found)) == 37
+    assert len(found) == len(set(found)) == 40
 
 
 @pytest.mark.parametrize("code", LANGUAGES)
