@@ -6,6 +6,7 @@ import re
 import shutil
 import sys
 import uuid
+from contextlib import suppress
 from pathlib import Path
 
 from litefunc.functions import EngineError, draft_folder, publish
@@ -32,20 +33,30 @@ async def _uv(*arguments: str, text: bytes = b"", folder: Path | None = None) ->
 
 
 async def prepare(environments: Path, folder: Path) -> Path:
-    """Returns the Python that has the function's libraries, creating it if needed.
+    """Returns the Python that has the function's libraries, creating it if needed."""
+    return await _install(environments, folder, _wanted(folder))
 
-    A version is installed from the list saved next to it when it was published, dependencies included.
-    """
-    requirements = folder.with_name(f"{folder.name}.lock")
-    if not requirements.exists():
-        requirements = folder / "requirements.txt"
-    return await _install(environments, folder, requirements.read_bytes() if requirements.exists() else b"")
+
+def _wanted(folder: Path) -> bytes:
+    """What to install. For a version it is the list saved next to it when it was published, dependencies included."""
+    for file in (folder.with_name(f"{folder.name}.lock"), folder / "requirements.txt"):
+        with suppress(FileNotFoundError, NotADirectoryError):
+            return file.read_bytes()
+    return b""
+
+
+def environment_name(folder: Path) -> str:
+    """The folder of the environment that a draft or a version runs in."""
+    return _name(_wanted(folder))
+
+
+def _name(content: bytes) -> str:
+    return hashlib.sha256(sys.version.encode() + b"\0" + content).hexdigest()[:16]
 
 
 async def _install(environments: Path, folder: Path, content: bytes) -> Path:
     """The paths in the content, such as a folder of wheels, start from the folder of the function."""
-    digest = hashlib.sha256(sys.version.encode() + b"\0" + content).hexdigest()[:16]
-    environment = environments.resolve() / digest
+    environment = environments.resolve() / _name(content)
     if not environment.exists():
         # built aside and then renamed: a visible environment is always complete,
         # even if the service and the «publish» command prepare it at the same time
