@@ -38,6 +38,7 @@
   <li><a href="#dashboard">Dashboard</a></li>
   <li><a href="#monitor">Monitor</a></li>
   <li><a href="#tokens">Tokens</a></li>
+  <li><a href="#zabbix">Connect Zabbix</a></li>
   <li><a href="#api">Control LiteFunc from a program</a></li>
   <li><a href="#problems">When something goes wrong</a></li>
 </ol></nav>
@@ -335,6 +336,102 @@ steps:
 <pre><code>docker compose exec litefunc litefunc token create laptop</code></pre>
 <p>The page remembers it until you close the tab. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#logout"/></svg> <b>Log out</b> forgets it, but does not revoke it. If you lose it, create another token with the same command and revoke the old one. From the computer where LiteFunc runs the console opens with the password, as always.</p>
 
+<h2 id="zabbix">Connect Zabbix</h2>
+<p>Zabbix is a monitoring program: it keeps an eye on services and computers, and warns you when something is wrong. Connected to LiteFunc it reads its state once a minute, and warns you if it is off, if a function fails or does not start on schedule, or if the disk fills up.</p>
+<p>You need a Zabbix 8.0 that already works and a user who can import templates and create hosts, for example an administrator. The words between “” are those you see in the pages of Zabbix, with English as its language.</p>
+
+<h3>The steps</h3>
+<ol>
+  <li>In the console press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Tokens</b>, then <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New token</b>. As <b>Name</b> type <code>zabbix</code> and leave <b>Type</b> on <b>Limited</b>. Among the <b>Permissions</b> tick only <code>monitor</code>, in the row <b>All projects</b>. Choose an <b>Expiry</b>, for example <b>one year</b>: Zabbix warns you 14 days before.</li>
+  <li>Press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Create token</b> and copy the secret, which starts with <code>lf_</code>: you see it only now.</li>
+  <li><a href="/console/guide/zabbix.yaml" download>Download the template for Zabbix</a>, the file <code>zabbix.yaml</code>. A template tells Zabbix what to read and when to warn.</li>
+  <li>In Zabbix open “Data collection”, then “Templates”, and press “Import” at the top right. Choose the file and press “Import”: Zabbix shows what it will add. Press “Import” again. The template is called “LiteFunc by HTTP”.</li>
+  <li>Open “Data collection”, then “Hosts”, and press “Create host”. A host is the thing to check: here it is LiteFunc.
+    <ul>
+      <li>In “Host name” type <code>LiteFunc</code>.</li>
+      <li>In “Templates” type <code>LiteFunc</code> and choose “LiteFunc by HTTP”.</li>
+      <li>In “Host groups” type <code>Applications</code> and choose the group, or another one of yours.</li>
+      <li>In “Interfaces” there is nothing to add.</li>
+    </ul>
+  </li>
+  <li>Without closing the window open the tab “Macros” and press “Inherited and host macros”. A macro is a value that the template uses and that you can change. Look for these two. To change one press “Change” on its row and type the value in the field:
+    <ul>
+      <li><code>{$LITEFUNC.URL}</code>: the address of LiteFunc, without a final slash. Which one to write is explained <strong>below</strong>: if the one there is already right, leave it.</li>
+      <li><code>{$LITEFUNC.TOKEN}</code>: the secret you copied. Zabbix keeps it hidden.</li>
+    </ul>
+  </li>
+  <li>Press “Add” at the bottom.</li>
+  <li>Wait two or three minutes. Then open “Monitoring”, then “Latest data”: in the field “Hosts” type <code>LiteFunc</code>, choose it from the list and press “Apply”. You see the values of LiteFunc: CPU, memory, disk, and the calls of each function. The open alerts are in “Monitoring”, then “Problems”.</li>
+</ol>
+<p>Functions, chains, schedules, deployments and disks appear by themselves, those you create later too.</p>
+
+<h3>Which address to write</h3>
+<ul>
+  <li><strong>Zabbix is on another computer</strong>: the address of the console behind the proxy, with <code>https</code>, for example <code>https://litefunc.example.com</code>, without <code>/console</code>. The template checks the certificate: if an authority of yours issued it, add that authority to the Zabbix server.</li>
+  <li><strong>Zabbix is on the same server, in Docker</strong>: <code>http://litefunc:8080</code>, which is already the value of the macro. The Zabbix server must be in the network of LiteFunc, though, which is called <code>litefunc_default</code>. In the <code>compose.yaml</code> of Zabbix add the lines below, to the service of the Zabbix server (here it is called <code>zabbix-server</code>), then run <code>docker compose up -d</code> in that folder. Written in the file, they stay after an update too. If the service already has a list <code>networks</code>, add only <code>litefunc</code> to it.</li>
+  <li><strong>Zabbix is installed on the same server, without Docker</strong>: <code>http://localhost:8080</code>.</li>
+</ul>
+<pre><code>services:
+  zabbix-server:
+    networks: [default, litefunc]
+
+networks:
+  litefunc:
+    external: true
+    name: litefunc_default</code></pre>
+<p>A Zabbix on the same server as LiteFunc cannot warn you if the server goes off: it goes off too.</p>
+
+<h3>The alerts</h3>
+<p>In the table <code>live</code>, <code>orders</code>, <code>1</code> and <code>data</code> are examples: in their place you see the names of your deployments, functions, schedules and disks.</p>
+<table>
+  <thead><tr><th>Alert in Zabbix</th><th>What it means</th><th>What to do</th></tr></thead>
+  <tbody>
+    <tr><td>“LiteFunc: not answering”</td><td>For 5 minutes no valid answer has come: LiteFunc is off or cannot be reached, it refuses the token, or it cannot read or write the call log. For the log even a passing lock is enough: the alert can open for about a minute.</td><td>Check that the console opens and read the messages of the container: <code>docker compose logs litefunc</code>. Then see <strong>If the data does not arrive</strong>, below.</td></tr>
+    <tr><td>“LiteFunc: schedules are not being checked”</td><td>LiteFunc answers, but for 5 minutes it has not checked its schedules: no scheduled function starts.</td><td>Read the messages of the container and restart LiteFunc.</td></tr>
+    <tr><td>“LiteFunc: the monitoring token is about to expire”</td><td>The token of Zabbix expires in less than 14 days.</td><td>Replace the token, as explained below.</td></tr>
+    <tr><td>“LiteFunc: calls are being refused”</td><td>In the last 5 minutes some calls got 503: too many were already running or waiting.</td><td>Open <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b> and look for functions that are slow or called too often.</td></tr>
+    <tr><td>“LiteFunc: deployment live cannot answer”</td><td>Something that the whole deployment needs is missing or cannot be read, for example the version or the group of variables.</td><td>Open the deployment: the page gives the reason.</td></tr>
+    <tr><td>“LiteFunc: disk data is almost full”</td><td>Less than 10% of the disk is free.</td><td>Open <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>: it tells what takes up the space.</td></tr>
+    <tr><td>“LiteFunc: live/orders is failing”</td><td>In the last 5 minutes at least one call ended with an error, from 500 up.</td><td>Look at the <b>Log</b> of the function.</td></tr>
+    <tr><td>“LiteFunc: live/orders cannot answer”</td><td>Every call stops before starting, because something the function needs is missing or damaged.</td><td>Open the deployment: the page gives the reason.</td></tr>
+    <tr><td>“LiteFunc: live/orders schedule 1 failed or did not start”</td><td>The last start of the first schedule ended with an error, or did not happen. A start missed because LiteFunc was off shows when it is back, and is not made up for.</td><td>Look at the <b>Log</b> of the function.</td></tr>
+  </tbody>
+</table>
+
+<h3>When they close, and the thresholds</h3>
+<ul>
+  <li>Alerts close by themselves when the problem ends.</li>
+  <li>The one of a schedule stays until a start goes well, or you close it by hand: in “Problems” press “Update” on its row, tick “Close problem” and press “Update”. Closed this way it does not come back for the same error, unless you close it within a minute of its appearing.</li>
+  <li>While LiteFunc does not answer, the other alerts stay as they were.</li>
+  <li>If a deployment is damaged, the alerts of its schedules close, and come back when you repair it: meanwhile the one of the deployment is open.</li>
+</ul>
+<p>The thresholds are macros. To change one open the host in “Data collection”, then “Hosts”, tab “Macros”, “Inherited and host macros”, and press “Change”.</p>
+<table>
+  <thead><tr><th>Macro</th><th>Value</th><th>When it warns</th></tr></thead>
+  <tbody>
+    <tr><td><code>{$LITEFUNC.NODATA}</code></td><td><code>5m</code></td><td>No valid answer for this long.</td></tr>
+    <tr><td><code>{$LITEFUNC.FAILED}</code></td><td><code>1</code></td><td>At least this many failed calls in 5 minutes.</td></tr>
+    <tr><td><code>{$LITEFUNC.REFUSED}</code></td><td><code>1</code></td><td>At least this many refused calls in 5 minutes.</td></tr>
+    <tr><td><code>{$LITEFUNC.DISK.FREE}</code></td><td><code>10</code></td><td>Less than this percentage of free disk.</td></tr>
+    <tr><td><code>{$LITEFUNC.TOKEN.DAYS}</code></td><td><code>14</code></td><td>Fewer than this many days before the token expires.</td></tr>
+  </tbody>
+</table>
+
+<h3>Replace the token</h3>
+<p>Before it expires create a new token, as in the first two steps, and write it in Zabbix: open “Data collection”, then “Hosts”, press <code>LiteFunc</code>, open the tab “Macros”, press “Set new value” on the row of <code>{$LITEFUNC.TOKEN}</code>, type the secret and press “Update”. Only then revoke the old one.</p>
+
+<h3>If the data does not arrive</h3>
+<p>Zabbix says why: open “Data collection”, then “Hosts”, press “Items” on the row of <code>LiteFunc</code> and move the mouse over one of the red “i” at the end of the rows: they all give the same reason.</p>
+<table>
+  <thead><tr><th>What you read</th><th>What to do</th></tr></thead>
+  <tbody>
+    <tr><td>401</td><td>The token is wrong, revoked or expired: write the secret again, as in <strong>Replace the token</strong>.</td></tr>
+    <tr><td>403</td><td>The token does not have the permission <code>monitor</code>: create one that does.</td></tr>
+    <tr><td>An error that speaks of “certificate” or “SSL”</td><td>The certificate of <code>https</code> is not valid for Zabbix: check the name in the address, or add your certificate authority to the Zabbix server.</td></tr>
+    <tr><td>“Could not resolve host”, “Failed to connect”, “timed out”</td><td>Zabbix does not reach LiteFunc: check the address in <code>{$LITEFUNC.URL}</code> and, with Docker on the same server, the network.</td></tr>
+  </tbody>
+</table>
+
 <h2 id="api">Control LiteFunc from a program</h2>
 <p>What you do in the console can also be done by a program, if it has a token with the right permissions. The addresses start with <code>/api</code>, and the token is sent as for a function, in the <code>X-LiteFunc-Token</code> header:</p>
 <pre><code>curl -H "X-LiteFunc-Token: $LITEFUNC_TOKEN" \
@@ -434,6 +531,7 @@ ask("POST", "/deployments/live/activate", change)
   <li><code>slow_ms</code> is the duration, in milliseconds, that 95 calls out of 100 do not exceed. Without calls it is <code>null</code>.</li>
   <li><code>ready</code> is <code>false</code> if a call would stop before starting. In <code>functions</code> for a reason of the function or of the chain, in <code>deployments</code> for one that concerns the whole deployment.</li>
   <li><code>ready</code> of a deployment is <code>false</code> also when the list of the suspended functions cannot be read: then the calls do answer, and only the schedules stand still.</li>
+  <li><code>cpu</code> and <code>memory</code> are <code>null</code> outside Docker, or when there is no sample of the last minute.</li>
   <li><code>calls</code>, <code>failed</code> and <code>rejected</code> leave out trials and scheduled starts, so they can differ from the numbers of the dashboard.</li>
   <li><code>schedules_checked</code> is the last time LiteFunc checked the schedules, which it does every minute.</li>
   <li>If the call log cannot be read, or a row could not be written in the last five minutes, the answer is an error 500: counts at zero would look like good news.</li>
@@ -462,6 +560,7 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td>500, error in the code</td><td>Run it with the same data: <b>Errors</b> gives the file and the line. Whoever calls without a token sees only a generic message and the number of the call: look for it in the <b>Log</b>.</td></tr>
     <tr><td>500, the file of the tokens cannot be read</td><td>No token works until <code>data/tokens.json</code> is fixed. If it is damaged, put a copy back, or delete it and create new tokens. If it says “Permission denied”, it belongs to another user of the computer: this happens if <code>litefunc token create</code> was run by a user other than the one of the service.</td></tr>
     <tr><td>504, time is up</td><td>Increase <b>Timeout (seconds)</b>, publish and update the deployment, or make the function faster.</td></tr>
+    <tr><td>Zabbix does not get the data of LiteFunc</td><td>The reason and the remedy are in <a href="/console/guide/en.html#zabbix">Connect Zabbix</a>, under <strong>If the data does not arrive</strong>.</td></tr>
     <tr><td>Forgotten password</td><td>Delete the file <code>data/console.json</code> and reload the page: you can choose a new one. The functions and the tokens do not change.</td></tr>
   </tbody>
 </table>

@@ -88,6 +88,8 @@ Un token si crea e si revoca nella pagina **Token** della console, e si manda ne
 
 Con un token si può comandare tutto LiteFunc anche da uno script, per esempio per mettere in servizio le modifiche: gli indirizzi e un esempio sono nella guida, alla voce **Comandare LiteFunc da un programma**.
 
+**Zabbix.** LiteFunc si può sorvegliare con Zabbix 8.0: avvisa se è spento, se una funzione dà errori o non parte a orario, o se il disco si riempie. Il modello da importare e i passi sono nella guida, alla voce **Collegare Zabbix**.
+
 ### Da un altro computer
 
 `compose.yaml` apre la porta 8080 solo sul computer su cui gira LiteFunc. Per arrivarci da fuori serve un proxy, cioè un programma sullo stesso server che riceve le richieste da Internet, si occupa di HTTPS e le passa a LiteFunc. Questa è la configurazione per [Caddy](https://caddyserver.com), che ottiene da sé i certificati, provata con la versione 2.11:
@@ -459,6 +461,8 @@ You create and revoke a token in the **Tokens** page of the console, and send it
 **Errors.** Whoever sends a token with `call` sees everything: exception, file, line and step of the chain. The others get a generic message and the number of the call, to find it again in the Log tab. The messages written with `InvalidData` and `Failure`, and those of `event.param`, `event.json` and `event.file`, reach anyone instead.
 
 With a token you can also control all of LiteFunc from a script, for example to release changes: the addresses and an example are in the guide, under **Control LiteFunc from a program**.
+
+**Zabbix.** LiteFunc can be watched with Zabbix 8.0: it warns if LiteFunc is off, if a function fails or does not start on schedule, or if the disk fills up. The template to import and the steps are in the guide, under **Connect Zabbix**.
 
 ### From another computer
 

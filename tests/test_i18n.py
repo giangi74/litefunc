@@ -6,6 +6,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
+import yaml
 from conftest import Caller, call_token
 from starlette.routing import Match
 from starlette.testclient import TestClient
@@ -193,6 +194,24 @@ def test_the_guide_lists_the_templates(code):
     titles = [LANGUAGES[code][title] for title, _ in drafts.BUILT_IN.values()]
     assert [title for title in titles if f"<b>{title}</b>" not in html.unescape(text)] == []
     assert [name for name in drafts.BUILT_IN if f"<code>{name}</code>" not in guide_section(code, "api")] == []
+
+
+@pytest.mark.parametrize("code", LANGUAGES)
+def test_the_guide_connects_zabbix(code, data, environments):
+    """The template can be downloaded, and every alert and macro of the file is explained."""
+    text = html.unescape(guide_section(code, "zabbix"))
+    link = re.search(r'<a href="(/console/guide/zabbix\.yaml)" download>', text)
+    assert link
+    response = TestClient(create_app(data, environments), base_url=BASE).get(link[1])
+    assert response.status_code == 200
+    [template] = yaml.safe_load(response.text)["zabbix_export"]["templates"]
+    triggers = [t for item in template["items"] for t in item.get("triggers", [])]
+    triggers += [t for rule in template["discovery_rules"] for item in rule["item_prototypes"] for t in item.get("trigger_prototypes", [])]
+    names = [t["name"] for t in triggers]
+    for macro, example in {"DEPLOYMENT": "live", "NAME": "orders", "NUMBER": "1", "DISK": "data"}.items():
+        names = [name.replace(f"{{#{macro}}}", example) for name in names]
+    assert len(names) == 9
+    assert [n for n in names + [m["macro"] for m in template["macros"]] if n not in text] == []
 
 
 @pytest.mark.parametrize("code", LANGUAGES)
