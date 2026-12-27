@@ -2,7 +2,7 @@
  * The page of a group of variables.
  * This module and console.js import each other: use what is imported only inside functions.
  */
-import { $, api, ask, el, icon, link, loadSidebar, nameInput, nameOf, offerToSave, project, queued, renderTabs, resolveConflict, showPage, t, toast } from "./console.js";
+import { $, api, ask, el, icon, link, loadSidebar, nameInput, nameOf, offerToSave, project, queued, redraw, renderTabs, resolveConflict, showPage, t, toast } from "./console.js";
 import { showProject } from "./overview.js";
 import { edgeSpaces, isBlank, readText, rowErrors, writeText } from "./variables.js";
 
@@ -169,12 +169,13 @@ export async function openGroup(name) {
     setGroup(found);
   } else if (found.fingerprint !== group.fingerprint && !groupHasUnsaved()) setGroup(found); // the same text stays as it is, with its visible values
   $("group-title").textContent = name;
-  $("group-deployments").replaceChildren(
+  redraw(
+    $("group-deployments"),
     ...found.deployments.map((d) => el("li", {}, link(`deployments/${d.name}`), ` ${d.version}`, d.active ? ` (${t("deployment.active")})` : "")),
   );
   $("group-unused").hidden = found.deployments.length > 0;
   group.tests = found.tests;
-  $("group-tests").replaceChildren(...found.tests.map(({ id, test }) => el("li", {}, link(id, "test"), ` · ${test}`)));
+  redraw($("group-tests"), ...found.tests.map(({ id, test }) => el("li", {}, link(id, "test"), ` · ${test}`)));
   $("group-untested").hidden = found.tests.length > 0;
   showGroup();
 }

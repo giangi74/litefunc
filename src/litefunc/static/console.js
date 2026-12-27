@@ -6,7 +6,7 @@ import { connectSchedule, readRetry, readSchedule, showRetry, showSchedule } fro
 
 export {
   $, action, address, api, ask, buildRequest, callsText, contentsText, defaultTest, diffFile, el, errorText, formatDate, formatPairs, functionPath, icon, isChain, launchIcon, launchText, link, loadSidebar,
-  nameInput, nameOf, noResult, offerToSave, openProject, parsePairs, project, queued, readResponse, readTest, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
+  nameInput, nameOf, noResult, offerToSave, openProject, parsePairs, project, queued, readResponse, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
   showPage, t, toast, variablesChip,
 };
 
@@ -82,6 +82,16 @@ function el(tag, props = {}, ...children) {
   }
   node.append(...children);
   return node;
+}
+
+/**
+ * Puts the nodes in an element, unless it already has equal ones: a control made again while it is pressed loses the click.
+ * What stays keeps its first handlers, so they must not depend on this call.
+ */
+function redraw(element, ...nodes) {
+  const next = element.cloneNode();
+  next.append(...nodes);
+  if (!next.isEqualNode(element)) element.replaceChildren(...next.childNodes);
 }
 
 /** One of the icons in icons.svg. */
@@ -225,7 +235,9 @@ function connectTooltips() {
 function renderTabs(container, items, selected, choose) {
   const hadFocus = container.contains(document.activeElement);
   const keys = items.map((i) => i.key);
-  container.replaceChildren(
+  container.choose = choose; // the latest, also for the buttons that stay
+  redraw(
+    container,
     ...items.map(({ key, label, unsaved }) =>
       el(
         "button",
@@ -235,10 +247,10 @@ function renderTabs(container, items, selected, choose) {
           class: unsaved ? "unsaved" : "",
           "aria-selected": String(key === selected),
           tabIndex: key === selected ? 0 : -1,
-          onclick: () => choose(key),
+          onclick: () => container.choose(key),
           onkeydown: (e) => {
             const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-            if (step) choose(keys[(keys.indexOf(key) + step + keys.length) % keys.length]);
+            if (step) container.choose(keys[(keys.indexOf(key) + step + keys.length) % keys.length]);
           },
         },
         label,
@@ -547,10 +559,10 @@ function renderHeader() {
   const chips = serviceChips(deployments, latest);
   const uses = deployments.map((use, i) => el("span", { class: "use" }, chips[i], ...(isBehind(use, latest) ? [putInButton(use.deployment)] : [])));
   const focused = $("service").contains(document.activeElement) && document.activeElement.textContent;
-  $("service").replaceChildren(...(used ? [deployments.some((use) => !use.problem) ? t("service.label") : t("service.none"), ...uses] : [latest ? t("service.none") : ""]));
+  redraw($("service"), ...(used ? [deployments.some((use) => !use.problem) ? t("service.label") : t("service.none"), ...uses] : [latest ? t("service.none") : ""]));
   if (focused) [...$("service").querySelectorAll("button")].find((b) => b.textContent === focused)?.focus(); // the button is a new one
   const stopped = deployments.filter((use) => use.paused !== null);
-  $("function-paused").replaceChildren(pausedNotice(stopped.map(({ deployment, paused }) => ({ deployment, name: fn.name, since: paused }))));
+  redraw($("function-paused"), pausedNotice(stopped.map(({ deployment, paused }) => ({ deployment, name: fn.name, since: paused }))));
 }
 
 /** True if a deployment uses a version of the function older than the latest, or another text of the chain. */
@@ -1315,14 +1327,19 @@ async function deleteTest() {
 function renderChainVersions() {
   const used = fn.functions ?? [];
   $("chain-versions").hidden = !used.length;
-  $("chain-versions").lastElementChild.replaceChildren(
+  const box = $("chain-versions").lastElementChild;
+  redraw(
+    box,
     ...used.map(({ name, versions }) => {
       const select = el("select", { "data-step": name, onchange: () => (fn.chosen[name] = select.value) },
         el("option", { value: "draft" }, t("log.draft")), ...versions.map((version) => el("option", {}, version)));
-      select.value = versions.includes(fn.chosen[name]) ? fn.chosen[name] : "draft";
       return el("label", {}, el("span", {}, name), " ", select);
     }),
   );
+  [...box.querySelectorAll("select")].forEach((select, i) => {
+    const { name, versions } = used[i];
+    select.value = versions.includes(fn.chosen[name]) ? fn.chosen[name] : "draft";
+  });
 }
 
 async function refreshChain() {

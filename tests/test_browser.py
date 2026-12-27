@@ -93,6 +93,12 @@ def edit(page, path, text):
     expect(page.locator("#files .unsaved")).to_have_count(0)
 
 
+def open_chain(page, name):
+    """Until it is open, the buttons are still the ones of what was open before."""
+    page.click(f"#chains >> text={name}")
+    expect(page.locator("#title")).to_have_text(name)
+
+
 def save_settings(page):
     page.click("#settings-form button.primary")
     expect(page.locator("#toast")).to_have_text("Impostazioni salvate")
@@ -113,6 +119,16 @@ def test_run_publish_and_error_line(console, project):
     console.keyboard.press("ControlOrMeta+Enter")
     expect(console.locator("#outcome")).to_contain_text("Errore 500")
     expect(console.locator("#result-body")).to_contain_text("Vai a handler.py, riga 1")
+
+
+def test_the_details_are_of_the_latest_run(console):
+    for status in (201, 202):
+        edit(console, "handler.py", f"from litefunc import Response\ndef handler(event, context): return print('run {status}') or Response('', status={status})")
+        console.click("#run")
+        expect(console.locator("#outcome")).to_contain_text(f"OK {status}")
+        console.click("#result-tabs >> text=Log")
+        expect(console.locator("#result-body")).to_contain_text(f"run {status}")
+        console.click("#result-tabs >> text=Risultato")
 
 
 def test_refused_publication_stays_on_the_page(console, project, add_wheel):
@@ -2189,7 +2205,8 @@ def test_put_a_new_version_in_a_deployment(console, shop, data):
     expect(console.locator("#activation-title")).to_contain_text("0003")
     assert not (data / "deployments/shop/versions/0004.yaml").exists()
 
-    console.click("#functions >> text=alfa")
+    with console.expect_response("**/functions/alfa"):  # read before the activation, or the button would rightly go away
+        console.click("#functions >> text=alfa")
     expect(console.locator("#service .put-in")).to_have_text("Metti in shop")
     activate(data, "shop", "0002")  # by someone else, while this page is open: it already has alfa 0002
     console.click("#service .put-in")
@@ -2216,7 +2233,7 @@ def test_put_in_starts_from_what_is_active_now(console, shop, data):
 
 
 def test_chain_put_in_asks_for_what_is_missing(console, shop, data, project):
-    console.click("#chains >> text=festa")
+    open_chain(console, "festa")
     console.click("#service .put-in")  # it uses gamma, which is not in the active version
     expect(console.locator("#dialog-content .error")).to_contain_text("gamma")
     expect(console.locator("[data-function=alfa]")).to_have_value("0001")
@@ -2257,7 +2274,7 @@ def test_put_in_for_each_deployment_that_is_behind(console, shop, data):
 def test_put_in_saves_the_chain_first(console, shop, data, project):
     create_version(data, "shop", {"functions": {"alfa": "0001", "gamma": "0001"}, "chains": {"festa": "steps:\n- function: alfa\n"}, "variables": "prod"})
     activate(data, "shop", "0003")
-    console.click("#chains >> text=festa")
+    open_chain(console, "festa")
     edit_chain(console, "steps:\n- function: gamma\n")
     console.click("#service .put-in")
     expect(console.locator("#activation-title")).to_contain_text("0004")
@@ -2379,6 +2396,33 @@ def test_redrawing_the_header_keeps_the_focus(console, shop):
     expect(console.locator("#activation-title")).to_contain_text("0003")
 
 
+def test_the_click_that_comes_back_to_the_window(console, shop):
+    """The window takes the focus and reads the function again while the button is still pressed."""
+    console.locator("#service .put-in").hover()
+    console.mouse.down()
+    with console.expect_response("**/functions/alfa"):
+        console.evaluate("() => window.dispatchEvent(new Event('focus'))")
+    console.wait_for_timeout(200)
+    console.mouse.up()
+    expect(console.locator("#activation-title")).to_contain_text("0003")
+
+
+@pytest.mark.parametrize("address", ["functions/alfa/code", "chains/festa/test", "variables/prod"])
+def test_coming_back_to_the_window_keeps_what_can_be_clicked(console, shop, address):
+    """When nothing changed. One made again while it is pressed would lose the click."""
+    console.goto(f"{console.base}/console#/p/{address}")
+    console.reload()
+    expect(console.locator("#title:visible, #group-title:visible")).to_have_text(address.split("/")[1])
+    console.wait_for_load_state("networkidle")
+    controls = "[...document.querySelectorAll('main :is(button, select, input)')].filter((c) => c.checkVisibility())"
+    assert console.evaluate(f"() => {{ const found = {controls}; for (const c of found) c.seen = true; return found.length; }}") > 5
+    with console.expect_response(f"**/{'/'.join(address.split('/')[:2])}"):
+        console.evaluate("() => window.dispatchEvent(new Event('focus'))")
+    console.wait_for_load_state("networkidle")
+    console.wait_for_timeout(200)
+    assert console.evaluate(f"() => {controls}.filter((c) => !c.seen).map((c) => c.closest('[id]').id + ': ' + c.textContent)") == []
+
+
 def test_saving_from_a_field_keeps_the_place(console, prod):
     console.click("#group-rows .delete-row >> nth=0")
     field(console, 2, "description").click()
@@ -2411,7 +2455,7 @@ def test_put_in_never_drops_a_chain(console, shop, data, project, broken):
 
 
 def test_put_in_with_the_dialog_makes_no_duplicates(console, shop, data):
-    console.click("#chains >> text=festa")
+    open_chain(console, "festa")
     for press in (console.dblclick, console.click):
         press("#service .put-in")
         console.select_option("[data-function=gamma]", "0001")
@@ -2420,7 +2464,7 @@ def test_put_in_with_the_dialog_makes_no_duplicates(console, shop, data):
         console.wait_for_timeout(400)  # the second of the two clicks does not ask again
         expect(console.locator("#dialog")).to_be_hidden()
         console.click("#activation-cancel")
-        console.click("#chains >> text=festa")
+        open_chain(console, "festa")
     assert not (data / "deployments/shop/versions/0004.yaml").exists()
 
 
