@@ -392,7 +392,14 @@ class Engine:
             self._log(id if last else uuid.uuid4().hex, release, name, version, start, outcome, schedule=schedule, attempt=attempt)
             if last:
                 return outcome, response
-            await asyncio.sleep(settings.retry.delay(attempt))
+            # Nothing runs while it waits: it gives its place back, or a failing function would stop the calls to the others.
+            # shortcut: no limit on how many wait here, add one if their requests can fill the temporary folder
+            place = schedule is None  # see _exchange
+            self.slots += place
+            try:
+                await asyncio.sleep(settings.retry.delay(attempt))
+            finally:
+                self.slots -= place
             restore(exchange)
 
     async def _attempt(self, target: Target, request: FunctionRequest, exchange: Path) -> tuple[Outcome, Response | None, bool]:

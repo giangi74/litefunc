@@ -30,7 +30,9 @@ def main(arguments: list[str] | None = None) -> None:
         host = os.environ.get("LITEFUNC_HOST", "127.0.0.1")
         port = int(os.environ.get("LITEFUNC_PORT", "8080"))
         # access_log would write the call params; outcomes and durations are already in the call log
-        uvicorn.run(create_app(data, environments), host=host, port=port, access_log=False)
+        # Docker kills the service ten seconds after asking it to stop: the calls get half of them, then the schedules are
+        # interrupted and say so in the log
+        uvicorn.run(create_app(data, environments), host=host, port=port, access_log=False, timeout_graceful_shutdown=5)
         return
 
     from litefunc.environments import publish_draft

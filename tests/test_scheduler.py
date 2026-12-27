@@ -1,9 +1,11 @@
 import asyncio
+import errno
 import json
 import os
 import signal
 import time
 from datetime import datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -114,13 +116,92 @@ def test_what_cannot_start_is_in_the_log(play, deploy, project):
 
 def test_a_broken_deployment_does_not_stop_the_others(data, deploy):
     deploy("report", OK, SEVEN)
-    for name in ("a-broken", "z-good"):
+    for name in ("a-broken", "idle", "no-version", "z-good"):
         create_deployment(data, "p", name, {"functions": {"report": "0001"}, "chains": {}, "variables": None})
-        activate(data, name, "0001")
+        if name != "idle":
+            activate(data, name, "0001")
+    (data / "deployments/no-version/active").write_text("0009")
+    (data / "deployments/notes.txt").write_text("")
     file = data / "deployments/a-broken/versions/0001.yaml"
     file.chmod(0o644)
     file.write_text("[")
     assert [s.release.deployment for s in due(data, T - 60, T)] == ["d", "z-good"]
+
+
+@pytest.fixture
+def two(data, deploy):
+    """The deployments d, with report and other, and z-good, only with other. All start every minute."""
+    for name in ("other", "report"):
+        deploy(name, OK, at(("* * * * *", {})))
+    create_deployment(data, "p", "z-good", {"functions": {"other": "0001"}, "chains": {}, "variables": None})
+    activate(data, "z-good", "0001")
+
+
+@pytest.fixture
+def disk(monkeypatch):
+    """Makes the files whose path ends in a given way unreadable. Without, they can be read again."""
+    failing = []
+
+    def check(read):
+        def _read(self, *args, **more):
+            if any(str(self).endswith(end) for end in failing):
+                raise OSError(errno.EMFILE, "Too many open files", str(self))
+            return read(self, *args, **more)
+
+        return _read
+
+    for name in ("read_text", "read_bytes"):
+        monkeypatch.setattr(Path, name, check(getattr(Path, name)))
+
+    def _disk(*ends):
+        failing[:] = ends
+
+    return _disk
+
+
+FILES = ["/d/active", "/d/versions/0002.yaml", "/d/paused.json", "/report/versions/0001/function.yaml"]
+
+
+def turns(data, count):
+    """What starts in each turn, one a minute."""
+    unread = {}
+    for n in range(count):
+        yield [(s.release.deployment, s.function) for s in due(data, T + n * 60, T + (n + 1) * 60, unread)]
+
+
+@pytest.mark.parametrize("file", FILES)
+def test_a_momentary_disk_error_delays_one_turn(data, two, disk, capsys, file):
+    found = turns(data, 3)
+    disk(file)
+    assert next(found) == [("z-good", "other")]  # the others do not wait
+    error = capsys.readouterr().err
+    assert "«d»" in error and "Too many open files" in error and str(data) not in error
+    disk()
+    assert next(found) == next(found) == [("d", "other"), ("d", "report"), ("z-good", "other")]
+
+
+def test_a_start_missed_for_the_disk_is_made_up_for_once(data, two, deploy, disk):
+    deploy("report", OK, at(("1 7 * * *", {}), ("5 7 * * *", {})))
+    found = turns(data, 4)
+    disk("/d/active")
+    assert ("d", "report") not in next(found)
+    disk()
+    assert [("d", "report") in turn for turn in found] == [True, False, False]
+
+
+def test_a_lasting_disk_error_does_not_stop_the_rest(data, two, disk, capsys):
+    disk(FILES[-1])
+    assert list(turns(data, 4)) == [[("z-good", "other")]] + [[("d", "other"), ("z-good", "other")]] * 3
+    assert len(capsys.readouterr().err.splitlines()) == 1  # not a line every minute
+
+
+def test_if_no_deployment_can_be_read_the_turn_is_repeated(data, two, monkeypatch):
+    def fail(folder):
+        raise OSError(errno.EMFILE, "Too many open files")
+
+    monkeypatch.setattr("litefunc.deployments.os.listdir", fail)
+    with pytest.raises(OSError):  # and Scheduler.run tries again: see test_turns
+        due(data, T, T + 60)
 
 
 def test_turns(monkeypatch, capsys):
@@ -133,7 +214,7 @@ def test_turns(monkeypatch, capsys):
         if now[0] is None:
             raise asyncio.CancelledError
 
-    def fake_due(data, since, until):
+    def fake_due(data, since, until, unread):
         asked.append((since - T, until - T))
         if len(asked) == 2:
             raise OSError("disk")

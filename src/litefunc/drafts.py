@@ -197,9 +197,9 @@ def update_settings(draft: Path, values: dict, fingerprint: str | None) -> dict:
 
 
 def _replace_block(text: str, key: str, value: dict | None) -> str:
-    """Rewrites a key with the lines indented under it, or removes them. After an empty line the rest is left behind: the caller checks."""
+    """Rewrites a key with the lines indented under it, or removes them. Also after empty lines and comments."""
     block = "" if value is None else yaml.safe_dump({key: value}, sort_keys=False, allow_unicode=True)
-    text, replaced = re.subn(rf"(?m)^{key}[ \t]*:.*(?:\n(?:[ \t]+\S|-[ \t]).*)*\n?", lambda m: block, text)
+    text, replaced = re.subn(rf"(?m)^{key}[ \t]*:.*(?:\n(?:[ \t]*(?:#.*)?\n)*(?:[ \t]+\S|-[ \t]).*)*\n?", lambda m: block, text)
     if replaced:
         return text
     return text + ("\n" if text and not text.endswith("\n") else "") + block

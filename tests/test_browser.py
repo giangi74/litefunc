@@ -141,6 +141,15 @@ def test_settings_keep_what_was_saved_in_the_code_tab(console, project):
     assert draft(project, "function.yaml").read_text() == "timeout: 7\nmemory: 1024"
 
 
+def test_settings_accept_numbers_as_the_browser_does(console, project):
+    section(console, "Impostazioni")
+    console.fill("#timeout", "05")
+    console.fill("#memory", "0256")
+    save_settings(console)
+    settings = read_settings(draft(project, ""))
+    assert (settings.timeout, settings.memory) == (5, 256)
+
+
 @pytest.mark.parametrize("refocus", [True, False])
 def test_settings_keep_changes_made_by_another_editor(console, project, refocus):
     section(console, "Impostazioni")

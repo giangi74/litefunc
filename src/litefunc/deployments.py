@@ -214,11 +214,12 @@ def _project(data: Path, name: str) -> str:
 
 def read_release(data: Path, name: str, version: str) -> Release:
     folder = _folder(data, name)
-    if version not in _numbers(folder):
+    file = folder / "versions" / f"{version}.yaml"
+    if not str(version).isdigit() or not file.exists():
         raise EngineError(404, t("deployment.no_version", name=name, version=version))
     try:
         # BaseLoader keeps every value as text: a function can be called "yes" or "123"
-        content = yaml.load((folder / "versions" / f"{version}.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+        content = yaml.load(file.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
         return _release(content if isinstance(content, dict) else {}, name, version)
     except (yaml.YAMLError, RecursionError, ValueError) as e:
         raise EngineError(500, t("deployment.unreadable", name=name, version=version, reason=e)) from e
@@ -245,50 +246,51 @@ def activate(data: Path, name: str, version: str) -> None:
     _replace(_folder(data, name) / "active", version)
 
 
-def active_releases(data: Path) -> list[Release]:
-    """What is in service, in every project. What cannot be read is left out: the console says why."""
-    found = []
-    for folder in sorted((data / "deployments").glob("*")):
-        try:
-            found.append(active_release(data, folder.name))
-        except EngineError:
-            continue
-    return found
+def deployment_names(data: Path) -> list[str]:
+    """In every project. OSError if the disk does not answer: it is not the same as having none."""
+    try:
+        return sorted(os.listdir(data / "deployments"))
+    except FileNotFoundError:
+        return []
 
 
 # ---------- functions that start by themselves ----------
 
 
-def scheduled(data: Path, release: Release) -> dict[str, Schedule]:
-    """The functions with a schedule. Those whose settings cannot be read are left out: `problems` has the reason."""
+def scheduled(data: Path, release: Release, errors: list | None = None) -> dict[str, Schedule]:
+    """The functions with a schedule. Those whose settings cannot be read are left out: `problems` has the reason. `errors` collects why."""
     found = {}
     for name, version in release.functions.items():
         try:
             schedule = read_settings(version_folder(project_folder(data, release.project), name, version)).schedule
-        except (EngineError, ValueError, OSError):
+        except (EngineError, ValueError, OSError) as e:
+            if errors is not None:
+                errors.append(e)
             continue
         if schedule:
             found[name] = schedule
     return found
 
 
-def _pauses(folder: Path) -> dict[str, str] | None:
+def _pauses(folder: Path, errors: list | None = None) -> dict[str, str] | None:
     """The functions stopped by the user, each with the date. None if the file cannot be read."""
     try:
         found = json.loads((folder / "paused.json").read_bytes())
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError, RecursionError):
+    except (OSError, ValueError, RecursionError) as e:
+        if errors is not None:
+            errors.append(e)
         return None
     return found if isinstance(found, dict) and all(isinstance(since, str) for since in found.values()) else None
 
 
-def paused(data: Path, release: Release) -> dict[str, str]:
+def paused(data: Path, release: Release, errors: list | None = None) -> dict[str, str]:
     """
     The scheduled functions of a release that do not start, each with the date. If it is not known which ones they are, all
     of them and without a date: better still, and shown as such, than started by mistake.
     """
-    found = _pauses(_folder(data, release.deployment))
+    found = _pauses(_folder(data, release.deployment), errors)
     if found == {}:  # nearly always: the settings need not be read
         return {}
     return {name: found[name] if found else "" for name in scheduled(data, release) if found is None or name in found}

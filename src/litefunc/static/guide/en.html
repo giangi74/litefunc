@@ -158,7 +158,7 @@ with urllib.request.urlopen("http://localhost:8080/shop/greetings", data) as res
   <li>It tries again after a Python error, when time is up or when a process is interrupted. It does not after <code>InvalidData</code>, nor if the function itself answers with an error code, nor if a library cannot be installed.</li>
   <li>Beware: every attempt starts from the beginning and repeats what had already succeeded too. If the function sends an email and then fails, the email can be sent more than once.</li>
   <li>It applies to the calls, to the schedules and to the steps of the chains. A test run, instead, shows the error at once.</li>
-  <li>The caller waits for the new attempts too, and gets the response of the last one.</li>
+  <li>The caller waits for the new attempts too, and gets the response of the last one. Meanwhile the other functions answer as usual. If LiteFunc stops, the attempts still to be made are not made.</li>
   <li>Every attempt receives the request as it was at the beginning, attachments included, and has its own line in the log.</li>
 </ul>
 

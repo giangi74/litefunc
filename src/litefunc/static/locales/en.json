@@ -19,6 +19,7 @@
   "schedule.not_scheduled": "in the active version of “{deployment}” the function “{name}” does not start by itself",
   "schedule.no_address": "the function “{name}” starts on a schedule and does not answer at this address",
   "schedule.still_running": "skipped: the previous run of the same time is still in progress",
+  "schedule.unread": "schedules: the deployment “{name}” cannot be read ({reason}). Trying again at the next minute",
   "schedule.interrupted": "interrupted: the service stopped",
   "retry.shape": "retry must have “attempts”, from 1 to {attempts}; “wait”, from 0 to {wait} seconds; “policy”, either fixed or doubling",
   "variables.line": "line {line}: it must look like NAME=value",

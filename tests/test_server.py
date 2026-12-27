@@ -1,6 +1,10 @@
 import asyncio
+import os
 import shutil
+import socket
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import time
 
@@ -362,6 +366,50 @@ def test_too_many_calls(deploy, data, environments):
     app = create_app(data, environments, concurrent=1, waiting=1)
     assert sorted(s for _, s in together(app, "/d/f", "/d/f", "/d/f")) == [204, 204, 503]
     assert together(app, "/d/f") == [("/d/f", 204)]  # the slots are free again
+
+
+def test_waiting_for_a_new_attempt_keeps_no_place(deploy, data, environments, flaky):
+    deploy("broken", flaky(1), "retry: {attempts: 1, wait: 1.5}")
+    deploy("f", "def handler(event, context): return 1")
+    app = create_app(data, environments, concurrent=1, waiting=0)
+
+    async def run_all():
+        async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app), base_url=BASE) as c:
+            broken = asyncio.create_task(c.get("/d/broken"))
+            while not CallLog(data / "calls.db").recent():  # the first attempt
+                await asyncio.sleep(0.05)
+            other = await c.get("/d/f")
+            return other.status_code, broken.done(), (await broken).status_code
+
+    assert asyncio.run(run_all()) == (200, False, 200)
+    assert sorted(s for _, s in together(app, "/d/f", "/d/f")) == [200, 503]  # as many places as before
+
+
+def test_a_waiting_caller_does_not_hold_up_the_stop(deploy, data, environments):
+    """After ten seconds Docker kills the service: before then, the schedules must write that they were interrupted."""
+    deploy("f", "def handler(event, context): 1 / 0", "retry: {attempts: 1, wait: 60}")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    env = os.environ | {"LITEFUNC_DATA": str(data), "LITEFUNC_ENVIRONMENTS": str(environments), "LITEFUNC_PORT": str(port)}
+    service = subprocess.Popen([sys.executable, "-c", "from litefunc import main; main(['serve'])"], env=env, stderr=subprocess.DEVNULL)
+    try:
+        caller = None
+        while not caller:
+            assert service.poll() is None
+            try:
+                caller = socket.create_connection(("127.0.0.1", port))
+            except OSError:
+                time.sleep(0.05)
+        with caller:
+            caller.sendall(f"GET /d/f HTTP/1.1\r\nhost: localhost:{port}\r\n\r\n".encode())
+            while not CallLog(data / "calls.db").recent():
+                time.sleep(0.05)
+            service.terminate()
+            service.wait(8)
+    finally:
+        service.kill()
+        service.wait()
 
 
 def test_a_stuck_function_does_not_stop_the_others(deploy, data, environments):

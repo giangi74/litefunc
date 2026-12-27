@@ -204,6 +204,8 @@ Si caricano ancora anche gli zip di allora. Le loro variabili non vengono carica
 - I deployment non sono isolati: condividono i posti per le chiamate contemporanee e la coda. Uno molto carico rallenta gli altri.
 - Le funzioni a orario usano gli stessi posti delle chiamate: molte nello stesso minuto fanno aspettare chi chiama. Nessuna viene rifiutata perché il servizio è occupato.
 - Se il servizio è spento all'ora di una partenza, quella partenza non si recupera. Se la precedente dello stesso orario è ancora in corso, si salta e il log lo dice.
+- Le chiamate che aspettano un nuovo tentativo lasciano il posto alle altre, e non c'è un limite a quante possono aspettare.
+- Quando il servizio si ferma, le chiamate in corso hanno 5 secondi per finire; poi si interrompono, e i tentativi che mancano non si fanno. Se era in corso una funzione a orario, il log dice che è stata interrotta.
 - Una funzione a orario presente in due deployment attivi, o su due istanze, parte in ognuno: per fermarne uno c'è **Sospendi**.
 - Cambiare un valore in un gruppo di variabili cambia subito i deployment che lo usano, e dalla console non si torna al valore di prima.
 - Gli aggiornamenti di sicurezza delle librerie non arrivano da soli: bisogna pubblicare di nuovo la funzione e aggiornare il deployment.
@@ -445,6 +447,8 @@ Zips of that time can still be uploaded. Their variables are not uploaded; the p
 - Deployments are not isolated: they share the slots for concurrent calls and the queue. A very busy one slows down the others.
 - Scheduled functions use the same slots as the calls: many in the same minute make callers wait. None is refused because the service is busy.
 - If the service is off when a function should start, that start is not made up for. If the previous one of the same time is still in progress, it is skipped and the log says so.
+- Calls waiting for a new attempt leave their place to the others, and there is no limit on how many can wait.
+- When the service stops, the calls in progress have 5 seconds to finish; then they are interrupted, and the attempts still to be made are not made. If a scheduled function was running, the log says that it was interrupted.
 - A scheduled function that is in two active deployments, or on two instances, starts in each: to stop one there is **Suspend**.
 - Changing a value in a group of variables immediately changes the deployments that use it, and the console cannot go back to the earlier value.
 - Security updates of the libraries do not arrive by themselves: you have to publish the function again and update the deployment.

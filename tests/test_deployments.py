@@ -11,7 +11,6 @@ from litefunc.deployments import (
     Release,
     activate,
     active_release,
-    active_releases,
     active_version,
     create_deployment,
     create_version,
@@ -267,15 +266,6 @@ def test_scheduled_functions(data, shop, project):
     settings.chmod(0o644)
     settings.write_text("schedule: [")
     assert list(scheduled(data, active_release(data, "shop"))) == ["report"]
-
-
-def test_active_releases_that_can_be_read(data, shop):
-    create_deployment(data, "p", "idle", parts())
-    create_deployment(data, "p", "broken", parts())
-    activate(data, "broken", "0001")
-    (data / "deployments/broken/active").write_text("0009")
-    (data / "deployments/notes.txt").write_text("")
-    assert [release.deployment for release in active_releases(data)] == ["shop"]
 
 
 def test_pause_and_resume(data, shop):

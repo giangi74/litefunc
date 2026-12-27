@@ -1674,7 +1674,8 @@ async function saveSettings(repair = false) {
     if (!keys.length) break;
     const separators = { methods: " ", tags: "," };
     const list = (k) => now[k].split(separators[k]).map((v) => v.trim()).filter(Boolean);
-    const values = Object.fromEntries(keys.map((k) => [k, k in separators ? list(k) : JSON.parse(now[k])])); // the others are numbers or JSON
+    const read = (k) => (k in separators ? list(k) : ["schedule", "retry"].includes(k) ? JSON.parse(now[k]) : Number(now[k]));
+    const values = Object.fromEntries(keys.map((k) => [k, read(k)]));
     const fingerprint = fn.files.get("function.yaml")?.fingerprint ?? null;
     let current;
     let conflict = false;

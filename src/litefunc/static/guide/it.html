@@ -158,7 +158,7 @@ with urllib.request.urlopen("http://localhost:8080/negozio/saluti", data) as res
   <li>Si riprova dopo un errore Python, il tempo scaduto o un processo interrotto. Non si riprova dopo <code>InvalidData</code>, né se la funzione risponde da sé con un codice d'errore, né se una libreria non si installa.</li>
   <li>Attenzione: ogni tentativo ricomincia da capo e ripete anche ciò che era già riuscito. Se la funzione manda un'email e poi fallisce, l'email può partire più volte.</li>
   <li>Vale per le chiamate, per gli orari e per i passi delle catene. La prova invece mostra subito l'errore.</li>
-  <li>Chi chiama aspetta anche i nuovi tentativi e riceve la risposta dell'ultimo.</li>
+  <li>Chi chiama aspetta anche i nuovi tentativi e riceve la risposta dell'ultimo. Intanto le altre funzioni rispondono come sempre. Se LiteFunc si ferma, i tentativi che mancano non si fanno.</li>
   <li>Ogni tentativo riceve la richiesta com'era all'inizio, allegati compresi, e ha la sua riga nel log.</li>
 </ul>
 

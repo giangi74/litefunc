@@ -165,15 +165,18 @@ def test_update_schedule_keeps_the_rest(make):
 
 
 @pytest.mark.parametrize("wanted", [None, {"timezone": "UTC", "times": [{"cron": "0 1 * * *", "params": {}}]}])
-def test_update_schedule_with_an_empty_line_inside(make, wanted):
-    """Written by hand: the lines after the empty one must not be left behind."""
-    text = "timeout: 5\nschedule: # orari\n  timezone: Europe/Rome\n  times:\n  - cron: 0 7 * * *\n\n  - cron: 0 8 * * *\ntags: [x]\n"
-    draft = make("f", yaml=text)
+@pytest.mark.parametrize("inside", ["", "# il secondo", "  # il secondo", "\n# il\n\n  # secondo\n"])
+def test_update_schedule_written_by_hand(make, wanted, inside):
+    """Empty lines and comments between the times: nothing of the block is left behind, and nothing else changes."""
+    before, after = "# con Anna: mai più di 60\ntimeout: 5 # secondi\n", "\n# per la lista\ntags: [x]   # fine\n"
+    draft = make("f", yaml=f"{before}schedule: # orari\n  timezone: Europe/Rome\n  times:\n  - cron: 0 7 * * *\n{inside}\n  - cron: 0 8 * * *\n{after}")
     assert len(read_settings(draft).schedule.times) == 2
     drafts.update_settings(draft, {"schedule": wanted}, yaml_fingerprint(draft))
     settings = read_settings(draft)
     assert (settings.timeout, settings.tags) == (5, ("x",))
     assert (asdict(settings.schedule)["times"] if settings.schedule else None) == (wanted and tuple(wanted["times"]))
+    text = (draft / "function.yaml").read_text()
+    assert text.startswith(before) and text.endswith(after) and "Rome" not in text and "secondo" not in text
 
 
 @pytest.mark.parametrize("values", [{"timeout": 0}, {"schedule": {"timezone": "UTC", "times": [{"cron": "0 7 * * *", "params": {"a": 1}}]}}, {"methods": []}, {"timout": 1}])
