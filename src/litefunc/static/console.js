@@ -590,7 +590,7 @@ function address(path) {
     await navigator.clipboard.writeText(location.origin + path);
     toast(t("address.copied"));
   });
-  const button = el("button", { class: "quiet square", "data-tip": "address.copy", "aria-label": t("address.copy"), onclick: copy }, icon("copy"));
+  const button = el("button", { class: "square", "data-tip": "address.copy", "aria-label": t("address.copy"), onclick: copy }, icon("copy"));
   return el("span", { class: "address" }, el("span", {}, el("span", { class: "host" }, location.origin), path), ...(navigator.clipboard ? [button] : []));
 }
 
@@ -1245,7 +1245,7 @@ function renderTestBody() {
   $("test-files").replaceChildren(
     ...fn.testFiles.map((file, i) =>
       el("li", {}, `${file.field}: ${file.name}`,
-        el("button", { type: "button", class: "quiet", "aria-label": t("test.remove_file", { name: file.name }), onclick: () => {
+        el("button", { type: "button", "aria-label": t("test.remove_file", { name: file.name }), onclick: () => {
           fn.testFiles = fn.testFiles.filter((_, j) => j !== i);
           fn.testDirty = true;
           renderTestBody();

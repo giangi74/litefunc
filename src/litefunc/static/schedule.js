@@ -163,7 +163,7 @@ function timeRow({ cron, params }) {
         el("label", {}, simpleMode, t("schedule.simple")),
         el("label", {}, cronMode, "Cron"),
         el("span", { class: "spacer" }),
-        el("button", { type: "button", class: "quiet square remove", "data-tip": "schedule.remove", onclick: remove }, icon("delete")),
+        el("button", { type: "button", class: "square remove", "data-tip": "schedule.remove", onclick: remove }, icon("delete")),
       ),
       form,
       next,

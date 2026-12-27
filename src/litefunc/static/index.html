@@ -126,7 +126,7 @@
         <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg></span>
         <div class="name"><p class="kind"><span data-text="project.title"></span></p><h2 id="project-title"></h2></div>
         <span class="spacer"></span>
-        <button id="delete-project" class="quiet"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="project.delete"></span></button>
+        <button id="delete-project"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="project.delete"></span></button>
       </header>
       <div class="content">
         <p id="overview-error" class="error" role="alert"></p>
@@ -140,7 +140,7 @@
             <li><strong data-text="start.deploy"></strong><p class="muted" data-text="start.deploy_text"></p></li>
           </ol>
           <p class="muted"><span data-text="start.zip"></span>
-            <button id="start-upload" class="quiet"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg><span data-text="package.upload"></span></button></p>
+            <button id="start-upload"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg><span data-text="package.upload"></span></button></p>
         </section>
         <div id="overview" class="parts" hidden>
           <section class="part deployments">
@@ -168,7 +168,7 @@
         <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#variables"/></svg></span>
         <div class="name"><p class="kind"><span data-text="group.title"></span> <span class="muted">· <span data-project></span></span></p><h2 id="group-title"></h2></div>
         <span class="spacer"></span>
-        <button id="delete-group" class="quiet"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
+        <button id="delete-group"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
         <button id="save-group" class="primary" data-keys="action.save_keys"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="action.save"></span></button>
       </header>
       <div id="group-bar" class="tabs"><div id="group-tabs" role="tablist" data-label="tab.label"></div></div>
@@ -207,7 +207,7 @@
         <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg></span>
         <div class="name"><p class="kind"><span data-text="log.deployment"></span> <span class="muted">· <span data-project></span></span></p><h2 id="deployment-title"></h2></div>
         <span class="spacer"></span>
-        <button id="delete-deployment" class="quiet"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
+        <button id="delete-deployment"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
         <button id="new-version" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="deployment.new_version"></span></button>
       </header>
 
@@ -244,7 +244,7 @@
 
       <section id="deployment-tab-log" role="tabpanel" data-label="tab.log" hidden>
         <div class="bar"><span class="muted" data-text="deployment.log_caption"></span><span class="spacer"></span>
-          <button id="refresh-deployment-log" class="quiet square" data-tip="log.refresh"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg></button></div>
+          <button id="refresh-deployment-log" class="square" data-tip="log.refresh"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg></button></div>
         <div class="split calls">
           <div class="scroll"><table>
             <thead><tr>
@@ -296,7 +296,7 @@
         </select></label>
         <label><input id="with-tests" type="checkbox"> <span data-text="dashboard.tests"></span></label>
         <span class="spacer"></span>
-        <button id="refresh-dashboard" class="quiet square" data-tip="log.refresh"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg></button>
+        <button id="refresh-dashboard" class="square" data-tip="log.refresh"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg></button>
       </div>
       <div class="content">
         <dl>
@@ -347,7 +347,7 @@
       <div class="bar">
         <span class="muted" data-text="monitor.caption"></span>
         <span class="spacer"></span>
-        <button id="refresh-monitor" class="quiet square" data-tip="log.refresh"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg></button>
+        <button id="refresh-monitor" class="square" data-tip="log.refresh"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg></button>
       </div>
       <div class="content">
         <p id="monitor-unavailable" class="muted" data-text="monitor.unavailable" hidden></p>
@@ -394,9 +394,9 @@
         <span class="badge"><svg class="icon" aria-hidden="true"><use id="badge" href="/console/icons.svg#functions"/></svg></span>
         <div class="name"><p class="kind"><span id="kind"></span> <span class="muted">· <span data-project></span></span></p><h2 id="title"></h2></div>
         <span class="spacer"></span>
-        <button id="delete" class="quiet"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
-        <button id="duplicate" class="quiet square" data-tip="action.duplicate"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#duplicate"/></svg></button>
-        <button id="download" class="quiet square" data-tip="package.download"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg></button>
+        <button id="delete"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
+        <button id="duplicate" class="square" data-tip="action.duplicate"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#duplicate"/></svg></button>
+        <button id="download" class="square" data-tip="package.download"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg></button>
         <button id="save" data-keys="action.save_keys"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="action.save"></span></button>
         <label class="muted"><span data-text="sidebar.variables"></span> <select id="group-choice"></select></label>
         <button id="run" data-keys="action.run_keys"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg><span></span></button>
@@ -412,9 +412,9 @@
       <section id="tab-code" role="tabpanel" data-label="tab.code">
         <div class="bar">
           <div id="files" role="tablist" data-label="files.label"></div>
-          <button id="new-file" class="quiet square" data-tip="files.new"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg></button>
+          <button id="new-file" class="square" data-tip="files.new"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg></button>
           <span class="spacer"></span>
-          <button id="delete-file" class="quiet"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="files.delete"></span></button>
+          <button id="delete-file"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="files.delete"></span></button>
         </div>
         <div id="editor"></div>
         <p id="not-editable" class="notice" data-text="files.not_editable" hidden></p>
@@ -450,7 +450,7 @@
           <fieldset id="chain-versions"><legend data-text="test.versions"></legend><div class="row"></div></fieldset>
           <div class="row">
             <button id="save-test"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="test.save"></span></button>
-            <button id="delete-test" type="button" class="quiet"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="test.delete"></span></button>
+            <button id="delete-test" type="button"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="test.delete"></span></button>
           </div>
         </form>
       </section>
@@ -496,7 +496,7 @@
 
       <section id="tab-log" role="tabpanel" data-label="tab.log" hidden>
         <div class="bar"><span class="muted" data-text="log.caption"></span><span class="spacer"></span>
-          <button id="refresh-log" class="quiet square" data-tip="log.refresh"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg></button></div>
+          <button id="refresh-log" class="square" data-tip="log.refresh"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg></button></div>
         <div class="split calls">
           <div class="scroll"><table>
             <thead><tr>

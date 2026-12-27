@@ -4,6 +4,7 @@
   --bg: light-dark(#fbfbfa, #1e1f22);
   --side: light-dark(#f0f1ef, #17181a);
   --line: light-dark(#d5d8d4, #37393e);
+  --button-line: light-dark(#7d8480, #767c79); /* at least 3:1 on every background */
   --text: light-dark(#1d211f, #e3e5e4);
   --muted: light-dark(#5b635f, #a0a6a3);
   --accent: light-dark(#0b6e5f, #4cc3ae);
@@ -28,13 +29,14 @@ h2 { font-size: 17px; overflow-wrap: anywhere; }
 ul { list-style: none; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button {
-  padding: 5px 12px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg);
+  padding: 5px 12px; border: 1px solid var(--button-line); border-radius: 5px; background: color-mix(in srgb, var(--hover) 50%, var(--bg));
   cursor: pointer; white-space: nowrap;
 }
 button:hover:not(:disabled) { background: var(--hover); }
 button:disabled { opacity: .55; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 button.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+/* only the icons in the menu and the names to choose: elsewhere a button must look like one */
 button.quiet { border-color: transparent; background: none; }
 button:has(> .icon) { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
 .icon { width: 18px; height: 18px; flex: none; vertical-align: -4px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -267,7 +269,7 @@ button.link:hover:not(:disabled) { background: none; text-decoration: underline;
 .variables-list [aria-invalid=true] { border-color: var(--error); }
 .variables-list p { margin: 2px 0 0; }
 .variables-list .value { display: flex; align-items: center; gap: 2px; }
-.hidden-value { text-align: left; font-weight: 400; color: var(--muted); letter-spacing: 1px; }
+.hidden-value { border-color: var(--line); background: var(--bg); text-align: left; font-weight: 400; color: var(--muted); letter-spacing: 1px; }
 .hidden-value i { letter-spacing: 0; }
 .report .variables-list tr.removed { background: var(--removed); }
 .variables-list .removed td { padding: 10px 8px; vertical-align: middle; overflow-wrap: anywhere; }

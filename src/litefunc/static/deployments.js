@@ -55,8 +55,8 @@ async function showDeploymentTab(tab) {
   if (tab === "log") await loadDeploymentCalls();
 }
 
-const versionButton = (version, work, image, label, props = {}) =>
-  el("button", { ...props, onclick: queued(() => work(version), false) }, image, label);
+const versionButton = (version, work, image, label) =>
+  el("button", { onclick: queued(() => work(version), false) }, image, label);
 const tryButton = (version) => versionButton(version, tryVersion, icon("run"), t("action.run"));
 export const createdOn = (created) => (created ? formatDate(Date.parse(created) / 1000) : "");
 
@@ -185,7 +185,7 @@ function versionRow({ version, error, created, ...parts }, base) {
     el("td", {}, el("div", { class: "row" },
       error ? "" : tryButton(version),
       error ? "" : versionButton(version, () => openActivation(deployment.name, version), icon("publish"), t("deployment.activate")),
-      versionButton(version, deleteVersion, icon("delete"), t("action.delete"), { class: "quiet" }))),
+      versionButton(version, deleteVersion, icon("delete"), t("action.delete")))),
   );
 }
 

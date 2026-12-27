@@ -106,7 +106,7 @@ function rowView(row) {
   const value = row.shown
     ? input("value", t("group.value"))
     : el("button", { type: "button", class: "hidden-value", "data-field": "value", onclick: reveal }, row.value ? "•".repeat(8) : el("i", {}, t("group.empty")));
-  const eye = el("button", { type: "button", class: "quiet square reveal", "data-tip": row.shown ? "group.hide" : "group.show", onclick: reveal }, row.shown ? icon("hide") : icon("show"));
+  const eye = el("button", { type: "button", class: "square reveal", "data-tip": row.shown ? "group.hide" : "group.show", onclick: reveal }, row.shown ? icon("hide") : icon("show"));
   const remove = () => {
     if (!isBlank(row)) return changeRow(row, view, { deleted: true }, ".restore-row");
     group.rows.splice(group.rows.indexOf(row), 1);
@@ -117,7 +117,7 @@ function rowView(row) {
     el("td", {}, input("name", t("name.label"), { placeholder: t("group.name_hint") }), error("name")),
     el("td", {}, el("span", { class: "value" }, value, eye), error("value"), el("p", { class: "muted note", hidden: true }, t("group.edge_spaces"))),
     el("td", {}, input("description", t("group.description"), { placeholder: t("group.description_hint") }), error("description")),
-    el("td", {}, el("button", { type: "button", class: "quiet square delete-row", "data-tip": "group.delete_row", onclick: remove }, icon("delete"))),
+    el("td", {}, el("button", { type: "button", class: "square delete-row", "data-tip": "group.delete_row", onclick: remove }, icon("delete"))),
   );
   return view;
 }
