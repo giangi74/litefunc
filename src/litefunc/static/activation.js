@@ -1,7 +1,7 @@
 /** The page to read before activating a version of a deployment: activating changes at once what answers to the callers. */
 
 import {
-  $, action, api, callsText, contentsText, diffFile, el, formatDate, icon, project, queued, showPage, t, toast, variablesChip,
+  $, action, api, callsText, contentsText, diffFile, el, formatDate, functionsOrigin, icon, project, queued, showPage, t, toast, variablesChip,
 } from "./console.js";
 import { createdOn, differences, openDeployment, tryVersion } from "./deployments.js";
 import { cronText } from "./schedule.js";
@@ -83,7 +83,7 @@ function panel(title, { version, created, functions, chains, variables }, proble
 
 function nowPanel({ name, active, problems }, now) {
   if (now && !now.error) return panel("activation.now", now, reasons(problems).join("; "));
-  const address = `${location.origin}/${name}/`;
+  const address = `${functionsOrigin()}/${name}/`;
   const text = active
     ? el("p", { class: "error" }, `${t("service.stopped")}: ${now?.error ?? t("deployment.no_version", { name, version: active })}`)
     : el("p", {}, t("activation.no_answer", { address }));

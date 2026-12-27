@@ -12,7 +12,7 @@ from conftest import Caller
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from litefunc import console, overview
+from litefunc import console, main, overview
 from litefunc.call_log import CallLog
 from litefunc.deployments import activate, active_version, create_deployment, create_version, delete_deployment, describe
 from litefunc.executor import Outcome
@@ -84,7 +84,7 @@ def test_everything_requires_login(app, anonymous, make):
             assert anonymous.request(method, url).status_code == 401, (method, url)
             checked += 1
     assert checked >= 40
-    assert anonymous.get("/api/status").json() == {"configured": False, "logged_in": False, "version": VERSION}
+    assert anonymous.get("/api/status").json() == {"configured": False, "logged_in": False, "version": VERSION, "functions_url": None}
 
 
 def test_password(app, anonymous, data):
@@ -94,7 +94,7 @@ def test_password(app, anonymous, data):
     r = anonymous.post("/api/password", json={"password": PASSWORD})
     cookie = r.headers["set-cookie"].lower()
     assert r.status_code == 204 and "httponly" in cookie and "samesite=strict" in cookie and "path=/api;" in cookie + ";"
-    assert anonymous.get("/api/status").json() == {"configured": True, "logged_in": True, "version": VERSION}
+    assert anonymous.get("/api/status").json() == {"configured": True, "logged_in": True, "version": VERSION, "functions_url": None}
     file = data / "console.json"
     assert stat.S_IMODE(file.stat().st_mode) == 0o600 and PASSWORD not in file.read_text()
 
@@ -109,9 +109,33 @@ def test_password(app, anonymous, data):
     assert anonymous.get("/api/projects/p/functions").status_code == 200  # the other session is still open
 
 
+def test_status_with_a_token(app, data):
+    def status(secret):
+        return TestClient(app, base_url=OUTSIDE).get("/api/status", headers={TOKEN_HEADER: secret})
+
+    management = Tokens(data).create("casa", "management", {}, None)[1]
+    client_token = Tokens(data).create("caller", "client", {"*": list(PERMISSIONS)}, None)[1]
+    assert status(management).json()["logged_in"] is True
+    assert status(client_token).json()["logged_in"] is False
+    error(status("inventato"), 401)
+
+
+@pytest.mark.parametrize("value, shown", [("https://functions.example.com", "https://functions.example.com"), ("", None), (None, None)])
+def test_functions_url_from_the_environment(data, monkeypatch, value, shown):
+    apps = []
+    monkeypatch.setattr("uvicorn.run", lambda app, **options: apps.append(app))
+    monkeypatch.setenv("LITEFUNC_DATA", str(data))
+    if value is None:
+        monkeypatch.delenv("LITEFUNC_FUNCTIONS_URL", raising=False)
+    else:
+        monkeypatch.setenv("LITEFUNC_FUNCTIONS_URL", value)
+    main(["serve"])
+    assert TestClient(apps[0], base_url=BASE).get("/api/status").json()["functions_url"] == shown
+
+
 def test_restart_keeps_password_but_not_sessions(client, data, environments):
     restarted = TestClient(create_app(data, environments), base_url=BASE, cookies=client.cookies)
-    assert restarted.get("/api/status").json() == {"configured": True, "logged_in": False, "version": VERSION}
+    assert restarted.get("/api/status").json() == {"configured": True, "logged_in": False, "version": VERSION, "functions_url": None}
     assert restarted.post("/api/login", json={"password": PASSWORD}).status_code == 204
 
 
@@ -364,7 +388,7 @@ def test_console_addresses(anonymous):
 
 def test_deleting_the_password_closes_the_sessions(client, data):
     (data / "console.json").unlink()
-    assert client.get("/api/status").json() == {"configured": False, "logged_in": False, "version": VERSION}
+    assert client.get("/api/status").json() == {"configured": False, "logged_in": False, "version": VERSION, "functions_url": None}
     error(client.get("/api/projects/p/functions"), 401)
     assert TestClient(client.app, base_url=BASE).post("/api/password", json={"password": "nuova password"}).status_code == 204
     error(client.get("/api/projects/p/functions"), 401)

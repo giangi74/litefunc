@@ -35,7 +35,9 @@ def main(arguments: list[str] | None = None) -> None:
         # access_log would write the call params; outcomes and durations are already in the call log
         # Docker kills the service ten seconds after asking it to stop: the calls get half of them, then the schedules are
         # interrupted and say so in the log
-        uvicorn.run(create_app(data, environments), host=host, port=port, access_log=False, timeout_graceful_shutdown=5)
+        functions_url = os.environ.get("LITEFUNC_FUNCTIONS_URL") or None  # only shown: it decides nothing
+        app = create_app(data, environments, functions_url=functions_url)
+        uvicorn.run(app, host=host, port=port, access_log=False, timeout_graceful_shutdown=5)
         return
 
     from litefunc.functions import EngineError

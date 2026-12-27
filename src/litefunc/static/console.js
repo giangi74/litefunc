@@ -6,7 +6,7 @@ import { connectSchedule, readRetry, readSchedule, showRetry, showSchedule } fro
 import { connectTokens, forgetSecret, showNewToken, showTokens } from "./tokens.js";
 
 export {
-  $, action, address, api, ask, buildRequest, callsText, contentsText, defaultTest, diffFile, el, errorText, formatDate, formatPairs, functionPath, icon, isChain, launchIcon, launchText, link, loadSidebar,
+  $, action, address, api, ask, buildRequest, callsText, contentsText, defaultTest, diffFile, el, errorText, formatDate, formatPairs, functionPath, functionsOrigin, icon, isChain, launchIcon, launchText, link, loadSidebar,
   nameInput, nameOf, noResult, offerToSave, openProject, openSign, parsePairs, project, queued, readResponse, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
   showPage, t, toast, variablesChip,
 };
@@ -120,17 +120,50 @@ class ApiError extends Error {
   }
 }
 
+/* ---------- from another computer ---------- */
+
+// from this computer the console has a password; from any other name it has a token, kept until the tab is closed
+const outside = !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+const TOKEN_KEY = "litefunc-token";
+let functionsUrl = null;
+
+/** Where the functions answer, as whoever installed the service says, or else at the address of the page. */
+const functionsOrigin = () => functionsUrl?.replace(/\/$/, "") || location.origin;
+
+/** The headers that say who is asking. From outside nothing is sent without a token: the login asks for one. */
+function credentials(token) {
+  if (!outside) return {};
+  token ??= sessionStorage.getItem(TOKEN_KEY);
+  if (!token) {
+    showLogin(true);
+    throw new ApiError(401);
+  }
+  return { "X-LiteFunc-Token": token };
+}
+
+/** The session or the token is not valid any more. */
+function loggedOut() {
+  sessionStorage.removeItem(TOKEN_KEY);
+  showLogin(true);
+}
+
+/** What the service says about itself once it knows who is asking. */
+function readStatus(status) {
+  $("version").textContent = `v${status.version}`;
+  functionsUrl = status.functions_url;
+}
+
 /** Calls the service. The body is a file, sent as it is, or a value, sent as JSON. */
-async function request(method, path, body) {
+async function request(method, path, body, token) {
   const json = body && !(body instanceof Blob);
   const response = await fetch(`/api${path}`, {
     method,
-    headers: { "Accept-Language": language, ...(json && { "Content-Type": "application/json" }) },
+    headers: { "Accept-Language": language, ...(json && { "Content-Type": "application/json" }), ...(path !== "/languages" && credentials(token)) },
     body: json ? JSON.stringify(body) : body,
   });
   if (response.ok) return response;
   const data = await response.json().catch(() => null);
-  if (response.status === 401 && path !== "/login") showLogin(true);
+  if (response.status === 401 && path !== "/login" && !token) loggedOut(); // a token being tried is not the one in use
   throw new ApiError(response.status, data?.error);
 }
 
@@ -270,16 +303,16 @@ async function showLogin(configured) {
   $("app").hidden = true;
   forgetSecret(); // whoever logs in next must not find it
   $("login").hidden = false;
-  $("login-text").textContent = configured
-    ? t("login.ask")
-    : t("login.first");
-  $("password").autocomplete = configured ? "current-password" : "new-password";
+  if (outside) $("password-label").textContent = t("login.token");
+  $("login-text").textContent = outside ? t("login.ask_token") : configured ? t("login.ask") : t("login.first");
+  $("password").autocomplete = outside ? "off" : configured ? "current-password" : "new-password";
   $("login-form").onsubmit = async (event) => {
     event.preventDefault();
     try {
-      await api("POST", configured ? "/login" : "/password", { password: $("password").value });
+      if (outside) await enterWithToken($("password").value.trim());
+      else await api("POST", configured ? "/login" : "/password", { password: $("password").value });
     } catch (e) {
-      $("login-error").textContent = e.message;
+      $("login-error").textContent = errorText(e);
       return;
     }
     $("password").value = $("login-error").textContent = "";
@@ -287,6 +320,16 @@ async function showLogin(configured) {
     await action(start)();
   };
   $("password").focus();
+}
+
+/** Keeps the token only if the service accepts it for the console. */
+async function enterWithToken(token) {
+  // what cannot travel in a header is sent as a wrong token, so that the service says so
+  const sent = /^[\x21-\x7e]+$/.test(token) ? token : "?";
+  const status = await (await request("GET", "/status", undefined, sent)).json();
+  if (!status.logged_in) throw new Error(t("login.management"));
+  sessionStorage.setItem(TOKEN_KEY, token);
+  readStatus(status);
 }
 
 async function start() {
@@ -608,11 +651,11 @@ const callsText = ({ calls, errors }) => [countText("calls", calls), ...(errors 
 /** The full address of what answers there, with a button to copy it where the browser allows it: on localhost or with HTTPS. */
 function address(path) {
   const copy = action(async () => {
-    await navigator.clipboard.writeText(location.origin + path);
+    await navigator.clipboard.writeText(functionsOrigin() + path);
     toast(t("address.copied"));
   });
   const button = el("button", { class: "square", "data-tip": "address.copy", "aria-label": t("address.copy"), onclick: copy }, icon("copy"));
-  return el("span", { class: "address" }, el("span", {}, el("span", { class: "host" }, location.origin), path), ...(navigator.clipboard ? [button] : []));
+  return el("span", { class: "address" }, el("span", {}, el("span", { class: "host" }, functionsOrigin()), path), ...(navigator.clipboard ? [button] : []));
 }
 
 /** A button for each deployment that has something in service, as the service lists them. `latest` is the newest version of a function. */
@@ -1400,7 +1443,7 @@ function buildRequest(test, path, headers = {}) {
   if (test.path.split("/").some((p) => p === "." || p === "..")) throw new Error(t("test.path_dots"));
   const query = new URLSearchParams(test.params).toString();
   const url = `/api${path}${encodePath(test.path)}${query && `?${query}`}`;
-  const options = { method: test.method, headers: { "Accept-Language": language, ...headers }, redirect: "manual" };
+  const options = { method: test.method, headers: { "Accept-Language": language, ...headers, ...credentials() }, redirect: "manual" };
   if (test.method === "GET" || test.method === "HEAD" || !test.type) return [url, options];
   if (test.type === FORM) {
     options.body = new FormData();
@@ -1465,7 +1508,7 @@ async function readResponse(response, name) {
   const redirect = response.type === "opaqueredirect";
   const callId = response.headers.get("x-call-id");
   if (response.status === 401 && !callId) {
-    showLogin(true);
+    loggedOut();
     return null;
   }
   const type = response.headers.get("content-type") ?? "";
@@ -1507,9 +1550,10 @@ async function showResponse(response, path) {
 }
 
 async function renderBody(blob, type, name) {
-  const kind = type.split(";")[0].trim();
+  const kind = type.split(";")[0].trim().toLowerCase();
   if (!blob.size) return [el("p", { class: "muted" }, t("result.empty"))];
-  if (kind.startsWith("image/") && kind !== "image/svg+xml") return [el("img", { src: URL.createObjectURL(blob), alt: t("result.image") })];
+  // the whole type must be that of an image: "image/png, text/html" would open as a page
+  if (/^image\/(?!svg)[\w.+-]+$/.test(kind)) return [el("img", { src: URL.createObjectURL(blob), alt: t("result.image") })];
   if (/^text\/|json$|xml$|javascript$/.test(kind) && blob.size < 2_000_000) {
     const charset = /charset=([^;]+)/i.exec(type)?.[1].trim() ?? "utf-8";
     let text = await blob.arrayBuffer().then((b) => new TextDecoder(charset).decode(b)).catch(() => blob.text());
@@ -1521,7 +1565,9 @@ async function renderBody(blob, type, name) {
     return [el("p", { class: "muted" }, type), el("pre", {}, text)];
   }
   const text = t("result.size", { type: kind || t("result.no_type"), size: blob.size.toLocaleString(language) });
-  return [el("p", {}, text), el("a", { href: URL.createObjectURL(blob), download: t("result.file_name", { name }) }, icon("download"), " ", t("result.download"))];
+  // opened in a tab, a response of its own type could run as a page of the console: as bytes it can only be saved
+  const file = new Blob([blob], { type: "application/octet-stream" });
+  return [el("p", {}, text), el("a", { href: URL.createObjectURL(file), download: t("result.file_name", { name }) }, icon("download"), " ", t("result.download"))];
 }
 
 /** Marks the line of the draft where the error happened, and offers to go there. */
@@ -1970,7 +2016,8 @@ function connect() {
   $("refresh-log").onclick = queued(loadCalls);
   $("logout").onclick = queued(async () => {
     if (hasUnsaved() && !(await ask(t("logout.title"), el("p", {}, t("unsaved.lost")), [["ok", t("logout.button"), icon("logout")]]))) return;
-    await api("POST", "/logout");
+    if (outside) sessionStorage.removeItem(TOKEN_KEY); // it stays valid: it is only forgotten here
+    else await api("POST", "/logout");
     forgetUnsaved();
     location.reload();
   });
@@ -2036,8 +2083,9 @@ async function boot() {
   setTheme();
   editor = monaco.editor.create($("editor"), { model: null, automaticLayout: true, minimap: { enabled: false }, scrollBeyondLastLine: false, fontSize: 13 });
   connect();
+  if (outside && !sessionStorage.getItem(TOKEN_KEY)) return await showLogin(true); // nothing to ask the service yet
   const status = await api("GET", "/status");
-  $("version").textContent = `v${status.version}`;
+  readStatus(status);
   if (status.logged_in) await start();
   else await showLogin(status.configured);
 }

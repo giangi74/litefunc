@@ -467,7 +467,9 @@ async def health(request: Request) -> Response:
     return JSONResponse({"ok": True})
 
 
-def create_app(data: Path, environments: Path, concurrent: int = 4, waiting: int = 20) -> Starlette:
+def create_app(
+    data: Path, environments: Path, concurrent: int = 4, waiting: int = 20, functions_url: str | None = None
+) -> Starlette:
     from litefunc.console import console_routes  # it needs this module
 
     engine = Engine(data, environments, concurrent, waiting)
@@ -481,5 +483,5 @@ def create_app(data: Path, environments: Path, concurrent: int = 4, waiting: int
             task.cancel()
         await scheduler.stop()
 
-    routes = [Route("/health", health), *console_routes(engine), Route("/{path:path}", engine)]
+    routes = [Route("/health", health), *console_routes(engine, functions_url), Route("/{path:path}", engine)]
     return Starlette(routes=routes, lifespan=lifespan)

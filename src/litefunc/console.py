@@ -320,7 +320,7 @@ async def read_package(request: Request, read: Callable) -> object:
             return await run_in_threadpool(read, file)
 
 
-def console_routes(engine: Engine) -> list[Route | Mount]:
+def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mount]:
     data = engine.data
     access = Access(data / "console.json")
     routes = []
@@ -369,7 +369,12 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
 
     @api("GET", "/status", needs="status")
     async def status(request):
-        return {"configured": access.configured(), "logged_in": access.logged_in(request), "version": metadata.version("litefunc")}
+        token = request.state.token  # the console opens with a token only if it can do everything
+        logged_in = access.logged_in(request) if token is None else token.type == "management"
+        return {
+            "configured": access.configured(), "logged_in": logged_in,
+            "version": metadata.version("litefunc"), "functions_url": functions_url,
+        }  # fmt: skip
 
     @api("GET", "/languages", needs="anyone")
     async def languages(request):

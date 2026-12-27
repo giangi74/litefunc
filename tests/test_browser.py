@@ -15,7 +15,7 @@ import uvicorn
 import yaml
 from conftest import call_token
 
-from litefunc import monitor
+from litefunc import main, monitor
 from litefunc.call_log import CallLog
 from litefunc.chains import Step, read_chain
 from litefunc.console import STATIC
@@ -42,7 +42,7 @@ SCRIPTS = "\n".join((STATIC / name).read_text(encoding="utf-8") for name in MODU
 def browser():
     with sync_api.sync_playwright() as p:
         try:
-            chrome = p.chromium.launch(channel="chrome")
+            chrome = p.chromium.launch(channel="chrome", args=["--host-resolver-rules=MAP *.test 127.0.0.1"])
         except sync_api.Error:
             pytest.skip("Google Chrome is not installed")
         yield chrome
@@ -50,33 +50,59 @@ def browser():
 
 
 @pytest.fixture
-def console(browser, data, project, environments, make, request):
-    """Opens the console, logged in, on a function called alfa."""
+def service(browser, data, project, environments, make):
+    """Starts the console on a function called alfa and returns a page that has it open at the given host name."""
     make("alfa", "def handler(event, context):\n    return 'ciao'\n", "timeout: 30\nmemory: 512\n", "# librerie\n")
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(create_app(data, environments), port=port, log_level="error"))
-    thread = threading.Thread(target=server.run)
-    thread.start()
-    page = browser.new_page(locale=getattr(request, "param", "it-IT"))
-    errors = []
-    page.on("pageerror", lambda e: errors.append(str(e)))
-    # for example something forbidden by the content security policy
-    page.on("console", lambda m: errors.append(m.text) if "Content Security Policy" in m.text or "web worker" in m.text else None)
-    page.set_default_timeout(8000)
-    page.base = f"http://localhost:{port}"
-    try:
+    started = []
+
+    def start(host="localhost", locale="it-IT", functions_url=None):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        app = create_app(data, environments, functions_url=functions_url)
+        server = uvicorn.Server(uvicorn.Config(app, port=port, log_level="error"))
+        thread = threading.Thread(target=server.run)
+        thread.start()
+        context = browser.new_context(locale=locale)
+        page = context.new_page()
+        errors = []
+        started.append((context, server, thread, errors))
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        # for example something forbidden by the content security policy
+        page.on("console", lambda m: errors.append(m.text) if "Content Security Policy" in m.text or "web worker" in m.text else None)
+        page.sent = []
+        page.on("request", page.sent.append)
+        page.set_default_timeout(8000)
+        page.base = f"http://{host}:{port}"
         page.goto(f"{page.base}/console#/p/functions/alfa/code")
-        page.fill("#password", PASSWORD)
-        page.click("#login-form button")
-        page.wait_for_selector(".view-line")
-        yield page
-        assert errors == []
-    finally:
-        page.close()
+        return page
+
+    yield start
+    for context, server, thread, errors in started:
+        context.close()
         server.should_exit = True
         thread.join()
+        assert errors == []
+
+
+def log_in(page):
+    page.fill("#password", PASSWORD)
+    page.click("#login-form button")
+    page.wait_for_selector(".view-line")
+
+
+@pytest.fixture
+def console(service, request):
+    """Opens the console, logged in, on a function called alfa."""
+    page = service(locale=getattr(request, "param", "it-IT"))
+    log_in(page)
+    return page
+
+
+@pytest.fixture
+def outside(service):
+    """The console as another computer sees it: at a name that is not this computer's, before logging in."""
+    return service(host="litefunc.test")
 
 
 @pytest.fixture
@@ -3162,3 +3188,155 @@ def test_token_addresses(console, address, page):
     assert console.url.endswith(f"#{address}")
     console.reload()
     expect(console.locator(page)).to_be_visible()
+
+
+# ---------- from another computer ----------
+
+
+def token_field(page):
+    return page.locator("#login").get_by_label("Token")
+
+
+def enter(page, secret):
+    token_field(page).fill(secret)
+    page.click("#login-form button")
+
+
+def management(data, name="casa"):
+    return Tokens(data).create(name, "management", {}, None)
+
+
+def stored_token(page):
+    return page.evaluate("sessionStorage.getItem('litefunc-token')")
+
+
+def test_enter_with_a_token(outside, data, monkeypatch, capsys):
+    monkeypatch.setenv("LITEFUNC_DATA", str(data))
+    main(["token", "create", "casa"])
+    secret = capsys.readouterr().out.strip()
+    expect(token_field(outside)).to_have_attribute("type", "password")
+    expect(token_field(outside)).to_have_attribute("autocomplete", "off")
+    expect(outside.locator("#login-text")).to_contain_text("litefunc token create")
+    enter(outside, f"  {secret} \n")
+    outside.wait_for_selector(".view-line")
+    assert stored_token(outside) == secret
+    edit(outside, "handler.py", "def handler(event, context): return 'da fuori'")
+    outside.click("#run")
+    expect(outside.locator("#result-body")).to_contain_text("da fuori")
+    outside.reload()
+    outside.wait_for_selector(".view-line")
+    expect(outside.locator("#login")).to_be_hidden()
+
+    other = outside.context.new_page()
+    other.goto(f"{outside.base}/console")
+    expect(token_field(other)).to_be_visible()
+
+
+@pytest.mark.parametrize("secret, message", [
+    ("inventato", "token sconosciuto o revocato"),
+    ("   ", "token sconosciuto o revocato"),
+    ("lf_è_€_\u200b", "token sconosciuto o revocato"),
+    (None, "Per la console serve un token di gestione"),
+])
+def test_wrong_tokens_at_the_door(outside, data, secret, message):
+    enter(outside, secret or call_token(data))
+    expect(outside.locator("#login-error")).to_contain_text(message)
+    expect(outside.locator("#app")).to_be_hidden()
+    assert stored_token(outside) is None
+
+
+def test_revoked_while_working(outside, data):
+    token, secret = management(data)
+    enter(outside, secret)
+    outside.wait_for_selector(".view-line")
+    outside.click("#editor .view-lines")
+    outside.keyboard.press("ControlOrMeta+a")
+    outside.keyboard.insert_text("# ancora da salvare")
+    Tokens(data).revoke(token.id)
+    outside.click("#save")
+    expect(token_field(outside)).to_be_visible()
+    assert stored_token(outside) is None
+    enter(outside, management(data, "nuovo")[1])
+    expect(outside.locator("#app")).to_be_visible()
+    expect(outside.locator("#editor .view-lines")).to_contain_text("ancora da salvare")
+    expect(outside.locator("#files .unsaved")).to_have_count(1)
+
+
+def test_leave_from_outside(outside, data):
+    secret = management(data)[1]
+    enter(outside, secret)
+    outside.wait_for_selector(".view-line")
+    outside.click("#logout")
+    expect(token_field(outside)).to_be_visible()
+    assert stored_token(outside) is None
+    assert Tokens(data).check(secret).name == "casa"
+
+
+def test_nothing_works_without_the_token(outside, data, project):
+    def api_requests():
+        return [r for r in outside.sent if "/api/" in r.url]
+
+    def without_token():
+        return [r.url for r in api_requests() if "x-litefunc-token" not in r.headers]
+
+    def only_languages():
+        assert all(url.endswith("/api/languages") for url in without_token()), without_token()
+
+    expect(token_field(outside)).to_be_visible()
+    assert [r.url for r in api_requests()] == [f"{outside.base}/api/languages"]
+    publish(project, "alfa")
+    create_deployment(data, "p", "negozio", {"functions": {"alfa": "0001"}, "chains": {}, "variables": None})
+    activate(data, "negozio", "0001")
+    token, secret = management(data)
+    enter(outside, secret)
+    outside.wait_for_selector(".view-line")
+    outside.click("#run")
+    expect(outside.locator("#outcome")).to_contain_text("OK 200")
+    outside.goto(f"{outside.base}/console#/p/deployments/negozio")
+    outside.reload()
+    outside.click("#deployment-tabs >> text=Prova")
+    outside.click("#run-deployment")
+    expect(outside.locator("#deployment-outcome")).to_contain_text("OK 200")
+
+    Tokens(data).revoke(token.id)
+    outside.click("#run-deployment")
+    expect(token_field(outside)).to_be_visible()
+    before = len(api_requests())
+    outside.evaluate("window.dispatchEvent(new Event('focus'))")
+    outside.wait_for_timeout(300)
+    assert len(api_requests()) == before
+    only_languages()
+
+
+@pytest.mark.parametrize("functions_url", ["https://functions.example.com/", None])
+def test_functions_address(service, data, project, functions_url):
+    page = service(functions_url=functions_url)
+    log_in(page)
+    address = f"{'https://functions.example.com' if functions_url else page.base}/negozio/"
+    publish(project, "alfa")
+    create_deployment(data, "p", "negozio", {"functions": {"alfa": "0001"}, "chains": {}, "variables": None})
+    page.goto(f"{page.base}/console#/p/deployments/negozio")
+    page.reload()
+    expect(page.locator("#deployment-address")).to_contain_text(address)
+    page.click("#deployment-versions >> text=Attiva")
+    expect(page.locator("#activation-now")).to_contain_text(address)
+    activate(data, "negozio", "0001")
+    page.goto(f"{page.base}/console#/p/deployments/negozio")
+    page.reload()
+    expect(page.locator("#deployment-service")).to_contain_text(f"{address}alfa")
+    page.click("#open-project")
+    expect(page.locator("#overview-deployments")).to_contain_text(address)
+
+
+# the second says it is an image and is a page: opened by itself it would run with the console's address, next to the token
+@pytest.mark.parametrize("content_type", ["application/x-page", "image/png, text/html"])
+def test_a_response_cannot_be_opened_as_a_page(console, content_type):
+    console.evaluate("""() => {
+        const make = URL.createObjectURL;
+        window.blobTypes = [];
+        URL.createObjectURL = (blob) => (blobTypes.push(blob.type), make(blob));
+    }""")
+    edit(console, "handler.py", f"from litefunc import Response\ndef handler(event, context): return Response('<p>x</p>', {content_type!r})")
+    console.click("#run")
+    expect(console.locator("#result-body a[download]")).to_be_visible()
+    assert console.evaluate("blobTypes") == ["application/octet-stream"]
