@@ -4,6 +4,7 @@
 calls.db*
 console.json
 /schedules.json
+/settings.json
 /.tmp-*
 /tokens.*
 .environments/

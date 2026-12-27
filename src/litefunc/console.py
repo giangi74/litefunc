@@ -62,7 +62,7 @@ from litefunc.functions import (
     parse_settings,
     parse_variables,
 )
-from litefunc.i18n import LANGUAGES, choose_language, language, t
+from litefunc.i18n import DEFAULT, LANGUAGES, choose_language, language, t
 from litefunc.overview import activation, deployment_state, deployments_with_pauses, home, overview, tests_using, where_in_service
 from litefunc.projects import (
     changed_variables,
@@ -170,7 +170,7 @@ class Endpoint:
         await response(scope, receive, send)
 
     async def respond(self, request: Request) -> Response:
-        language.set(choose_language(request.headers.get("accept-language", "")))
+        language.set(choose_language(request.headers.get("accept-language", ""), self.engine.options.language or DEFAULT))
         try:
             self.authorize(request)
             result = await self.handler(request)

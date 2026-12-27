@@ -72,8 +72,17 @@ def _usage(pid: int) -> dict[str, int]:
 class Executor:
     def __init__(self, environments: Path, concurrent: int = 4):
         self.environments = environments
-        self.slots = asyncio.Semaphore(concurrent)
+        self.concurrent, self.slots = concurrent, asyncio.Semaphore(concurrent)
+        self.excess = 0  # places to take away as soon as they are free, after the limit was lowered
         self.running = self.waiting = 0  # how many functions run, and how many wait for their turn
+
+    def limit(self, concurrent: int) -> None:
+        """Changes how many functions run together. Those that already run go on to the end."""
+        self.excess += self.concurrent - concurrent
+        self.concurrent = concurrent
+        while self.excess < 0:
+            self.excess += 1
+            self.slots.release()
 
     async def run(
         self, folder: Path, settings: Settings, env: dict[str, str], request: FunctionRequest, exchange: Path, info: CallInfo = CallInfo()
@@ -86,6 +95,9 @@ class Executor:
         self.waiting += 1
         try:
             await self.slots.acquire()
+            while self.excess:  # places that were free when the limit was lowered: nobody else is waiting for them
+                self.excess -= 1
+                await self.slots.acquire()
         finally:
             self.waiting -= 1
         self.running += 1
@@ -95,7 +107,10 @@ class Executor:
             duration = round((time.monotonic() - start) * 1000)
         finally:
             self.running -= 1
-            self.slots.release()
+            if self.excess:
+                self.excess -= 1
+            else:
+                self.slots.release()
 
         with (exchange / "log.txt").open("rb") as f:
             log = f.read(MAX_LOG).decode(errors="replace")

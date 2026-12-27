@@ -8,9 +8,10 @@ import time
 
 import pytest
 
+from litefunc import executor as executor_module
 from litefunc.environments import prepare
 from litefunc.executor import ADAPTER, Executor, FunctionRequest
-from litefunc.functions import EngineError, read_settings
+from litefunc.functions import EngineError, Settings, read_settings
 
 
 @pytest.fixture
@@ -567,3 +568,136 @@ def test_cpu_and_memory_after_a_timeout(run):
 def test_unknown_cpu_and_memory(run):
     e = run("import os\ndef handler(event, context): os._exit(3)")
     assert (e.status, e.cpu_ms, e.memory) == (500, None, None)
+
+
+# ---------- how many run together ----------
+
+
+def watch(executor, monkeypatch):
+    """Replaces the functions with waits. Returns what is running, in the order of arrival, and how to end one."""
+    running, ends = [], {}
+
+    async def _start(python, folder, settings, env, exchange):
+        name = exchange.name
+        running.append(name)
+        ends[name] = asyncio.Event()
+        await ends[name].wait()
+        running.remove(name)
+        return 0, {}
+
+    async def prepare(environments, folder):
+        return folder
+
+    monkeypatch.setattr(executor, "_start", _start)
+    monkeypatch.setattr(executor_module, "prepare", prepare)
+    return running, ends
+
+
+async def settle():
+    for _ in range(20):
+        await asyncio.sleep(0)
+
+
+@pytest.fixture
+def together(tmp_path, monkeypatch):
+    """Runs a scenario with an executor for 4 functions together and a way to launch more of them."""
+
+    def _together(scenario):
+        async def run():
+            executor = Executor(tmp_path, 4)
+            running, ends = watch(executor, monkeypatch)
+            tasks = []
+
+            async def launch(*names):
+                for name in names:
+                    exchange = tmp_path / name
+                    exchange.mkdir()
+                    (exchange / "log.txt").touch()
+                    tasks.append(asyncio.create_task(executor.run(tmp_path, Settings(), {}, FunctionRequest("GET", "", {}, {}, {}), exchange)))
+                await settle()
+
+            async def end(name):
+                ends[name].set()
+                await settle()
+
+            await scenario(executor, running, launch, end)
+            while running:
+                await end(running[0])
+            assert [task.done() for task in tasks] == [True] * len(tasks)
+            assert (executor.running, executor.waiting) == (0, 0)
+
+        asyncio.run(run())
+
+    return _together
+
+
+def test_a_lower_limit_waits_for_those_that_run(together):
+    async def scenario(executor, running, launch, end):
+        await launch(*"abcdefg")
+        assert running == list("abcd")
+        executor.limit(1)
+        await settle()
+        assert running == list("abcd")  # none is interrupted
+        for name in "abc":
+            await end(name)
+        assert running == ["d"]
+        await end("d")
+        assert running == ["e"]  # one at a time, in the order of arrival
+        executor.limit(4)
+        await settle()
+        assert running == ["e", "f", "g"]
+
+    together(scenario)
+
+
+def test_a_lower_limit_while_nothing_runs(together):
+    async def scenario(executor, running, launch, end):
+        executor.limit(1)
+        await launch(*"abc")
+        assert running == ["a"]
+        await end("a")
+        assert running == ["b"]
+        executor.limit(2)
+        await settle()
+        assert running == ["b", "c"]
+
+    together(scenario)
+
+
+def test_a_lower_limit_keeps_the_order(together):
+    async def scenario(executor, running, launch, end):
+        await launch(*"abcdefg")
+        executor.limit(3)
+        await end("a")
+        assert running == ["b", "c", "d"]
+        await end("b")
+        assert running == ["c", "d", "e"]
+
+    together(scenario)
+
+
+def test_the_limit_goes_up_and_down(together):
+    async def scenario(executor, running, launch, end):
+        for limit in (1, 64, 2, 5, 3):
+            executor.limit(limit)
+        await launch(*"abcde")
+        assert running == list("abc")
+
+    together(scenario)
+
+
+def test_who_gives_up_waiting_takes_no_place(together):
+    async def scenario(executor, running, launch, end):
+        executor.limit(1)
+        await launch("a")
+        exchange = executor.environments / "z"
+        exchange.mkdir()
+        given_up = asyncio.create_task(executor.run(exchange, Settings(), {}, FunctionRequest("GET", "", {}, {}, {}), exchange))
+        await settle()
+        given_up.cancel()
+        await settle()
+        await launch("b", "c")
+        await end("a")
+        assert running == ["b"]
+
+    together(scenario)

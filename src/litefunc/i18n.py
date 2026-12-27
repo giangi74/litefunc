@@ -12,14 +12,14 @@ LANGUAGES: dict[str, dict[str, str]] = {
 language: ContextVar[str] = ContextVar("language", default=DEFAULT)
 
 
-def choose_language(accepted: str) -> str:
+def choose_language(accepted: str, otherwise: str = DEFAULT) -> str:
     """The first available language in an Accept-Language header or in the LANG variable."""
     for item in accepted.split(","):
         code = item.partition(";")[0].strip().lower().replace("_", "-")
         for candidate in (code, code.partition("-")[0]):
             if candidate in LANGUAGES:
                 return candidate
-    return DEFAULT
+    return otherwise
 
 
 def t(key: str, /, **values) -> str:

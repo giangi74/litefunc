@@ -959,7 +959,9 @@ def test_a_call_that_stops_before_running_is_found_in_the_log(anonymous, deploy,
 
 def test_a_full_service_says_so_to_everyone(deploy, data, environments):
     deploy("f", yaml="public: true")
-    r = TestClient(create_app(data, environments, concurrent=0, waiting=0), base_url=BASE).get("/d/f")
+    app = create_app(data, environments)
+    app.routes[-1].endpoint.slots = 0
+    r = TestClient(app, base_url=BASE).get("/d/f")
     assert "troppe chiamate" in bare(r, 503)
 
 

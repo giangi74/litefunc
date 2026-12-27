@@ -11,6 +11,7 @@ import uuid
 from collections import deque
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
+from dataclasses import replace
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
@@ -28,8 +29,9 @@ from litefunc.deployments import Release, active_release, answers_anyone
 from litefunc.drafts import version_folder
 from litefunc.executor import CallInfo, Executor, FunctionRequest, Outcome
 from litefunc.functions import EngineError, Settings, draft_folder, read_settings
-from litefunc.i18n import choose_language, language, t
+from litefunc.i18n import DEFAULT, choose_language, language, t
 from litefunc.monitor import Monitor
+from litefunc.options import LOG_DAYS, Options, read_options, write_options
 from litefunc.projects import project_folder, read_group
 from litefunc.scheduler import Scheduler, Start
 from litefunc.tokens import TOKEN_HEADER, Tokens
@@ -199,14 +201,31 @@ def error_response(code: int, message: str, **details) -> Response:
 class Engine:
     def __init__(self, data: Path, environments: Path, concurrent: int, waiting: int):
         self.data = data.resolve()
-        self.executor = Executor(environments, concurrent)
-        self.call_log = CallLog(data / "calls.db")
+        self.initial = Options(concurrent=concurrent, waiting=waiting)
+        self.options_error = None  # why the file of the options cannot be read
+        try:
+            self.options = read_options(self.data, self.initial)
+        except ValueError as e:
+            # it could say that the schedules are stopped, or that the log must last: nothing starts and nothing is deleted by mistake
+            self.options = replace(self.initial, schedules_stopped="", log_days=max(LOG_DAYS))
+            self.options_error = str(e)
+            print(t("options.unreadable", reason=e), file=sys.stderr)
+        self.executor = Executor(environments, self.options.concurrent)
+        self.call_log = CallLog(data / "calls.db", self.options.log_days)
         self.monitor = Monitor(self.data, environments)
         self.tokens = Tokens(self.data)
-        self.slots = concurrent + waiting
+        self.slots = self.options.concurrent + self.options.waiting
         # when each call without a place was refused. shortcut: in memory, and only the latest; enough for a few minutes
         self.refused: deque[float] = deque(maxlen=100_000)
         self.schedules_checked = time.time()  # until when Scheduler has looked at the times. At first, the start of the service
+
+    def set_options(self, options: Options) -> None:
+        """From now on, without a restart. OSError if they cannot be saved: then nothing changes."""
+        write_options(self.data, options, self.initial)
+        self.slots += options.concurrent + options.waiting - self.options.concurrent - self.options.waiting
+        self.executor.limit(options.concurrent)
+        self.call_log.days = options.log_days
+        self.options, self.options_error = options, None
 
     async def __call__(self, scope, receive, send):
         deployment, _, rest = scope["path"].removeprefix("/").partition("/")
@@ -222,7 +241,7 @@ class Engine:
         The release is read once: activating another version does not change a call that has already started.
         `check` is for the public addresses: the API has already checked who is asking.
         """
-        language.set(choose_language(request.headers.get("accept-language", "")))
+        language.set(choose_language(request.headers.get("accept-language", ""), self.options.language or DEFAULT))
         id = uuid.uuid4().hex
         extra = {"x-call-id": id}  # headers added to every response, errors included
         subject = {}
