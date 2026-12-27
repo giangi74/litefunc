@@ -363,6 +363,10 @@ async function renderTrial(version = $("deployment-version").value) {
 
 async function runDeployment() {
   const owner = deployment;
+  const isRead = () => owner.trial?.id === $("deployment-target").value;
+  // what was just chosen is read first, and again if that failed: or the previous choice would run
+  await queued(() => deployment !== owner || isRead() || renderTrial(), false)();
+  if (deployment !== owner || owner.running || !isRead()) return;
   const { id, tests, settings } = owner.trial;
   const saved = tests.find((test) => test.name === $("deployment-test").value);
   let test;

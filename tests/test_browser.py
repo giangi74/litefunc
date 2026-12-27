@@ -2155,6 +2155,37 @@ def test_activation_counts_the_trials_of_this_version(console, shop, data):
     expect(console.locator("#activation-changes tr", has_text="gamma").first).to_contain_text("Errore 500")
 
 
+def test_the_trial_runs_what_is_chosen_even_if_pressed_at_once(console, shop):
+    console.goto(f"{console.base}/console#/p/deployments/shop")
+    console.reload()
+    console.click("#deployment-tabs >> text=Prova")
+    expect(console.locator("#deployment-target")).to_have_value("functions/alfa")
+    held, runs = [], []
+    console.route("**/chains/festa", held.append)
+    console.on("request", lambda r: runs.append(r.url.split("/run/")[1]) if "/run/" in r.url else None)
+    console.select_option("#deployment-target", "chains/festa")
+    console.dblclick("#run-deployment")
+    console.wait_for_timeout(200)
+    held[0].continue_()
+    expect(console.locator("#deployment-outcome")).to_contain_text("OK 200")
+    console.wait_for_timeout(300)
+    assert runs == ["festa"]
+
+
+def test_the_trial_reads_again_a_choice_it_could_not_read(console, shop):
+    console.goto(f"{console.base}/console#/p/deployments/shop")
+    console.reload()
+    console.click("#deployment-tabs >> text=Prova")
+    expect(console.locator("#deployment-target")).to_have_value("functions/alfa")
+    console.route("**/chains/festa", lambda route: route.fulfill(status=500, json={"error": {"message": "disco guasto"}}))
+    console.select_option("#deployment-target", "chains/festa")
+    expect(console.locator("#toast")).to_have_text("disco guasto")
+    console.unroute("**/chains/festa")
+    with console.expect_request("**/run/*") as sent:
+        console.click("#run-deployment")
+    assert sent.value.url.endswith("/run/festa")
+
+
 @pytest.mark.parametrize("version", ["0009", "0001", "x"])
 def test_activation_of_a_missing_or_active_version(console, shop, version):
     console.goto(f"{console.base}/console#/p/deployments/shop/activate/{version}")
