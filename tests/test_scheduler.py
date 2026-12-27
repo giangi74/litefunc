@@ -302,16 +302,18 @@ def saved(data):
     return json.loads(file.read_text()) if file.exists() else {}
 
 
-def restarted(data, environments, now, monkeypatch, turns=1, until=None):
+def restarted(data, environments, now, monkeypatch, turns=1, until=None, meanwhile=None):
     """
     Starts the scheduler as the service does, for some turns, and gives back the log, oldest first. The clock starts at
     `now` and skips the wait for the next minute; for the last turn it goes to `until`, if given. In between it runs,
-    or two rows could have the same time.
+    or two rows could have the same time. `meanwhile` is what happens before the first turn.
     """
     ahead = now - CLOCK()
 
     async def next_minute():
-        nonlocal ahead, turns
+        nonlocal ahead, turns, meanwhile
+        if meanwhile:
+            meanwhile = meanwhile()
         if not turns:
             raise asyncio.CancelledError
         turns -= 1
@@ -376,16 +378,45 @@ def test_the_first_start_ever_misses_nothing(data, environments, deploy, monkeyp
 def test_what_was_missed_is_written_once(data, environments, deploy, monkeypatch):
     deploy("report", OK, SEVEN)
     state(data, T - 3600)
-    assert restarted(data, environments, T + 600, monkeypatch, turns=0) == []  # stopped before the first turn: not lost
+    for now, turns in ((T + 600, 0), (T + 620, 1), (T + 900, 2)):  # the first is stopped before its first turn
+        [row] = restarted(data, environments, now, monkeypatch, turns)
+        assert "2026-12-28 06:00" in row["error"] and "2026-12-28 07:10" in row["error"]
 
-    async def fail(*args):
-        raise OSError("disk")
 
-    with monkeypatch.context() as broken:  # the rest of that turn fails
-        broken.setattr(Scheduler, "start_due", fail)
-        [row] = restarted(data, environments, T + 620, monkeypatch)
-    assert "2026-12-28 06:00" in row["error"]
-    assert len(restarted(data, environments, T + 900, monkeypatch)) == 1
+def test_a_schedule_activated_after_the_restart_misses_nothing(data, environments, deploy, monkeypatch):
+    """Even before the first turn: when LiteFunc was off, it was not in service."""
+    deploy("report", OK, SEVEN)
+    state(data, T - 3600)
+    before = []
+
+    def activate_another():
+        before.extend(CallLog(data / "calls.db").recent())
+        deploy("other", OK, at(("*/5 * * * *", {})))
+
+    rows = restarted(data, environments, T + 580, monkeypatch, meanwhile=activate_another)
+    assert [(row["function"], row["status"]) for row in before] == [("report", 503)]
+    assert [(row["function"], row["status"]) for row in rows] == [("report", 503), ("other", 200)]
+
+
+def test_what_was_missed_is_written_later_if_the_disk_does_not_answer(data, environments, deploy, monkeypatch, capsys):
+    deploy("report", OK, at(("0 7 * * *", {}), ("*/5 * * * *", {})))
+    state(data, T - 3600)
+
+    def restarted_badly(now, turns):
+        failures = [OSError(errno.EMFILE, "Too many open files")]
+
+        def fail_once(*args):
+            if failures:
+                raise failures.pop()
+            return due(*args)
+
+        monkeypatch.setattr(scheduler, "due", fail_once)
+        rows = restarted(data, environments, now, monkeypatch, turns)
+        assert "Too many open files" in capsys.readouterr().err
+        return sorted((row["schedule"], row["status"]) for row in rows)
+
+    assert restarted_badly(T + 600, turns=0) == []  # stopped before it could try again: not lost
+    assert restarted_badly(T + 620, turns=2) == [(1, 503), (2, 503)]
 
 
 def test_a_run_cut_by_a_crash_is_in_the_log(data, environments, deploy, monkeypatch):
@@ -394,7 +425,7 @@ def test_a_run_cut_by_a_crash_is_in_the_log(data, environments, deploy, monkeypa
     rows = restarted(data, environments, T - 600, monkeypatch, turns=0)  # at once, before the first turn
     assert [(r["schedule"], r["status"], r["version"], r["deployment_version"]) for r in rows] == [(2, 503, "0001", "0003"), (1, 503, "0001", "0003")]
     assert "2026-12-28 06:30" in rows[0]["error"] and "2026-12-28 06:40" in rows[1]["error"] and "Europe/Rome" in rows[0]["error"]
-    assert saved(data) == {"checked": T - 1800, "running": []}
+    assert saved(data) == {"checked": pytest.approx(T - 600, abs=5), "running": []}
 
 
 def test_a_run_of_a_deleted_deployment_is_in_the_log(data, environments, monkeypatch, capsys):

@@ -1,6 +1,7 @@
 """
 Starts the functions that have a schedule. What is in service is read again every minute, so activating a version or
-stopping a function needs nothing else. What was due while the service was off does not start: it is only written in the log.
+stopping a function needs nothing else. What was due while the service was off does not start: it is only written in the
+log, as soon as the service is back.
 """
 
 import asyncio
@@ -173,6 +174,12 @@ class Scheduler:
 
     async def run(self) -> None:
         last, floor = self.recover(), time.time()  # what was missed before now is not made up for
+        try:
+            if last < floor:  # at once: at the first turn there could be schedules that were not in service then
+                await self.log_missed(last, floor)
+                last = floor
+        except Exception:  # the first turn tries again
+            traceback.print_exc()
         while True:
             await next_minute()
             now = time.time()
