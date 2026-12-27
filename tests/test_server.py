@@ -617,6 +617,7 @@ def test_older_call_log_gets_the_new_columns(tmp_path):
     call_log = CallLog(tmp_path / "r.db")
     assert [(r["id"], r["cpu_ms"], r["memory"]) for r in call_log.recent()] == [("b", 3, 4096), ("a", 3, 4096), ("old", None, None)]
     assert call_log.get("old")["log"] == "kept" and call_log.get("a")["duration_ms"] == 7
+    assert call_log.get("old")["ended"] is None and time.time() - 60 < call_log.get("a")["ended"] <= time.time()
     assert [(r["project"], r["deployment"], r["deployment_version"], r["test"]) for r in call_log.recent()] == [
         ("p", "d", "0001", 1), ("p", "d", "0001", 0), (None, None, None, 0),
     ]  # fmt: skip

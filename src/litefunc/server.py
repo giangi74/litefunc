@@ -434,7 +434,7 @@ class Engine:
             info = CallInfo(id, name, version, release.deployment, release.test, attempt, schedule)
             outcome, response, failed = await self._attempt(target, request, exchange, info)
             last = not failed or attempt == attempts
-            self._log(id if last else uuid.uuid4().hex, release, name, version, start, outcome, schedule=schedule, attempt=attempt)
+            self._log(id if last else uuid.uuid4().hex, release, name, version, start, outcome, schedule=schedule, attempt=attempt, final=last)
             if last:
                 return outcome, response
             # Nothing runs while it waits: it gives its place back, or a failing function would stop the calls to the others.

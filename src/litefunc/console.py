@@ -811,7 +811,9 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
 
     @api("GET", "/calls/{id}", needs="read")
     async def call(request):
-        return logged_call(engine, request.path_params["id"])
+        found = logged_call(engine, request.path_params["id"])
+        del found["ended"]  # for the monitoring: this operation is guaranteed and answers as before
+        return found
 
     @api("POST", "/syntax", needs="token")
     async def syntax(request):

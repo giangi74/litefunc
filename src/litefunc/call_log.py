@@ -21,6 +21,7 @@ ADDED = {  # after the first release: older files do not have these columns
     "test": "INTEGER NOT NULL DEFAULT 0",
     "schedule": "INTEGER",  # which of the times of the function started it, from 1; nothing for the other calls
     "attempt": "INTEGER NOT NULL DEFAULT 1",
+    "ended": "REAL",  # when the outcome became final; empty for an attempt that another one followed, and for older rows
 }
 
 
@@ -47,17 +48,22 @@ class CallLog:
         for column, kind in ADDED.items():
             if column not in existing:
                 self.db.execute(f"ALTER TABLE calls ADD COLUMN {column} {kind}")
+        self.db.executescript("""
+            CREATE INDEX IF NOT EXISTS calls_ended ON calls (ended);
+            CREATE INDEX IF NOT EXISTS calls_schedule ON calls (deployment, function, schedule, start) WHERE schedule IS NOT NULL;
+        """)
 
     def add(
         self, id: str, function: str, version: str, start: float, outcome: Outcome, *,
         project: str | None = None, deployment: str | None = None, deployment_version: str | None = None, test: bool = False,
-        schedule: int | None = None, attempt: int = 1,
+        schedule: int | None = None, attempt: int = 1, final: bool = True,
     ) -> None:  # fmt: skip
         try:
             self.db.execute(
-                f"INSERT INTO calls ({SUMMARY}, log) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                f"INSERT INTO calls ({SUMMARY}, log, ended) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (id, function, version, start, outcome.duration_ms, outcome.status, outcome.error, outcome.cpu_ms,
-                 outcome.memory, project, deployment, deployment_version, test, schedule, attempt, outcome.log),
+                 outcome.memory, project, deployment, deployment_version, test, schedule, attempt, outcome.log,
+                 time.time() if final else None),
             )
             self.db.execute("DELETE FROM calls WHERE start < ?", (time.time() - self.days * 86400,))
         except sqlite3.Error as e:  # the function has already run: the caller must get the response
@@ -141,6 +147,36 @@ class CallLog:
             (deployment, version, since),
         )
         return {name: {"start": start, "status": status} for name, start, status in rows}
+
+    def finished(self, since: float) -> dict[tuple[str, str], dict]:
+        """
+        The real calls that ended from `since` on, however long ago they began, for each function and chain of each
+        deployment. Without the scheduled starts, and only the outcome of the last attempt.
+        """
+        outcomes = defaultdict(list)
+        rows = self.db.execute(
+            "SELECT deployment, function, status, duration_ms FROM calls WHERE ended >= ? AND NOT test AND schedule IS NULL", (since,)
+        )
+        for deployment, name, status, duration in rows:
+            outcomes[deployment, name].append((status, duration))
+        return {
+            key: {
+                "calls": len(found),
+                "failed": sum(status >= 500 for status, _ in found),
+                "rejected": sum(400 <= status < 500 for status, _ in found),
+                "slow_ms": _percentile(sorted(duration for _, duration in found), 95),
+            }
+            for key, found in outcomes.items()
+        }
+
+    def last_start(self, deployment: str, function: str, number: int) -> tuple[float, int] | None:
+        """Beginning and status of the latest to begin, among the finished starts of one of the times of a function."""
+        row = self.db.execute(
+            "SELECT start, status FROM calls WHERE deployment = ? AND function = ? AND schedule = ?"
+            " AND ended IS NOT NULL AND NOT test ORDER BY start DESC LIMIT 1",
+            (deployment, function, number),
+        ).fetchone()
+        return tuple(row) if row else None
 
     def get(self, id: str) -> dict | None:
         row = self.db.execute("SELECT * FROM calls WHERE id = ?", (id,)).fetchone()
