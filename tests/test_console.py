@@ -127,7 +127,7 @@ def test_function_pages_are_sandboxed(client, make, deploy):
 
 def test_full_cycle(client, deploy):
     assert client.post("/api/projects/p/functions", json={"name": "saluta", "template": "json"}).status_code == 201
-    assert client.get("/api/projects/p/functions").json() == [{"name": "saluta", "latest": None, "tags": []}]
+    assert client.get("/api/projects/p/functions").json() == [{"name": "saluta", "latest": None, "tags": [], "scheduled": False}]
     body = {"name": "Anna"}
     r = client.post("/api/projects/p/functions/saluta/run", json=body)
     assert (r.json(), r.headers["x-version"]) == ({"message": "Ciao Anna!"}, "draft")
@@ -551,7 +551,7 @@ def test_deployment_cycle(client, make, project):
         (0, "shop", "0001"), (0, "shop", "0002"), (0, "shop", "0001"), (1, "shop", "0002"),
     ]  # fmt: skip
     assert len(client.get("/api/deployments/shop/calls").json()) == 3
-    assert client.get(f"{P}/deployments").json() == [{"name": "shop", "active": "0001"}]
+    assert client.get(f"{P}/deployments").json() == [{"name": "shop", "active": "0001", "paused": {}}]
     assert [v["version"] for v in client.get("/api/deployments/shop").json()["versions"]] == ["0002", "0001"]
 
     assert "shop/0002, shop/0001" in error(client.delete(f"{P}/functions/f"), 409)["message"]
@@ -573,7 +573,7 @@ def test_wrong_deployments(client, deploy):
         error(client.post(f"{P}/deployments", json=good | change), code)
     del good["variables"]
     assert "variables" in error(client.post(f"{P}/deployments", json=good), 400)["message"]
-    assert client.get(f"{P}/deployments").json() == [{"name": "d", "active": "0001"}]
+    assert client.get(f"{P}/deployments").json() == [{"name": "d", "active": "0001", "paused": {}}]
 
 
 def test_trial_of_a_deployment(client, deploy, make, project, write_chain):
@@ -667,14 +667,14 @@ def test_overview(client, data, deploy, make, project, write_chain):
     client.get("/api/deployments/d/versions/0001/run/f")  # a trial does not count
     r = client.get(f"{P}/overview")
     found = r.json()
-    use = {"deployment": "d", "version": None, "changed": False, "problem": None}
+    use = {"deployment": "d", "version": None, "changed": False, "problem": None, "paused": None}
     assert found["deployments"] == [
-        {"name": "d", "active": "0001", "functions": 1, "chains": 1, "variables": "v", "problem": None, "calls": 2, "errors": 0},
-        {"name": "idle", "active": None, "functions": 0, "chains": 0, "variables": None, "problem": None, "calls": 0, "errors": 0},
+        {"name": "d", "active": "0001", "functions": 1, "chains": 1, "variables": "v", "problem": None, "paused": {}, "calls": 2, "errors": 0},
+        {"name": "idle", "active": None, "functions": 0, "chains": 0, "variables": None, "problem": None, "paused": {}, "calls": 0, "errors": 0},
     ]
     assert found["functions"] == [
-        {"name": "draft-only", "tags": ["x"], "latest": None, "deployments": []},
-        {"name": "f", "tags": [], "latest": "0002", "deployments": [use | {"version": "0001"}]},
+        {"name": "draft-only", "tags": ["x"], "latest": None, "scheduled": False, "deployments": []},
+        {"name": "f", "tags": [], "latest": "0002", "scheduled": False, "deployments": [use | {"version": "0001"}]},
     ]
     assert found["chains"] == [{"name": "c", "steps": ["f", "f"], "error": None, "deployments": [use | {"changed": True}]}]
     assert found["variables"] == [{"name": "v", "count": 2, "error": None, "used": True, "deployments": [use]}]
@@ -694,7 +694,8 @@ def test_home(client, data, deploy, make, project, write_chain):
         (data / "projects" / name).mkdir()
     r = client.get("/api/home")
     nothing = {"functions": 0, "chains": 0, "variables": 0, "deployments": [], "calls": 0, "errors": 0}
-    p = {"name": "p", "functions": 1, "chains": 1, "variables": 1, "deployments": [{"name": "d", "version": "0001", "problem": None}], "calls": 1, "errors": 0}
+    d = {"name": "d", "version": "0001", "problem": None, "paused": {}}
+    p = {"name": "p", "functions": 1, "chains": 1, "variables": 1, "deployments": [d], "calls": 1, "errors": 0}
     assert r.json() == [p, {"name": "rotto"} | nothing, {"name": "vuoto"} | nothing]
     assert "secret" not in r.text and "KEY" not in r.text
 
@@ -742,7 +743,7 @@ def test_unreadable_active_version_stops_only_its_deployment(client, data, deplo
     assert client.get(f"{P}/deployments").status_code == 200  # the menu opens
     r = client.get("/api/home")
     p, q = r.json()
-    assert "«d»" in p["deployments"][0]["problem"] and q["deployments"] == [{"name": "other", "version": "0001", "problem": None}]
+    assert "«d»" in p["deployments"][0]["problem"] and q["deployments"] == [{"name": "other", "version": "0001", "problem": None, "paused": {}}]
     page = client.get("/api/deployments/d")
     assert page.status_code == 500 and "«d»" in page.json()["error"]["message"]
     assert str(data) not in r.text + page.text
@@ -854,7 +855,8 @@ def test_activation_without_something_to_compare(client, data, deploy, project):
     client.get("/d/f")
     assert client.get("/api/deployments/d").json()["calls"] == {"f": {"calls": 1, "errors": 0}}
     create_deployment(data, "p", "new", {"functions": {"f": "0001"}, "chains": {}, "variables": "v"})
-    nothing = {"problems": {"variables": None, "names": {}}, "missing": [], "trials": {}, "chains": {}, "steps": {"before": {}, "after": {}}}
+    compared = {"steps": {"before": {}, "after": {}}, "schedules": {"before": {}, "after": {}}, "paused": {}}
+    nothing = {"problems": {"variables": None, "names": {}}, "missing": [], "trials": {}, "chains": {}} | compared
     assert client.get("/api/deployments/new/versions/0001/activation").json() == nothing
     assert client.get("/api/deployments/new").json()["problems"] is None
     create_version(data, "d", {"functions": {"f": "0001"}, "chains": {}, "variables": None})
@@ -863,3 +865,66 @@ def test_activation_without_something_to_compare(client, data, deploy, project):
     file.write_text("project: [")
     assert client.get("/api/deployments/d/versions/0002/activation").json() == nothing
     assert client.get("/api/deployments/d").json()["problems"] is None
+
+
+# ---------- functions that start by themselves ----------
+
+EVERY_DAY = "schedule: { timezone: Europe/Rome, times: [{ cron: '0 7 * * *', params: { key: secret-1 } }, { cron: '30 6 1 * *' }] }"
+
+
+def test_next_runs_of_a_schedule(client):
+    def ask(**body):
+        return client.post("/api/schedule/next", json=body)
+
+    first, second, third = ask(cron="0 7 * * *", timezone="Europe/Rome").json()["next"]
+    assert time.time() < first < second < third < time.time() + 4 * 86400
+    assert "cinque campi" in error(ask(cron="0 7 * *", timezone="Europe/Rome"), 422)["message"]
+    assert "Roma" in error(ask(cron="0 7 * * *", timezone="Europe/Roma"), 422)["message"]
+    error(ask(cron="0 7 * * *"), 400)
+
+
+def test_pause_from_the_console(client, deploy, make):
+    make("web")
+    deploy("report", yaml=EVERY_DAY)
+
+    def seen():
+        """What each page says of the pauses."""
+        home, overview = client.get("/api/home").json()[0], client.get(f"{P}/overview").json()
+        use = overview["functions"][0]["deployments"][0]
+        assert client.get(f"{P}/functions/report").json()["deployments"] == [use]
+        dates = [d["paused"].get("report") for d in (
+            client.get(f"{P}/deployments").json()[0], client.get("/api/deployments/d").json(), home["deployments"][0], overview["deployments"][0],
+        )]  # fmt: skip
+        assert set(dates) == {use["paused"]}
+        return use["paused"]
+
+    assert [f["scheduled"] for f in client.get(f"{P}/functions").json()] == [True, False] and seen() is None
+    schedule = client.get("/api/deployments/d").json()["schedules"]["report"]
+    assert schedule["timezone"] == "Europe/Rome" and [t["cron"] for t in schedule["times"]] == ["0 7 * * *", "30 6 1 * *"]
+    assert all(t["next"] > time.time() for t in schedule["times"])
+    assert client.put("/api/deployments/d/paused/report").status_code == 204 and seen()
+    assert client.delete("/api/deployments/d/paused/report").status_code == 204 and seen() is None
+    deploy("web")
+    assert "orario" in error(client.put("/api/deployments/d/paused/web"), 404)["message"]
+    error(client.put("/api/deployments/missing/paused/report"), 404)
+
+
+def test_activation_says_what_starts(client, data, deploy, project, make):
+    deploy("f")
+    make("g", yaml=EVERY_DAY)
+    publish(project, "g")
+    create_version(data, "d", {"functions": {"f": "0001", "g": "0001"}, "chains": {}, "variables": None})
+    found = client.get("/api/deployments/d/versions/0002/activation").json()
+    assert found["schedules"]["before"] == {} and list(found["schedules"]["after"]) == ["g"] and found["paused"] == {}
+    activate(data, "d", "0002")
+    client.put("/api/deployments/d/paused/g")
+    back = client.get("/api/deployments/d/versions/0001/activation").json()
+    assert list(back["schedules"]["before"]) == ["g"] and back["schedules"]["after"] == {} and back["paused"] == {}
+    assert list(client.get("/api/deployments/d/versions/0002/activation").json()["paused"]) == ["g"]
+
+
+def test_parameters_stay_out_of_the_summaries(client, deploy):
+    deploy("f", yaml=EVERY_DAY)
+    for url in ("/api/home", f"{P}/overview", f"{P}/deployments", f"{P}/functions", "/api/deployments/d", "/api/deployments/d/versions/0001/activation"):
+        r = client.get(url)
+        assert r.status_code == 200 and "secret" not in r.text, url

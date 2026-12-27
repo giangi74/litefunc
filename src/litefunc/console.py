@@ -9,6 +9,7 @@ import os
 import re
 import secrets
 import tempfile
+import time
 import traceback
 import warnings
 from collections.abc import Awaitable, Callable
@@ -46,7 +47,9 @@ from litefunc.deployments import (
     deployments_using,
     describe,
     list_deployments,
+    pause,
     read_release,
+    resume,
 )
 from litefunc.environments import publish_draft
 from litefunc.functions import (
@@ -58,7 +61,7 @@ from litefunc.functions import (
     parse_variables,
 )
 from litefunc.i18n import LANGUAGES, choose_language, language, t
-from litefunc.overview import activation, deployment_state, home, overview, tests_using, where_in_service
+from litefunc.overview import activation, deployment_state, deployments_with_pauses, home, overview, tests_using, where_in_service
 from litefunc.projects import (
     changed_variables,
     create_group,
@@ -69,6 +72,7 @@ from litefunc.projects import (
     list_projects,
     project_folder,
 )
+from litefunc.schedules import next_run
 from litefunc.server import GROUP_HEADER, VERSIONS_HEADER, Engine, error_response, is_external, save_body
 
 STATIC = Path(__file__).parent / "static"
@@ -379,7 +383,7 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
 
     @api("GET", "/projects/{project}/deployments")
     async def deployments(request):
-        return list_deployments(data, project(request).name)
+        return deployments_with_pauses(data, project(request).name)
 
     async def requested_parts(request: Request) -> dict:
         functions, chains, variables = await fields(request, functions=dict, chains=dict, variables=str | None)
@@ -397,6 +401,23 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
     @api("DELETE", "/deployments/{name}")
     async def remove_deployment(request):
         delete_deployment(data, request.path_params["name"])
+
+    @api("PUT", "/deployments/{name}/paused/{function}")
+    async def pause_function(request):
+        pause(data, request.path_params["name"], request.path_params["function"])
+
+    @api("DELETE", "/deployments/{name}/paused/{function}")
+    async def resume_function(request):
+        resume(data, request.path_params["name"], request.path_params["function"])
+
+    @api("POST", "/schedule/next")
+    async def next_runs(request):
+        """The next three starts of a schedule, also before it is saved."""
+        cron, timezone = await fields(request, cron=str, timezone=str)
+        found = [time.time()]
+        for _ in range(3):
+            found.append(next_run(cron, timezone, found[-1]))
+        return {"next": found[1:]}
 
     @api("POST", "/deployments/{name}/versions")
     async def new_version(request):

@@ -19,6 +19,7 @@ import yaml
 
 from litefunc.functions import (
     EngineError,
+    Settings,
     check_free_name,
     draft_folder,
     function_folder,
@@ -47,10 +48,11 @@ def list_functions(project: Path) -> list[dict]:
     for draft in sorted((project / "functions").glob("*/draft")):
         if is_valid_name(draft.parent.name):
             try:
-                tags = read_settings(draft).tags
+                settings = read_settings(draft)
             except (ValueError, OSError):  # the open function shows what is wrong
-                tags = ()
-            found.append({"name": draft.parent.name, "latest": max(_version_folders(draft.parent), key=int, default=None), "tags": tags})
+                settings = Settings()
+            latest = max(_version_folders(draft.parent), key=int, default=None)
+            found.append({"name": draft.parent.name, "latest": latest, "tags": settings.tags, "scheduled": settings.schedule is not None})
     return found
 
 

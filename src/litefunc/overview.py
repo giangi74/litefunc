@@ -7,10 +7,22 @@ from pathlib import Path
 
 from litefunc.call_log import CallLog
 from litefunc.chains import chain_text, list_chains, parse_chain
-from litefunc.deployments import Release, active_version, deployments_by_project, describe, in_service, list_deployments, problems, read_release
+from litefunc.deployments import (
+    Release,
+    active_version,
+    deployments_by_project,
+    describe,
+    in_service,
+    list_deployments,
+    paused,
+    problems,
+    read_release,
+    scheduled,
+)
 from litefunc.drafts import hunks, list_functions, read
 from litefunc.functions import EngineError
 from litefunc.projects import list_groups, list_projects, project_folder, read_group
+from litefunc.schedules import next_run
 
 
 def home(data: Path, call_log: CallLog) -> list[dict]:
@@ -28,7 +40,9 @@ def _summary(data: Path, name: str, deployments: list[dict], call_log: CallLog) 
             "functions": len(list_functions(project)),
             "chains": len(list_chains(project)),
             "variables": len(list_groups(project)),
-            "deployments": [{"name": s["name"], "version": s["version"], "problem": _problem(s)} for s in in_service(data, name, deployments)],
+            "deployments": [
+                {"name": s["name"], "version": s["version"], "problem": _problem(s), "paused": s["paused"]} for s in in_service(data, name, deployments)
+            ],
             "calls": totals["calls"],
             "errors": totals["errors"],
         }
@@ -54,6 +68,12 @@ def overview(data: Path, project: Path, call_log: CallLog) -> dict:
         "chains": [_chain(project, c["name"], services) for c in list_chains(project)],
         "variables": [_group(project, name, services) | {"used": name in used} for name in list_groups(project)],
     }
+
+
+def deployments_with_pauses(data: Path, project: str) -> list[dict]:
+    """The deployments of a project, with the functions stopped in each."""
+    stopped = {s["name"]: s["paused"] for s in in_service(data, project)}
+    return [d | {"paused": stopped.get(d["name"], {})} for d in list_deployments(data, project)]
 
 
 def where_in_service(data: Path, project: str, kind: str, name: str, text: str | None = None) -> list[dict]:
@@ -85,6 +105,8 @@ def deployment_state(data: Path, name: str, call_log: CallLog) -> dict:
     day = _last_day(call_log, found["project"], [name])
     return found | {
         "problems": problems(data, release) if release else None,
+        "schedules": _schedules(data, release),
+        "paused": paused(data, release) if release else {},
         "calls": {row["name"]: {"calls": row["calls"], "errors": row["errors"]} for row in day["functions"] + day["chains"]},
     }
 
@@ -104,6 +126,17 @@ def activation(data: Path, name: str, version: str, call_log: CallLog) -> dict:
         "trials": call_log.trials(name, version, _timestamp(created)),
         "chains": chains,
         "steps": {"before": _steps(current), "after": _steps(release)},
+        "schedules": {"before": _schedules(data, current), "after": _schedules(data, release)},
+        "paused": paused(data, release),
+    }
+
+
+def _schedules(data: Path, release: Release | None) -> dict[str, dict]:
+    """The functions that start by themselves, and when. The parameters stay out: they may be private."""
+    now = time.time()
+    return {
+        name: {"timezone": s.timezone, "times": [{"cron": item.cron, "next": next_run(item.cron, s.timezone, now)} for item in s.times]}
+        for name, s in (scheduled(data, release) if release else {}).items()
     }
 
 
@@ -141,6 +174,7 @@ def _deployment(name: str, service: dict | None) -> dict:
         "chains": len(release.chains) if release else 0,
         "variables": release.variables if release else None,
         "problem": _problem(service) if service else None,
+        "paused": service["paused"] if service else {},
     }
 
 
@@ -183,6 +217,7 @@ def _uses(services: list[dict], kind: str, name: str, text: str | None = None) -
             "version": release.functions[name] if kind == "functions" else None,
             "changed": kind == "chains" and release.chains[name] != text,
             "problem": stopped["variables"] or (stopped["names"].get(name) if kind != "variables" else None),
+            "paused": service["paused"].get(name) if kind == "functions" else None,
         })  # fmt: skip
     return found
 

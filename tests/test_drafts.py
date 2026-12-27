@@ -17,7 +17,7 @@ def test_create_from_template(project, template):
     draft = project / "functions/f/draft"
     read_settings(draft)
     compile((draft / "handler.py").read_text(), "handler.py", "exec")
-    assert drafts.list_functions(project) == [{"name": "f", "latest": None, "tags": ()}]
+    assert drafts.list_functions(project) == [{"name": "f", "latest": None, "tags": (), "scheduled": False}]
     with pytest.raises(EngineError) as e:
         drafts.create(project, "f", template)
     assert e.value.code == 409
@@ -36,7 +36,9 @@ def test_list_functions(make, project):
     publish(project, "a")
     (project / "functions/Non Valida/draft").mkdir(parents=True)
     (project / "functions/senza-draft").mkdir()
-    assert drafts.list_functions(project) == [{"name": "a", "latest": "0001", "tags": ("email",)}, {"name": "b", "latest": None, "tags": ()}]
+    assert drafts.list_functions(project) == [
+        {"name": "a", "latest": "0001", "tags": ("email",), "scheduled": False}, {"name": "b", "latest": None, "tags": (), "scheduled": False},
+    ]  # fmt: skip
 
 
 def test_read_and_write(make):
@@ -314,7 +316,7 @@ def test_duplicate_function(make, project):
     assert sorted(p.name for p in copy.iterdir()) == ["draft", "tests"]
     assert drafts.compare(draft, copy / "draft") == [] and not (copy / "draft/__pycache__").exists()
     assert (copy / "tests/uno.json").read_text() == "{}"
-    assert drafts.list_functions(project) == [{"name": "f", "latest": "0001", "tags": ()}, {"name": "g", "latest": None, "tags": ()}]
+    assert [(f["name"], f["latest"], f["tags"]) for f in drafts.list_functions(project)] == [("f", "0001", ()), ("g", None, ())]
 
 
 def test_duplicate_function_rejects(make, project):
