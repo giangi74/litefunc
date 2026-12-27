@@ -39,6 +39,7 @@
   <li><a href="#monitor">Monitor</a></li>
   <li><a href="#tokens">I token</a></li>
   <li><a href="#zabbix">Collegare Zabbix</a></li>
+  <li><a href="#backup">Fare un backup</a></li>
   <li><a href="#api">Comandare LiteFunc da un programma</a></li>
   <li><a href="#problems">Se qualcosa non va</a></li>
 </ol></nav>
@@ -439,6 +440,34 @@ networks:
     <tr><td>«Could not resolve host», «Failed to connect», «timed out»</td><td>Zabbix non raggiunge LiteFunc: controlla l'indirizzo in <code>{$LITEFUNC.URL}</code> e, con Docker sullo stesso server, la rete.</td></tr>
   </tbody>
 </table>
+
+<h2 id="backup">Fare un backup</h2>
+<p>Tutto ciò che crei è nella cartella <code>data/</code> del server: progetti, versioni, deployment, variabili, token, modelli, password della console e registro delle chiamate. Per fare un backup si copia quella cartella a servizio fermo, così nessun file cambia a metà della copia. Dal terminale del server, nella cartella di LiteFunc:</p>
+<pre><code>docker compose stop
+tar -czf ~/litefunc-$(date +%F).tar.gz data
+chmod 600 ~/litefunc-$(date +%F).tar.gz
+docker compose start</code></pre>
+<p>Nella tua cartella personale nasce un archivio con la data di oggi nel nome. Fallo ogni tanto, e sempre prima di aggiornare LiteFunc.</p>
+<ul>
+  <li>Finché è fermo, LiteFunc non risponde a nessuno. Le partenze a orario di quei momenti non si recuperano, e nel log resta una riga che lo dice: scegli un momento tranquillo.</li>
+  <li>L'archivio contiene in chiaro le password dei gruppi di variabili: trattalo come una password. Tienine una copia su un altro computer, o la perdi insieme al server.</li>
+  <li>Se <code>tar</code> dice «Permission denied», alcuni file sono di un altro utente e nella copia mancano: ripeti con <code>sudo</code> davanti a <code>tar</code> e a <code>chmod</code>.</li>
+  <li>Fuori da <code>data/</code> restano <code>compose.yaml</code>, se lo hai modificato, il file <code>.env</code>, se c'è, e la configurazione del proxy: copiali a parte. Le librerie invece non servono: si installano di nuovo alla prima chiamata, e lì serve Internet.</li>
+  <li>Se fai l'archivio su un Mac per portarlo su un server Linux, scrivi <code>COPYFILE_DISABLE=1</code> davanti a <code>tar</code>: senza, sul server compaiono dei file in più, che iniziano con <code>._</code>.</li>
+</ul>
+
+<h3>Ripristinarlo</h3>
+<p>Nella cartella di LiteFunc, sullo stesso server o su uno nuovo. Al posto della data metti quella del tuo archivio:</p>
+<pre><code>docker compose stop
+mv data data-before
+tar -xzf ~/litefunc-2026-12-27.tar.gz
+docker compose up -d --wait</code></pre>
+<p>I dati di prima restano in <code>data-before</code>: cancellala quando hai visto che tutto funziona. Se per il backup hai usato <code>sudo</code>, mettilo anche qui davanti a <code>mv</code> e a <code>tar</code>.</p>
+<ul>
+  <li>Tutto torna com'era al momento del backup, anche la password della console. Un token revocato dopo il backup <strong>torna valido</strong>: revocalo di nuovo.</li>
+  <li>Nel log trovi una riga per ogni orario che doveva partire tra il backup e il ripristino. Se usi Zabbix, ti avvisa finché quell'orario non parte di nuovo.</li>
+  <li>Se hai ripristinato su un server nuovo, ferma LiteFunc su quello vecchio: altrimenti le funzioni a orario partono su tutti e due.</li>
+</ul>
 
 <h2 id="api">Comandare LiteFunc da un programma</h2>
 <p>Ciò che fai nella console lo può fare anche un programma, se ha un token con i permessi giusti. Gli indirizzi iniziano con <code>/api</code>, e il token si manda come per una funzione, nell'intestazione <code>X-LiteFunc-Token</code>:</p>

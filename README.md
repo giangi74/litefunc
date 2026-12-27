@@ -200,7 +200,7 @@ data/
   schedules.json           ultimo controllo degli orari ed esecuzioni in corso
 ```
 
-I nomi usano lettere minuscole, cifre e trattini. Per i deployment `api`, `console` e `health` sono riservati. Git tiene bozze, test, catene e modelli; variabili, versioni, deployment e token restano solo su questo computer: per conservarli, copia la cartella `data/`.
+I nomi usano lettere minuscole, cifre e trattini. Per i deployment `api`, `console` e `health` sono riservati. Git tiene bozze, test, catene e modelli; variabili, versioni, deployment e token restano solo su questo computer: per conservarli fai un backup della cartella `data/`. I passi, anche per ripristinarlo, sono nella guida, alla voce **Fare un backup**.
 
 ```python
 from litefunc import Response
@@ -574,7 +574,7 @@ data/
   schedules.json           last check of the schedules and runs in progress
 ```
 
-Names use lowercase letters, digits and hyphens. For deployments `api`, `console` and `health` are reserved. Git keeps drafts, tests, chains and templates; variables, versions, deployments and tokens stay only on this computer: to keep them, copy the `data/` folder.
+Names use lowercase letters, digits and hyphens. For deployments `api`, `console` and `health` are reserved. Git keeps drafts, tests, chains and templates; variables, versions, deployments and tokens stay only on this computer: to keep them, make a backup of the `data/` folder. The steps, also to restore it, are in the guide, under **Make a backup**.
 
 ```python
 from litefunc import Response
