@@ -475,6 +475,15 @@
               <p class="muted" data-text="schedule.params_public"></p>
             </fieldset>
           </fieldset>
+          <fieldset id="access-box" class="launch"><legend data-text="form.access"></legend>
+            <div>
+              <div class="row">
+                <label><input id="access-token" type="radio" name="access"> <span data-text="form.access_token"></span></label>
+                <label><input id="access-anyone" type="radio" name="access"> <span data-text="form.access_anyone"></span></label>
+              </div>
+              <div role="status"><p class="warnings"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#warning"/></svg> <span data-text="form.access_warning"></span></p></div>
+            </div>
+          </fieldset>
           <fieldset id="methods-box"><legend data-text="form.methods"></legend><div id="methods" class="row"></div></fieldset>
           <fieldset class="launch"><legend data-text="form.on_error"></legend>
             <label><input id="retry" type="checkbox"> <span data-text="retry.label"></span></label>

@@ -8,6 +8,7 @@
   <symbol id="functions" viewBox="0 0 24 24"><path d="M6 4h3l9 16M11.500 9.500L6 20"/></symbol>
   <symbol id="http" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 2.700 4 5.700 4 9s-1 6.300-4 9c-3-2.700-4-5.700-4-9s1-6.300 4-9z"/></symbol>
   <symbol id="schedule" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/></symbol>
+  <symbol id="warning" viewBox="0 0 24 24"><path d="M12 3l10 18H2zM12 10v5M12 18v.010"/></symbol>
   <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
   <symbol id="chains" viewBox="0 0 24 24"><rect x="2" y="8" width="12" height="8" rx="4"/><rect x="10" y="8" width="12" height="8" rx="4"/></symbol>
   <symbol id="variables" viewBox="0 0 24 24"><path d="M8 4c-3 0-1 7-4 8 3 1 1 8 4 8M16 4c3 0 1 7 4 8-3 1-1 8-4 8M10 10l4 4M14 10l-4 4"/></symbol>

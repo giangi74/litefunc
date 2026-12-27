@@ -90,11 +90,15 @@ function nowPanel({ name, active, problems }, now) {
   return [el("p", { class: "muted" }, t("activation.now")), el("h3", {}, active ?? t("run.no_variables")), text];
 }
 
-function listWarnings({ name: deployment, calls }, { missing, trials, schedules: { before, after }, paused }, changes, next) {
+function listWarnings({ name: deployment, calls }, { missing, trials, schedules: { before, after }, paused, public: open }, changes, next) {
   const names = (items) => items.map((c) => c.name).join(", ");
   const gone = (c) => c.change === "removed" && !(c.name in next.functions) && !(c.name in next.chains);
   // a function that starts by itself has no address
   const stopped = changes.filter((c) => !(c.name in before) && (gone(c) || (c.change === "changed" && c.kind === "functions" && c.name in after)));
+  const opened = open.after.filter((name) => !open.before.includes(name));
+  // what disappears or starts by itself from now on has its own warning
+  const closed = open.before.filter((name) => !open.after.includes(name) && (name in next.functions || name in next.chains) && !(name in after));
+  const address = (name) => el("strong", {}, `/${deployment}/${name}`);
   const when = ({ timezone, times }) => `${times.map(({ cron }) => cronText(cron)).join("; ")} (${timezone})`;
   const starting = Object.keys(after).filter((name) => !(name in paused) && !(name in before && when(before[name]) === when(after[name])));
   const older = changes.filter((c) => c.kind === "functions" && c.change === "changed" && Number(c.after) < Number(c.before));
@@ -103,8 +107,10 @@ function listWarnings({ name: deployment, calls }, { missing, trials, schedules:
   const failed = checked.filter((c) => trials[logName(c)]?.status >= 400);
   return [
     ...stopped.map((c) => [
-      el("strong", {}, `/${deployment}/${c.name}`), ` ${t("activation.stops")} ${t("overview.day")}: `, ...callsText(calls[logName(c)] ?? { calls: 0, errors: 0 }), ".",
+      address(c.name), ` ${t("activation.stops")} ${t("overview.day")}: `, ...callsText(calls[logName(c)] ?? { calls: 0, errors: 0 }), ".",
     ]),
+    ...opened.map((name) => [address(name), ` ${t("activation.opens")}`]),
+    ...closed.map((name) => [address(name), ` ${t("activation.closes")}`]),
     ...starting.map((name) => t("activation.starts", { name, times: when(after[name]) })),
     ...Object.keys(before).filter((name) => !(name in after)).map((name) => t("activation.no_schedule", { name })),
     ...Object.keys(paused).map((name) => t("activation.still_paused", { name })),

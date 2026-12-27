@@ -118,7 +118,7 @@ export function showSchedule(schedule) {
 function showLaunch() {
   const scheduled = $("launch-schedule").checked;
   $("schedule").hidden = $("schedule").disabled = !scheduled;
-  $("methods-box").hidden = scheduled;
+  $("methods-box").hidden = $("access-box").hidden = scheduled;
   if (scheduled && !rows().length) $("times").append(timeRow({ cron: toCron({ ...NEW, every: "day" }), params: {} }));
   countRows();
   for (const row of rows()) row.showNext();

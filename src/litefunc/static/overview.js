@@ -1,7 +1,7 @@
 /** The page with all the projects, and the one of a project: what they contain and what is in service. */
 
 import {
-  $, address, api, callsText, contentsText, el, errorText, icon, launchIcon, link, openProject, project, queued, serviceChips, showPage, t, variablesChip,
+  $, address, api, callsText, contentsText, el, errorText, icon, launchIcon, link, openProject, openSign, project, queued, serviceChips, showPage, t, variablesChip,
 } from "./console.js";
 import { createdOn } from "./deployments.js";
 
@@ -14,13 +14,13 @@ const PARTS = {
     active ? callsText({ calls, errors }) : muted("overview.nothing"),
     active ? address(`/${name}/`) : muted("service.stopped"),
   ],
-  functions: ({ name, tags, latest, scheduled, deployments }) => [
-    [el("span", { class: "what functions" }, launchIcon(scheduled), link(`functions/${name}`)), ...tags.map((tag) => el("span", { class: "tag" }, tag))],
+  functions: ({ name, tags, latest, scheduled, public: open, deployments }) => [
+    [el("span", { class: "what functions" }, launchIcon(scheduled), link(`functions/${name}`)), ...tags.map((tag) => el("span", { class: "tag" }, tag)), ...(open ? [openSign()] : [])],
     latest ?? muted("header.never"),
     inService(serviceChips(deployments, latest)),
   ],
-  chains: ({ name, steps, error, deployments }) => [
-    link(`chains/${name}`),
+  chains: ({ name, steps, error, public: open, deployments }) => [
+    [link(`chains/${name}`), ...(open ? [openSign()] : [])],
     error ? el("p", { class: "error" }, error) : steps.join(" → "),
     inService(serviceChips(deployments)),
   ],

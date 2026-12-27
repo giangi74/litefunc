@@ -1657,14 +1657,14 @@ def test_deployment_from_creation_to_rollback(console, project, calls):
     confirm(console)
     expect(console.locator("#deployment-versions tr")).to_have_count(1)
     expect(console.locator("#deployment-active")).to_have_text("Nessuna versione attiva")
-    expect(console.locator("#deployment-address")).to_contain_text(f"{console.base}/negozio/ risponde 404")
+    expect(console.locator("#deployment-address")).to_contain_text(f"{console.base}/negozio/ non risponde")
 
     def call():
         return calls.get(console.base + "/negozio/alfa")
 
     assert call().status == 404
     console.click("#deployment-versions >> text=Attiva")
-    expect(console.locator("#activation-now")).to_contain_text("risponde 404")
+    expect(console.locator("#activation-now")).to_contain_text("non risponde")
     expect(console.locator("#activation-changes tr")).to_contain_text("+ aggiunta")
     console.click("#activation-confirm")
     expect(console.locator("#deployment-active")).to_have_text("In servizio: versione 0001")
@@ -1724,6 +1724,91 @@ def test_chain_in_a_deployment_keeps_its_text(chain, data, project, calls):
     for version, result in {"0001": "ciao!", "0002": "ciao!", "0003": "ciao"}.items():
         activate(data, "negozio", version)
         assert calls.post(f"{chain.base}/negozio/festa").text() == result
+
+
+def test_choose_who_can_call(console, project):
+    section(console, "Impostazioni")
+    group = console.get_by_role("group", name="Chi può chiamarla")
+    expect(group.get_by_label("Chi ha un token")).to_be_checked()
+    warning = group.get_by_text("Risponde a tutta Internet, se il server è raggiungibile")
+    expect(warning).to_be_hidden()
+    group.get_by_label("Chi ha un token").press("ArrowRight")  # from the keyboard
+    expect(group.get_by_label("Chiunque")).to_be_checked()
+    expect(warning).to_be_visible()
+    expect(console.locator("#kind")).to_have_text("Funzione HTTP")  # it says what is saved
+    save_settings(console)
+    assert "public: true" in draft(project, "function.yaml").read_text().splitlines()
+    expect(console.locator("#kind")).to_have_text("Funzione HTTP · Senza token")
+    expect(console.locator("#kind [title]")).to_have_attribute("title", "Risponde a chiunque, senza token")
+    console.click("#launch-schedule")
+    expect(group).to_be_hidden()
+    save_settings(console)  # no address: whatever the file says, nothing is open
+    expect(console.locator("#kind")).to_have_text("Funzione a orario")
+    console.click("#launch-http")
+    group.get_by_label("Chi ha un token").check()
+    save_settings(console)
+    expect(console.locator("#kind")).to_have_text("Funzione HTTP")  # the toast of the save before may still be there
+    assert read_settings(draft(project, "")).public is False
+
+
+def test_public_is_visible(chain, project, data):
+    draft(project, "function.yaml").write_text("public: true\n")
+    publish(project, "alfa")
+    text = "steps:\n- function: alfa\n"
+    edit_chain(chain, "public: true\n" + text)
+    expect(chain.locator("#kind")).to_have_text("Catena")
+    chain.click("#save")
+    expect(chain.locator("#kind")).to_have_text("Catena · Senza token")
+    for written, kind in ((text, "Catena"), ("public: true\n" + text, "Catena · Senza token")):  # by another editor
+        (project / "chains/festa.yaml").write_text(written)
+        chain.evaluate("window.dispatchEvent(new Event('focus'))")
+        expect(chain.locator("#kind")).to_have_text(kind)
+    edit_chain(chain, text + "# mine\n")
+    (project / "chains/festa.yaml").write_text(text)
+    chain.click("#save")
+    chain.click("#dialog-buttons >> text=Usa quella su disco")
+    expect(chain.locator("#kind")).to_have_text("Catena")
+    (project / "chains/festa.yaml").write_text("public: true\n" + text)
+    create_deployment(data, "p", "negozio", {"functions": {"alfa": "0002", "beta": "0001"}, "chains": {"festa": "public: true\n" + text}, "variables": None})
+    activate(data, "negozio", "0001")
+    chain.reload()  # the menu does not know the new deployment yet
+    chain.wait_for_selector(".view-line")
+    chain.click("#open-project")
+    for part, name, count in (("functions", "alfa", 1), ("functions", "beta", 0), ("chains", "festa", 1)):
+        row = chain.locator(f"#overview-{part} tr", has=chain.get_by_role("button", name=name, exact=True))
+        expect(row.get_by_text("Senza token")).to_have_count(count)
+    chain.click("#deployments >> text=negozio")
+    for name, count in (("alfa", 1), ("beta", 0), ("festa", 1)):
+        address = chain.locator("#deployment-service tr", has_text=f"/negozio/{name}").locator("td").last
+        expect(address.get_by_text("Senza token")).to_have_count(count)
+
+
+def test_activation_warns_about_open_addresses(console, project, data):
+    publish(project, "alfa")
+    draft(project, "function.yaml").write_text("public: true\n")
+    publish(project, "alfa")
+    draft(project, "function.yaml").write_text("public: true\nschedule:\n  timezone: UTC\n  times:\n  - cron: 0 7 * * *\n")
+    publish(project, "alfa")
+    parts = {"chains": {}, "variables": None}
+    for number in ("0001", "0002", "0002", "0003"):
+        create = create_version if (data / "deployments/negozio").exists() else create_deployment
+        create(data, *([] if create is create_version else ["p"]), "negozio", {"functions": {"alfa": number}, **parts})
+    opens, closes = "/negozio/alfa risponderà a chiunque, senza token.", "/negozio/alfa risponderà solo a chi ha un token."
+
+    def read(version, expected):
+        console.goto(f"{console.base}/console#/p/deployments/negozio/activate/{version}")
+        console.reload()
+        expect(console.locator("#activation-title")).to_have_text(f"Attiva la versione {version}")
+        for text in (opens, closes):
+            expect(console.locator("#activation-warnings li", has_text=text)).to_have_count(int(text == expected))
+
+    read("0002", opens)  # the first activation opens too
+    activate(data, "negozio", "0001")
+    read("0002", opens)
+    activate(data, "negozio", "0002")
+    read("0001", closes)
+    read("0003", None)  # the same
+    read("0004", None)  # no address any more: the warning about the schedule says it
 
 
 def test_deployment_is_tried_with_a_saved_test(console, make, project):

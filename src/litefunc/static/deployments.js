@@ -4,7 +4,7 @@
  */
 import {
   $, action, address, api, ask, buildRequest, callsText, defaultTest, el, errorText, formatDate, functionPath, icon, isChain, launchIcon, launchText, link, loadSidebar,
-  nameInput, nameOf, noResult, project, queued, readResponse, readTest, renderCalls, renderResult, renderTabs,
+  nameInput, nameOf, noResult, openSign, project, queued, readResponse, readTest, renderCalls, renderResult, renderTabs,
   showPage, t, toast, variablesChip,
 } from "./console.js";
 import { openActivation } from "./activation.js";
@@ -118,7 +118,7 @@ function serviceRow(name, { functions, chains }) {
       version ? launchIcon(name in schedules) : icon("chains"), inProject === undefined ? el("strong", {}, name) : link(`${version ? "functions" : "chains"}/${name}`))),
     el("td", {}, version ?? ""),
     el("td", { class: "muted" }, notes.filter(Boolean).join(" · "), problem ? el("p", { class: "error" }, `${t("service.stopped")}: ${problem}`) : ""),
-    el("td", {}, name in schedules ? scheduleCell(name) : address(`/${deployment.name}/${name}`)),
+    el("td", {}, ...(name in schedules ? [scheduleCell(name)] : [address(`/${deployment.name}/${name}`), ...(deployment.public.includes(name) ? [openSign()] : [])])),
   );
 }
 

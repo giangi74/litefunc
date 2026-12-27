@@ -6,7 +6,7 @@ import { connectSchedule, readRetry, readSchedule, showRetry, showSchedule } fro
 
 export {
   $, action, address, api, ask, buildRequest, callsText, contentsText, defaultTest, diffFile, el, errorText, formatDate, formatPairs, functionPath, icon, isChain, launchIcon, launchText, link, loadSidebar,
-  nameInput, nameOf, noResult, offerToSave, openProject, parsePairs, project, queued, readResponse, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
+  nameInput, nameOf, noResult, offerToSave, openProject, openSign, parsePairs, project, queued, readResponse, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
   showPage, t, toast, variablesChip,
 };
 
@@ -108,6 +108,8 @@ function icon(name) {
 const sign = (image, text) => el("span", { class: "sign", role: "img", title: text, "aria-label": text }, image);
 /** How a function starts: by itself, or called through HTTP. */
 const launchIcon = (scheduled) => (scheduled ? sign(icon("schedule"), t("kind.schedule")) : sign(icon("http"), t("kind.http")));
+/** Says that a function or a chain answers without a token. */
+const openSign = () => el("span", { class: "tag open", title: t("public.hint") }, t("public.label"));
 
 class ApiError extends Error {
   constructor(status, error) {
@@ -547,7 +549,8 @@ async function openFunction(id, wanted = tab) {
 
 function renderKind() {
   const kind = isChain(fn.id) ? "chains" : fn.settings.values.schedule ? "schedule" : "http";
-  $("kind").textContent = t({ chains: "dashboard.chain", schedule: "kind.schedule", http: "kind.http" }[kind]);
+  const open = kind === "chains" ? fn.public : kind === "http" && fn.settings.values.public; // a schedule has no address
+  $("kind").replaceChildren(t({ chains: "dashboard.chain", schedule: "kind.schedule", http: "kind.http" }[kind]), ...(open ? [" · ", openSign()] : []));
   $("badge").setAttribute("href", `/console/icons.svg#${kind}`);
 }
 
@@ -1083,7 +1086,7 @@ async function applyConflict(path, current, text) {
   if (choice.mine) fn.files.get(path).fingerprint = choice.fingerprint;
   else {
     await applyDisk(path, current);
-    await (path === "function.yaml" ? refreshSettings() : refreshForm());
+    await (path === "function.yaml" ? refreshSettings() : isChain(fn.id) ? refreshChain() : refreshForm());
   }
   return true;
 }
@@ -1126,8 +1129,9 @@ async function syncWithDisk() {
   const detail = await api("GET", functionPath());
   const onDisk = new Map(detail.files.map((f) => [f.path, f]));
   Object.assign(fn, {
-    latest: detail.latest, versions: detail.versions, stash: detail.stash, settings: detail.settings, functions: detail.functions, deployments: detail.deployments,
+    latest: detail.latest, versions: detail.versions, stash: detail.stash, settings: detail.settings, functions: detail.functions, deployments: detail.deployments, public: detail.public,
   });
+  renderKind();
   renderHeader();
   renderChainVersions();
   for (const [path, found] of onDisk) {
@@ -1343,8 +1347,9 @@ function renderChainVersions() {
 }
 
 async function refreshChain() {
-  const { functions, deployments } = await api("GET", functionPath());
-  Object.assign(fn, { functions, deployments });
+  const { functions, deployments, public: open } = await api("GET", functionPath());
+  Object.assign(fn, { functions, deployments, public: open });
+  renderKind();
   renderHeader();
   renderChainVersions();
 }
@@ -1566,7 +1571,7 @@ const publish = () =>
 
 /* ---------- settings ---------- */
 
-const SETTINGS = ["timeout", "memory", "max_request", "methods", "tags", "schedule", "retry"];
+const SETTINGS = ["timeout", "memory", "max_request", "methods", "tags", "schedule", "retry", "public"];
 
 /*
  * fn.form holds, for each field, the value on disk when the field was last filled. A field that differs
@@ -1584,12 +1589,13 @@ function formValues() {
     tags: $("tags").value,
     schedule: JSON.stringify(readSchedule()),
     retry: JSON.stringify(readRetry()),
+    public: String($("access-anyone").checked),
   };
 }
 
 /** The same values as last read from disk. */
 function diskValues() {
-  const { timeout, memory, max_request, methods, tags, schedule, retry } = fn.settings.values;
+  const { timeout, memory, max_request, methods, tags, schedule, retry, public: open } = fn.settings.values;
   return {
     timeout: String(timeout),
     memory: String(memory),
@@ -1598,6 +1604,7 @@ function diskValues() {
     tags: tags.join(", "),
     schedule: JSON.stringify(schedule),
     retry: JSON.stringify(retry),
+    public: String(open),
   };
 }
 
@@ -1611,6 +1618,7 @@ function showField(key, value) {
   fn.form[key] = value;
   if (key === "schedule") return showSchedule(JSON.parse(value));
   if (key === "retry") return showRetry(JSON.parse(value));
+  if (key === "public") return ($(value === "true" ? "access-anyone" : "access-token").checked = true);
   if (key !== "methods") {
     $(key).value = value;
     return;
@@ -1691,7 +1699,7 @@ async function saveSettings(repair = false) {
     if (!keys.length) break;
     const separators = { methods: " ", tags: "," };
     const list = (k) => now[k].split(separators[k]).map((v) => v.trim()).filter(Boolean);
-    const read = (k) => (k in separators ? list(k) : ["schedule", "retry"].includes(k) ? JSON.parse(now[k]) : Number(now[k]));
+    const read = (k) => (k in separators ? list(k) : ["schedule", "retry", "public"].includes(k) ? JSON.parse(now[k]) : Number(now[k]));
     const values = Object.fromEntries(keys.map((k) => [k, read(k)]));
     const fingerprint = fn.files.get("function.yaml")?.fingerprint ?? null;
     let current;
