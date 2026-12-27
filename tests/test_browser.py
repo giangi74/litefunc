@@ -2361,6 +2361,15 @@ def test_variables_and_put_in_with_the_keyboard_only(console, shop, data, projec
     assert active_version(data, "shop") == "0001"
 
 
+def test_redrawing_the_header_keeps_the_focus(console, shop):
+    """Coming back to the window reads the function again: Enter must still find the button that had the focus."""
+    console.locator("#service .put-in").focus()
+    console.evaluate("() => { document.activeElement.dataset.old = ''; window.dispatchEvent(new Event('focus')); }")
+    expect(console.locator("[data-old]")).to_have_count(0)
+    console.keyboard.press("Enter")
+    expect(console.locator("#activation-title")).to_contain_text("0003")
+
+
 def test_saving_from_a_field_keeps_the_place(console, prod):
     console.click("#group-rows .delete-row >> nth=0")
     field(console, 2, "description").click()

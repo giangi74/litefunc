@@ -546,7 +546,9 @@ function renderHeader() {
   else $("latest").textContent = latest ? t("header.latest", { version: latest }) : t("header.never");
   const chips = serviceChips(deployments, latest);
   const uses = deployments.map((use, i) => el("span", { class: "use" }, chips[i], ...(isBehind(use, latest) ? [putInButton(use.deployment)] : [])));
+  const focused = $("service").contains(document.activeElement) && document.activeElement.textContent;
   $("service").replaceChildren(...(used ? [deployments.some((use) => !use.problem) ? t("service.label") : t("service.none"), ...uses] : [latest ? t("service.none") : ""]));
+  if (focused) [...$("service").querySelectorAll("button")].find((b) => b.textContent === focused)?.focus(); // the button is a new one
   const stopped = deployments.filter((use) => use.paused !== null);
   $("function-paused").replaceChildren(pausedNotice(stopped.map(({ deployment, paused }) => ({ deployment, name: fn.name, since: paused }))));
 }
