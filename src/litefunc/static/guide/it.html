@@ -36,6 +36,8 @@
   <li><a href="#zip">Scaricare e caricare zip</a></li>
   <li><a href="#dashboard">Dashboard</a></li>
   <li><a href="#monitor">Monitor</a></li>
+  <li><a href="#tokens">I token</a></li>
+  <li><a href="#api">Comandare LiteFunc da un programma</a></li>
   <li><a href="#problems">Se qualcosa non va</a></li>
 </ol></nav>
 
@@ -43,6 +45,7 @@
 <p>Il menu è a sinistra. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#menu"/></svg> lo riduce a una colonna di icone, per lasciare più spazio all'editor, e lo riapre. Da ridotto, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#chains"/></svg> e <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#variables"/></svg> lo riaprono sui deployment, sulle funzioni, sulle catene o sulle variabili. Il browser ricorda come l'hai lasciato.</p>
 <p>Passa il mouse su un'icona, o raggiungila con il tasto <code>Tab</code>, per leggerne il nome. In questa guida ogni comando ha accanto la sua icona. I pulsanti che salvano, eseguono, pubblicano, attivano o cancellano hanno anche il testo. Nelle pagine e nelle finestre i pulsanti hanno un bordo grigio; quello verde è l'azione principale.</p>
 <p>Accanto a ogni funzione un'icona dice come parte: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#http"/></svg> con una chiamata HTTP, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#schedule"/></svg> a orario. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#pause"/></svg> accanto a un deployment vuol dire che lì c'è una funzione a orario sospesa.</p>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Token</b>, sotto <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>, crea e revoca le chiavi che servono a un programma, o a te da un altro computer, per usare LiteFunc: vedi <a href="/console/guide/it.html#tokens">I token</a>.</p>
 <p>In fondo al menu trovi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#guide"/></svg> <b>Guida</b>, la lingua, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#logout"/></svg> <b>Esci</b> e la versione di LiteFunc.</p>
 
 <h2 id="projects">Progetti</h2>
@@ -50,7 +53,7 @@
 <ul>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#home"/></svg> <b>Home</b>, in cima al menu, è la pagina che si apre per prima. Per ogni progetto dice quali deployment sono in servizio, che cosa contiene e quante chiamate ed errori ha avuto nelle ultime 24 ore. Un nome o un deployment si apre con un clic; «non risponde» accanto a un deployment vuol dire che qualcosa gli manca, e la sua pagina dice che cosa. Senza progetti, la Home dice da dove cominciare. Se in un progetto una funzione a orario è sospesa, un avviso in alto dice quale e da quando.</li>
   <li>Il menu sotto <b>Home</b> sceglie il progetto aperto. Accanto, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuovo progetto</b> ne crea un altro.</li>
-  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg> <b>Progetto</b> apre la sua pagina: per ogni deployment dice quale versione risponde, a quale indirizzo e quante chiamate ha avuto, per ogni funzione dove è in servizio. Se il progetto è vuoto, dice da dove cominciare. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Elimina progetto</b> lo cancella con tutto il contenuto. Se ha dei deployment, prima elimina quelli.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg> <b>Progetto</b> apre la sua pagina: per ogni deployment dice quale versione risponde, a quale indirizzo e quante chiamate ha avuto, per ogni funzione dove è in servizio. <b>Senza token</b> accanto a una funzione o a una catena vuol dire che risponde a chiunque. Se il progetto è vuoto, dice da dove cominciare. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Elimina progetto</b> lo cancella con tutto il contenuto. Se ha dei deployment, prima elimina quelli.</li>
 </ul>
 <p>Il percorso è sempre lo stesso: scrivi una funzione, la provi, la pubblichi e la metti in un deployment. Solo il deployment risponde alle chiamate e fa partire le funzioni a orario.</p>
 
@@ -96,7 +99,7 @@
   <li>Nella riga della versione premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Attiva</b>. Si apre una pagina che dice che cosa cambia: niente è ancora attivo.</li>
   <li>Leggi <b>Da controllare prima</b>, se c'è, e conferma in basso con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> «Attiva la 0001»: da quel momento la versione risponde alle chiamate.</li>
 </ol>
-<p>Prima di attivare, la pagina avvisa se un indirizzo smetterà di rispondere, se una funzione torna a una versione più vecchia, se mancheranno delle variabili, quali funzioni partiranno a orario, quali non partiranno più o resteranno sospese, e se qualcosa non è mai stato provato o ha fallito l'ultima prova. <b>Vedi le modifiche</b> mostra le righe cambiate. Una versione che non può rispondere non si può attivare, e la pagina dice perché.</p>
+<p>Prima di attivare, la pagina avvisa se un indirizzo smetterà di rispondere, se risponderà a chiunque o solo a chi ha un token, se una funzione torna a una versione più vecchia, se mancheranno delle variabili, quali funzioni partiranno a orario, quali non partiranno più o resteranno sospese, e se qualcosa non è mai stato provato o ha fallito l'ultima prova. <b>Vedi le modifiche</b> mostra le righe cambiate. Una versione che non può rispondere non si può attivare, e la pagina dice perché.</p>
 <p>Nella scheda <b>Versioni</b> del deployment, in alto c'è la versione che risponde adesso, con gli indirizzi e, per le funzioni a orario, le partenze. Sotto, per ognuna delle altre, che cosa cambierebbe attivandola.</p>
 <p>Una versione di deployment non si modifica. Per aggiornare una funzione sola il modo più rapido è «Metti in negozio», nella pagina della funzione. Per scegliere tutto, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova versione</b>: le scelte partono da quelle della versione attiva, e accanto a ogni funzione leggi se ce n'è una più recente. Con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b> la esegui prima di attivarla, mentre chi chiama usa ancora quella di prima.</p>
 <p>La scheda <b>Log</b> del deployment elenca le chiamate vere, senza le prove.</p>
@@ -111,17 +114,56 @@
 <p>Con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#stash"/></svg> <b>Metti da parte la bozza</b> ne conservi una copia quando vuoi, per esempio prima di una prova, e continui a lavorare. Le bozze da parte non entrano negli zip e nelle copie della funzione.</p>
 
 <h2 id="call">Chiamarla da un programma</h2>
-<p>Una funzione risponde all'indirizzo della console seguito dal nome del deployment attivo che la contiene e dal suo:</p>
-<pre><code>curl -d '{"name": "Anna"}' http://localhost:8080/negozio/saluti</code></pre>
+<p>Una funzione risponde a un indirizzo fatto dal nome del deployment attivo che la contiene e dal suo. Per chiamarla serve un token con il permesso <code>call</code>: come si crea è spiegato in <a href="/console/guide/it.html#tokens">I token</a>. Si manda nell'intestazione <code>X-LiteFunc-Token</code>:</p>
+<pre><code>curl -H "X-LiteFunc-Token: $TOKEN" \
+  -d '{"name": "Anna"}' http://localhost:8080/negozio/saluti</code></pre>
 <pre><code class="python">import json
+import os
 import urllib.request
 
+url = "http://localhost:8080/negozio/saluti"
+headers = {"X-LiteFunc-Token": os.environ["TOKEN"]}
 data = json.dumps({"name": "Anna"}).encode()
-with urllib.request.urlopen("http://localhost:8080/negozio/saluti", data) as response:
+request = urllib.request.Request(url, data, headers)
+with urllib.request.urlopen(request) as response:
     print(json.load(response))
 </code></pre>
+<p>Serve anche se chiami dallo stesso computer. Tieni il token in una variabile d'ambiente, come <code>TOKEN</code> qui sopra: non nel codice e non nell'indirizzo. La funzione non lo riceve.</p>
 <p>L'indirizzo intero è nella pagina del deployment, accanto al nome della funzione: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#copy"/></svg> <b>Copia</b> lo mette negli appunti.</p>
-<p>Gli indirizzi funzionano solo da questo computer. La risposta contiene anche l'intestazione <code>x-deployment</code>, con nome e versione del deployment, per esempio <code>negozio/0002</code>.</p>
+<p>A chi presenta un token la risposta dice anche quale versione ha risposto, nell'intestazione <code>x-deployment</code>: per esempio <code>negozio/0002</code>.</p>
+
+<h3>Farla rispondere a chiunque</h3>
+<p>A volte chi chiama non può avere un token: il browser di chi visita il tuo sito, o un servizio che ti avvisa quando succede qualcosa. In quel caso rendi pubblica la funzione:</p>
+<ol>
+  <li>Nella scheda <b>Impostazioni</b>, alla voce <b>Chi può chiamarla</b>, scegli <b>Chiunque</b> e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva impostazioni</b>. In <code>function.yaml</code> compare <code>public: true</code>.</li>
+  <li>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Pubblica</b>. Chi chiama riceve ancora la risposta di prima.</li>
+  <li>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> «Metti in negozio». Se il deployment non contiene ancora la funzione, crea invece una <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova versione</b> che la includa e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Attiva</b>.</li>
+  <li>La pagina che si apre avvisa che l'indirizzo «risponderà a chiunque, senza token». Se è ciò che vuoi, conferma con «Attiva la 0002».</li>
+</ol>
+<p>Da quel momento risponde a tutta Internet, se il server è raggiungibile. La scritta <b>Senza token</b> lo ricorda nel titolo della funzione, nella pagina del progetto e accanto all'indirizzo nella pagina del deployment. Per tornare indietro scegli <b>Chi ha un token</b> e ripeti gli stessi passi, oppure riattiva la versione di prima.</p>
+<p>Una funzione pubblica può essere chiamata quante volte si vuole, e usa gli stessi posti delle altre: troppe chiamate rallentano tutto. Un limite si mette nel proxy, il programma che riceve le richieste da Internet e le passa a LiteFunc.</p>
+
+<h3>Chi vede i dettagli degli errori</h3>
+<p>Se qualcosa va storto, chi presenta un token con <code>call</code> riceve tutto: il messaggio, il file, la riga e, in una catena, il passo. Chi chiama senza token una funzione pubblica riceve solo un messaggio generico e il numero della chiamata; il resto è nel <b>Log</b>.</p>
+<p>I messaggi che scrivi con <code>InvalidData</code> e <code>Failure</code> arrivano invece a tutti, anche da un passo di una catena pubblica: non metterci nulla di riservato. Arrivano a tutti anche quelli di <code>event.param</code>, <code>event.json</code> ed <code>event.file</code>, che dicono quale campo manca o è sbagliato, mai il suo valore.</p>
+
+<h3>Controllare la firma di un webhook</h3>
+<p>Un webhook è una chiamata che un altro servizio fa a te, per esempio GitHub a ogni modifica del codice. GitHub non può mandare un token, ma firma ogni richiesta con una password che scegli tu. Rendi pubblica la funzione e controlla la firma prima di fare altro:</p>
+<pre><code class="python">import hashlib
+import hmac
+
+from litefunc import Failure
+
+
+def handler(event, context):
+    secret = context.env["WEBHOOK_SECRET"].encode()
+    expected = "sha256=" + hmac.new(secret, event.body, hashlib.sha256).hexdigest()
+    received = event.headers.get("x-hub-signature-256", "")
+    if not hmac.compare_digest(received.encode(), expected.encode()):
+        raise Failure("firma non valida", 401)
+    context.log.info("richiesta di GitHub")
+</code></pre>
+<p>La firma si calcola su <code>event.body</code>, cioè sui byte così come sono arrivati, non sul JSON già letto. La password sta in un gruppo di variabili, qui con il nome <code>WEBHOOK_SECRET</code>. Il confronto si fa con <code>hmac.compare_digest</code> e non con <code>==</code>, che è più veloce quando la firma è molto sbagliata e così aiuta a indovinarla. Altri servizi usano un'altra intestazione o un altro formato: guarda la loro documentazione.</p>
 
 <h2 id="schedule">Farla partire a orario</h2>
 <p>Un report del mattino o una pulizia notturna non hanno bisogno di qualcuno che li chiami. Nella scheda <b>Impostazioni</b> della funzione, alla voce <b>Avvio</b>, scegli <b>A orario</b> e il <b>Fuso orario</b>.</p>
@@ -134,7 +176,7 @@ with urllib.request.urlopen("http://localhost:8080/negozio/saluti", data) as res
     customer = event.params.get("cliente", "tutti")
     context.log.info("preparo il report: %s", customer)
 </code></pre>
-<p>Come le altre impostazioni, l'orario vale dopo aver pubblicato la funzione e attivato il deployment. La funzione parte in ogni deployment attivo che la contiene, con le variabili di quel deployment. Al suo indirizzo risponde 404, ma puoi usarla in una catena e provarla con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b>. Le catene non partono a orario.</p>
+<p>Come le altre impostazioni, l'orario vale dopo aver pubblicato la funzione e attivato il deployment. La funzione parte in ogni deployment attivo che la contiene, con le variabili di quel deployment. Al suo indirizzo non risponde, ma puoi usarla in una catena e provarla con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b>. Le catene non partono a orario.</p>
 <ul>
   <li>Se la partenza precedente dello stesso orario è ancora in corso, la nuova si salta e il log lo dice.</li>
   <li>Se LiteFunc è spento a quell'ora, quella partenza non si recupera.</li>
@@ -144,7 +186,8 @@ with urllib.request.urlopen("http://localhost:8080/negozio/saluti", data) as res
 <p>Per fermarla senza cambiare versione, apri il deployment e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#pause"/></svg> <b>Sospendi</b> accanto alla funzione. Vale subito, per tutti i suoi orari e solo in quel deployment; un'esecuzione già partita finisce. Resta sospesa, anche dopo un riavvio o una nuova versione, finché non premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Riprendi</b>. Intanto un avviso lo ricorda nella Home e nelle pagine del progetto, del deployment e della funzione.</p>
 
 <h2 id="settings">Impostazioni</h2>
-<p>Nella scheda <b>Impostazioni</b> scegli tempo massimo, memoria, dimensione delle richieste, come parte la funzione, i metodi HTTP e che cosa fare se fallisce. Valgono per la bozza: come per il codice, per usarli davvero pubblica e aggiorna il deployment.</p>
+<p>Nella scheda <b>Impostazioni</b> scegli tempo massimo, memoria, dimensione delle richieste, come parte la funzione, chi può chiamarla, i metodi HTTP e che cosa fare se fallisce. Valgono per la bozza: come per il codice, per usarli davvero pubblica e aggiorna il deployment.</p>
+<p>Alla voce <b>Chi può chiamarla</b> la scelta iniziale è <b>Chi ha un token</b>. Con <b>Chiunque</b> la funzione risponde a tutta Internet, se il server è raggiungibile: i passi sono in <a href="/console/guide/it.html#call">Chiamarla da un programma</a>. La voce non c'è se la funzione parte a orario, perché non ha un indirizzo.</p>
 <p>In <b>Tag, separati da virgole</b> puoi scrivere delle etichette, per esempio <code>email, clienti</code>. Compaiono sopra la lista delle funzioni: un clic mostra solo quelle con quel tag, un altro clic le mostra di nuovo tutte. Valgono appena salvi, senza pubblicare.</p>
 
 <h2 id="retry">Riprovare dopo un errore</h2>
@@ -189,7 +232,13 @@ PASSWORD="due #parole" # chiedila ad Anna</code></pre>
   - { function: send-email }</code></pre>
 <p>La prova usa le bozze delle funzioni; nella scheda <b>Test</b> puoi scegliere, per ognuna, una versione pubblicata.</p>
 <p>Per usarla, includila in un deployment insieme a tutte le sue funzioni: ne userà le versioni. Il deployment conserva una copia della catena, quindi le modifiche che fai dopo non lo toccano. Per usarle, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> «Metti in negozio» nella pagina della catena, oppure crea una nuova versione e accanto alla catena scegli <b>attuale del progetto</b>. L'indirizzo ha la stessa forma di quello di una funzione:</p>
-<pre><code>curl -X POST http://localhost:8080/negozio/ordini</code></pre>
+<pre><code>curl -X POST -H "X-LiteFunc-Token: $TOKEN" http://localhost:8080/negozio/ordini</code></pre>
+<p>Anche una catena risponde solo a chi ha un token con <code>call</code>. Per farla rispondere a chiunque scrivi <code>public: true</code> nel suo file, accanto a <code>steps</code>:</p>
+<pre><code>public: true
+steps:
+  - { function: read-orders, params: { customer: 42 } }
+  - { function: send-email }</code></pre>
+<p>Poi mettila in servizio come ogni altra modifica: «Metti in negozio», oppure una nuova versione con <b>attuale del progetto</b>, e conferma. Conta solo ciò che dice la catena: le sue funzioni restano chiuse al loro indirizzo, e una funzione pubblica non rende pubblica la catena. Scrivi proprio <code>true</code>: altre parole, come <code>yes</code>, sono un errore.</p>
 <p>Se un passo fallisce, la catena si ferma e l'errore dice quale. Quando non c'è altro da fare, un passo può anche chiuderla senza errore: lo spiega <a href="/console/guide/module-it.html#chains">Dentro una catena</a>.</p>
 
 <h2 id="manage">Duplicare ed eliminare</h2>
@@ -215,14 +264,136 @@ PASSWORD="due #parole" # chiedila ad Anna</code></pre>
 <h2 id="monitor">Monitor</h2>
 <p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>, sotto <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg> <b>Dashboard</b>, mostra la CPU e la memoria usate da LiteFunc nell'ultima ora, funzioni comprese, e lo spazio su disco di progetti e deployment, registro e librerie. Vale per tutti i progetti insieme. Si aggiorna da solo; per ricalcolare lo spazio premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg> <b>Aggiorna</b>. I grafici ripartono da zero a ogni riavvio.</p>
 
+<h2 id="tokens">I token</h2>
+<p>Un token è una chiave per chi non usa la password della console: un sito che chiama le funzioni, uno script che le pubblica, tu stesso da un altro computer. Ognuno ha i suoi permessi e la sua scadenza, e si può revocare senza toccare gli altri.</p>
+<ol>
+  <li>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Token</b>, sotto <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>, e poi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuovo token</b>.</li>
+  <li>Scrivi un nome che dica chi lo userà, per esempio <code>ci</code> o <code>sito</code>. Alla voce <b>Tipo</b> lascia <b>Limitato</b>.</li>
+  <li>Scegli i <b>Permessi</b>, solo quelli che servono, e la <b>Scadenza</b>. All'inizio è <b>90 giorni</b>.</li>
+  <li>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Crea token</b> e copia subito il segreto, che inizia con <code>lf_</code>: non potrai più vederlo.</li>
+</ol>
+<p>Trattalo come una password: non nel codice, non in Git, non in un indirizzo.</p>
+
+<h3>I permessi</h3>
+<table>
+  <thead><tr><th>Permesso</th><th>Che cosa permette</th><th>È un vero limite?</th></tr></thead>
+  <tbody>
+    <tr><td><code>call</code></td><td>Chiamare le funzioni e le catene in servizio, e nient'altro.</td><td>Sì. Chi lo ha vede solo ciò che le funzioni rispondono, e i loro errori.</td></tr>
+    <tr><td><code>read</code></td><td>Leggere codice, test, versioni, deployment, log e statistiche. Mai i valori delle variabili.</td><td>Sì. Ma se una funzione scrive una password nel log, si legge.</td></tr>
+    <tr><td><code>deploy</code></td><td>Pubblicare la bozza che c'è già; creare, provare e attivare versioni dei deployment; sospendere e riprendere.</td><td>Sì, ma esegue il codice scritto da altri con le variabili del deployment. Se quel codice le restituisce o le scrive nel log, si leggono.</td></tr>
+    <tr><td><code>secrets</code></td><td>Leggere e modificare i gruppi di variabili.</td><td><strong>No.</strong> Chi cambia le variabili può far eseguire comandi: arriva a tutto.</td></tr>
+    <tr><td><code>write</code></td><td>Modificare, provare ed eliminare funzioni, catene e test; caricare zip; eliminare deployment.</td><td><strong>No.</strong> Chi scrive il codice può eseguirlo: arriva a tutto.</td></tr>
+  </tbody>
+</table>
+<p>Attenzione: «a tutto» vuol dire anche alle password degli altri progetti, e a crearsi un token senza limiti. <code>secrets</code> e <code>write</code> proteggono dagli errori, non da chi vuole fare danni, anche se li dai su un progetto solo. Dalli a chi daresti la password della console.</p>
+<p><code>deploy</code>, <code>secrets</code> e <code>write</code> comprendono <code>read</code> sul progetto. <code>call</code> va sempre scelto a parte: nessun altro permesso lo comprende.</p>
+
+<h3>Dove valgono</h3>
+<ul>
+  <li><b>Tutti i progetti</b>: anche quelli che creerai dopo.</li>
+  <li>Un progetto: con tutti i suoi deployment.</li>
+  <li>Un solo deployment, per esempio «solo live»: qui si possono dare solo <code>call</code> e <code>deploy</code>, perché funzioni, catene e variabili sono del progetto.</li>
+</ul>
+<p>Per esempio, il progetto <code>shop</code> ha due deployment: <code>live</code>, che usano i clienti, e <code>prova</code>. Al sito dai <code>call</code> su «solo live». Allo script che mette in servizio le novità dai <code>deploy</code> su «solo prova»: può attivare ciò che vuole in <code>prova</code> e nulla in <code>live</code>, e non può usare in <code>prova</code> un gruppo di variabili che quel deployment non ha mai avuto.</p>
+<p>I due deployment però condividono le bozze e i gruppi di variabili, perché sono del progetto: una modifica alla bozza o a un gruppo riguarda entrambi. E chi ha <code>deploy</code> su <code>prova</code> legge tutto il progetto, compresi i log di <code>live</code>. Per tenerli separati del tutto servono due progetti.</p>
+
+<h3>Cambiarlo o revocarlo</h3>
+<p>Un token non si modifica: se ne crea un altro. Possono avere lo stesso nome, così ne prepari uno nuovo prima di togliere il vecchio; per distinguerli c'è l'<b>Identificativo</b>, che non è segreto. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Revoca</b> vale dalla richiesta successiva; una già in corso finisce. Un token scaduto non funziona più, e resta nell'elenco finché non lo revochi.</p>
+
+<h3>Aprire la console da un altro computer</h3>
+<p>Serve un indirizzo che arrivi fino al server: come si prepara è scritto nel README. Da lì la console chiede un token al posto della password, e deve essere di <b>Tipo</b> «Gestione», che può fare tutto. Il primo si crea dal terminale del server: dura 90 giorni, e il segreto si vede una volta sola.</p>
+<pre><code>docker compose exec litefunc litefunc token create portatile</code></pre>
+<p>La pagina lo ricorda finché non chiudi la scheda. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#logout"/></svg> <b>Esci</b> lo dimentica, ma non lo revoca. Se lo perdi, crea un altro token con lo stesso comando e revoca quello vecchio. Dal computer su cui gira LiteFunc la console si apre con la password, come sempre.</p>
+
+<h2 id="api">Comandare LiteFunc da un programma</h2>
+<p>Ciò che fai nella console lo può fare anche un programma, se ha un token con i permessi giusti. Gli indirizzi iniziano con <code>/api</code>, e il token si manda come per una funzione, nell'intestazione <code>X-LiteFunc-Token</code>:</p>
+<pre><code>curl -H "X-LiteFunc-Token: $LITEFUNC_TOKEN" \
+  https://litefunc.example.com/api/projects</code></pre>
+<p>Il caso più comune è la CI, cioè un programma che mette in servizio le modifiche da solo. Questo script pubblica la bozza di <code>orders</code>, prepara una versione di <code>live</code> uguale a quella attiva ma con la funzione appena pubblicata, la prova e la attiva. Gli basta un token con <code>deploy</code> su «solo live».</p>
+<pre><code class="python">import json
+import os
+import urllib.request
+
+URL = "https://litefunc.example.com/api"
+
+
+def ask(method, path, body=None):
+    headers = {"X-LiteFunc-Token": os.environ["LITEFUNC_TOKEN"]}
+    data = None if body is None else json.dumps(body).encode()
+    request = urllib.request.Request(URL + path, data, headers, method=method)
+    with urllib.request.urlopen(request) as response:
+        return response.read()
+
+
+published = ask("POST", "/projects/shop/functions/orders/publish")
+live = json.loads(ask("GET", "/deployments/live"))
+active = next(v for v in live["versions"] if v["version"] == live["active"])
+parts = {key: active[key] for key in ("functions", "chains", "variables")}
+parts["functions"]["orders"] = json.loads(published)["version"]
+created = ask("POST", "/deployments/live/versions", parts)
+version = json.loads(created)["version"]
+ask("GET", f"/deployments/live/versions/{version}/run/orders")
+change = {"version": version, "active": live["active"]}
+ask("POST", "/deployments/live/activate", change)
+</code></pre>
+<p>Durante la prova chi chiama riceve ancora la risposta di prima. Se un passo non riesce lo script si ferma lì, e ciò che è in servizio non cambia. <code>active</code> dice quale versione credi attiva: se intanto qualcuno ne ha attivata un'altra, la risposta è 409 e non cambia nulla.</p>
+<p>Gli errori sono sempre così, nella lingua chiesta con <code>Accept-Language</code>:</p>
+<pre><code>{"error": {"code": 403,
+           "message": "serve il permesso deploy sul progetto «shop»"}}</code></pre>
+<p>Con 401 il token manca, è sbagliato, revocato o scaduto. Con 403 è valido ma non ha quel permesso, e il messaggio dice quale serve.</p>
+<p>Su queste operazioni puoi contare: resteranno uguali. Al posto di <code>shop</code>, <code>live</code>, <code>orders</code> e degli altri nomi metti i tuoi.</p>
+<table class="operations">
+  <thead><tr><th>Operazione</th><th>Che cosa fa</th><th>Permesso</th></tr></thead>
+  <tbody>
+    <tr><td><code>POST /api/projects/shop/<wbr>functions/orders/<wbr>publish</code></td><td>Pubblica la bozza. Risponde <code>{"version": "0004"}</code>.</td><td><code>deploy</code>, anche su un solo deployment</td></tr>
+    <tr><td><code>POST /api/projects/shop/<wbr>deployments</code></td><td>Crea un deployment con la sua prima versione, da attivare: <code>{"name": "live", "functions": {"orders": "0004"}, "chains": {}, "variables": "produzione"}</code>. Delle catene va il testo, con il nome davanti; senza variabili si scrive <code>null</code>.</td><td><code>deploy</code> sul progetto</td></tr>
+    <tr><td><code>POST /api/deployments/live/<wbr>versions</code></td><td>Aggiunge una versione: gli stessi dati, senza <code>name</code>.</td><td><code>deploy</code></td></tr>
+    <tr><td><code>GET /api/deployments/live/<wbr>versions/0012/run/orders</code></td><td>Prova una funzione o una catena di quella versione, senza attivarla. Metodo e dati sono quelli di una chiamata vera.</td><td><code>deploy</code></td></tr>
+    <tr><td><code>POST /api/deployments/live/<wbr>activate</code></td><td>Attiva una versione: <code>{"version": "0012", "active": "0011"}</code>. In <code>active</code> va quella attiva adesso, o <code>null</code> se non ce n'è.</td><td><code>deploy</code></td></tr>
+    <tr><td><code>PUT /api/deployments/live/<wbr>paused/report</code><br><code>DELETE /api/deployments/live/<wbr>paused/report</code></td><td>Sospende una funzione a orario, o la riprende.</td><td><code>deploy</code></td></tr>
+    <tr><td><code>GET /api/projects</code></td><td>I nomi dei progetti che il token può leggere.</td><td>uno qualsiasi</td></tr>
+    <tr><td><code>POST /api/projects</code></td><td>Crea un progetto: <code>{"name": "shop"}</code>.</td><td><code>write</code> su tutti i progetti</td></tr>
+    <tr><td><code>DELETE /api/projects/shop</code></td><td>Elimina il progetto, se non ha deployment.</td><td><code>write</code></td></tr>
+    <tr><td><code>GET /api/projects/shop/<wbr>functions</code><br><code>GET /api/projects/shop/<wbr>chains</code></td><td>Elenca le funzioni, o le catene.</td><td><code>read</code></td></tr>
+    <tr><td><code>POST /api/projects/shop/<wbr>functions</code></td><td>Crea una funzione: <code>{"name": "orders", "template": "json"}</code>. I modelli sono <code>json</code>, <code>file</code> e <code>site</code>.</td><td><code>write</code></td></tr>
+    <tr><td><code>POST /api/projects/shop/<wbr>chains</code></td><td>Crea una catena: <code>{"name": "invoices"}</code>. Nel progetto deve esserci almeno una funzione.</td><td><code>write</code></td></tr>
+    <tr><td><code>DELETE /api/projects/shop/<wbr>functions/orders</code><br><code>DELETE /api/projects/shop/<wbr>chains/invoices</code></td><td>Elimina una funzione, o una catena.</td><td><code>write</code></td></tr>
+    <tr><td><code>GET /api/projects/shop/<wbr>functions/orders/<wbr>files/handler.py</code><br><code>GET /api/projects/shop/<wbr>chains/invoices/<wbr>files/invoices.yaml</code></td><td>Legge un file: <code>text</code> è il contenuto, <code>fingerprint</code> la sua impronta.</td><td><code>read</code></td></tr>
+    <tr><td><code>PUT /api/projects/shop/<wbr>functions/orders/<wbr>files/handler.py</code><br><code>PUT /api/projects/shop/<wbr>chains/invoices/<wbr>files/invoices.yaml</code></td><td>Scrive un file della bozza, o la catena: <code>{"text": "…", "fingerprint": "…"}</code>.</td><td><code>write</code></td></tr>
+    <tr><td><code>DELETE /api/projects/shop/<wbr>functions/orders/<wbr>files/notes.txt</code></td><td>Elimina un file della bozza: <code>{"fingerprint": "…"}</code>.</td><td><code>write</code></td></tr>
+    <tr><td><code>GET /api/projects/shop/<wbr>functions/orders/<wbr>package</code></td><td>Scarica lo zip della funzione.</td><td><code>read</code></td></tr>
+    <tr><td><code>POST /api/projects/shop/<wbr>packages</code></td><td>Carica uno zip, che è il corpo della richiesta: con <code>curl</code>, <code>--data-binary @orders.zip</code>. Ciò che esiste già non viene toccato.</td><td><code>write</code></td></tr>
+    <tr><td><code>POST /api/projects/shop/<wbr>variables</code></td><td>Crea un gruppo di variabili vuoto: <code>{"name": "produzione"}</code>.</td><td><code>secrets</code></td></tr>
+    <tr><td><code>GET /api/projects/shop/<wbr>variables/produzione</code></td><td>Legge il gruppo, valori compresi: <code>text</code> e <code>fingerprint</code>.</td><td><code>secrets</code></td></tr>
+    <tr><td><code>PUT /api/projects/shop/<wbr>variables/produzione</code></td><td>Scrive il gruppo: <code>{"text": "API_KEY=…", "fingerprint": "…"}</code>. Vale subito dove è in uso.</td><td><code>secrets</code></td></tr>
+    <tr><td><code>DELETE /api/projects/shop/<wbr>variables/produzione</code></td><td>Elimina il gruppo, se nessun deployment lo usa.</td><td><code>secrets</code></td></tr>
+    <tr><td><code>GET /api/deployments/live</code></td><td>Lo stato di un deployment: la versione attiva, che cosa contiene ognuna, che cosa non può rispondere e le chiamate delle ultime 24 ore.</td><td><code>read</code></td></tr>
+    <tr><td><code>GET /api/deployments/live/<wbr>calls</code><br><code>GET /api/projects/shop/<wbr>functions/orders/<wbr>calls</code><br><code>GET /api/projects/shop/<wbr>chains/invoices/<wbr>calls</code></td><td>Le ultime 100 chiamate di un deployment, di una funzione o di una catena.</td><td><code>read</code></td></tr>
+    <tr><td><code>GET /api/calls/…</code></td><td>Una chiamata con il suo log. Al posto dei puntini va il suo numero, che chi chiama riceve in <code>x-call-id</code>.</td><td><code>read</code></td></tr>
+    <tr><td><code>GET /api/monitor</code><br><code>GET /api/monitor/disk</code></td><td>CPU e memoria dell'ultima ora; spazio su disco.</td><td><code>read</code> su tutti i progetti</td></tr>
+    <tr><td><code>GET /api/tokens</code></td><td>Elenca i token, senza i segreti.</td><td>un token di gestione</td></tr>
+    <tr><td><code>POST /api/tokens</code></td><td>Crea un token: <code>{"name": "ci", "type": "client", "permissions": {"shop/prova": ["deploy"]}, "expires": "2030-12-31"}</code>. Il segreto è in <code>token</code>. Tutti i progetti si scrivono <code>*</code>; senza scadenza, <code>null</code>. Una data da sola vale fino alla fine di quel giorno in UTC: in Italia l'elenco mostra quello dopo. Un token di gestione ha <code>type</code> <code>management</code> e <code>permissions</code> vuoto.</td><td>un token di gestione</td></tr>
+    <tr><td><code>DELETE /api/tokens/3f9c1a2b</code></td><td>Revoca il token con quell'identificativo.</td><td>un token di gestione</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><code>fingerprint</code> è l'impronta del file che hai letto, e si rimanda quando lo scrivi o lo elimini. Se intanto qualcuno lo ha cambiato la risposta è 409, così non cancelli il suo lavoro. Per un file nuovo scrivi <code>null</code>.</li>
+  <li>Con <code>deploy</code> il testo di una catena deve essere quello salvato nel progetto, o uno già presente in quel deployment. Per un testo diverso serve anche <code>write</code>.</li>
+  <li>Con <code>deploy</code> su un solo deployment, il gruppo di variabili deve essere uno che quel deployment ha già usato, o nessuno.</li>
+</ul>
+<p>La console usa anche altre operazioni. Accettano un token, ma possono cambiare da una versione all'altra di LiteFunc: non usarle in uno script.</p>
+
 <h2 id="problems">Se qualcosa non va</h2>
 <table>
   <thead><tr><th>Che cosa vedi</th><th>Che cosa fare</th></tr></thead>
   <tbody>
-    <tr><td>404, il deployment non ha nessuna versione attiva</td><td>Apri il deployment e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Attiva</b> nella riga della versione che vuoi.</td></tr>
+    <tr><td>401, serve un token</td><td>Manda un token con <code>call</code> nell'intestazione <code>X-LiteFunc-Token</code>. Senza, la risposta è questa anche se l'indirizzo non esiste, così chi è fuori non scopre i nomi: per sapere che cosa non va, riprova con il token. Se la funzione doveva rispondere a chiunque, guarda se accanto all'indirizzo, nella pagina del deployment, c'è <b>Senza token</b>: se manca, pubblicala e attivala.</td></tr>
+    <tr><td>401, token sconosciuto, revocato o scaduto</td><td>Controlla di averlo copiato per intero. Se in <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Token</b> non c'è più, o è scaduto, creane un altro.</td></tr>
+    <tr><td>403, serve un permesso</td><td>Il token è valido ma non può fare quella cosa in quel posto. Il messaggio dice quale permesso manca: crea un token che lo abbia.</td></tr>
+    <tr><td>Con un token, 404: il deployment non ha nessuna versione attiva</td><td>Apri il deployment e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Attiva</b> nella riga della versione che vuoi.</td></tr>
     <tr><td>Nella console un deployment «non risponde»</td><td>Alla sua versione attiva manca qualcosa, per esempio il gruppo di variabili o una versione di una funzione. Il motivo è scritto nella pagina del deployment: rimetti ciò che manca, o attiva un'altra versione.</td></tr>
-    <tr><td>404, il deployment non contiene quel nome</td><td>Crea una <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova versione</b> che includa la funzione o la catena, poi attivala.</td></tr>
-    <tr><td>404, la funzione parte a orario</td><td>Una funzione a orario non risponde al suo indirizzo. Per chiamarla scegli <b>Chiamata HTTP</b> nella scheda <b>Impostazioni</b>, pubblica e aggiorna il deployment.</td></tr>
+    <tr><td>Con un token, 404: il deployment non contiene quel nome</td><td>Crea una <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova versione</b> che includa la funzione o la catena, poi attivala.</td></tr>
+    <tr><td>Con un token, 404: la funzione parte a orario</td><td>Una funzione a orario non risponde al suo indirizzo. Per chiamarla scegli <b>Chiamata HTTP</b> nella scheda <b>Impostazioni</b>, pubblica e aggiorna il deployment.</td></tr>
     <tr><td>Una funzione a orario non è partita</td><td>Guarda la pagina del deployment: dice se la funzione è sospesa e quando partirà. Se non c'è nessun orario, la versione attiva è precedente: aggiorna il deployment. Se LiteFunc era spento, quella partenza non si recupera.</td></tr>
     <tr><td>Nel log un'esecuzione è stata saltata</td><td>Quella prima, dello stesso orario, non era ancora finita: lascia più tempo tra una partenza e l'altra, o rendi la funzione più veloce.</td></tr>
     <tr><td>Ho pubblicato, ma la risposta è quella di prima</td><td>Il deployment usa ancora la versione precedente: crea una <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova versione</b> con quella appena pubblicata e attivala.</td></tr>
@@ -230,9 +401,10 @@ PASSWORD="due #parole" # chiedila ad Anna</code></pre>
     <tr><td>405, metodo non ammesso</td><td>Aggiungi il metodo nella scheda <b>Impostazioni</b>, pubblica e aggiorna il deployment.</td></tr>
     <tr><td>413, richiesta troppo grande</td><td>Aumenta <b>Richiesta massima (MB)</b>, pubblica e aggiorna il deployment.</td></tr>
     <tr><td>422, dati non validi</td><td>La richiesta non è quella che la funzione si aspetta: leggi il messaggio.</td></tr>
-    <tr><td>500, errore nel codice</td><td>Fai una prova con gli stessi dati: <b>Errori</b> indica il file e la riga.</td></tr>
+    <tr><td>500, errore nel codice</td><td>Fai una prova con gli stessi dati: <b>Errori</b> indica il file e la riga. Chi chiama senza token vede solo un messaggio generico e il numero della chiamata.</td></tr>
+    <tr><td>500, il file dei token non si legge</td><td>Nessun token funziona finché non si sistema <code>data/tokens.json</code>. Se è rovinato, rimetti una copia, oppure cancellalo e crea dei token nuovi. Se «Permission denied», è di un altro utente del computer: succede se <code>litefunc token create</code> è stato lanciato da un utente diverso da quello del servizio.</td></tr>
     <tr><td>504, tempo scaduto</td><td>Aumenta <b>Tempo massimo (secondi)</b>, pubblica e aggiorna il deployment, oppure rendi la funzione più veloce.</td></tr>
-    <tr><td>Password dimenticata</td><td>Cancella il file <code>data/console.json</code> e ricarica la pagina: potrai sceglierne una nuova. Le funzioni non cambiano.</td></tr>
+    <tr><td>Password dimenticata</td><td>Cancella il file <code>data/console.json</code> e ricarica la pagina: potrai sceglierne una nuova. Le funzioni e i token non cambiano.</td></tr>
   </tbody>
 </table>
 </body>

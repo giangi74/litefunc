@@ -52,7 +52,7 @@ def handler(event: Event, context: Context):
     <tr><td><code>event.method</code></td><td>The HTTP method, for example <code>GET</code>.</td></tr>
     <tr><td><code>event.path</code></td><td>The part of the address after the name: <code>/a/b</code> for <code>/greetings/a/b</code>. Empty if missing.</td></tr>
     <tr><td><code>event.params</code></td><td>A dictionary with the parameters of the address and the form fields. Values are always text; when a name is repeated, a list of texts. To read a single one there is <code>event.param()</code>.</td></tr>
-    <tr><td><code>event.headers</code></td><td>A dictionary with the headers. Names are lowercase: <code>event.headers.get("user-agent")</code>.</td></tr>
+    <tr><td><code>event.headers</code></td><td>A dictionary with the headers. Names are lowercase: <code>event.headers.get("user-agent")</code>. The token of the caller is not there: LiteFunc removes it.</td></tr>
     <tr><td><code>event.body</code></td><td>The body as it arrived, in bytes.</td></tr>
     <tr><td><code>event.text</code></td><td>The body as text. If it is unreadable, the caller gets a 422 error.</td></tr>
     <tr><td><code>event.json()</code></td><td>The body converted from JSON. If it is empty or wrong, the caller gets a 422 error. It is a method: the parentheses are needed, and between them you can name the fields you need.</td></tr>
@@ -114,7 +114,8 @@ def handler(event, context):
     file = event.file("file")
     return {"name": file.name, "bytes": len(Path(file.path).read_bytes())}
 </code></pre>
-<pre><code>curl -F file=@photo.jpg http://localhost:8080/shop/measure</code></pre>
+<pre><code>curl -H "X-LiteFunc-Token: $TOKEN" \
+  -F file=@photo.jpg http://localhost:8080/shop/measure</code></pre>
 <p>Each file has <code>path</code>, where its copy is on disk, <code>name</code>, the original name, and <code>type</code>, the type declared by the sender. If a field can contain several files use <code>event.files["file"]</code>: it is a single file, or a list when there are more. Use it for an optional file too, checking that <code>name</code> is not empty: a form sent without choosing a file delivers one without a name.</p>
 <p>The files are deleted when the call ends. The sender chooses name and type: do not use the name as a path, and do not trust the type without checking the content.</p>
 
@@ -201,22 +202,23 @@ def handler(event, context):
         return Response(status=302, headers={"Location": "https://example.com"})
     return Response({"error": "unknown page"}, status=404)
 </code></pre>
-<p>HTML pages are isolated from the console: their scripts work, but cannot call the functions.</p>
+<p>HTML pages are isolated from the console: their scripts work, but cannot use it nor read what the other functions answer.</p>
 
 <h2 id="errors">InvalidData, Failure and other errors</h2>
 <p><code>raise InvalidData("reason")</code> stops the function and tells the caller that the data sent is not right. Use a message that helps to correct it:</p>
 <pre><code>{"error": {"code": 422, "message": "the name parameter is missing",
            "deployment": "shop", "function": "greetings", "call": "…"}}</code></pre>
+<p>Whoever calls a public function without a token receives the same message, but not the names of the deployment and of the function.</p>
 <table>
   <thead><tr><th>What happens</th><th>The caller gets</th></tr></thead>
   <tbody>
     <tr><td><code>raise InvalidData("reason")</code></td><td>422, with your message</td></tr>
     <tr><td><code>raise Failure("reason", 404)</code></td><td>The code you chose, from 400 to 599, with your message. Without a code, 500</td></tr>
-    <tr><td>Any other Python error</td><td>500, with the error message, the file and the line</td></tr>
+    <tr><td>Any other Python error</td><td>500. With a token that has <code>call</code>, also the error message, the file and the line; without, only a generic message</td></tr>
     <tr><td><code>return Response(…, status=404)</code></td><td>404, with your content, without the format above</td></tr>
   </tbody>
 </table>
-<p>In the first three cases the log also contains the full details of the error. Since the message reaches the caller, do not put passwords in it.</p>
+<p>In the first three cases the log also contains the full details of the error. The messages of <code>InvalidData</code> and <code>Failure</code> reach whoever calls, also without a token and also from a step of a public chain: put nothing private in them. Those of <code>event.param</code>, <code>event.json</code> and <code>event.file</code> reach everybody too: they say which field is missing or wrong, never its value.</p>
 <p>If you chose <b>Try again</b> in the settings, after a Python error the function runs again, from the beginning; after <code>InvalidData</code> it does not, because the same data would be rejected again. With <code>Failure</code> you decide: from 500 on it runs again, from 400 to 499 it does not. A <code>Response</code> with an error code never makes it run again. The caller gets only the last outcome.</p>
 <pre><code class="python">import urllib.request
 

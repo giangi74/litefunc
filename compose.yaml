@@ -4,7 +4,7 @@ services:
     build:
       context: .
       target: service
-    # this computer only: whoever reaches the service can run the functions
+    # this computer only: from outside, through a proxy with HTTPS (see README)
     ports: ["127.0.0.1:8080:8080"]
     environment: { LITEFUNC_FUNCTIONS_URL: "${LITEFUNC_FUNCTIONS_URL:-}" }
     volumes:

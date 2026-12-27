@@ -6,7 +6,7 @@
 
 ## Italiano
 
-Funzioni Python leggere sul proprio server, o sul proprio computer. Ogni funzione è una cartella con del codice Python; il motore la esegue in un processo separato a ogni chiamata HTTP, oppure agli orari scelti. Una console web permette di scrivere, provare e pubblicare le funzioni, raccolte in progetti. Un deployment decide quali versioni rispondono, e si può tornare indietro in ogni momento.
+Funzioni Python leggere sul proprio server, o sul proprio computer. Ogni funzione è una cartella con del codice Python; il motore la esegue in un processo separato a ogni chiamata HTTP, oppure agli orari scelti. Una console web permette di scrivere, provare e pubblicare le funzioni, raccolte in progetti. Un deployment decide quali versioni rispondono, e si può tornare indietro in ogni momento. Una funzione risponde a chi ha un token, oppure a chiunque se la dichiari pubblica.
 
 ### Avvio
 
@@ -20,6 +20,16 @@ Apri <http://localhost:8080/console> e scegli la password. Per cambiarla, cancel
 
 Su Linux, se il proprio utente non ha numero 1000, avviare con `LITEFUNC_UID=$(id -u) LITEFUNC_GID=$(id -g)`.
 
+La password vale solo dal computer su cui gira LiteFunc. Per tutto il resto servono i token, cioè chiavi con dei permessi e una scadenza. Il primo si può creare dal terminale:
+
+```bash
+docker compose exec litefunc litefunc token create portatile
+```
+
+Nasce un token di gestione, che può fare tutto e dura 90 giorni. Il segreto, che inizia con `lf_`, si vede solo adesso: copialo. Il comando si può ripetere quando si vuole, per esempio se si è perso l'ultimo token.
+
+Lancialo proprio così: `docker compose exec` usa l'utente del servizio. Creato da un altro utente, per esempio root, il file dei token non è leggibile dal servizio, e dove serve un token chi lo presenta riceve 500 finché `data/tokens.json` e `data/tokens.lock` non tornano dell'utente giusto.
+
 ### La prima chiamata
 
 Il progetto `examples` contiene due funzioni commentate da cui partire. Per farle rispondere:
@@ -27,10 +37,14 @@ Il progetto `examples` contiene due funzioni commentate da cui partire. Per farl
 1. Nella console, con il progetto `examples` aperto, apri `hello` e premi **Pubblica**: nasce la versione 0001. Fai lo stesso con `text-stats`.
 2. Accanto a **Deployment** premi **+**, scrivi il nome `demo`, scegli la versione 0001 di entrambe e premi **Crea versione**.
 3. Nella riga della versione premi **Attiva**, poi conferma con **Attiva la 0001** nella pagina che si apre.
+4. Nel menu premi **Token**, poi **Nuovo token**. Scrivi un nome, spunta `call` nella riga di `examples`, premi **Crea token** e copia il segreto.
+
+`hello` è pubblica, perché nel suo `function.yaml` c'è `public: true`, e risponde a chiunque. `text-stats` no: vuole il token, anche da questo stesso computer. Al posto di `lf_...` metti il segreto:
 
 ```bash
 curl "localhost:8080/demo/hello?name=Ada"                                       # {"message": "Hello, Ada!"}
-curl -d '{"text": "Light as a feather"}' localhost:8080/demo/text-stats
+TOKEN=lf_...
+curl -H "X-LiteFunc-Token: $TOKEN" -d '{"text": "Light as a feather"}' localhost:8080/demo/text-stats
 ```
 
 ### Come funziona
@@ -42,12 +56,82 @@ curl -d '{"text": "Light as a feather"}' localhost:8080/demo/text-stats
 | **Catena** | Esegue più funzioni in fila. Non ha versioni |
 | **Gruppo di variabili** | Password e impostazioni, fuori dal codice |
 | **Deployment** | Un elenco di versioni precise. Risponde a `/<deployment>/<funzione o catena>` e fa partire le funzioni a orario; il nome è unico fra tutti i progetti |
+| **Token** | La chiave di un programma, o di chi arriva da un altro computer: dice che cosa può fare, dove e fino a quando |
 
 Pubblicare una funzione, o modificare una catena, non cambia ciò che risponde a chi chiama. Per quello si crea una nuova versione del deployment, che nasce con le scelte di quella attiva: la si prova mentre risponde ancora la precedente e poi la si attiva. Anche le versioni di un deployment non cambiano più, e per tornare indietro basta riattivarne una.
 
 Un deployment conserva i numeri di versione delle funzioni e una copia del testo delle catene, non del codice: per questo una funzione in uso non si può eliminare. Delle variabili conserva solo il nome del gruppo, che resta modificabile: un valore nuovo vale dalla chiamata successiva, anche per le versioni già create. Prima di salvare, la console avvisa e dice quali deployment cambiano.
 
-Le risposte hanno le intestazioni `x-call-id`, `x-version` e `x-deployment`, per esempio `demo/0002`.
+Ogni risposta ha l'intestazione `x-call-id`, il numero della chiamata. Chi presenta un token con `call` riceve anche `x-version` e `x-deployment`, per esempio `demo/0002`.
+
+### Token e funzioni pubbliche
+
+Un token si crea e si revoca nella pagina **Token** della console, e si manda nell'intestazione `X-LiteFunc-Token`. Può avere cinque permessi:
+
+| Permesso | Permette di | È un vero limite? |
+| --- | --- | --- |
+| `call` | Chiamare le funzioni e le catene in servizio | Sì |
+| `read` | Leggere codice, test, versioni, deployment, log e statistiche; mai i valori delle variabili | Sì |
+| `deploy` | Pubblicare la bozza che c'è già; creare, provare e attivare versioni dei deployment | Sì, ma esegue il codice scritto da altri con le variabili del deployment: se quel codice le restituisce o le scrive nel log, si leggono |
+| `secrets` | Leggere e modificare i gruppi di variabili | **No**: chi cambia le variabili può far eseguire comandi, e arrivare a tutto |
+| `write` | Modificare, provare ed eliminare funzioni, catene e test; caricare zip; eliminare deployment | **No**: chi scrive il codice può eseguirlo, e arrivare a tutto |
+
+- Ogni permesso vale su tutti i progetti, su uno solo o, per `call` e `deploy`, su un solo deployment: `shop/live` e non `shop/prova`.
+- `deploy`, `secrets` e `write` comprendono `read` sul progetto. Nessuno comprende `call`.
+- Il segreto si vede una volta sola. In `data/tokens.json` c'è solo la sua impronta, da cui non si può risalire al segreto.
+- La revoca vale dalla richiesta successiva. Per revocarli tutti insieme, cancella `data/tokens.json`. Cancellare `data/console.json` cambia la password, ma non revoca i token.
+
+**Funzioni pubbliche.** Senza un token una funzione risponde 401, anche dal computer su cui gira. Per farla rispondere a chiunque si sceglie **Chiunque** nella scheda Impostazioni, alla voce **Chi può chiamarla**, oppure si scrive `public: true` in `function.yaml` o nel file della catena. Fa parte della versione: vale dopo aver pubblicato e attivato.
+
+**Errori.** Chi presenta un token con `call` vede tutto: eccezione, file, riga e passo della catena. Gli altri ricevono un messaggio generico e il numero della chiamata. I messaggi scritti con `InvalidData` e `Failure`, e quelli di `event.param`, `event.json` ed `event.file`, arrivano invece a chiunque.
+
+Con un token si può comandare tutto LiteFunc anche da uno script, per esempio per mettere in servizio le modifiche: gli indirizzi e un esempio sono nella guida, alla voce **Comandare LiteFunc da un programma**.
+
+### Da un altro computer
+
+`compose.yaml` apre la porta 8080 solo sul computer su cui gira LiteFunc. Per arrivarci da fuori serve un proxy, cioè un programma sullo stesso server che riceve le richieste da Internet, si occupa di HTTPS e le passa a LiteFunc. Questa è la configurazione per [Caddy](https://caddyserver.com), che ottiene da sé i certificati:
+
+```caddyfile
+litefunc.example.com {
+	@console path /console /console/* /api/languages
+	@token {
+		path /api/*
+		header X-LiteFunc-Token *
+	}
+	handle @console {
+		reverse_proxy localhost:8080
+	}
+	handle @token {
+		reverse_proxy localhost:8080
+	}
+	respond 404
+}
+
+functions.example.com {
+	@reserved path / /api /api/* /console /console/* /health
+	respond @reserved 404
+	reverse_proxy localhost:8080
+}
+```
+
+1. Scegli due nomi e falli puntare al server: uno per la console e le API, uno per le funzioni. Con uno solo, una pagina prodotta da una funzione avrebbe lo stesso indirizzo della console, e potrebbe prenderne il token.
+2. Metti la configurazione nel `Caddyfile`, con i tuoi nomi al posto di `litefunc.example.com` e `functions.example.com`, e ricarica Caddy. Le porte 80 e 443 del server devono essere aperte.
+3. Avvia LiteFunc con `LITEFUNC_FUNCTIONS_URL=https://functions.example.com`, sulla stessa riga del comando di avvio o nel file `.env` accanto a `compose.yaml`. È facoltativo: dice solo quale indirizzo la console mostra e copia per le funzioni, non chi può chiamarle.
+4. Apri `https://litefunc.example.com/console`. Al posto della password chiede un token di gestione, come quello creato all'avvio. La pagina lo ricorda finché non chiudi la scheda; **Esci** lo dimentica, ma non lo revoca.
+
+**La regola da non togliere** è `header X-LiteFunc-Token *`: le API passano solo con un token. Qui anche i nomi dei siti fermano chi finge di essere sul server scrivendo `Host: localhost`. Ma se il proxy risponde a qualsiasi nome resta solo questa regola: senza, chiunque da fuori potrebbe scegliere la password al posto tuo, o provarle senza limiti. Con un altro proxy, metti la stessa regola.
+
+**I token nei log di Caddy.** Caddy può scrivere nei propri log le intestazioni delle richieste, token compresi: lo fa se accendi `log`, e anche da solo quando LiteFunc non risponde. Per lasciarli fuori, metti questo all'inizio del `Caddyfile`, prima dei due siti. Se lì c'è già un blocco di opzioni, aggiungigli solo la parte `log`:
+
+```
+{
+	log {
+		format filter {
+			request>headers>X-Litefunc-Token delete
+		}
+	}
+}
+```
 
 ### Console
 
@@ -57,10 +141,11 @@ L'icona **Guida** (?), in basso a sinistra, spiega le basi passo per passo, comp
 - **Prova** salva ed esegue la bozza, con il gruppo di variabili scelto lì accanto, che si salva insieme al test: ciò che risponde a chi chiama non cambia.
 - **Pubblica** crea una versione numerata di codice, file, impostazioni e librerie. Per usarla, va inclusa in un deployment.
 - **Metti in** *nome del deployment*, nella pagina di una funzione o di una catena, compare quando lì risponde ancora la versione di prima. Prepara una versione del deployment uguale a quella attiva, ma aggiornata, e apre la pagina per attivarla: fino alla conferma, per chi chiama non cambia nulla.
-- **Nuova versione**, nella pagina di un deployment, ne prepara un'altra a partire da quella attiva. **Prova** la esegue con i test salvati. **Attiva** apre una pagina che dice che cosa cambia e che cosa controllare, per esempio gli indirizzi che smetteranno di rispondere: la versione risponde solo dopo la conferma.
+- **Nuova versione**, nella pagina di un deployment, ne prepara un'altra a partire da quella attiva. **Prova** la esegue con i test salvati. **Attiva** apre una pagina che dice che cosa cambia e che cosa controllare, per esempio gli indirizzi che smetteranno di rispondere e quelli che risponderanno a chiunque: la versione risponde solo dopo la conferma.
 - **A orario**, nella scheda Impostazioni alla voce **Avvio**, fa partire una funzione da sola, a uno o più orari, ognuno con i suoi parametri. Si scelgono con una maschera semplice o con un'espressione cron.
 - **Sospendi**, nella pagina di un deployment, ferma subito una funzione a orario, solo lì, finché non premi **Riprendi**. Intanto un avviso compare nella Home e nelle pagine del progetto, del deployment e della funzione.
 - **Riprova**, nella scheda Impostazioni alla voce **Se fallisce**, esegue di nuovo la funzione dopo un errore: quante volte e con quali attese lo scegli tu.
+- **Chi può chiamarla**, nella scheda Impostazioni, decide se la funzione risponde solo a chi ha un token o a chiunque. La scritta **Senza token** ricorda quali funzioni e catene sono pubbliche.
 - **Porta in bozza**, nella scheda Versioni di una funzione, copia una versione nella bozza senza pubblicare nulla. La bozza di prima finisce **Da parte**, da dove si può riprendere; si può metterne da parte una copia anche a mano.
 - Le **variabili** di un gruppo si scrivono nella scheda **Elenco**, con nome, valore e una descrizione facoltativa; i valori restano nascosti finché non si chiede di vederli. La scheda **Testo** mostra lo stesso gruppo come file `.env`, per incollarne uno intero; la descrizione è il commento dopo il valore, `NOME=valore # descrizione`. Un valore che contiene uno spazio seguito da `#` va tra virgolette; dall'elenco le mette la console. La pagina dice quali deployment e quali test usano il gruppo.
 - **Duplica** copia una funzione (bozza e test, senza versioni) o una catena con un altro nome.
@@ -68,12 +153,13 @@ L'icona **Guida** (?), in basso a sinistra, spiega le basi passo per passo, comp
 - I **tag**, facoltativi, si scrivono nella scheda Impostazioni e filtrano la lista delle funzioni. Valgono appena salvati, senza pubblicare.
 - **Dashboard** mostra chiamate, errori e durate delle ultime 24 ore o degli ultimi 7 o 30 giorni, per le funzioni e le catene del progetto in ogni deployment. Non contiene le chiamate rifiutate prima di partire, per esempio per un metodo non ammesso. Ogni nuovo tentativo dopo un errore conta come una chiamata.
 - **Monitor** mostra CPU e memoria usate dal container nell'ultima ora, funzioni comprese, e lo spazio su disco. I grafici ripartono a ogni riavvio; senza Docker c'è solo lo spazio su disco.
+- **Token** elenca i token, con i permessi e la scadenza, ne crea di nuovi e li revoca.
 - La scheda **Log** mostra per ogni chiamata durata, tempo di CPU e picco di memoria. Il picco è quello del processo più grande, non la somma; per una catena è quello del passo più pesante, mentre la CPU è la somma dei passi. Un trattino indica un valore sconosciuto: chiamate precedenti a questa novità, o processi terminati di colpo.
 - Le bozze sono file normali: si possono modificare anche con un altro editor. Se un file cambia mentre è aperto nella console con modifiche non salvate, un avviso chiede quale copia tenere.
 - `Ctrl`/`Cmd`+`S` salva, `Ctrl`/`Cmd`+`Invio` prova.
 - La lingua è quella del browser, se è italiano o inglese; si cambia dal menu in basso a sinistra.
 
-Dal terminale si pubblica con `docker compose exec litefunc litefunc publish <progetto>/<funzione>`. I deployment si creano e si attivano solo dalla console.
+Dal terminale si pubblica con `docker compose exec litefunc litefunc publish <progetto>/<funzione>`. I deployment si creano e si attivano dalla console, oppure da uno script con un token.
 
 ### Funzioni
 
@@ -94,9 +180,10 @@ data/
     active                 numero della versione attiva
     paused.json            funzioni a orario sospese, se ce ne sono
     versions/<numero>.yaml funzioni, catene e gruppo di variabili di ogni versione
+  tokens.json              nomi, permessi e impronte dei token
 ```
 
-I nomi usano lettere minuscole, cifre e trattini. Per i deployment `api`, `console` e `health` sono riservati. Git tiene bozze, test e catene; variabili, versioni e deployment restano solo su questo computer: per conservarli, copia la cartella `data/`.
+I nomi usano lettere minuscole, cifre e trattini. Per i deployment `api`, `console` e `health` sono riservati. Git tiene bozze, test e catene; variabili, versioni, deployment e token restano solo su questo computer: per conservarli, copia la cartella `data/`.
 
 ```python
 from litefunc import Response
@@ -133,9 +220,10 @@ methods: [GET, POST]
 tags: []             # etichette per filtrare la lista nella console
 ```
 
-Due voci sono facoltative:
+Tre voci sono facoltative:
 
 ```yaml
+public: true                 # senza, risponde solo a chi ha un token
 schedule:                    # senza, la funzione risponde alle chiamate HTTP
   timezone: Europe/Rome
   times:
@@ -149,7 +237,7 @@ retry:                       # senza, non si riprova
 
 - Un'espressione cron ha cinque campi: minuto, ora, giorno del mese, mese, giorno della settimana (0 o 7 è domenica). Scrivila tra virgolette: senza, un asterisco iniziale ha un altro significato in YAML. Se sono indicati sia il giorno del mese sia quello della settimana, basta che ne valga uno.
 - I parametri arrivano in `event.params`, sempre come testo. Fanno parte della funzione e finiscono in Git: le password vanno nel gruppo di variabili.
-- Una funzione a orario risponde 404 al suo indirizzo, ma si può usare in una catena. Le catene non partono a orario.
+- Una funzione a orario non risponde al suo indirizzo, neanche con `public: true`, ma si può usare in una catena. Le catene non partono a orario.
 - Si riprova dopo un'eccezione, il tempo scaduto o un processo interrotto; non dopo `InvalidData`, `Failure` con un codice da 400 a 499 o una `Response` con un codice d'errore. Ogni tentativo ricomincia da capo, con la richiesta com'era all'inizio, e ripete anche ciò che era già riuscito. Chi chiama aspetta l'esito dell'ultimo.
 
 I file temporanei (`tempfile`) vengono cancellati a fine chiamata. Thread e processi ancora attivi quando `handler` restituisce il risultato vengono chiusi: se il loro lavoro serve, va atteso prima.
@@ -172,14 +260,15 @@ steps:
 ```
 
 ```bash
-curl -X POST localhost:8080/<deployment>/<nome>
+curl -X POST -H "X-LiteFunc-Token: $TOKEN" localhost:8080/<deployment>/<nome>
 ```
 
 - Una catena non dice quali versioni usare: usa quelle del deployment, che deve quindi includere tutte le sue funzioni. In prova usa le bozze, oppure le versioni scelte nella scheda Test. `methods` non conta, perché riguarda solo le chiamate dirette.
 - Il deployment conserva una copia della catena. Per usare ciò che salvi dopo, crea una nuova versione e accanto alla catena scegli **attuale del progetto**: la scelta iniziale è la copia della versione attiva.
+- Con `public: true` accanto a `steps` la catena risponde a chiunque. Conta solo ciò che dice la catena: le sue funzioni restano chiuse al loro indirizzo. Scrivi proprio `true`: altre parole, come `yes`, sono un errore.
 - La prima funzione riceve la richiesta completa, allegati compresi; le altre solo il risultato precedente, con il suo tipo, e i propri `params`, che arrivano come testo.
 - Se una funzione restituisce `Stop(…)`, le successive non partono e quel risultato è la risposta della catena, senza errore.
-- Se una funzione fallisce, o risponde con un codice diverso da 200-299, la catena si ferma. L'errore indica il passo: `{"error": {"code": 422, "message": "…", "deployment": "…", "chain": "…", "function": "create-report", "step": 2, "call": "…"}}`.
+- Se una funzione fallisce, o risponde con un codice diverso da 200-299, la catena si ferma. A chi presenta un token l'errore indica il passo: `{"error": {"code": 422, "message": "…", "deployment": "…", "chain": "…", "function": "create-report", "step": 2, "call": "…"}}`.
 - Tempo massimo, memoria, dimensione della richiesta e nuovi tentativi valgono per ogni passo, secondo le impostazioni della sua funzione: si ripete solo il passo fallito, non quelli prima.
 
 ### Zip
@@ -190,14 +279,25 @@ Per preparare uno zip a mano, parti da **Scarica il modello** nella finestra di 
 
 Uno zip contiene codice che verrà eseguito: carica solo quelli di cui ti fidi.
 
-### Se hai dati di una versione senza progetti
+### Aggiornamenti
+
+#### Se arrivi da una versione senza token
+
+**Dopo l'aggiornamento i deployment che hai già rispondono 401 a chi chiama senza token**, anche da `localhost`. Per ognuno scegli:
+
+- crea un token con `call` su quel deployment e fallo mandare a chi chiama, nell'intestazione `X-LiteFunc-Token`;
+- oppure, se deve rispondere a chiunque, rendi pubblica la funzione o la catena, pubblica la funzione e attiva una nuova versione del deployment.
+
+Le funzioni a orario continuano a partire, e la console si apre con la stessa password.
+
+#### Se hai dati di una versione senza progetti
 
 `data/functions` e `data/chains` non vengono più letti: all'avvio il terminale lo ricorda. Nulla viene cancellato né spostato da solo. A servizio fermo, dopo aver copiato `data/` altrove:
 
 1. crea `data/projects/<progetto>/` e spostaci dentro le cartelle `functions` e `chains`;
 2. copia il contenuto di ogni `variables.env` in un gruppo, cioè in `data/projects/<progetto>/variables/<gruppo>.env`, poi cancella i `variables.env` e i file `active` rimasti nelle funzioni;
 3. riavvia, crea un deployment con le versioni che vuoi e attivalo;
-4. aggiorna chi chiama: gli indirizzi `/<funzione>` e `/chains/<nome>` ora rispondono 404.
+4. aggiorna chi chiama: gli indirizzi `/<funzione>` e `/chains/<nome>` non rispondono più.
 
 Le versioni pubblicate allora non hanno l'elenco completo delle librerie: se `requirements.txt` non dice la versione esatta, quando l'ambiente viene ricreato può arrivarne una più recente. Per fissarle, pubblica di nuovo.
 
@@ -205,7 +305,14 @@ Si caricano ancora anche gli zip di allora. Le loro variabili non vengono carica
 
 ### Limiti da conoscere
 
-- Le funzioni non sono protette l'una dall'altra: eseguire solo codice proprio.
+- Le funzioni non sono protette l'una dall'altra: eseguire solo codice proprio. Per questo i permessi `secrets` e `write` non fermano chi vuole fare danni: con uno dei due, anche su un progetto solo, si arriva ai segreti di tutti i progetti e a crearsi un token che può fare tutto.
+- `live` e `prova` nello stesso progetto condividono bozze e gruppi di variabili, e chi ha `deploy` su uno solo dei due legge comunque tutto il progetto, compresi i log dell'altro. Per tenerli separati del tutto servono due progetti.
+- `read` mostra log e test salvati: se una funzione scrive un segreto nel log, si legge. Mostra anche ciò che si è pubblicato attraverso un collegamento messo a mano nella bozza verso un file esterno, perché pubblicare ne copia il contenuto. Gli zip con dei collegamenti sono rifiutati.
+- I permessi seguono il nome del progetto: se lo elimini e ne crei un altro uguale, i token di prima valgono anche per quello.
+- Non resta traccia di quale token ha fatto che cosa.
+- Chi ruba un token di gestione ha tutta la console: per questo è meglio che scada.
+- Finché nessuno sceglie la password può farlo chiunque arrivi a `localhost` sul server: sceglila subito, anche se poi entri con un token.
+- Una funzione pubblica può essere chiamata da chiunque quante volte vuole, e usa gli stessi posti e la stessa coda delle altre, orari compresi: può rallentare tutto. Un limite alle richieste si mette nel proxy.
 - I deployment non sono isolati: condividono i posti per le chiamate contemporanee e la coda. Uno molto carico rallenta gli altri.
 - Le funzioni a orario usano gli stessi posti delle chiamate: molte nello stesso minuto fanno aspettare chi chiama. Nessuna viene rifiutata perché il servizio è occupato.
 - Se il servizio è spento all'ora di una partenza, quella partenza non si recupera. Se la precedente dello stesso orario è ancora in corso, si salta e il log lo dice.
@@ -215,8 +322,9 @@ Si caricano ancora anche gli zip di allora. Le loro variabili non vengono carica
 - Cambiare un valore in un gruppo di variabili cambia subito i deployment che lo usano, e dalla console non si torna al valore di prima.
 - Gli aggiornamenti di sicurezza delle librerie non arrivano da soli: bisogna pubblicare di nuovo la funzione e aggiornare il deployment.
 - La versione di Python e i programmi di sistema sono quelli del container, uguali per tutti: ricostruire l'immagine può cambiarli anche per i deployment esistenti.
-- Il servizio risponde solo da questo computer e rifiuta le richieste che partono da altre pagine web, comprese quelle su altre porte di `localhost`.
-- Le pagine HTML prodotte dalle funzioni sono isolate con `Content-Security-Policy: sandbox`, perché condividono l'indirizzo con la console: i loro script non possono chiamare il servizio. Una funzione che serve un'applicazione web completa può indicare la propria `Content-Security-Policy`, ma allora i suoi script possono usare la console a nome di chi è entrato.
+- LiteFunc non controlla che davanti ci sia HTTPS, né che il proxy segua la regola indicata in [Da un altro computer](#da-un-altro-computer).
+- Senza token le API rispondono solo da `localhost`, a chi è entrato con la password, e rifiutano le richieste che partono da altre pagine web, comprese quelle su altre porte di `localhost`. Le funzioni pubbliche invece si possono chiamare da qualsiasi pagina.
+- Le pagine HTML prodotte dalle funzioni sono isolate con `Content-Security-Policy: sandbox`, perché da `localhost` condividono l'indirizzo con la console: i loro script non possono usarla. Una funzione che serve un'applicazione web completa può indicare la propria `Content-Security-Policy`, ma allora, aperta da `localhost`, i suoi script possono usare la console a nome di chi è entrato. Da fuori no, se le funzioni hanno un nome tutto loro.
 - Il limite di memoria vale per ogni processo, non per la somma dei processi figli, e solo su Linux (quindi sempre nel container).
 - Il registro (`data/calls.db`) conserva 30 giorni di esiti, consumi e log. Non contiene richieste e risposte, salvo ciò che la funzione stessa scrive nel log o in un messaggio d'errore. Le richieste di esempio salvate dalla console restano invece in `tests/`, file compresi.
 
@@ -254,7 +362,7 @@ La 1.0 arriverà quando `event`, `context`, `function.yaml` e il formato degli z
 
 ## English
 
-Lightweight Python functions on your own server, or on your own computer. Each function is a folder with Python code; the engine runs it in a separate process for every HTTP call, or at the times you choose. A web console lets you write, try and publish functions, gathered in projects. A deployment decides which versions answer, and you can go back at any time. The console and the error messages are in Italian and English.
+Lightweight Python functions on your own server, or on your own computer. Each function is a folder with Python code; the engine runs it in a separate process for every HTTP call, or at the times you choose. A web console lets you write, try and publish functions, gathered in projects. A deployment decides which versions answer, and you can go back at any time. A function answers whoever has a token, or anyone if you declare it public. The console and the error messages are in Italian and English.
 
 ### Getting started
 
@@ -268,6 +376,16 @@ Open <http://localhost:8080/console> and choose the password. To change it, dele
 
 On Linux, if your user is not number 1000, start it with `LITEFUNC_UID=$(id -u) LITEFUNC_GID=$(id -g)`.
 
+The password works only from the computer where LiteFunc runs. Everything else needs tokens, that is keys with permissions and an expiry. The first one can be created from the terminal:
+
+```bash
+docker compose exec litefunc litefunc token create laptop
+```
+
+This creates a management token, which can do everything and lasts 90 days. The secret, which starts with `lf_`, is shown only now: copy it. You can run the command again whenever you like, for example if you lost the last token.
+
+Run it exactly like this: `docker compose exec` uses the user of the service. If another user creates it, for example root, the service cannot read the file of the tokens, and wherever a token is needed whoever sends it gets 500 until `data/tokens.json` and `data/tokens.lock` belong to the right user again.
+
 ### The first call
 
 The project `examples` contains two commented functions to start from. To make them answer:
@@ -275,10 +393,14 @@ The project `examples` contains two commented functions to start from. To make t
 1. In the console, with the project `examples` open, open `hello` and press **Publish**: this creates version 0001. Do the same with `text-stats`.
 2. Next to **Deployments** press **+**, type the name `demo`, choose version 0001 of both and press **Create version**.
 3. In the row of the version press **Activate**, then confirm with **Activate 0001** in the page that opens.
+4. In the menu press **Tokens**, then **New token**. Type a name, tick `call` in the row of `examples`, press **Create token** and copy the secret.
+
+`hello` is public, because its `function.yaml` has `public: true`, and answers anyone. `text-stats` is not: it wants the token, even from this same computer. In place of `lf_...` put the secret:
 
 ```bash
 curl "localhost:8080/demo/hello?name=Ada"                                       # {"message": "Hello, Ada!"}
-curl -d '{"text": "Light as a feather"}' localhost:8080/demo/text-stats
+TOKEN=lf_...
+curl -H "X-LiteFunc-Token: $TOKEN" -d '{"text": "Light as a feather"}' localhost:8080/demo/text-stats
 ```
 
 ### How it works
@@ -290,12 +412,82 @@ curl -d '{"text": "Light as a feather"}' localhost:8080/demo/text-stats
 | **Chain** | Runs several functions in a row. It has no versions |
 | **Group of variables** | Passwords and settings, outside the code |
 | **Deployment** | A list of exact versions. It answers at `/<deployment>/<function or chain>` and starts the scheduled functions; the name is unique among all the projects |
+| **Token** | The key of a program, or of somebody arriving from another computer: it says what it can do, where and until when |
 
 Publishing a function, or editing a chain, does not change what callers get. For that you create a new version of the deployment, which starts with the choices of the active one: you try it while the earlier one still answers, then you activate it. The versions of a deployment never change either, and to go back you just activate an earlier one.
 
 A deployment keeps the version numbers of the functions and a copy of the text of the chains, not of the code: this is why a function in use cannot be deleted. Of the variables it keeps only the name of the group, which can still be edited: a new value applies from the next call, for the versions already created too. Before saving, the console warns you and says which deployments change.
 
-Responses have the headers `x-call-id`, `x-version` and `x-deployment`, for example `demo/0002`.
+Every response has the header `x-call-id`, the number of the call. Whoever sends a token with `call` also gets `x-version` and `x-deployment`, for example `demo/0002`.
+
+### Tokens and public functions
+
+You create and revoke a token in the **Tokens** page of the console, and send it in the `X-LiteFunc-Token` header. It can have five permissions:
+
+| Permission | What it allows | Is it a real limit? |
+| --- | --- | --- |
+| `call` | Calling the functions and the chains in service | Yes |
+| `read` | Reading code, tests, versions, deployments, logs and statistics; never the values of the variables | Yes |
+| `deploy` | Publishing the draft that is already there; creating, trying and activating versions of the deployments | Yes, but it runs code written by others with the variables of the deployment: if that code returns them or writes them to the log, they can be read |
+| `secrets` | Reading and changing the groups of variables | **No**: whoever changes the variables can make commands run, and get to everything |
+| `write` | Changing, trying and deleting functions, chains and tests; uploading zips; deleting deployments | **No**: whoever writes the code can run it, and get to everything |
+
+- Each permission applies to all the projects, to a single one or, for `call` and `deploy`, to a single deployment: `shop/live` and not `shop/prova`.
+- `deploy`, `secrets` and `write` include `read` on the project. None includes `call`.
+- The secret is shown only once. `data/tokens.json` holds only its hash, from which the secret cannot be worked out.
+- Revoking applies from the next request. To revoke them all together, delete `data/tokens.json`. Deleting `data/console.json` changes the password, but does not revoke the tokens.
+
+**Public functions.** Without a token a function answers 401, even from the computer where it runs. To let it answer anyone choose **Anyone** in the Settings tab, under **Who can call it**, or write `public: true` in `function.yaml` or in the file of the chain. It is part of the version: it applies after you publish and activate.
+
+**Errors.** Whoever sends a token with `call` sees everything: exception, file, line and step of the chain. The others get a generic message and the number of the call. The messages written with `InvalidData` and `Failure`, and those of `event.param`, `event.json` and `event.file`, reach anyone instead.
+
+With a token you can also control all of LiteFunc from a script, for example to release changes: the addresses and an example are in the guide, under **Control LiteFunc from a program**.
+
+### From another computer
+
+`compose.yaml` opens port 8080 only on the computer where LiteFunc runs. To get there from outside you need a proxy, that is a program on the same server that receives the requests from the Internet, takes care of HTTPS and passes them to LiteFunc. This is the configuration for [Caddy](https://caddyserver.com), which gets the certificates by itself:
+
+```caddyfile
+litefunc.example.com {
+	@console path /console /console/* /api/languages
+	@token {
+		path /api/*
+		header X-LiteFunc-Token *
+	}
+	handle @console {
+		reverse_proxy localhost:8080
+	}
+	handle @token {
+		reverse_proxy localhost:8080
+	}
+	respond 404
+}
+
+functions.example.com {
+	@reserved path / /api /api/* /console /console/* /health
+	respond @reserved 404
+	reverse_proxy localhost:8080
+}
+```
+
+1. Choose two names and make them point to the server: one for the console and the API, one for the functions. With only one, a page produced by a function would have the same address as the console, and could take its token.
+2. Put the configuration in the `Caddyfile`, with your names in place of `litefunc.example.com` and `functions.example.com`, and reload Caddy. Ports 80 and 443 of the server must be open.
+3. Start LiteFunc with `LITEFUNC_FUNCTIONS_URL=https://functions.example.com`, on the same line as the start command or in the `.env` file next to `compose.yaml`. It is optional: it only says which address the console shows and copies for the functions, not who can call them.
+4. Open `https://litefunc.example.com/console`. Instead of the password it asks for a management token, such as the one created at the start. The page remembers it until you close the tab; **Log out** forgets it, but does not revoke it.
+
+**The rule not to remove** is `header X-LiteFunc-Token *`: the API is reached only with a token. Here the names of the sites also stop whoever pretends to be on the server by writing `Host: localhost`. But if the proxy answers to any name only this rule is left: without it, anyone from outside could choose the password in your place, or try passwords without limits. With another proxy, put the same rule.
+
+**The tokens in the logs of Caddy.** Caddy may write the headers of the requests in its own logs, tokens included: it does so if you turn on `log`, and also by itself when LiteFunc does not answer. To keep them out, put this at the beginning of the `Caddyfile`, before the two sites. If there is already a block of options there, add only the `log` part to it:
+
+```
+{
+	log {
+		format filter {
+			request>headers>X-Litefunc-Token delete
+		}
+	}
+}
+```
 
 ### Console
 
@@ -305,10 +497,11 @@ The **Guide** icon (?), at the bottom left, explains the basics step by step, th
 - **Run** saves and runs the draft, with the group of variables chosen next to it, which is saved with the test: what callers get does not change.
 - **Publish** creates a numbered version of code, files, settings and libraries. To use it, include it in a deployment.
 - **Put in** *name of the deployment*, in the page of a function or a chain, appears when the earlier version still answers there. It prepares a version of the deployment equal to the active one, but updated, and opens the page to activate it: until you confirm, nothing changes for callers.
-- **New version**, in the page of a deployment, prepares another one starting from the active one. **Run** tries it with the saved tests. **Activate** opens a page that says what changes and what to check, for example the addresses that will stop answering: the version answers only after you confirm.
+- **New version**, in the page of a deployment, prepares another one starting from the active one. **Run** tries it with the saved tests. **Activate** opens a page that says what changes and what to check, for example the addresses that will stop answering and those that will answer anyone: the version answers only after you confirm.
 - **On a schedule**, in the Settings tab under **Start**, makes a function start by itself, at one or more times, each with its own parameters. You choose them with a simple form or with a cron expression.
 - **Suspend**, in the page of a deployment, stops a scheduled function at once, only there, until you press **Resume**. Meanwhile a warning appears in the Home and in the pages of the project, of the deployment and of the function.
 - **Try again**, in the Settings tab under **If it fails**, runs the function again after an error: how many times and with which waits is up to you.
+- **Who can call it**, in the Settings tab, decides whether the function answers only those who have a token or anyone. The label **No token** reminds you which functions and chains are public.
 - **Bring into draft**, in the Versions tab of a function, copies a version into the draft without publishing anything. The earlier draft goes to **Set aside**, where you can take it back; you can also set a copy aside yourself.
 - The **variables** of a group are written in the **List** tab, with name, value and an optional description; the values stay hidden until you ask to see them. The **Text** tab shows the same group as a `.env` file, to paste a whole one; the description is the comment after the value, `NAME=value # description`. A value that contains a space followed by `#` goes in quotes; in the list the console adds them. The page says which deployments and which tests use the group.
 - **Duplicate** copies a function (draft and tests, without versions) or a chain under another name.
@@ -316,12 +509,13 @@ The **Guide** icon (?), at the bottom left, explains the basics step by step, th
 - **Tags**, optional, are written in the Settings tab and filter the list of functions. They apply as soon as you save, without publishing.
 - **Dashboard** shows calls, errors and durations of the last 24 hours, 7 or 30 days, for the functions and the chains of the project in each deployment. It does not include calls rejected before starting, for example because of a method that is not allowed. Every new attempt after an error counts as a call.
 - **Monitor** shows the CPU and memory used by the container in the last hour, functions included, and the disk space. The charts start again at every restart; without Docker there is only the disk space.
+- **Tokens** lists the tokens, with their permissions and expiry, creates new ones and revokes them.
 - The **Log** tab shows duration, CPU time and memory peak of each call. The peak is that of the largest process, not the sum; for a chain it is that of the heaviest step, while the CPU is the sum of the steps. A dash means that the value is unknown: calls made before this feature, or processes that ended abruptly.
 - Drafts are ordinary files: you can edit them with another editor too. If a file changes while it is open in the console with unsaved edits, a dialog asks which copy to keep.
 - `Ctrl`/`Cmd`+`S` saves, `Ctrl`/`Cmd`+`Enter` runs.
 - The language is the one of the browser, if it is Italian or English; change it from the menu at the bottom left.
 
-From the terminal, publish with `docker compose exec litefunc litefunc publish <project>/<function>`. Deployments are created and activated only from the console.
+From the terminal, publish with `docker compose exec litefunc litefunc publish <project>/<function>`. Deployments are created and activated from the console, or from a script with a token.
 
 ### Functions
 
@@ -342,9 +536,10 @@ data/
     active                 number of the active version
     paused.json            suspended scheduled functions, if any
     versions/<number>.yaml functions, chains and group of variables of each version
+  tokens.json              names, permissions and hashes of the tokens
 ```
 
-Names use lowercase letters, digits and hyphens. For deployments `api`, `console` and `health` are reserved. Git keeps drafts, tests and chains; variables, versions and deployments stay only on this computer: to keep them, copy the `data/` folder.
+Names use lowercase letters, digits and hyphens. For deployments `api`, `console` and `health` are reserved. Git keeps drafts, tests and chains; variables, versions, deployments and tokens stay only on this computer: to keep them, copy the `data/` folder.
 
 ```python
 from litefunc import Response
@@ -381,9 +576,10 @@ methods: [GET, POST]
 tags: []             # labels to filter the list in the console
 ```
 
-Two entries are optional:
+Three entries are optional:
 
 ```yaml
+public: true                 # without it, it answers only those who have a token
 schedule:                    # without it, the function answers HTTP calls
   timezone: Europe/Rome
   times:
@@ -397,7 +593,7 @@ retry:                       # without it, there are no new attempts
 
 - A cron expression has five fields: minute, hour, day of the month, month, day of the week (0 or 7 is Sunday). Write it in quotes: without them, an initial asterisk has another meaning in YAML. If both the day of the month and the day of the week are given, one of the two is enough.
 - The parameters arrive in `event.params`, always as text. They are part of the function and end up in Git: passwords belong in the group of variables.
-- A scheduled function answers 404 at its address, but it can be used in a chain. Chains do not start on a schedule.
+- A scheduled function does not answer at its address, not even with `public: true`, but it can be used in a chain. Chains do not start on a schedule.
 - There is a new attempt after an exception, when time is up or when a process is interrupted; not after `InvalidData`, `Failure` with a code from 400 to 499 or a `Response` with an error code. Every attempt starts from the beginning, with the request as it was at first, and repeats what had already succeeded too. The caller waits for the outcome of the last one.
 
 Temporary files (`tempfile`) are deleted when the call ends. Threads and processes still running when `handler` returns are stopped: if you need their work, wait for it first.
@@ -420,14 +616,15 @@ steps:
 ```
 
 ```bash
-curl -X POST localhost:8080/<deployment>/<name>
+curl -X POST -H "X-LiteFunc-Token: $TOKEN" localhost:8080/<deployment>/<name>
 ```
 
 - A chain does not say which versions to use: it uses those of the deployment, which must therefore include all its functions. In a trial it uses the drafts, or the versions chosen in the Test tab. `methods` does not matter, because it concerns direct calls only.
 - The deployment keeps a copy of the chain. To use what you save later, create a new version and choose **current in the project** next to the chain: the initial choice is the copy of the active version.
+- With `public: true` next to `steps` the chain answers anyone. Only what the chain says counts: its functions stay closed at their own addresses. Write exactly `true`: other words, such as `yes`, are an error.
 - The first function receives the whole request, attachments included; the others only the previous result, with its type, and their own `params`, which arrive as text.
 - If a function returns `Stop(…)`, the next ones do not run and that result is the response of the chain, without an error.
-- If a function fails, or answers with a code outside 200-299, the chain stops. The error names the step: `{"error": {"code": 422, "message": "…", "deployment": "…", "chain": "…", "function": "create-report", "step": 2, "call": "…"}}`.
+- If a function fails, or answers with a code outside 200-299, the chain stops. To whoever sends a token the error names the step: `{"error": {"code": 422, "message": "…", "deployment": "…", "chain": "…", "function": "create-report", "step": 2, "call": "…"}}`.
 - Timeout, memory, request size and new attempts apply to each step, with the settings of its function: only the failed step is repeated, not those before it.
 
 ### Zip files
@@ -438,14 +635,25 @@ To prepare a zip by hand, start from **Download the template** in the upload dia
 
 A zip contains code that will run: upload only those you trust.
 
-### If you have data from a release without projects
+### Updates
+
+#### If you come from a release without tokens
+
+**After the update the deployments you already have answer 401 to whoever calls without a token**, even from `localhost`. For each of them choose:
+
+- create a token with `call` on that deployment and have the callers send it, in the `X-LiteFunc-Token` header;
+- or, if it must answer anyone, make the function or the chain public, publish the function and activate a new version of the deployment.
+
+Scheduled functions keep starting, and the console opens with the same password.
+
+#### If you have data from a release without projects
 
 `data/functions` and `data/chains` are no longer read: the terminal says so at start. Nothing is deleted or moved by itself. With the service stopped, after copying `data/` elsewhere:
 
 1. create `data/projects/<project>/` and move the folders `functions` and `chains` into it;
 2. copy the content of each `variables.env` into a group, that is `data/projects/<project>/variables/<group>.env`, then delete the `variables.env` and `active` files left in the functions;
 3. start again, create a deployment with the versions you want and activate it;
-4. update whoever calls: the addresses `/<function>` and `/chains/<name>` now answer 404.
+4. update whoever calls: the addresses `/<function>` and `/chains/<name>` no longer answer.
 
 Versions published back then do not have the full list of libraries: if `requirements.txt` does not give the exact version, a newer one may arrive when the environment is created again. To pin them, publish again.
 
@@ -453,7 +661,14 @@ Zips of that time can still be uploaded. Their variables are not uploaded; the p
 
 ### Known limits
 
-- Functions are not protected from each other: run only your own code.
+- Functions are not protected from each other: run only your own code. This is why the permissions `secrets` and `write` do not stop somebody who wants to do harm: with either of them, even on a single project, one gets to the secrets of all the projects and can create a token that can do everything.
+- `live` and `prova` in the same project share drafts and groups of variables, and whoever has `deploy` on just one of them still reads the whole project, the logs of the other included. To keep them fully apart you need two projects.
+- `read` shows logs and saved tests: if a function writes a secret to the log, it can be read. It also shows what was published through a link put by hand in the draft to a file outside, because publishing copies its content. Zips with links are refused.
+- Permissions follow the name of the project: if you delete it and create another one with the same name, the earlier tokens apply to that one too.
+- There is no trace of which token did what.
+- Whoever steals a management token has the whole console: this is why it had better expire.
+- Until somebody chooses the password, anyone who gets to `localhost` on the server can do it: choose it at once, even if you then log in with a token.
+- A public function can be called by anyone as many times as they like, and uses the same slots and the same queue as the others, schedules included: it can slow everything down. A limit to the requests goes in the proxy.
 - Deployments are not isolated: they share the slots for concurrent calls and the queue. A very busy one slows down the others.
 - Scheduled functions use the same slots as the calls: many in the same minute make callers wait. None is refused because the service is busy.
 - If the service is off when a function should start, that start is not made up for. If the previous one of the same time is still in progress, it is skipped and the log says so.
@@ -463,8 +678,9 @@ Zips of that time can still be uploaded. Their variables are not uploaded; the p
 - Changing a value in a group of variables immediately changes the deployments that use it, and the console cannot go back to the earlier value.
 - Security updates of the libraries do not arrive by themselves: you have to publish the function again and update the deployment.
 - The version of Python and the system programs are those of the container, the same for everyone: building the image again can change them for existing deployments too.
-- The service answers only from this computer and rejects requests coming from other web pages, including those on other `localhost` ports.
-- HTML pages produced by functions are isolated with `Content-Security-Policy: sandbox`, because they share their address with the console: their scripts cannot call the service. A function that serves a complete web app can set its own `Content-Security-Policy`, but then its scripts can use the console on behalf of whoever is logged in.
+- LiteFunc does not check that there is HTTPS in front of it, nor that the proxy follows the rule given in [From another computer](#from-another-computer).
+- Without a token the API answers only from `localhost`, to whoever logged in with the password, and rejects requests coming from other web pages, including those on other `localhost` ports. Public functions, instead, can be called from any page.
+- HTML pages produced by functions are isolated with `Content-Security-Policy: sandbox`, because from `localhost` they share their address with the console: their scripts cannot use it. A function that serves a complete web app can set its own `Content-Security-Policy`, but then, when opened from `localhost`, its scripts can use the console on behalf of whoever is logged in. From outside they cannot, if the functions have a name of their own.
 - The memory limit applies to each process, not to the sum of its children, and only on Linux (so always in the container).
 - The call log (`data/calls.db`) keeps 30 days of outcomes, usage and messages. It does not contain requests and responses, except what the function itself writes to the log or to an error message. Sample requests saved by the console do stay in `tests/`, files included.
 

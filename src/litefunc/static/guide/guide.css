@@ -2,6 +2,7 @@
 body { height: auto; max-width: 780px; margin: 0 auto; padding: 32px 20px 80px; font-size: 16px; line-height: 1.6; }
 h1 { font-size: 28px; }
 h2 { font-size: 20px; margin: 40px 0 8px; scroll-margin-top: 16px; }
+h3 { font-size: 16px; margin: 24px 0 6px; }
 p, ul, ol, pre, table { margin: 0 0 12px; }
 ul, ol { padding-left: 24px; }
 ul { list-style: disc; }
@@ -13,4 +14,5 @@ pre { background: var(--side); border: 1px solid var(--line); border-radius: 8px
 pre code { padding: 0; }
 th { position: static; }
 td:first-child { min-width: 190px; }
+.operations td:first-child { min-width: 290px; }
 td code { overflow-wrap: anywhere; }

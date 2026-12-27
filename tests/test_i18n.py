@@ -7,6 +7,7 @@ from pathlib import Path
 import httpx2
 import pytest
 from conftest import Caller, call_token
+from starlette.routing import Match
 from starlette.testclient import TestClient
 
 import litefunc
@@ -14,10 +15,11 @@ from litefunc import drafts, main
 from litefunc.deployments import RESERVED
 from litefunc.i18n import LANGUAGES, choose_language, language, t
 from litefunc.server import create_app
-from litefunc.tokens import TOKEN_HEADER
+from litefunc.tokens import PERMISSIONS, TOKEN_HEADER
 
 BASE = "http://localhost:8080"
 PACKAGE = Path(litefunc.__file__).parent
+README = (Path(__file__).parent.parent / "README.md").read_text(encoding="utf-8")
 EN = {"accept-language": "en-GB,en;q=0.9,it;q=0.5"}
 
 
@@ -171,6 +173,45 @@ def test_the_module_guide_names_everything(code):
     names = ["Response(", "InvalidData(", "Failure(", "Stop(", "event.param(", "event.json(", "event.file(", "import Context, Event"]
     names += [f"context.{n}" for n in ("folder", "env", "log", "call", "function", "version", "deployment", "test", "attempt", "schedule")]
     assert [n for n in names if n not in text] == []
+
+
+def guide_section(code, id):
+    return re.search(rf'<h2 id="{id}">(.*?)(?=<h2 |</body>)', guide(code, ""), re.DOTALL)[1]
+
+
+@pytest.mark.parametrize("code", LANGUAGES)
+def test_the_guide_explains_the_tokens(code):
+    text = guide_section(code, "tokens")
+    assert [p for p in PERMISSIONS if f"<tr><td><code>{p}</code></td>" not in text] == []
+    for id in ("call", "api"):
+        assert "X-LiteFunc-Token" in guide_section(code, id)
+
+
+@pytest.mark.parametrize("code", LANGUAGES)
+def test_operations_of_the_guide(code, data, environments):
+    """Programs rely on them: each one exists, and asks for the permission that the guide says."""
+    routes = create_app(data, environments).routes
+    rows = re.findall(r"<tr><td>(.*?)</td><td>.*?</td><td>(.*?)</td></tr>", guide_section(code, "api").replace("<wbr>", ""))
+    found = []
+    for operations, needed in rows:
+        permission = re.search(r"<code>(\w+)</code>", needed)
+        for method, path in re.findall(r"<code>([A-Z]+) (/api[^<?]*)", operations):
+            route = next(r for r in routes if r.matches({"type": "http", "method": method, "path": path})[0] is Match.FULL)
+            asked = {"publish": "deploy", "token": None, "management": None}.get(route.endpoint.needs, route.endpoint.needs)
+            assert asked == (permission and permission[1]), (method, path)
+            found.append(f"{method} {route.path}")
+    assert len(found) == len(set(found)) == 37
+
+
+@pytest.mark.parametrize("code", LANGUAGES)
+def test_nothing_says_that_only_this_computer_can_call(code):
+    for text in (guide(code, ""), README):
+        assert not re.search("solo da questo computer|only from this computer|solo dalla console|only from the console", text)
+
+
+def test_the_proxy_is_the_same_in_both_languages():
+    italian, english = re.findall(r"```caddyfile\n(.*?)```", README, re.DOTALL)
+    assert italian == english and "header X-LiteFunc-Token *" in italian
 
 
 @pytest.mark.parametrize("code", LANGUAGES)
