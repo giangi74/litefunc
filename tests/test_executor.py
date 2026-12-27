@@ -123,6 +123,99 @@ def test_event(run, tmp_path):
     ]  # fmt: skip
 
 
+@pytest.mark.parametrize("arguments, params, expected", [
+    ("'a'", {"a": "x"}, "x"),
+    ("'a', int", {"a": "3"}, 3),
+    ("'a', float", {"a": "2.5"}, 2.5),
+    ("'a', bool", {"a": "False"}, False),
+    ("'a', date", {"a": "2026-12-27"}, "date 2026-12-27"),
+    ("'a', int, 1", {}, 1),
+    ("'a', int, 1", {"a": ""}, 1),
+    ("'a', str, None", {}, None),
+    ("'a', int", {"a": ["", "3"]}, 3),
+    ("'a'", {"a": ["x"]}, "x"),
+])  # fmt: skip
+def test_param(run, arguments, params, expected):
+    e = run(f"""
+        from datetime import date
+        def handler(event, context):
+            value = event.param({arguments})
+            return [f"date {{value}}" if isinstance(value, date) else value]
+    """, params=params)  # fmt: skip
+    assert e.body == json.dumps([expected]).encode(), e.log
+
+
+@pytest.mark.parametrize("arguments, params, message", [
+    ("'a'", {}, "manca il parametro «a»"),
+    ("'a'", {"a": ["", ""]}, "manca il parametro «a»"),
+    ("'a', str, 'x'", {"a": ["1", "2"]}, "il parametro «a» è ripetuto"),
+    ("'a', int", {"a": "3.5"}, "il parametro «a» deve essere un numero intero"),
+    ("'a', int, 1", {"a": "x"}, "il parametro «a» deve essere un numero intero"),
+    ("'a', float", {"a": "nan"}, "il parametro «a» deve essere un numero"),
+    ("'a', float", {"a": "1e999"}, "il parametro «a» deve essere un numero"),
+    ("'a', bool", {"a": "1"}, "il parametro «a» deve essere true o false"),
+    *(("'a', date", {"a": day}, "il parametro «a» deve essere una data come 2026-12-27")
+      for day in ("27/12/2026", "2026-02-30", "20261227", "2026-W52-7", "2026-12-27T09:30")),
+])  # fmt: skip
+def test_param_rejects(run, arguments, params, message):
+    e = run(f"from datetime import date\ndef handler(event, context): return event.param({arguments})", params=params)
+    assert (e.status, e.error) == (422, message)
+
+
+@pytest.mark.parametrize("kind", ["int", "float", "bool", "date"])
+def test_a_rejected_value_is_not_in_the_log(run, kind):
+    e = run(f"from datetime import date\ndef handler(event, context): return event.param('a', {kind})", params={"a": "topsecret"})
+    assert e.status == 422 and "topsecret" not in e.error + e.log
+
+
+@pytest.mark.parametrize("fields, body", [
+    ("name=str", {"name": "Anna", "age": 30}),
+    ("a=int, b=float, c=float, d=bool, e=list, f=dict", {"a": 1, "b": 2, "c": 2.5, "d": True, "e": [], "f": {}}),
+    ("**{'self': str, 'fields': int, 'first-name': str}", {"self": "x", "fields": 1, "first-name": "y"}),
+    ("", [1]),
+])  # fmt: skip
+def test_json_fields(run, fields, body):
+    assert json.loads(run(f"def handler(event, context): return event.json({fields})", json.dumps(body).encode()).body) == body
+
+
+@pytest.mark.parametrize("fields, body, message", [
+    ("a=str", ["a"], "il corpo deve essere un oggetto JSON"),
+    ("a=str, b=str", {"a": "x"}, "nel JSON manca il campo «b»"),
+    ("a=str", {"a": 5}, "nel JSON il campo «a» deve essere un testo"),
+    ("a=str", {"a": None}, "nel JSON il campo «a» deve essere un testo"),
+    ("a=int", {"a": "3"}, "nel JSON il campo «a» deve essere un numero intero"),
+    ("a=int", {"a": True}, "nel JSON il campo «a» deve essere un numero intero"),
+    ("a=float", {"a": True}, "nel JSON il campo «a» deve essere un numero"),
+    ("a=bool", {"a": 1}, "nel JSON il campo «a» deve essere true o false"),
+    ("a=list", {"a": {}}, "nel JSON il campo «a» deve essere un elenco"),
+    ("a=dict", {"a": []}, "nel JSON il campo «a» deve essere un oggetto"),
+])  # fmt: skip
+def test_json_rejects(run, fields, body, message):
+    e = run(f"def handler(event, context): return event.json({fields})", json.dumps(body).encode())
+    assert (e.status, e.error) == (422, message)
+
+
+@pytest.mark.parametrize("reading", ["param('a', list)", "json(a=date)", "json(a=None)"])
+def test_type_not_allowed(run, reading):
+    e = run(f"from datetime import date\ndef handler(event, context): return event.{reading}", b"{}")
+    assert e.status == 500 and "tipo non ammesso" in e.error and e.error.endswith("(handler.py, riga 2)")
+
+
+ONE, UNNAMED = {"path": "/x", "name": "a.txt", "type": None}, {"path": "/y", "name": "", "type": None}
+
+
+@pytest.mark.parametrize("files, status, result", [
+    ({"doc": ONE}, 200, "a.txt"),
+    ({"doc": [UNNAMED, ONE]}, 200, "a.txt"),
+    ({}, 422, "manca il file nel campo «doc»"),
+    ({"doc": UNNAMED}, 422, "manca il file nel campo «doc»"),
+    ({"doc": [ONE, ONE]}, 422, "serve un solo file nel campo «doc»"),
+])  # fmt: skip
+def test_file(run, files, status, result):
+    e = run("def handler(event, context): return event.file('doc').name", files=files)
+    assert (e.status, e.error or e.body.decode()) == (status, result)
+
+
 def test_text_uses_declared_charset(run):
     e = run(
         "def handler(event, context): return event.text",

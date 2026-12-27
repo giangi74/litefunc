@@ -101,6 +101,8 @@ def test_errors_in_the_language_of_the_caller(client, deploy, write_chain, proje
     assert message(client.post("/d/f", content="x")).startswith("the body is not valid JSON: ")
     deploy("g", "def handler(event, context):\n    return 1 / 0\n")
     assert message(client.get("/d/g")) == "ZeroDivisionError: division by zero (handler.py, line 2)"
+    deploy("h", "def handler(event, context):\n    return event.param('n', int)\n")
+    assert message(client.get("/d/h?n=x")) == "the parameter “n” must be a whole number"
     write_chain("c", text="steps: [{function: f}, x]")
     assert message(client.post("/api/projects/p/chains/c/run")).startswith("step 2: ")
 

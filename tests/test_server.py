@@ -12,6 +12,7 @@ import httpx2
 import pytest
 from starlette.testclient import TestClient
 
+from litefunc import drafts
 from litefunc.deployments import activate, active_release, create_deployment, problems
 from litefunc.executor import Outcome
 from litefunc.functions import EngineError, publish
@@ -298,13 +299,38 @@ def test_retry_until_it_works(client, deploy, data, flaky):
 
 @pytest.mark.parametrize("failure, status, runs", [
     ("raise RuntimeError('no')", 500, 3), ("import time; time.sleep(9)", 504, 3), ("import os; os._exit(1)", 500, 3),
-    ("raise InvalidData('no')", 422, 1), ("return Response('no', status=500)", 500, 1),
+    ("raise InvalidData('no')", 422, 1), ("return Response('no', status=500)", 500, 1), ("event.param('missing')", 422, 1),
 ])  # fmt: skip
 def test_what_is_retried(client, deploy, data, flaky, failure, status, runs):
     deploy("f", flaky(9, failure), RETRY + "\ntimeout: 1")
     r = client.get("/d/f")
     assert r.status_code == status and flaky.count() == runs
     assert CallLog(data / "calls.db").recent()[0]["id"] == r.headers["x-call-id"]  # the caller gets the one of the last attempt
+
+
+BLANK_FORM = (
+    b'--X\r\nContent-Disposition: form-data; name="n"\r\n\r\n\r\n'
+    b'--X\r\nContent-Disposition: form-data; name="doc"; filename=""\r\nContent-Type: application/octet-stream\r\n\r\n\r\n--X--\r\n'
+)
+
+
+def test_form_left_blank(client, deploy):
+    deploy("n", "def handler(event, context): return event.param('n', int, 1)")
+    deploy("doc", "def handler(event, context): return event.file('doc').name")
+    send = {"content": BLANK_FORM, "headers": {"content-type": "multipart/form-data; boundary=X"}}
+    assert client.post("/d/n", **send).text == "1"
+    assert "manca il file" in error(client.post("/d/doc", **send), 422)["message"]
+
+
+def test_templates_check_what_they_receive(client, project, deploy):
+    for name in ("json", "file"):
+        drafts.create(project, name, name)
+        publish(project, name)
+    deploy()
+    assert client.post("/d/json", json={"name": "Anna"}).json() == {"message": "Ciao Anna!"}
+    assert "«name»" in error(client.post("/d/json", json={"name": 5}), 422)["message"]
+    assert client.post("/d/file", files={"file": ("a.txt", b"abc")}).json()["bytes"] == 3
+    assert "«file»" in error(client.post("/d/file"), 422)["message"]
 
 
 def test_every_attempt_gets_the_original_request(client, deploy, tmp_path):
