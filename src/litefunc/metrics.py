@@ -16,20 +16,23 @@ from litefunc.i18n import t
 from litefunc.projects import project_folder
 
 WINDOW = 300  # seconds: what the counts are about
+STALE = 60  # seconds: an older sample of CPU and memory says nothing about now
 
 
 def read(engine, expires: str | None) -> dict:
     """`expires` is that of the token used to ask. It runs in a thread while the service goes on: what changes is copied."""
-    if not engine.call_log.writable():
-        raise EngineError(500, t("metrics.no_log"))
     now = time.time()
+    if engine.call_log.refused_at > now - WINDOW:  # the counts are missing a row
+        raise EngineError(500, t("metrics.no_log"))
     try:
         deployments, functions, schedules = _in_service(engine.data, engine.call_log, engine.call_log.finished(now - WINDOW))
     except sqlite3.Error as e:
         traceback.print_exc()
         raise EngineError(500, t("metrics.no_log")) from e
     monitor, executor = engine.monitor, engine.executor
-    sample = monitor.samples[-1] if monitor.samples else {"cpu": None, "memory": None}
+    sample = monitor.samples[-1] if monitor.samples else None
+    if not sample or sample["time"] < now - STALE:  # the sampling has stopped
+        sample = {"cpu": None, "memory": None}
     return {
         "token_expires": expires,
         "cpu": sample["cpu"],
@@ -68,26 +71,28 @@ def _in_service(data: Path, log: CallLog, calls: dict) -> tuple[list, list, list
         try:
             release = active_release(data, name)
             project, version = release.project, release.version
-            found = problems(data, release)
-            stopped = paused(data, release)
-            try:
-                project_folder(data, project)
-                own = found["names"]
-            except EngineError:  # it stops everything: one warning for the deployment, not one for each function
-                own = {}
             listed = [(n, "function") for n in release.functions] + [(n, "chain") for n in release.chains]
-            "".join(n for n, _ in listed).encode()  # what neither SQLite nor JSON would take fails here
-            times = [
-                (function, number, function in stopped)
-                for function, schedule in scheduled(data, release).items()
-                for number in range(1, len(schedule.times) + 1)
-            ]
-            names = [(n, kind, n not in own) for n, kind in listed]
-            ready = not found["variables"] and "" not in stopped.values()  # no date: the file of the pauses cannot be read
+            if all(is_valid_name(n) for n, _ in listed):  # otherwise the file is damaged, and its keys can be any text
+                found = problems(data, release)
+                stopped = paused(data, release)
+                try:
+                    project_folder(data, project)
+                    own = found["names"]
+                except EngineError:  # it stops everything: one warning for the deployment, not one for each function
+                    own = {}
+                times = [
+                    (function, number, function in stopped)
+                    for function, schedule in scheduled(data, release).items()
+                    for number in range(1, len(schedule.times) + 1)
+                ]
+                names = [(n, kind, n not in own) for n, kind in listed]
+                ready = not found["variables"] and "" not in stopped.values()  # no date: the file of the pauses cannot be read
         except EngineError:  # the console says why
             pass
         except Exception:  # one damaged deployment must not hide the others
             traceback.print_exc()
+        if not ready and not (data / "deployments" / name).is_dir():  # deleted while it was being read
+            continue
         if project is None:
             try:
                 project = deployment_project(data, name)

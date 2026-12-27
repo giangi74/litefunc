@@ -1,3 +1,4 @@
+import json
 import re
 import shutil
 import tempfile
@@ -13,7 +14,7 @@ from test_monitor import MB, cgroup  # noqa: F401  (cgroup is a fixture)
 
 from litefunc import metrics, monitor
 from litefunc.call_log import CallLog
-from litefunc.deployments import pause
+from litefunc.deployments import delete_deployment, pause
 from litefunc.executor import Outcome
 from litefunc.functions import publish
 from litefunc.projects import create_group
@@ -294,17 +295,80 @@ def test_unreadable_log(client, data, deploy):
     assert r.json() == {"error": {"code": 500, "message": "Il registro delle chiamate non si legge."}}
 
 
-def test_a_log_that_cannot_be_written(client, data, deploy):
-    """The counts would stay at zero and look like good news."""
+def test_a_refused_row_is_seen(client, data, deploy, monkeypatch):
+    """The counts would miss it, and look like good news."""
     deploy("f")
     log = client.app.routes[-1].endpoint.call_log
+
+    def answer():
+        return reader(client.app, data).get("/api/metrics")
+
     log.db.execute("PRAGMA query_only = ON")
-    assert metrics_of(client.app, data)["deployments"]  # nothing has been refused yet: nothing is tried
     assert client.get("/d/f").status_code == 200
-    r = reader(client.app, data).get("/api/metrics")
-    assert r.status_code == 500 and r.json()["error"]["message"] == "Il registro delle chiamate non si legge."
     log.db.execute("PRAGMA query_only = OFF")
-    assert metrics_of(client.app, data)["functions"][0]["calls"] == 0  # without waiting for another call
+    r = answer()
+    assert r.status_code == 500 and r.json()["error"]["message"] == "Il registro delle chiamate non si legge."
+    assert client.get("/d/f").status_code == 200  # written: the other one is still missing
+    assert answer().status_code == 500
+    later = time.time() + metrics.WINDOW + 1
+    monkeypatch.setattr(time, "time", lambda: later)
+    assert answer().status_code == 200  # by now it would not be counted anyway
+
+
+def test_a_log_that_cannot_grow(client, data, deploy):
+    """Small writes still work, the rows do not fit."""
+    deploy("f")
+    log = client.app.routes[-1].endpoint.call_log
+    pages = log.db.execute("PRAGMA page_count").fetchone()[0]
+    log.db.execute(f"PRAGMA max_page_count = {pages}")
+    big = Outcome(200, None, {}, b"", None, "x" * 100_000, 5)
+    assert not log.add("big", "f", "0001", time.time(), big, project="p", deployment="d")
+    assert reader(client.app, data).get("/api/metrics").status_code == 500
+
+
+def test_deleted_while_reading(client, data, deploy, monkeypatch):
+    deploy("f")
+    read = metrics.active_release
+
+    def delete_first(folder, name):
+        delete_deployment(folder, name)
+        return read(folder, name)
+
+    monkeypatch.setattr(metrics, "active_release", delete_first)
+    assert metrics_of(client.app, data)["deployments"] == []
+
+
+def test_an_old_sample_is_not_repeated(cgroup, data, environments):
+    app = create_app(data, environments)
+    samples = app.routes[-1].endpoint.monitor.samples
+    samples.append({"time": time.time() - 61, "cpu": 3.0, "memory": 5})
+    found = metrics_of(app, data)
+    assert (found["cpu"], found["memory"]) == (None, None)
+
+
+@pytest.mark.parametrize("part, key", [("functions", 'API_KEY = "SECRET-code"'), ("chains", "return SECRET /Users/x/path")])
+def test_nothing_private_comes_out_of_a_damaged_key(client, data, deploy, part, key):
+    deploy("f", yaml=DAILY)
+    version = data / "deployments/d/versions/0001.yaml"
+    content = yaml.safe_load(version.read_text())
+    content[part][key] = "0001" if part == "functions" else "steps: [{function: f}]"
+    version.chmod(0o644)
+    version.write_text(yaml.safe_dump(content))
+    found = metrics_of(client.app, data)
+    assert "SECRET" not in json.dumps(found)
+    assert [d["ready"] for d in found["deployments"]] == [False]
+    assert (found["functions"], found["schedules"]) == ([], [])
+
+
+@pytest.mark.parametrize("column, schedule", [("status", None), ("duration_ms", None), ("status", 1), ("start", 1)])
+def test_nothing_private_comes_out_of_the_log(client, data, deploy, column, schedule):
+    deploy("f", yaml=DAILY)
+    log = client.app.routes[-1].endpoint.call_log
+    log.add("x", "f", "0001", time.time(), outcome(), project="p", deployment="d", schedule=schedule)
+    log.db.execute(f"UPDATE calls SET {column} = 'SECRET-log'")
+    r = reader(client.app, data).get("/api/metrics")
+    assert r.status_code == 500 and "SECRET" not in r.text, r.text
+    assert r.json()["error"]["message"] == "Il registro delle chiamate non si legge."
 
 
 def test_nothing_private_comes_out(client, data, project, write_chain, deploy):

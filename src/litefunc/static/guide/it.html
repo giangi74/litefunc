@@ -433,8 +433,10 @@ ask("POST", "/deployments/live/activate", change)
   <li><code>rejected</code> conta quelle da 400 a 499: la funzione ha rifiutato i dati di chi chiama.</li>
   <li><code>slow_ms</code> è la durata, in millisecondi, che 95 chiamate su 100 non superano. Senza chiamate è <code>null</code>.</li>
   <li><code>ready</code> è <code>false</code> se una chiamata si fermerebbe prima di partire. In <code>functions</code> per un motivo della funzione o della catena, in <code>deployments</code> per uno che riguarda tutto il deployment.</li>
+  <li><code>ready</code> di un deployment è <code>false</code> anche se non si può leggere l'elenco delle funzioni sospese: in quel caso le chiamate rispondono, e si fermano solo gli orari.</li>
+  <li><code>calls</code>, <code>failed</code> e <code>rejected</code> non contano le prove né le partenze a orario: per questo possono essere diversi dai numeri della dashboard.</li>
   <li><code>schedules_checked</code> è l'ultima volta che LiteFunc ha controllato gli orari, cosa che fa ogni minuto.</li>
-  <li>Se il registro delle chiamate non si può leggere o scrivere, la risposta è un errore 500: dei conteggi a zero sembrerebbero buone notizie.</li>
+  <li>Se il registro delle chiamate non si può leggere, o negli ultimi cinque minuti una riga non si è potuta scrivere, la risposta è un errore 500: dei conteggi a zero sembrerebbero buone notizie.</li>
 </ul>
 <p>La console usa anche altre operazioni. Accettano un token, ma possono cambiare da una versione all'altra di LiteFunc: non usarle in uno script.</p>
 

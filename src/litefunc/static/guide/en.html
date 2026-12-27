@@ -433,8 +433,10 @@ ask("POST", "/deployments/live/activate", change)
   <li><code>rejected</code> counts those from 400 to 499: the function refused what the caller sent.</li>
   <li><code>slow_ms</code> is the duration, in milliseconds, that 95 calls out of 100 do not exceed. Without calls it is <code>null</code>.</li>
   <li><code>ready</code> is <code>false</code> if a call would stop before starting. In <code>functions</code> for a reason of the function or of the chain, in <code>deployments</code> for one that concerns the whole deployment.</li>
+  <li><code>ready</code> of a deployment is <code>false</code> also when the list of the suspended functions cannot be read: then the calls do answer, and only the schedules stand still.</li>
+  <li><code>calls</code>, <code>failed</code> and <code>rejected</code> leave out trials and scheduled starts, so they can differ from the numbers of the dashboard.</li>
   <li><code>schedules_checked</code> is the last time LiteFunc checked the schedules, which it does every minute.</li>
-  <li>If the call log cannot be read or written, the answer is an error 500: counts at zero would look like good news.</li>
+  <li>If the call log cannot be read, or a row could not be written in the last five minutes, the answer is an error 500: counts at zero would look like good news.</li>
 </ul>
 <p>The console uses other operations too. They accept a token, but can change from one release of LiteFunc to the next: do not use them in a script.</p>
 

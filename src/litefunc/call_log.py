@@ -30,10 +30,16 @@ def _percentile(durations: list[int], percent: int) -> int | None:
     return durations[-(-len(durations) * percent // 100) - 1] if durations else None
 
 
+def _numbers(*values: object) -> None:
+    """SQLite keeps any text in a column of numbers: in a damaged log it must not pass for one."""
+    if not all(isinstance(value, int | float) for value in values):
+        raise sqlite3.DataError("a number of the log is not a number")
+
+
 class CallLog:
     def __init__(self, file: Path, days: int = 30):
         self.days = days
-        self.refused = False  # whether the last row could not be written
+        self.refused_at = 0.0  # when a row was last refused. shortcut: in memory, save it if restarts must remember it
         file.parent.mkdir(parents=True, exist_ok=True)
         # default journal: WAL is not reliable on Docker shared folders
         self.db = sqlite3.connect(file, check_same_thread=False, autocommit=True)
@@ -69,22 +75,12 @@ class CallLog:
                  time.time() if final else None),
             )
             written = True
-            self.refused = False
             self.db.execute("DELETE FROM calls WHERE start < ?", (time.time() - self.days * 86400,))
         except sqlite3.Error as e:  # the function has already run: the caller must get the response
-            self.refused = not written
+            if not written:
+                self.refused_at = time.time()
             print(t("service.not_logged", id=id, reason=e), file=sys.stderr)
         return written
-
-    def writable(self) -> bool:
-        """False while what gets counted is missing rows. After a refused one, a small write tells whether it is over."""
-        if self.refused:
-            try:
-                self.db.execute("PRAGMA user_version = 0")  # nothing else uses it
-                self.refused = False
-            except sqlite3.Error:
-                pass
-        return not self.refused
 
     def recent(
         self, function: str | None = None, limit: int = 100, *, project: str | None = None, deployment: str | None = None
@@ -175,6 +171,7 @@ class CallLog:
             "SELECT deployment, function, status, duration_ms FROM calls WHERE ended >= ? AND NOT test AND schedule IS NULL", (since,)
         )
         for deployment, name, status, duration in rows:
+            _numbers(status, duration)
             outcomes[deployment, name].append((status, duration))
         return {
             key: {
@@ -193,6 +190,8 @@ class CallLog:
             " AND ended IS NOT NULL AND NOT test ORDER BY start DESC LIMIT 1",
             (deployment, function, number),
         ).fetchone()
+        if row:
+            _numbers(*row)
         return tuple(row) if row else None
 
     def get(self, id: str) -> dict | None:
