@@ -1,4 +1,5 @@
 timeout: 10      # seconds, then the call is stopped
 memory: 256      # MB
 methods: [GET]   # other methods are rejected
+public: true     # anyone can call it, without a token
 tags: ["example"]  # labels that filter the list in the console

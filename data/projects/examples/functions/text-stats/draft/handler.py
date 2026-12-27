@@ -1,7 +1,7 @@
 # Receives JSON, checks it and counts lines, words and characters.
 # Try it, once it is in a deployment called "demo":
-#   curl -d '{"text": "Light as a feather"}' localhost:8080/demo/text-stats
-#   curl -d '{"text": "Light as a feather"}' "localhost:8080/demo/text-stats?format=csv"
+#   curl -H "X-LiteFunc-Token: $TOKEN" -d '{"text": "Light as a feather"}' localhost:8080/demo/text-stats
+#   curl -H "X-LiteFunc-Token: $TOKEN" -d '{"text": "Light as a feather"}' "localhost:8080/demo/text-stats?format=csv"
 
 from litefunc import InvalidData, Response
 
