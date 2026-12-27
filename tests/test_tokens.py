@@ -130,7 +130,7 @@ def test_wrong_tokens(tokens, deployments, data, name, type, permissions, expire
 
 
 def test_expiry(tokens, monkeypatch):
-    assert tokens.create("a", "management", {}, "2027-03-27T10:00:00+02:00")[0].expires == "2027-03-27T08:00:00Z"
+    assert tokens.create("a", "management", {}, "2099-03-27T10:00:00+02:00")[0].expires == "2099-03-27T08:00:00Z"
     today = datetime.now(UTC).date().isoformat()
     token, secret = tokens.create("today", "management", {}, today)
     assert token.expires == f"{today}T23:59:59Z" and tokens.check(secret) == token and not token.expired
