@@ -130,6 +130,13 @@ async function createToken() {
   $("token-secret").textContent = token;
 }
 
+/** The focus reads the message and brings the secret into view. Without Copy, it is selected, ready to be copied. */
+function showSecret() {
+  if (!$("copy-token").hidden) return $("copy-token").focus();
+  $("token-secret").focus();
+  getSelection().selectAllChildren($("token-secret"));
+}
+
 export function connectTokens() {
   $("open-tokens").onclick = queued(showTokens, false);
   $("add-token").onclick = queued(showNewToken, false);
@@ -139,7 +146,7 @@ export function connectTokens() {
     try {
       await createToken();
       create.disabled = false;
-      $("copy-token").focus();
+      showSecret();
     } catch (e) {
       create.disabled = false; // before the focus: a disabled button cannot take it
       if (e.status === 401) throw e;

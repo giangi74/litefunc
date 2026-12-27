@@ -268,6 +268,7 @@ function renderTabs(container, items, selected, choose) {
 async function showLogin(configured) {
   document.title = "LiteFunc";
   $("app").hidden = true;
+  forgetSecret(); // whoever logs in next must not find it
   $("login").hidden = false;
   $("login-text").textContent = configured
     ? t("login.ask")

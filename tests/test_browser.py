@@ -3009,17 +3009,41 @@ def test_create_a_token(browser, console, data, project):
     expect(row.locator("td").nth(4)).to_have_text(day(90))
 
 
-@pytest.mark.parametrize("leave", ["#open-monitor", "#open-tokens", "pagehide"])
+@pytest.mark.parametrize("leave", ["#open-monitor", "#open-tokens", "pagehide", "expired session"])
 def test_secret_leaves_the_document(console, leave):
     new_token(console, "ci")
     grant(console, "read", "tutti i progetti").check()
     create_token(console)
     if leave == "pagehide":  # the Back button of the browser can bring the page back from its cache
         console.evaluate("dispatchEvent(new PageTransitionEvent('pagehide'))")
+    elif leave == "expired session":  # found by what the page does by itself, when the window comes back
+        console.context.clear_cookies()
+        console.evaluate("dispatchEvent(new Event('focus'))")
+        expect(console.locator("#login")).to_be_visible()
     else:
         console.click(leave)
     expect(console.locator("#token-secret")).to_have_text("")
     assert "lf_" not in console.content()
+
+
+def test_secret_without_a_clipboard(console, data):
+    """As from another computer over http: the secret is reached and copied from the keyboard."""
+    for number in range(20):  # the result is below the fold
+        (data / f"projects/project-{number}").mkdir()
+    console.add_init_script("Object.defineProperty(Navigator.prototype, 'clipboard', {get: () => undefined})")
+    console.reload()
+    new_token(console, "ci")
+    grant(console, "read", "tutti i progetti").check()
+    secret = create_token(console)
+    shown = console.locator("#token-secret")
+    expect(console.locator("#copy-token")).to_be_hidden()
+    expect(shown).to_be_focused()
+    expect(shown).to_be_in_viewport()
+    expect(shown).to_have_accessible_description("Token «ci» creato. Copialo adesso: non potrai più vederlo.")
+    assert console.evaluate("getSelection().toString()") == secret
+    console.keyboard.press("Shift+Tab")
+    console.keyboard.press("Tab")
+    expect(shown).to_be_focused()
 
 
 def test_rows_of_the_deployments(console, data, project):
