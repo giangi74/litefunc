@@ -2,9 +2,11 @@ import hashlib
 import json
 import re
 import shutil
+import sqlite3
 import stat
 import time
 import tomllib
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -84,7 +86,7 @@ def test_everything_requires_login(app, anonymous, make):
             assert anonymous.request(method, url).status_code == 401, (method, url)
             checked += 1
     assert checked >= 40
-    assert anonymous.get("/api/status").json() == {"configured": False, "logged_in": False, "version": VERSION, "functions_url": None}
+    assert anonymous.get("/api/status").json() == {"configured": False, "logged_in": False, "version": VERSION, "functions_url": None, "name": ""}
 
 
 def test_password(app, anonymous, data):
@@ -94,7 +96,7 @@ def test_password(app, anonymous, data):
     r = anonymous.post("/api/password", json={"password": PASSWORD})
     cookie = r.headers["set-cookie"].lower()
     assert r.status_code == 204 and "httponly" in cookie and "samesite=strict" in cookie and "path=/api;" in cookie + ";"
-    assert anonymous.get("/api/status").json() == {"configured": True, "logged_in": True, "version": VERSION, "functions_url": None}
+    assert anonymous.get("/api/status").json() == {"configured": True, "logged_in": True, "version": VERSION, "functions_url": None, "name": "", "schedules_stopped": None, "settings_error": None}
     file = data / "console.json"
     assert stat.S_IMODE(file.stat().st_mode) == 0o600 and PASSWORD not in file.read_text()
 
@@ -135,7 +137,7 @@ def test_functions_url_from_the_environment(data, monkeypatch, value, shown):
 
 def test_restart_keeps_password_but_not_sessions(client, data, environments):
     restarted = TestClient(create_app(data, environments), base_url=BASE, cookies=client.cookies)
-    assert restarted.get("/api/status").json() == {"configured": True, "logged_in": False, "version": VERSION, "functions_url": None}
+    assert restarted.get("/api/status").json() == {"configured": True, "logged_in": False, "version": VERSION, "functions_url": None, "name": ""}
     assert restarted.post("/api/login", json={"password": PASSWORD}).status_code == 204
 
 
@@ -411,7 +413,7 @@ def test_change_the_password(app, client, data):
 
 def test_deleting_the_password_closes_the_sessions(client, data):
     (data / "console.json").unlink()
-    assert client.get("/api/status").json() == {"configured": False, "logged_in": False, "version": VERSION, "functions_url": None}
+    assert client.get("/api/status").json() == {"configured": False, "logged_in": False, "version": VERSION, "functions_url": None, "name": ""}
     error(client.get("/api/projects/p/functions"), 401)
     assert TestClient(client.app, base_url=BASE).post("/api/password", json={"password": "nuova password"}).status_code == 204
     error(client.get("/api/projects/p/functions"), 401)
@@ -1101,7 +1103,10 @@ NEEDS = {  # the table of the design, written out by hand and not taken from the
     "console": ["POST /password", "POST /login", "POST /logout", "POST /password/change"],
     "anyone": ["GET /languages"],
     "status": ["GET /status"],
-    "management": ["GET /tokens", "POST /tokens", "DELETE /tokens/{id}", "POST /templates", "DELETE /templates/{name}"],
+    "management": [
+        "GET /tokens", "POST /tokens", "DELETE /tokens/{id}", "POST /templates", "DELETE /templates/{name}", "GET /settings", "PUT /settings",
+        "PUT /settings/schedules", "DELETE /settings/schedules", "GET /libraries/unused", "DELETE /libraries/unused",
+    ],  # fmt: skip
 }
 INCLUDED_IN = {"read": {"read", "deploy", "secrets", "write"}, "deploy": {"deploy"}, "secrets": {"secrets"}, "write": {"write"}}
 INCLUDED_IN["monitor"] = {"monitor", *INCLUDED_IN["read"]}
@@ -1130,7 +1135,7 @@ def test_the_table_has_every_operation(app):
         for route in app.routes if route.path.startswith("/api") and route.path != UNKNOWN
         for method in (route.methods or {"ANY"}) - {"HEAD"}
     ]  # fmt: skip
-    assert len(written) == 76 and sorted(found) == sorted(written)
+    assert len(written) == 82 and sorted(found) == sorted(written)
 
 
 def test_an_operation_cannot_exist_without_a_permission(data, environments, monkeypatch):
@@ -1502,3 +1507,120 @@ def test_activation_says_what_opens_and_closes(client, data, make, deploy, proje
     write_chain("c", text="steps: [{function: open}]\npublic: yes")
     assert client.get(f"{P}/chains/c").json()["public"] is False
     assert client.get(f"{P}/overview").json()["chains"][0]["public"] is False
+
+
+# ---------- options of the server and maintenance ----------
+
+VALUES = {"name": "Produzione", "language": "en", "functions_url": "https://functions.example.com", "concurrent": 2, "waiting": 5, "log_days": 90}
+
+
+def test_options_of_the_server(client, app, data):
+    first = client.get("/api/settings").json()
+    assert first["values"] == {"name": "", "language": "it", "functions_url": "", "concurrent": 4, "waiting": 20, "log_days": 30}
+    assert (first["error"], first["initial_url"], first["older"], first["stopped"]) == (None, None, {}, None)
+    assert first["schedules"] == {"functions": 0, "deployments": 0}
+
+    assert client.put("/api/settings", json=VALUES | {"name": "  Produzione ", "functions_url": "https://functions.example.com/"}).status_code == 204
+    assert client.get("/api/settings").json()["values"] == VALUES
+    status = client.get("/api/status").json()
+    assert (status["name"], status["functions_url"]) == ("Produzione", "https://functions.example.com")
+    engine = app.routes[-1].endpoint
+    assert (engine.slots, engine.executor.concurrent, engine.call_log.days) == (7, 2, 90)
+
+
+@pytest.mark.parametrize("wrong, code", [
+    ({"name": "x" * 41}, 422), ({"language": "xx"}, 422), ({"functions_url": "ftp://a"}, 422), ({"concurrent": 0}, 422), ({"waiting": 1001}, 422),
+    ({"log_days": 7}, 422), ({"concurrent": "2"}, 400), ({"concurrent": True}, 422), ({"name": None}, 400),
+])  # fmt: skip
+def test_wrong_options_change_nothing(client, app, data, wrong, code):
+    log_call(data, "old", "p")
+    before = client.get("/api/settings").json()
+    error(client.put("/api/settings", json=VALUES | wrong), code)
+    assert client.get("/api/settings").json() == before and not (data / "settings.json").exists()
+
+
+def test_the_address_given_at_the_start_is_used_until_there_is_another(data, environments):
+    c = Caller(create_app(data, environments, functions_url="https://a.example.com"), data, base_url=BASE)
+    c.post("/api/password", json={"password": PASSWORD})
+    found = c.get("/api/settings").json()
+    assert (found["values"]["functions_url"], found["initial_url"], c.get("/api/status").json()["functions_url"]) == ("", *["https://a.example.com"] * 2)
+    c.put("/api/settings", json=VALUES)
+    assert c.get("/api/status").json()["functions_url"] == VALUES["functions_url"]
+    c.put("/api/settings", json=VALUES | {"functions_url": ""})
+    assert c.get("/api/status").json()["functions_url"] == "https://a.example.com"
+
+
+def test_shorten_the_log(client, data):
+    client.put("/api/settings", json=VALUES | {"log_days": 365})
+    log = CallLog(data / "calls.db", 365)
+    for days in (0, 40, 100, 200):
+        log.add(f"{days}", "f", "0001", time.time() - days * 86400, Outcome(200, None, {}, b"", None, "", 1), project="p")
+    assert client.get("/api/settings").json()["older"] == {"30": 3, "90": 2}
+    client.put("/api/settings", json=VALUES | {"log_days": 90})
+    assert [row["id"] for row in log.recent()] == ["0", "40"]
+    assert client.get("/api/settings").json()["older"] == {"30": 1}
+
+
+def test_a_log_that_cannot_be_shortened(client, app, monkeypatch):
+    client.put("/api/settings", json=VALUES | {"log_days": 365})
+
+    def locked(days):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(app.routes[-1].endpoint.call_log, "keep", locked)
+    assert "database is locked" in error(client.put("/api/settings", json=VALUES | {"name": "x"}), 500)["message"]
+    assert client.get("/api/settings").json()["values"] == VALUES | {"log_days": 365}
+
+
+def test_stop_every_schedule(client, data, deploy):
+    schedule = "schedule: {timezone: Europe/Rome, times: [{cron: '0 7 * * *'}]}"
+    deploy("report", yaml=schedule)
+    deploy("other", yaml=schedule)
+    deploy("f")
+    assert client.get("/api/settings").json()["schedules"] == {"functions": 2, "deployments": 1}
+    assert client.put("/api/settings/schedules").status_code == 204
+    assert client.get("/api/settings").json()["stopped"].endswith("Z")
+    engine, since = client.app.routes[-1].endpoint, "2026-12-27T10:00:00Z"
+    engine.set_options(replace(engine.options, schedules_stopped=since))
+    assert client.get("/api/status").json()["schedules_stopped"] == since
+    assert client.put("/api/settings/schedules").status_code == 204
+    client.put("/api/settings", json=VALUES)
+    assert client.get("/api/settings").json()["stopped"] == since  # neither of the two starts them again
+    assert client.delete("/api/settings/schedules").status_code == 204
+    found = client.get("/api/settings").json()
+    assert found["stopped"] is None and found["values"] == VALUES
+
+
+def test_damaged_options_can_be_repaired(data, environments):
+    data.mkdir()
+    (data / "settings.json").write_text("{")
+    c = Caller(create_app(data, environments), data, base_url=BASE)
+    c.post("/api/password", json={"password": PASSWORD})
+    status, found = c.get("/api/status").json(), c.get("/api/settings").json()
+    assert status["settings_error"] == found["error"] and "JSON" in found["error"]
+    assert status["schedules_stopped"] == found["stopped"] == "" and found["values"]["log_days"] == 365
+    c.put("/api/settings", json=VALUES)
+    found = c.get("/api/settings").json()
+    assert (found["error"], found["stopped"], found["values"]) == (None, "", VALUES)
+
+
+def test_the_name_does_not_go_out_without_a_token(app, client):
+    client.put("/api/settings", json=VALUES)
+    assert TestClient(app, base_url=BASE).get("/api/status").json() == {
+        "configured": True, "logged_in": False, "version": VERSION, "functions_url": VALUES["functions_url"], "name": "Produzione",
+    }  # fmt: skip
+    assert "Produzione" not in TestClient(app, base_url=OUTSIDE).get("/api/status").text
+
+
+def test_unused_libraries(client, data, tmp_path, monkeypatch):
+    """What is removed is in test_libraries: here on folders of this test, never on the shared ones."""
+    asked = []
+
+    async def fake_clean(*folders):
+        asked.append(folders)
+
+    monkeypatch.setattr(console, "clean", fake_clean)
+    monkeypatch.setattr(console, "unused", lambda *folders: asked.append(folders) or 12)
+    assert client.get("/api/libraries/unused").json() == {"bytes": 12}
+    assert client.delete("/api/libraries/unused").status_code == 204
+    assert asked == [(data, client.app.routes[-1].endpoint.executor.environments)] * 2

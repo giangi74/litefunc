@@ -8,6 +8,7 @@ import math
 import os
 import re
 import secrets
+import sqlite3
 import tempfile
 import time
 import traceback
@@ -64,7 +65,18 @@ from litefunc.functions import (
     parse_variables,
 )
 from litefunc.i18n import DEFAULT, LANGUAGES, choose_language, language, t
-from litefunc.overview import activation, deployment_state, deployments_with_pauses, home, overview, tests_using, where_in_service
+from litefunc.libraries import clean, unused
+from litefunc.options import LOG_DAYS
+from litefunc.overview import (
+    activation,
+    deployment_state,
+    deployments_with_pauses,
+    home,
+    overview,
+    starting_by_themselves,
+    tests_using,
+    where_in_service,
+)
 from litefunc.projects import (
     changed_variables,
     create_group,
@@ -396,10 +408,13 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     async def status(request):
         token = request.state.token  # the console opens with a token only if it can do everything
         logged_in = access.logged_in(request) if token is None else token.type == "management"
-        return {
-            "configured": access.configured(), "logged_in": logged_in,
-            "version": metadata.version("litefunc"), "functions_url": functions_url,
+        found = {
+            "configured": access.configured(), "logged_in": logged_in, "version": metadata.version("litefunc"),
+            "functions_url": engine.options.functions_url or functions_url, "name": engine.options.name,
         }  # fmt: skip
+        if logged_in:
+            found |= {"schedules_stopped": engine.options.schedules_stopped, "settings_error": engine.options_error}
+        return found
 
     @api("GET", "/languages", needs="anyone")
     async def languages(request):
@@ -864,6 +879,53 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     @api("DELETE", "/templates/{name}", needs="management")
     async def remove_template(request):
         drafts.delete_template(data, request.path_params["name"])
+
+    # ---------- options of the server and maintenance ----------
+
+    @api("GET", "/settings", needs="management")
+    async def options(request):
+        now, log = engine.options, engine.call_log
+        return {
+            "values": {
+                "name": now.name, "language": now.language or DEFAULT, "functions_url": now.functions_url,
+                "concurrent": now.concurrent, "waiting": now.waiting, "log_days": now.log_days,
+            },
+            "error": engine.options_error, "initial_url": functions_url, "stopped": now.schedules_stopped,
+            "older": {str(days): await run_in_threadpool(log.older, days) for days in LOG_DAYS if days < now.log_days},
+            "schedules": await run_in_threadpool(starting_by_themselves, data),
+        }  # fmt: skip
+
+    @api("PUT", "/settings", needs="management")
+    async def set_options(request):
+        expected = {"name": str, "language": str, "functions_url": str, "concurrent": int, "waiting": int, "log_days": int}
+        values = dict(zip(expected, await fields(request, **expected), strict=True))
+        values |= {"name": values["name"].strip(), "functions_url": values["functions_url"].strip().rstrip("/")}
+        chosen = replace(engine.options, **values)  # ValueError before anything is touched
+        try:
+            if chosen.log_days < engine.options.log_days:
+                await run_in_threadpool(engine.call_log.keep, chosen.log_days)
+            engine.set_options(replace(engine.options, **values))  # again: meanwhile the schedules may have been stopped
+        except sqlite3.Error as e:
+            raise EngineError(500, t("service.disk", reason=e)) from e
+        finally:
+            engine.call_log.days = engine.options.log_days
+
+    @api("PUT", "/settings/schedules", needs="management")
+    async def stop_schedules(request):
+        if engine.options.schedules_stopped is None:
+            engine.set_options(replace(engine.options, schedules_stopped=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
+
+    @api("DELETE", "/settings/schedules", needs="management")
+    async def start_schedules(request):
+        engine.set_options(replace(engine.options, schedules_stopped=None))
+
+    @api("GET", "/libraries/unused", needs="management")
+    async def unused_libraries(request):
+        return {"bytes": await run_in_threadpool(unused, data, engine.executor.environments)}
+
+    @api("DELETE", "/libraries/unused", needs="management")
+    async def clean_libraries(request):
+        await clean(data, engine.executor.environments)
 
     # ---------- access tokens ----------
 

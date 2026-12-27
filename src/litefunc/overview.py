@@ -2,6 +2,7 @@
 
 import json
 import time
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 
@@ -9,7 +10,9 @@ from litefunc.call_log import CallLog
 from litefunc.chains import chain_text, is_public, list_chains, parse_chain
 from litefunc.deployments import (
     Release,
+    active_release,
     active_version,
+    deployment_names,
     deployments_by_project,
     describe,
     in_service,
@@ -75,6 +78,15 @@ def deployments_with_pauses(data: Path, project: str) -> list[dict]:
     """The deployments of a project, with the functions stopped in each."""
     stopped = {s["name"]: s["paused"] for s in in_service(data, project)}
     return [d | {"paused": stopped.get(d["name"], {})} for d in list_deployments(data, project)]
+
+
+def starting_by_themselves(data: Path) -> dict[str, int]:
+    """How many functions with a schedule are in service, and in how many deployments. Those that cannot be read are left out."""
+    counts = []
+    for name in deployment_names(data):
+        with suppress(EngineError):
+            counts.append(len(scheduled(data, active_release(data, name))))
+    return {"functions": sum(counts), "deployments": sum(1 for count in counts if count)}
 
 
 def where_in_service(data: Path, project: str, kind: str, name: str, text: str | None = None) -> list[dict]:
