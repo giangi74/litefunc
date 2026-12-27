@@ -162,6 +162,7 @@
   "template.site.about": "Reads something from another service and returns it.",
   "template.email.about": "Sends a message through SMTP. Variables: SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, MAIL_FROM.",
   "template.email.headers": "the recipient and the subject cannot contain line breaks",
+  "template.email.unreadable": "the recipient or the subject contains invalid characters",
   "template.email.recipient": "the recipient is not an email address",
   "template.email.refused": "the mail server did not accept the message",
   "template.email.log": "email sent to %s",

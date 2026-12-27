@@ -162,6 +162,7 @@
   "template.site.about": "Legge un dato da un altro servizio e lo restituisce.",
   "template.email.about": "Invia un messaggio via SMTP. Variabili: SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, MAIL_FROM.",
   "template.email.headers": "il destinatario e l'oggetto non possono andare a capo",
+  "template.email.unreadable": "il destinatario o l'oggetto contiene caratteri non validi",
   "template.email.recipient": "il destinatario non è un indirizzo email",
   "template.email.refused": "il server di posta non ha accettato il messaggio",
   "template.email.log": "email inviata a %s",

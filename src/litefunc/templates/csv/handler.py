@@ -7,13 +7,16 @@ from litefunc import InvalidData
 
 def handler(event, context):
     content = Path(event.file("file").path).read_bytes()
+    if b"\0" in content:  # an .xlsx, or a text in UTF-16
+        raise InvalidData("@@template.csv.unreadable@@")
     try:
         text = content.decode("utf-8-sig")
     except UnicodeDecodeError:  # Excel on Windows
         text = content.decode("cp1252", errors="replace")
 
     names = text.partition("\n")[0]
-    reader = csv.DictReader(io.StringIO(text, newline=""), delimiter=max(",;\t", key=names.count))
+    separator = next((c for c in ";\t" if c in names), ",")  # a comma can be part of a name
+    reader = csv.DictReader(io.StringIO(text, newline=""), delimiter=separator)
     rows = []
     try:
         for row in reader:

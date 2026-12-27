@@ -9,10 +9,12 @@ def handler(event, context):
     data = event.json(to=str, subject=str, text=str)
     message = EmailMessage()
     message["From"] = context.env["MAIL_FROM"]
+    if any(len(f"{data[name]}.".splitlines()) > 1 for name in ("to", "subject")):  # a line break could add other headers
+        raise InvalidData("@@template.email.headers@@")
     try:
         message["To"], message["Subject"] = data["to"], data["subject"]
-    except ValueError as e:  # a line break would let the caller add other headers
-        raise InvalidData("@@template.email.headers@@") from e
+    except ValueError as e:  # characters that cannot be sent
+        raise InvalidData(f"@@template.email.unreadable@@: {e}") from e
     recipients = message["To"].addresses
     if not recipients or not all(r.username and r.domain for r in recipients):
         raise InvalidData("@@template.email.recipient@@")

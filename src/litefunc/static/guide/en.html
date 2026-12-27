@@ -264,7 +264,7 @@ steps:
     <tr><td><b>Sends an email</b></td><td>Sends a message with your mail server. The connection is always encrypted.</td><td>A JSON with <code>to</code>, <code>subject</code> and <code>text</code>; the variables <code>SMTP_HOST</code>, <code>SMTP_USER</code>, <code>SMTP_PASSWORD</code> and <code>MAIL_FROM</code>, and <code>SMTP_PORT</code> if it is not 587</td></tr>
     <tr><td><b>Receives a webhook</b></td><td>Accepts only signed requests, like those of GitHub.</td><td>The variable <code>WEBHOOK_SECRET</code>. On GitHub choose the type <code>application/json</code></td></tr>
     <tr><td><b>Checks a site on a schedule</b></td><td>Opens an address every 15 minutes. If it does not answer it tries twice more, then the error stays in the log.</td><td>Your address in <code>URL</code>, in the code. To check more than one, add a time for each with the parameter <code>url</code></td></tr>
-    <tr><td><b>Reads a CSV</b></td><td>Turns it into a JSON list, one object per line. It recognises commas, semicolons, tabs and the files of Excel.</td><td>A file in the field <code>file</code>, with the names of the columns in the first line</td></tr>
+    <tr><td><b>Reads a CSV</b></td><td>Turns it into a JSON list, one object per line. It recognises commas, semicolons and tabs, also in the CSV files saved by Excel. Not <code>.xlsx</code> files: from Excel, save them as CSV.</td><td>A file in the field <code>file</code>, with the names of the columns in the first line</td></tr>
     <tr><td><b>Page with a form</b></td><td>Shows a page with name and message, and receives what is typed.</td><td>Nothing</td></tr>
   </tbody>
 </table>

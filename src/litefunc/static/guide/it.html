@@ -264,7 +264,7 @@ steps:
     <tr><td><b>Manda un'email</b></td><td>Invia un messaggio con il tuo server di posta. La connessione è sempre cifrata.</td><td>Un JSON con <code>to</code>, <code>subject</code> e <code>text</code>; le variabili <code>SMTP_HOST</code>, <code>SMTP_USER</code>, <code>SMTP_PASSWORD</code> e <code>MAIL_FROM</code>, e <code>SMTP_PORT</code> se non è 587</td></tr>
     <tr><td><b>Riceve un webhook</b></td><td>Accetta solo le richieste firmate, come quelle di GitHub.</td><td>La variabile <code>WEBHOOK_SECRET</code>. In GitHub scegli il tipo <code>application/json</code></td></tr>
     <tr><td><b>Controlla un sito a orario</b></td><td>Ogni 15 minuti apre un indirizzo. Se non risponde riprova due volte, poi nel log resta l'errore.</td><td>Il tuo indirizzo in <code>URL</code>, nel codice. Per controllarne più di uno, aggiungi un orario per ciascuno con il parametro <code>url</code></td></tr>
-    <tr><td><b>Legge un CSV</b></td><td>Lo trasforma in una lista JSON, un oggetto per riga. Riconosce virgole, punti e virgola, tabulazioni e i file di Excel.</td><td>Un file nel campo <code>file</code>, con i nomi delle colonne nella prima riga</td></tr>
+    <tr><td><b>Legge un CSV</b></td><td>Lo trasforma in una lista JSON, un oggetto per riga. Riconosce virgole, punti e virgola e tabulazioni, anche nei CSV salvati da Excel. I file <code>.xlsx</code> no: da Excel salvali come CSV.</td><td>Un file nel campo <code>file</code>, con i nomi delle colonne nella prima riga</td></tr>
     <tr><td><b>Pagina con modulo</b></td><td>Mostra una pagina con nome e messaggio, e riceve ciò che si scrive.</td><td>Niente</td></tr>
   </tbody>
 </table>

@@ -382,8 +382,10 @@ def test_email_template(client, data, project, deploy, tmp_path, port, start):
     publish(project, "email")
     deploy()
     mail = {"to": "anna@b.test", "subject": "Ciao", "text": "Testo"}
-    for wrong in ({"subject": "a\nBcc: x@c.test"}, {"to": "anna@b.test\nBcc: x@c.test"}, {"to": ""}, {"to": "anna"}):
+    breaks = ({"subject": "a\nBcc: x@c.test"}, {"to": "anna@b.test\nBcc: x@c.test"}, {"to": "anna@b.test\n"}, {"subject": "Ciao\r\n"})
+    for wrong in (*breaks, {"to": ""}, {"to": "anna"}):
         error(client.post("/d/email", json=mail | wrong), 422)
+    error(client.post("/d/email", content=json.dumps(mail | {"subject": "\ud800"})), 422)  # not a character of UTF-8
     assert not out.exists()
     assert client.post("/d/email", json=mail).json() == {"sent": "anna@b.test"}
     sent = out.read_text()
@@ -425,6 +427,7 @@ def test_uptime_template(client, data, project):
     (b'a\tb\n"x\ny"\t2\n', [{"a": "x\ny", "b": "2"}]),
     (b"a,b\n1\n", [{"a": "1", "b": None}]),
     (b"", []),
+    (b"Importo, IVA inclusa;Data\n10,5;oggi\n", [{"Importo, IVA inclusa": "10,5", "Data": "oggi"}]),
 ])  # fmt: skip
 def test_csv_template(client, data, project, deploy, content, rows):
     template(data, project, "csv")
@@ -432,6 +435,8 @@ def test_csv_template(client, data, project, deploy, content, rows):
     deploy()
     assert client.post("/d/csv", files={"file": ("a.csv", content)}).json() == rows
     assert error(client.post("/d/csv", files={"file": ("a.csv", b"a,b\n1,2\n1,2,3\n")}), 422)["message"].endswith(": 3")
+    for not_csv in (b"PK\x03\x04\x14\x00\x06\x00", "a;b\n1;2\n".encode("utf-16")):  # an .xlsx, and the "Unicode text" of Excel
+        error(client.post("/d/csv", files={"file": ("a.csv", not_csv)}), 422)
 
 
 def test_form_template(client, data, project, deploy):
