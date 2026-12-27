@@ -468,7 +468,7 @@ networks:
 <p>The libraries installed in the last hour stay, because a publication in progress may need them. Without Docker, the files that <code>uv</code> keeps for the whole computer are not touched, and the space freed can be little.</p>
 
 <h2 id="backup">Make a backup</h2>
-<p>Everything you create is in the folder <code>data/</code> of the server: projects, versions, deployments, variables, tokens, templates, the password of the console and the log of the calls. To make a backup you copy that folder while the service is stopped, so that no file changes halfway through the copy. From the terminal of the server, in the folder of LiteFunc:</p>
+<p>Everything you create is in the folder <code>data/</code> of the server: projects, versions, deployments, variables, tokens, templates, the password of the console, the settings and the log of the calls. To make a backup you copy that folder while the service is stopped, so that no file changes halfway through the copy. From the terminal of the server, in the folder of LiteFunc:</p>
 <pre><code>docker compose stop
 tar -czf ~/litefunc-$(date +%F).tar.gz data
 chmod 600 ~/litefunc-$(date +%F).tar.gz
