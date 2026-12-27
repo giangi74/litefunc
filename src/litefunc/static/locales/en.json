@@ -331,7 +331,7 @@
   "dashboard.data": "Show the data of the chart",
   "dashboard.detail": "{when} · Calls {calls} · Errors {errors}",
   "dashboard.empty": "No calls in this period.",
-  "dashboard.note": "Typical: half of the calls take less. Slowest: only 5 calls out of 100 take longer. Totals and chart do not count the chains, because each of their steps is already a call to a function.",
+  "dashboard.note": "Typical: half of the calls take less. Slowest: only 5 calls out of 100 take longer. Totals and chart do not count the chains, because each of their steps is already a call to a function. Every new attempt after an error counts as a call.",
   "monitor.scope": "All projects",
   "monitor.title": "Monitor",
   "monitor.caption": "Refreshes every 10 seconds",

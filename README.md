@@ -6,7 +6,7 @@
 
 ## Italiano
 
-Funzioni Python leggere sul proprio server, o sul proprio computer. Ogni funzione è una cartella con del codice Python; il motore la esegue in un processo separato a ogni chiamata HTTP. Una console web permette di scrivere, provare e pubblicare le funzioni, raccolte in progetti. Un deployment decide quali versioni rispondono, e si può tornare indietro in ogni momento.
+Funzioni Python leggere sul proprio server, o sul proprio computer. Ogni funzione è una cartella con del codice Python; il motore la esegue in un processo separato a ogni chiamata HTTP, oppure agli orari scelti. Una console web permette di scrivere, provare e pubblicare le funzioni, raccolte in progetti. Un deployment decide quali versioni rispondono, e si può tornare indietro in ogni momento.
 
 ### Avvio
 
@@ -38,10 +38,10 @@ curl -d '{"text": "Light as a feather"}' localhost:8080/demo/text-stats
 | Che cosa | A che cosa serve |
 | --- | --- |
 | **Progetto** | Raccoglie funzioni, catene e gruppi di variabili. Due progetti possono avere funzioni con lo stesso nome |
-| **Funzione** | Ha una bozza, che si modifica e si prova, e versioni numerate che non cambiano più |
+| **Funzione** | Risponde a una chiamata HTTP o parte a orario. Ha una bozza, che si modifica e si prova, e versioni numerate che non cambiano più |
 | **Catena** | Esegue più funzioni in fila. Non ha versioni |
 | **Gruppo di variabili** | Password e impostazioni, fuori dal codice |
-| **Deployment** | Un elenco di versioni precise. Risponde a `/<deployment>/<funzione o catena>`; il nome è unico fra tutti i progetti |
+| **Deployment** | Un elenco di versioni precise. Risponde a `/<deployment>/<funzione o catena>` e fa partire le funzioni a orario; il nome è unico fra tutti i progetti |
 
 Pubblicare una funzione, o modificare una catena, non cambia ciò che risponde a chi chiama. Per quello si crea una nuova versione del deployment, che nasce con le scelte di quella attiva: la si prova mentre risponde ancora la precedente e poi la si attiva. Anche le versioni di un deployment non cambiano più, e per tornare indietro basta riattivarne una.
 
@@ -58,12 +58,15 @@ L'icona **Guida** (?), in basso a sinistra, spiega le basi passo per passo, comp
 - **Pubblica** crea una versione numerata di codice, file, impostazioni e librerie. Per usarla, va inclusa in un deployment.
 - **Metti in** *nome del deployment*, nella pagina di una funzione o di una catena, compare quando lì risponde ancora la versione di prima. Prepara una versione del deployment uguale a quella attiva, ma aggiornata, e apre la pagina per attivarla: fino alla conferma, per chi chiama non cambia nulla.
 - **Nuova versione**, nella pagina di un deployment, ne prepara un'altra a partire da quella attiva. **Prova** la esegue con i test salvati. **Attiva** apre una pagina che dice che cosa cambia e che cosa controllare, per esempio gli indirizzi che smetteranno di rispondere: la versione risponde solo dopo la conferma.
+- **A orario**, nella scheda Impostazioni alla voce **Avvio**, fa partire una funzione da sola, a uno o più orari, ognuno con i suoi parametri. Si scelgono con una maschera semplice o con un'espressione cron.
+- **Sospendi**, nella pagina di un deployment, ferma subito una funzione a orario, solo lì, finché non premi **Riprendi**. Intanto un avviso compare nella Home e nelle pagine del progetto, del deployment e della funzione.
+- **Riprova**, nella scheda Impostazioni alla voce **Se fallisce**, esegue di nuovo la funzione dopo un errore: quante volte e con quali attese lo scegli tu.
 - **Porta in bozza**, nella scheda Versioni di una funzione, copia una versione nella bozza senza pubblicare nulla. La bozza di prima finisce **Da parte**, da dove si può riprendere; si può metterne da parte una copia anche a mano.
 - Le **variabili** di un gruppo si scrivono nella scheda **Elenco**, con nome, valore e una descrizione facoltativa; i valori restano nascosti finché non si chiede di vederli. La scheda **Testo** mostra lo stesso gruppo come file `.env`, per incollarne uno intero; la descrizione è il commento dopo il valore, `NOME=valore # descrizione`. Un valore che contiene uno spazio seguito da `#` va tra virgolette; dall'elenco le mette la console. La pagina dice quali deployment e quali test usano il gruppo.
 - **Duplica** copia una funzione (bozza e test, senza versioni) o una catena con un altro nome.
 - **Elimina** cancella per sempre ciò che è aperto. Ciò che è in uso non si può eliminare: una funzione usata da una catena o da un deployment, un gruppo di variabili usato da un deployment, un progetto che ha dei deployment. Le chiamate già registrate restano fino a 30 giorni, anche se crei un'altra funzione con lo stesso nome.
 - I **tag**, facoltativi, si scrivono nella scheda Impostazioni e filtrano la lista delle funzioni. Valgono appena salvati, senza pubblicare.
-- **Dashboard** mostra chiamate, errori e durate delle ultime 24 ore o degli ultimi 7 o 30 giorni, per le funzioni e le catene del progetto in ogni deployment. Non contiene le chiamate rifiutate prima di partire, per esempio per un metodo non ammesso.
+- **Dashboard** mostra chiamate, errori e durate delle ultime 24 ore o degli ultimi 7 o 30 giorni, per le funzioni e le catene del progetto in ogni deployment. Non contiene le chiamate rifiutate prima di partire, per esempio per un metodo non ammesso. Ogni nuovo tentativo dopo un errore conta come una chiamata.
 - **Monitor** mostra CPU e memoria usate dal container nell'ultima ora, funzioni comprese, e lo spazio su disco. I grafici ripartono a ogni riavvio; senza Docker c'è solo lo spazio su disco.
 - La scheda **Log** mostra per ogni chiamata durata, tempo di CPU e picco di memoria. Il picco è quello del processo più grande, non la somma; per una catena è quello del passo più pesante, mentre la CPU è la somma dei passi. Un trattino indica un valore sconosciuto: chiamate precedenti a questa novità, o processi terminati di colpo.
 - Le bozze sono file normali: si possono modificare anche con un altro editor. Se un file cambia mentre è aperto nella console con modifiche non salvate, un avviso chiede quale copia tenere.
@@ -89,6 +92,7 @@ data/
     variables/<gruppo>.env variabili e segreti, una riga NOME=valore ciascuno
   deployments/<nome>/
     active                 numero della versione attiva
+    paused.json            funzioni a orario sospese, se ce ne sono
     versions/<numero>.yaml funzioni, catene e gruppo di variabili di ogni versione
 ```
 
@@ -125,6 +129,25 @@ methods: [GET, POST]
 tags: []             # etichette per filtrare la lista nella console
 ```
 
+Due voci sono facoltative:
+
+```yaml
+schedule:                    # senza, la funzione risponde alle chiamate HTTP
+  timezone: Europe/Rome
+  times:
+    - { cron: "0 7 * * 1-5", params: { customer: 42 } }
+    - { cron: "*/15 * * * *" }
+retry:                       # senza, non si riprova
+  attempts: 3                # nuovi tentativi, da 1 a 10
+  wait: 10                   # secondi, da 0 a 3600
+  policy: doubling           # l'attesa raddoppia ogni volta, fino a un'ora; con fixed è sempre uguale
+```
+
+- Un'espressione cron ha cinque campi: minuto, ora, giorno del mese, mese, giorno della settimana (0 o 7 è domenica). Scrivila tra virgolette: senza, un asterisco iniziale ha un altro significato in YAML. Se sono indicati sia il giorno del mese sia quello della settimana, basta che ne valga uno.
+- I parametri arrivano in `event.params`, sempre come testo. Fanno parte della funzione e finiscono in Git: le password vanno nel gruppo di variabili.
+- Una funzione a orario risponde 404 al suo indirizzo, ma si può usare in una catena. Le catene non partono a orario.
+- Si riprova dopo un'eccezione, il tempo scaduto o un processo interrotto; non dopo `InvalidData` o una risposta con un codice d'errore scelto dalla funzione. Ogni tentativo ricomincia da capo, con la richiesta com'era all'inizio, e ripete anche ciò che era già riuscito. Chi chiama aspetta l'esito dell'ultimo.
+
 I file temporanei (`tempfile`) vengono cancellati a fine chiamata. Thread e processi ancora attivi quando `handler` restituisce il risultato vengono chiusi: se il loro lavoro serve, va atteso prima.
 
 ### Librerie
@@ -152,7 +175,7 @@ curl -X POST localhost:8080/<deployment>/<nome>
 - Il deployment conserva una copia della catena. Per usare ciò che salvi dopo, crea una nuova versione e accanto alla catena scegli **attuale del progetto**: la scelta iniziale è la copia della versione attiva.
 - La prima funzione riceve la richiesta completa, allegati compresi; le altre solo il risultato precedente, con il suo tipo, e i propri `params`, che arrivano come testo.
 - Se una funzione fallisce, o risponde con un codice diverso da 200-299, la catena si ferma. L'errore indica il passo: `{"error": {"code": 422, "message": "…", "deployment": "…", "chain": "…", "function": "create-report", "step": 2, "call": "…"}}`.
-- Tempo massimo, memoria e dimensione della richiesta valgono per ogni passo, secondo le impostazioni della sua funzione.
+- Tempo massimo, memoria, dimensione della richiesta e nuovi tentativi valgono per ogni passo, secondo le impostazioni della sua funzione: si ripete solo il passo fallito, non quelli prima.
 
 ### Zip
 
@@ -179,6 +202,9 @@ Si caricano ancora anche gli zip di allora. Le loro variabili non vengono carica
 
 - Le funzioni non sono protette l'una dall'altra: eseguire solo codice proprio.
 - I deployment non sono isolati: condividono i posti per le chiamate contemporanee e la coda. Uno molto carico rallenta gli altri.
+- Le funzioni a orario usano gli stessi posti delle chiamate: molte nello stesso minuto fanno aspettare chi chiama. Nessuna viene rifiutata perché il servizio è occupato.
+- Se il servizio è spento all'ora di una partenza, quella partenza non si recupera. Se la precedente dello stesso orario è ancora in corso, si salta e il log lo dice.
+- Una funzione a orario presente in due deployment attivi, o su due istanze, parte in ognuno: per fermarne uno c'è **Sospendi**.
 - Cambiare un valore in un gruppo di variabili cambia subito i deployment che lo usano, e dalla console non si torna al valore di prima.
 - Gli aggiornamenti di sicurezza delle librerie non arrivano da soli: bisogna pubblicare di nuovo la funzione e aggiornare il deployment.
 - La versione di Python e i programmi di sistema sono quelli del container, uguali per tutti: ricostruire l'immagine può cambiarli anche per i deployment esistenti.
@@ -221,7 +247,7 @@ La 1.0 arriverà quando `event`, `context`, `function.yaml` e il formato degli z
 
 ## English
 
-Lightweight Python functions on your own server, or on your own computer. Each function is a folder with Python code; the engine runs it in a separate process for every HTTP call. A web console lets you write, try and publish functions, gathered in projects. A deployment decides which versions answer, and you can go back at any time. The console and the error messages are in Italian and English.
+Lightweight Python functions on your own server, or on your own computer. Each function is a folder with Python code; the engine runs it in a separate process for every HTTP call, or at the times you choose. A web console lets you write, try and publish functions, gathered in projects. A deployment decides which versions answer, and you can go back at any time. The console and the error messages are in Italian and English.
 
 ### Getting started
 
@@ -253,10 +279,10 @@ curl -d '{"text": "Light as a feather"}' localhost:8080/demo/text-stats
 | What | What it is for |
 | --- | --- |
 | **Project** | Holds functions, chains and groups of variables. Two projects can have functions with the same name |
-| **Function** | Has a draft, which you edit and run, and numbered versions that never change |
+| **Function** | Answers an HTTP call or starts on a schedule. It has a draft, which you edit and run, and numbered versions that never change |
 | **Chain** | Runs several functions in a row. It has no versions |
 | **Group of variables** | Passwords and settings, outside the code |
-| **Deployment** | A list of exact versions. It answers at `/<deployment>/<function or chain>`; the name is unique among all the projects |
+| **Deployment** | A list of exact versions. It answers at `/<deployment>/<function or chain>` and starts the scheduled functions; the name is unique among all the projects |
 
 Publishing a function, or editing a chain, does not change what callers get. For that you create a new version of the deployment, which starts with the choices of the active one: you try it while the earlier one still answers, then you activate it. The versions of a deployment never change either, and to go back you just activate an earlier one.
 
@@ -273,12 +299,15 @@ The **Guide** icon (?), at the bottom left, explains the basics step by step, th
 - **Publish** creates a numbered version of code, files, settings and libraries. To use it, include it in a deployment.
 - **Put in** *name of the deployment*, in the page of a function or a chain, appears when the earlier version still answers there. It prepares a version of the deployment equal to the active one, but updated, and opens the page to activate it: until you confirm, nothing changes for callers.
 - **New version**, in the page of a deployment, prepares another one starting from the active one. **Run** tries it with the saved tests. **Activate** opens a page that says what changes and what to check, for example the addresses that will stop answering: the version answers only after you confirm.
+- **On a schedule**, in the Settings tab under **Start**, makes a function start by itself, at one or more times, each with its own parameters. You choose them with a simple form or with a cron expression.
+- **Suspend**, in the page of a deployment, stops a scheduled function at once, only there, until you press **Resume**. Meanwhile a warning appears in the Home and in the pages of the project, of the deployment and of the function.
+- **Try again**, in the Settings tab under **If it fails**, runs the function again after an error: how many times and with which waits is up to you.
 - **Bring into draft**, in the Versions tab of a function, copies a version into the draft without publishing anything. The earlier draft goes to **Set aside**, where you can take it back; you can also set a copy aside yourself.
 - The **variables** of a group are written in the **List** tab, with name, value and an optional description; the values stay hidden until you ask to see them. The **Text** tab shows the same group as a `.env` file, to paste a whole one; the description is the comment after the value, `NAME=value # description`. A value that contains a space followed by `#` goes in quotes; in the list the console adds them. The page says which deployments and which tests use the group.
 - **Duplicate** copies a function (draft and tests, without versions) or a chain under another name.
 - **Delete** removes what is open for good. What is in use cannot be deleted: a function used by a chain or by a deployment, a group of variables used by a deployment, a project that has deployments. Calls already logged stay for up to 30 days, even if you create another function with the same name.
 - **Tags**, optional, are written in the Settings tab and filter the list of functions. They apply as soon as you save, without publishing.
-- **Dashboard** shows calls, errors and durations of the last 24 hours, 7 or 30 days, for the functions and the chains of the project in each deployment. It does not include calls rejected before starting, for example because of a method that is not allowed.
+- **Dashboard** shows calls, errors and durations of the last 24 hours, 7 or 30 days, for the functions and the chains of the project in each deployment. It does not include calls rejected before starting, for example because of a method that is not allowed. Every new attempt after an error counts as a call.
 - **Monitor** shows the CPU and memory used by the container in the last hour, functions included, and the disk space. The charts start again at every restart; without Docker there is only the disk space.
 - The **Log** tab shows duration, CPU time and memory peak of each call. The peak is that of the largest process, not the sum; for a chain it is that of the heaviest step, while the CPU is the sum of the steps. A dash means that the value is unknown: calls made before this feature, or processes that ended abruptly.
 - Drafts are ordinary files: you can edit them with another editor too. If a file changes while it is open in the console with unsaved edits, a dialog asks which copy to keep.
@@ -304,6 +333,7 @@ data/
     variables/<group>.env  variables and secrets, one NAME=value per line
   deployments/<name>/
     active                 number of the active version
+    paused.json            suspended scheduled functions, if any
     versions/<number>.yaml functions, chains and group of variables of each version
 ```
 
@@ -340,6 +370,25 @@ methods: [GET, POST]
 tags: []             # labels to filter the list in the console
 ```
 
+Two entries are optional:
+
+```yaml
+schedule:                    # without it, the function answers HTTP calls
+  timezone: Europe/Rome
+  times:
+    - { cron: "0 7 * * 1-5", params: { customer: 42 } }
+    - { cron: "*/15 * * * *" }
+retry:                       # without it, there are no new attempts
+  attempts: 3                # new attempts, from 1 to 10
+  wait: 10                   # seconds, from 0 to 3600
+  policy: doubling           # the wait doubles every time, up to one hour; with fixed it is always the same
+```
+
+- A cron expression has five fields: minute, hour, day of the month, month, day of the week (0 or 7 is Sunday). Write it in quotes: without them, an initial asterisk has another meaning in YAML. If both the day of the month and the day of the week are given, one of the two is enough.
+- The parameters arrive in `event.params`, always as text. They are part of the function and end up in Git: passwords belong in the group of variables.
+- A scheduled function answers 404 at its address, but it can be used in a chain. Chains do not start on a schedule.
+- There is a new attempt after an exception, when time is up or when a process is interrupted; not after `InvalidData` or a response with an error code chosen by the function. Every attempt starts from the beginning, with the request as it was at first, and repeats what had already succeeded too. The caller waits for the outcome of the last one.
+
 Temporary files (`tempfile`) are deleted when the call ends. Threads and processes still running when `handler` returns are stopped: if you need their work, wait for it first.
 
 ### Libraries
@@ -367,7 +416,7 @@ curl -X POST localhost:8080/<deployment>/<name>
 - The deployment keeps a copy of the chain. To use what you save later, create a new version and choose **current in the project** next to the chain: the initial choice is the copy of the active version.
 - The first function receives the whole request, attachments included; the others only the previous result, with its type, and their own `params`, which arrive as text.
 - If a function fails, or answers with a code outside 200-299, the chain stops. The error names the step: `{"error": {"code": 422, "message": "…", "deployment": "…", "chain": "…", "function": "create-report", "step": 2, "call": "…"}}`.
-- Timeout, memory and request size apply to each step, with the settings of its function.
+- Timeout, memory, request size and new attempts apply to each step, with the settings of its function: only the failed step is repeated, not those before it.
 
 ### Zip files
 
@@ -394,6 +443,9 @@ Zips of that time can still be uploaded. Their variables are not uploaded; the p
 
 - Functions are not protected from each other: run only your own code.
 - Deployments are not isolated: they share the slots for concurrent calls and the queue. A very busy one slows down the others.
+- Scheduled functions use the same slots as the calls: many in the same minute make callers wait. None is refused because the service is busy.
+- If the service is off when a function should start, that start is not made up for. If the previous one of the same time is still in progress, it is skipped and the log says so.
+- A scheduled function that is in two active deployments, or on two instances, starts in each: to stop one there is **Suspend**.
 - Changing a value in a group of variables immediately changes the deployments that use it, and the console cannot go back to the earlier value.
 - Security updates of the libraries do not arrive by themselves: you have to publish the function again and update the deployment.
 - The version of Python and the system programs are those of the container, the same for everyone: building the image again can change them for existing deployments too.

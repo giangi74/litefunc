@@ -61,6 +61,7 @@ def handler(event, context):
         raise InvalidData("quantity must be a whole number")
     return {"double": quantity * 2}
 </code></pre>
+<p>When the function starts on a schedule there is no request: <code>event.params</code> holds the parameters written next to the time, text as well, and <code>event.method</code> is <code>POST</code>, or the first allowed method if <code>POST</code> is not. Everything else is empty, so <code>event.json()</code> fails.</p>
 <p><code>event.json()</code> only checks that the JSON is valid: it can also return a list or a number. Check yourself that it contains what you need.</p>
 
 <h2 id="files">event.files: the received files</h2>
@@ -155,6 +156,7 @@ def handler(event, context):
   </tbody>
 </table>
 <p>In the first two cases the log also contains the full details of the error. Since the message reaches the caller, do not put passwords in it.</p>
+<p>If you chose <b>Try again</b> in the settings, after a Python error the function runs again, from the beginning; after <code>InvalidData</code> it does not, because the same data would be rejected again. The caller gets only the last outcome.</p>
 
 <h2 id="chains">Inside a chain</h2>
 <p>You write the function in the same way, but what it receives changes:</p>

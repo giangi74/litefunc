@@ -12,7 +12,7 @@
 <body>
 <h1>Guida di LiteFunc</h1>
 <p>Sai già come si crea una funzione? Vai a <a href="/console/guide/module-it.html">Il modulo litefunc</a>: tutto su <code>event</code>, <code>context</code>, <code>Response</code> e <code>InvalidData</code>.</p>
-<p>Una funzione è un piccolo programma Python che risponde a un indirizzo. La scrivi nella console, la provi e, quando va bene, la pubblichi e la metti in un deployment, che risponde alle chiamate.</p>
+<p>Una funzione è un piccolo programma Python che risponde a un indirizzo, oppure parte da sola agli orari che scegli. La scrivi nella console, la provi e, quando va bene, la pubblichi e la metti in un deployment: da lì risponde alle chiamate, o parte ai suoi orari.</p>
 
 <nav aria-label="Indice"><ol>
   <li><a href="#menu">Il menu e le icone</a></li>
@@ -25,7 +25,9 @@
   <li><a href="#restore">Tornare a una versione precedente</a></li>
   <li><a href="#stash">Confrontare e riprendere una versione</a></li>
   <li><a href="#call">Chiamarla da un programma</a></li>
+  <li><a href="#schedule">Farla partire a orario</a></li>
   <li><a href="#settings">Impostazioni</a></li>
+  <li><a href="#retry">Riprovare dopo un errore</a></li>
   <li><a href="#libraries">Librerie</a></li>
   <li><a href="#variables">Variabili e password</a></li>
   <li><a href="#log">Log</a></li>
@@ -40,16 +42,17 @@
 <h2 id="menu">Il menu e le icone</h2>
 <p>Il menu è a sinistra. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#menu"/></svg> lo riduce a una colonna di icone, per lasciare più spazio all'editor, e lo riapre. Da ridotto, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#chains"/></svg> e <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#variables"/></svg> lo riaprono sui deployment, sulle funzioni, sulle catene o sulle variabili. Il browser ricorda come l'hai lasciato.</p>
 <p>Passa il mouse su un'icona, o raggiungila con il tasto <code>Tab</code>, per leggerne il nome. In questa guida ogni comando ha accanto la sua icona. I pulsanti che salvano, eseguono, pubblicano, attivano o cancellano hanno anche il testo.</p>
+<p>Accanto a ogni funzione un'icona dice come parte: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#http"/></svg> con una chiamata HTTP, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#schedule"/></svg> a orario. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#pause"/></svg> accanto a un deployment vuol dire che lì c'è una funzione a orario sospesa.</p>
 <p>In fondo al menu trovi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#guide"/></svg> <b>Guida</b>, la lingua, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#logout"/></svg> <b>Esci</b> e la versione di LiteFunc.</p>
 
 <h2 id="projects">Progetti</h2>
 <p>Un progetto tiene insieme ciò che serve a un lavoro: funzioni, catene, variabili e deployment. Le funzioni di progetti diversi non si vedono tra loro, e possono avere lo stesso nome.</p>
 <ul>
-  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#home"/></svg> <b>Home</b>, in cima al menu, è la pagina che si apre per prima. Per ogni progetto dice quali deployment sono in servizio, che cosa contiene e quante chiamate ed errori ha avuto nelle ultime 24 ore. Un nome o un deployment si apre con un clic; «non risponde» accanto a un deployment vuol dire che qualcosa gli manca, e la sua pagina dice che cosa. Senza progetti, la Home dice da dove cominciare.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#home"/></svg> <b>Home</b>, in cima al menu, è la pagina che si apre per prima. Per ogni progetto dice quali deployment sono in servizio, che cosa contiene e quante chiamate ed errori ha avuto nelle ultime 24 ore. Un nome o un deployment si apre con un clic; «non risponde» accanto a un deployment vuol dire che qualcosa gli manca, e la sua pagina dice che cosa. Senza progetti, la Home dice da dove cominciare. Se in un progetto una funzione a orario è sospesa, un avviso in alto dice quale e da quando.</li>
   <li>Il menu sotto <b>Home</b> sceglie il progetto aperto. Accanto, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuovo progetto</b> ne crea un altro.</li>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg> <b>Progetto</b> apre la sua pagina: per ogni deployment dice quale versione risponde, a quale indirizzo e quante chiamate ha avuto, per ogni funzione dove è in servizio. Se il progetto è vuoto, dice da dove cominciare. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Elimina progetto</b> lo cancella con tutto il contenuto. Se ha dei deployment, prima elimina quelli.</li>
 </ul>
-<p>Il percorso è sempre lo stesso: scrivi una funzione, la provi, la pubblichi e la metti in un deployment. Solo il deployment risponde alle chiamate.</p>
+<p>Il percorso è sempre lo stesso: scrivi una funzione, la provi, la pubblichi e la metti in un deployment. Solo il deployment risponde alle chiamate e fa partire le funzioni a orario.</p>
 
 <h2 id="create">Creare una funzione</h2>
 <ol>
@@ -98,13 +101,13 @@ def handler(event, context):
   <li>Nella riga della versione premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Attiva</b>. Si apre una pagina che dice che cosa cambia: niente è ancora attivo.</li>
   <li>Leggi <b>Da controllare prima</b>, se c'è, e conferma in basso con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> «Attiva la 0001»: da quel momento la versione risponde alle chiamate.</li>
 </ol>
-<p>Prima di attivare, la pagina avvisa se un indirizzo smetterà di rispondere, se una funzione torna a una versione più vecchia, se mancheranno delle variabili e se qualcosa non è mai stato provato o ha fallito l'ultima prova. <b>Vedi le modifiche</b> mostra le righe cambiate. Una versione che non può rispondere non si può attivare, e la pagina dice perché.</p>
-<p>Nella scheda <b>Versioni</b> del deployment, in alto c'è la versione che risponde adesso, con gli indirizzi. Sotto, per ognuna delle altre, che cosa cambierebbe attivandola.</p>
+<p>Prima di attivare, la pagina avvisa se un indirizzo smetterà di rispondere, se una funzione torna a una versione più vecchia, se mancheranno delle variabili, quali funzioni partiranno a orario, quali non partiranno più o resteranno sospese, e se qualcosa non è mai stato provato o ha fallito l'ultima prova. <b>Vedi le modifiche</b> mostra le righe cambiate. Una versione che non può rispondere non si può attivare, e la pagina dice perché.</p>
+<p>Nella scheda <b>Versioni</b> del deployment, in alto c'è la versione che risponde adesso, con gli indirizzi e, per le funzioni a orario, le partenze. Sotto, per ognuna delle altre, che cosa cambierebbe attivandola.</p>
 <p>Una versione di deployment non si modifica. Per aggiornare una funzione sola il modo più rapido è «Metti in negozio», nella pagina della funzione. Per scegliere tutto, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova versione</b>: le scelte partono da quelle della versione attiva, e accanto a ogni funzione leggi se ce n'è una più recente. Con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b> la esegui prima di attivarla, mentre chi chiama usa ancora quella di prima.</p>
 <p>La scheda <b>Log</b> del deployment elenca le chiamate vere, senza le prove.</p>
 
 <h2 id="restore">Tornare a una versione precedente</h2>
-<p>Apri il deployment e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Attiva</b> nella riga della versione che andava bene, poi conferma nella pagina che si apre. Le altre restano in elenco. Tornano funzioni e catene di allora; le variabili invece sono quelle di adesso.</p>
+<p>Apri il deployment e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Attiva</b> nella riga della versione che andava bene, poi conferma nella pagina che si apre. Le altre restano in elenco. Tornano funzioni e catene di allora; le variabili invece sono quelle di adesso, e una funzione a orario sospesa resta sospesa.</p>
 
 <h2 id="stash">Confrontare e riprendere una versione</h2>
 <p>Nella scheda <b>Versioni</b> di una funzione, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#compare"/></svg> <b>Confronta</b> mostra che cosa cambia tra quella versione e la bozza. Con <b>Da</b> e <b>A</b> puoi confrontare anche due versioni tra loro. Le differenze sono in basso, un file sotto l'altro: in rosso le righe tolte, in verde quelle aggiunte.</p>
@@ -125,9 +128,39 @@ with urllib.request.urlopen("http://localhost:8080/negozio/saluti", data) as res
 <p>L'indirizzo intero è nella pagina del deployment, accanto al nome della funzione: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#copy"/></svg> <b>Copia</b> lo mette negli appunti.</p>
 <p>Gli indirizzi funzionano solo da questo computer. La risposta contiene anche l'intestazione <code>x-deployment</code>, con nome e versione del deployment, per esempio <code>negozio/0002</code>.</p>
 
+<h2 id="schedule">Farla partire a orario</h2>
+<p>Un report del mattino o una pulizia notturna non hanno bisogno di qualcuno che li chiami. Nella scheda <b>Impostazioni</b> della funzione, alla voce <b>Avvio</b>, scegli <b>A orario</b> e il <b>Fuso orario</b>.</p>
+<ul>
+  <li><b>Semplice</b> copre i casi comuni: ogni tot minuti, ogni ora, ogni giorno, alcuni giorni della settimana, un giorno del mese. «Cron» accetta un'espressione di cinque campi: <code>0 7 * * 1-5</code> vuol dire alle 7:00, dal lunedì al venerdì.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Aggiungi orario</b> ne aggiunge un altro alla stessa funzione. Sotto ognuno leggi le prossime tre partenze, oppure che cosa non va.</li>
+  <li>Ogni orario può avere i suoi parametri, uno per riga, come <code>cliente=42</code>. La funzione li legge come in una chiamata: sono sempre testo, e un nome ripetuto diventa una lista. Finiscono in Git e negli zip: le password vanno nelle variabili.</li>
+</ul>
+<pre><code class="python">def handler(event, context):
+    customer = event.params.get("cliente", "tutti")
+    context.log.info("preparo il report: %s", customer)
+</code></pre>
+<p>Come le altre impostazioni, l'orario vale dopo aver pubblicato la funzione e attivato il deployment. La funzione parte in ogni deployment attivo che la contiene, con le variabili di quel deployment. Al suo indirizzo risponde 404, ma puoi usarla in una catena e provarla con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b>. Le catene non partono a orario.</p>
+<ul>
+  <li>Se la partenza precedente dello stesso orario è ancora in corso, la nuova si salta e il log lo dice.</li>
+  <li>Se LiteFunc è spento a quell'ora, quella partenza non si recupera.</li>
+  <li>Se in «Cron» indichi sia il giorno del mese sia quello della settimana, basta che ne valga uno.</li>
+  <li>Quando cambia l'ora, un orario che quel giorno non esiste parte un'ora dopo, e uno che capita due volte parte una volta sola. Ciò che parte a ogni ora continua con lo stesso ritmo.</li>
+</ul>
+<p>Per fermarla senza cambiare versione, apri il deployment e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#pause"/></svg> <b>Sospendi</b> accanto alla funzione. Vale subito, per tutti i suoi orari e solo in quel deployment; un'esecuzione già partita finisce. Resta sospesa, anche dopo un riavvio o una nuova versione, finché non premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Riprendi</b>. Intanto un avviso lo ricorda nella Home e nelle pagine del progetto, del deployment e della funzione.</p>
+
 <h2 id="settings">Impostazioni</h2>
-<p>Nella scheda <b>Impostazioni</b> scegli tempo massimo, memoria, dimensione delle richieste e metodi HTTP. Valgono per la bozza: come per il codice, per usarli davvero pubblica e aggiorna il deployment.</p>
+<p>Nella scheda <b>Impostazioni</b> scegli tempo massimo, memoria, dimensione delle richieste, come parte la funzione, i metodi HTTP e che cosa fare se fallisce. Valgono per la bozza: come per il codice, per usarli davvero pubblica e aggiorna il deployment.</p>
 <p>In <b>Tag, separati da virgole</b> puoi scrivere delle etichette, per esempio <code>email, clienti</code>. Compaiono sopra la lista delle funzioni: un clic mostra solo quelle con quel tag, un altro clic le mostra di nuovo tutte. Valgono appena salvi, senza pubblicare.</p>
+
+<h2 id="retry">Riprovare dopo un errore</h2>
+<p>Un sito che non risponde per un momento non deve far fallire tutto. Nella scheda <b>Impostazioni</b>, alla voce <b>Se fallisce</b>, scegli <b>Riprova</b>, poi quanti <b>Nuovi tentativi</b> fare, da 1 a 10, e l'attesa prima di ognuno: sempre uguale, oppure che raddoppia ogni volta. Sotto leggi le attese che ne risultano; nessuna supera un'ora.</p>
+<ul>
+  <li>Si riprova dopo un errore Python, il tempo scaduto o un processo interrotto. Non si riprova dopo <code>InvalidData</code>, né se la funzione risponde da sé con un codice d'errore, né se una libreria non si installa.</li>
+  <li>Attenzione: ogni tentativo ricomincia da capo e ripete anche ciò che era già riuscito. Se la funzione manda un'email e poi fallisce, l'email può partire più volte.</li>
+  <li>Vale per le chiamate, per gli orari e per i passi delle catene. La prova invece mostra subito l'errore.</li>
+  <li>Chi chiama aspetta anche i nuovi tentativi e riceve la risposta dell'ultimo.</li>
+  <li>Ogni tentativo riceve la richiesta com'era all'inizio, allegati compresi, e ha la sua riga nel log.</li>
+</ul>
 
 <h2 id="libraries">Librerie</h2>
 <p>In <b>Librerie, una per riga</b> scrivi per esempio <code>requests==2.32.5</code>. Vengono installate alla prima prova o alla pubblicazione: serve Internet e può volerci un po'.</p>
@@ -151,6 +184,7 @@ PASSWORD="due #parole" # chiedila ad Anna</code></pre>
 
 <h2 id="log">Log</h2>
 <p>La scheda <b>Log</b> elenca le ultime 100 chiamate, prove comprese. Scegline una per leggere i messaggi scritti con <code>context.log</code> o <code>print</code>. Le chiamate restano nel registro per 30 giorni; il contenuto di richieste e risposte non viene conservato.</p>
+<p>Accanto al deployment, «orario 2» vuol dire che la funzione è partita da sola al secondo dei suoi orari, e «tentativo 3» che era la terza volta che provava. Anche una partenza saltata, interrotta o impossibile ha la sua riga, con il motivo.</p>
 <p>Per ogni chiamata vedi anche il tempo di <b>CPU</b> e il picco di <b>Memoria</b>. Una durata lunga con poca CPU vuol dire che la funzione ha aspettato, per esempio un sito. Se scegli il limite di memoria guardando il picco, lascia un buon margine: il limite conta la memoria prenotata, che può essere più di quella usata. Un trattino indica un valore sconosciuto.</p>
 
 <h2 id="chains">Catene</h2>
@@ -181,7 +215,7 @@ PASSWORD="due #parole" # chiedila ad Anna</code></pre>
 <p>Uno zip contiene codice che verrà eseguito: carica solo quelli di cui ti fidi.</p>
 
 <h2 id="dashboard">Dashboard</h2>
-<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg> <b>Dashboard</b>, in alto a sinistra, mostra chiamate, errori e durate del progetto nelle ultime 24 ore o negli ultimi 7 o 30 giorni. Un clic su una riga apre il log di quella funzione. Se una funzione è in più deployment, ha una riga per ciascuno. Le prove non sono contate, a meno di scegliere <b>Includi le prove</b>.</p>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg> <b>Dashboard</b>, in alto a sinistra, mostra chiamate, errori e durate del progetto nelle ultime 24 ore o negli ultimi 7 o 30 giorni. Un clic su una riga apre il log di quella funzione. Se una funzione è in più deployment, ha una riga per ciascuno. Le prove non sono contate, a meno di scegliere <b>Includi le prove</b>. Le partenze a orario sono contate, e ogni nuovo tentativo conta come una chiamata: un errore poi risolto resta un errore.</p>
 
 <h2 id="monitor">Monitor</h2>
 <p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>, sotto <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg> <b>Dashboard</b>, mostra la CPU e la memoria usate da LiteFunc nell'ultima ora, funzioni comprese, e lo spazio su disco di progetti e deployment, registro e librerie. Vale per tutti i progetti insieme. Si aggiorna da solo; per ricalcolare lo spazio premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg> <b>Aggiorna</b>. I grafici ripartono da zero a ogni riavvio.</p>
@@ -193,6 +227,9 @@ PASSWORD="due #parole" # chiedila ad Anna</code></pre>
     <tr><td>404, il deployment non ha nessuna versione attiva</td><td>Apri il deployment e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Attiva</b> nella riga della versione che vuoi.</td></tr>
     <tr><td>Nella console un deployment «non risponde»</td><td>Alla sua versione attiva manca qualcosa, per esempio il gruppo di variabili o una versione di una funzione. Il motivo è scritto nella pagina del deployment: rimetti ciò che manca, o attiva un'altra versione.</td></tr>
     <tr><td>404, il deployment non contiene quel nome</td><td>Crea una <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova versione</b> che includa la funzione o la catena, poi attivala.</td></tr>
+    <tr><td>404, la funzione parte a orario</td><td>Una funzione a orario non risponde al suo indirizzo. Per chiamarla scegli <b>Chiamata HTTP</b> nella scheda <b>Impostazioni</b>, pubblica e aggiorna il deployment.</td></tr>
+    <tr><td>Una funzione a orario non è partita</td><td>Guarda la pagina del deployment: dice se la funzione è sospesa e quando partirà. Se non c'è nessun orario, la versione attiva è precedente: aggiorna il deployment. Se LiteFunc era spento, quella partenza non si recupera.</td></tr>
+    <tr><td>Nel log un'esecuzione è stata saltata</td><td>Quella prima, dello stesso orario, non era ancora finita: lascia più tempo tra una partenza e l'altra, o rendi la funzione più veloce.</td></tr>
     <tr><td>Ho pubblicato, ma la risposta è quella di prima</td><td>Il deployment usa ancora la versione precedente: crea una <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova versione</b> con quella appena pubblicata e attivala.</td></tr>
     <tr><td>Non pubblica: serve la versione esatta di una libreria</td><td>Copia in <b>Librerie, una per riga</b> la riga suggerita dall'errore.</td></tr>
     <tr><td>405, metodo non ammesso</td><td>Aggiungi il metodo nella scheda <b>Impostazioni</b>, pubblica e aggiorna il deployment.</td></tr>

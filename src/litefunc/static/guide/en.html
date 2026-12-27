@@ -12,7 +12,7 @@
 <body>
 <h1>LiteFunc Guide</h1>
 <p>Do you already know how to create a function? Go to <a href="/console/guide/module-en.html">The litefunc module</a>: everything about <code>event</code>, <code>context</code>, <code>Response</code> and <code>InvalidData</code>.</p>
-<p>A function is a small Python program that answers at an address. You write it in the console, try it and, when it works, publish it and put it in a deployment, which answers the calls.</p>
+<p>A function is a small Python program that answers at an address, or starts by itself at the times you choose. You write it in the console, try it and, when it works, publish it and put it in a deployment: from there it answers the calls, or starts at its times.</p>
 
 <nav aria-label="Contents"><ol>
   <li><a href="#menu">The menu and the icons</a></li>
@@ -25,7 +25,9 @@
   <li><a href="#restore">Go back to an earlier version</a></li>
   <li><a href="#stash">Compare versions and take one back</a></li>
   <li><a href="#call">Call it from a program</a></li>
+  <li><a href="#schedule">Start it on a schedule</a></li>
   <li><a href="#settings">Settings</a></li>
+  <li><a href="#retry">Try again after an error</a></li>
   <li><a href="#libraries">Libraries</a></li>
   <li><a href="#variables">Variables and passwords</a></li>
   <li><a href="#log">Log</a></li>
@@ -40,16 +42,17 @@
 <h2 id="menu">The menu and the icons</h2>
 <p>The menu is on the left. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#menu"/></svg> reduces it to a column of icons, to leave more room for the editor, and opens it again. When it is reduced, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#chains"/></svg> and <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#variables"/></svg> open it again on the deployments, the functions, the chains or the variables. The browser remembers how you left it.</p>
 <p>Move the mouse over an icon, or reach it with the <code>Tab</code> key, to read its name. In this guide every command has its icon next to it. The buttons that save, run, publish, activate or delete have their text too.</p>
+<p>Next to each function an icon says how it starts: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#http"/></svg> with an HTTP call, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#schedule"/></svg> on a schedule. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#pause"/></svg> next to a deployment means that a scheduled function is suspended there.</p>
 <p>At the bottom of the menu you find <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#guide"/></svg> <b>Guide</b>, the language, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#logout"/></svg> <b>Log out</b> and the version of LiteFunc.</p>
 
 <h2 id="projects">Projects</h2>
 <p>A project keeps together what a piece of work needs: functions, chains, variables and deployments. Functions of different projects do not see each other, and can have the same name.</p>
 <ul>
-  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#home"/></svg> <b>Home</b>, at the top of the menu, is the page that opens first. For each project it says which deployments are in service, what it contains and how many calls and errors it had in the last 24 hours. A click opens a project or a deployment; “not answering” next to a deployment means that something is missing, and its page says what. Without projects, the Home says where to start.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#home"/></svg> <b>Home</b>, at the top of the menu, is the page that opens first. For each project it says which deployments are in service, what it contains and how many calls and errors it had in the last 24 hours. A click opens a project or a deployment; “not answering” next to a deployment means that something is missing, and its page says what. Without projects, the Home says where to start. If a scheduled function of a project is suspended, a warning at the top says which one and since when.</li>
   <li>The menu below <b>Home</b> chooses the open project. Next to it, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New project</b> creates another one.</li>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg> <b>Project</b> opens its page: for each deployment it says which version answers, at which address and how many calls it had, for each function where it is in service. If the project is empty, it says where to start. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Delete project</b> deletes it with everything in it. If it has deployments, delete those first.</li>
 </ul>
-<p>The path is always the same: you write a function, run it, publish it and put it in a deployment. Only the deployment answers the calls.</p>
+<p>The path is always the same: you write a function, run it, publish it and put it in a deployment. Only the deployment answers the calls and starts the scheduled functions.</p>
 
 <h2 id="create">Create a function</h2>
 <ol>
@@ -98,13 +101,13 @@ def handler(event, context):
   <li>In the row of the version press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Activate</b>. A page opens that says what changes: nothing is active yet.</li>
   <li>Read <b>Check before activating</b>, if it is there, and confirm at the bottom with <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> “Activate 0001”: from then on the version answers the calls.</li>
 </ol>
-<p>Before you activate, the page warns you if an address will stop answering, if a function goes back to an older version, if some variables will be missing, and if something was never tried or failed its last trial. <b>See the changes</b> shows the changed lines. A version that cannot answer cannot be activated, and the page says why.</p>
-<p>In the <b>Versions</b> tab of the deployment, at the top is the version that answers now, with the addresses. Below, for each of the others, what activating it would change.</p>
+<p>Before you activate, the page warns you if an address will stop answering, if a function goes back to an older version, if some variables will be missing, which functions will start on a schedule, which will no longer start or will stay suspended, and if something was never tried or failed its last trial. <b>See the changes</b> shows the changed lines. A version that cannot answer cannot be activated, and the page says why.</p>
+<p>In the <b>Versions</b> tab of the deployment, at the top is the version that answers now, with the addresses and, for the scheduled functions, when they start. Below, for each of the others, what activating it would change.</p>
 <p>A version of a deployment cannot be edited. To update a single function, the quickest way is “Put in shop”, in the page of the function. To choose everything, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New version</b>: the choices start from those of the active version, and next to each function you read whether there is a more recent one. With <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Run</b> you try it before activating it, while callers still use the earlier one.</p>
 <p>The <b>Log</b> tab of the deployment lists the real calls, without the trials.</p>
 
 <h2 id="restore">Go back to an earlier version</h2>
-<p>Open the deployment and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Activate</b> in the row of the version that worked, then confirm in the page that opens. The others stay in the list. The functions and the chains of that time come back; the variables, instead, are those of now.</p>
+<p>Open the deployment and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Activate</b> in the row of the version that worked, then confirm in the page that opens. The others stay in the list. The functions and the chains of that time come back; the variables, instead, are those of now, and a suspended scheduled function stays suspended.</p>
 
 <h2 id="stash">Compare versions and take one back</h2>
 <p>In the <b>Versions</b> tab of a function, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#compare"/></svg> <b>Compare</b> shows what changes between that version and the draft. With <b>From</b> and <b>To</b> you can also compare two versions with each other. The differences are at the bottom, one file under the other: removed lines in red, added lines in green.</p>
@@ -125,9 +128,39 @@ with urllib.request.urlopen("http://localhost:8080/shop/greetings", data) as res
 <p>The full address is in the page of the deployment, next to the name of the function: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#copy"/></svg> <b>Copy</b> puts it on the clipboard.</p>
 <p>The addresses work only from this computer. The response also has the header <code>x-deployment</code>, with the name and the version of the deployment, for example <code>shop/0002</code>.</p>
 
+<h2 id="schedule">Start it on a schedule</h2>
+<p>A morning report or a nightly clean-up need nobody to call them. In the <b>Settings</b> tab of the function, under <b>Start</b>, choose <b>On a schedule</b> and the <b>Time zone</b>.</p>
+<ul>
+  <li><b>Simple</b> covers the common cases: every few minutes, every hour, every day, some days of the week, one day of the month. “Cron” takes an expression with five fields: <code>0 7 * * 1-5</code> means at 7:00, from Monday to Friday.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Add a time</b> adds another one to the same function. Under each you read the next three starts, or what is wrong.</li>
+  <li>Each time can have its own parameters, one per line, such as <code>customer=42</code>. The function reads them as in a call: they are always text, and a repeated name becomes a list. They end up in Git and in the zips: passwords belong in the variables.</li>
+</ul>
+<pre><code class="python">def handler(event, context):
+    customer = event.params.get("customer", "all")
+    context.log.info("preparing the report: %s", customer)
+</code></pre>
+<p>Like the other settings, the schedule applies after you publish the function and activate the deployment. The function starts in every active deployment that contains it, with the variables of that deployment. At its address it answers 404, but you can use it in a chain and try it with <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Run</b>. Chains do not start on a schedule.</p>
+<ul>
+  <li>If the previous run of the same time is still in progress, the new one is skipped and the log says so.</li>
+  <li>If LiteFunc is off at that time, that start is not made up for.</li>
+  <li>If in “Cron” you give both the day of the month and the day of the week, one of the two is enough.</li>
+  <li>When the clocks change, a time that does not exist on that day starts one hour later, and one that comes twice starts only once. What starts at every hour keeps its pace.</li>
+</ul>
+<p>To stop it without changing version, open the deployment and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#pause"/></svg> <b>Suspend</b> next to the function. It applies at once, to all its times and only in that deployment; a run already in progress goes on to the end. It stays suspended, even after a restart or a new version, until you press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Resume</b>. Meanwhile a warning reminds you in the Home and in the pages of the project, of the deployment and of the function.</p>
+
 <h2 id="settings">Settings</h2>
-<p>In the <b>Settings</b> tab you choose timeout, memory, request size and HTTP methods. They apply to the draft: as with the code, to really use them publish and update the deployment.</p>
+<p>In the <b>Settings</b> tab you choose timeout, memory, request size, how the function starts, the HTTP methods and what to do if it fails. They apply to the draft: as with the code, to really use them publish and update the deployment.</p>
 <p>In <b>Tags, separated by commas</b> you can write labels, for example <code>email, customers</code>. They appear above the list of functions: a click shows only the functions with that tag, another click shows them all again. They apply as soon as you save, without publishing.</p>
+
+<h2 id="retry">Try again after an error</h2>
+<p>A site that does not answer for a moment should not make everything fail. In the <b>Settings</b> tab, under <b>If it fails</b>, choose <b>Try again</b>, then how many <b>New attempts</b> to make, from 1 to 10, and the wait before each: always the same, or doubling every time. Below you read the resulting waits; none is longer than one hour.</p>
+<ul>
+  <li>It tries again after a Python error, when time is up or when a process is interrupted. It does not after <code>InvalidData</code>, nor if the function itself answers with an error code, nor if a library cannot be installed.</li>
+  <li>Beware: every attempt starts from the beginning and repeats what had already succeeded too. If the function sends an email and then fails, the email can be sent more than once.</li>
+  <li>It applies to the calls, to the schedules and to the steps of the chains. A test run, instead, shows the error at once.</li>
+  <li>The caller waits for the new attempts too, and gets the response of the last one.</li>
+  <li>Every attempt receives the request as it was at the beginning, attachments included, and has its own line in the log.</li>
+</ul>
 
 <h2 id="libraries">Libraries</h2>
 <p>In <b>Libraries, one per line</b> type for example <code>requests==2.32.5</code>. They are installed at the first run or when you publish: this needs the Internet and can take a while.</p>
@@ -151,6 +184,7 @@ PASSWORD="two #words" # ask Anna for it</code></pre>
 
 <h2 id="log">Log</h2>
 <p>The <b>Log</b> tab lists the latest 100 calls, test runs included. Choose one to read the messages written with <code>context.log</code> or <code>print</code>. Calls stay in the log for 30 days; the content of requests and responses is not kept.</p>
+<p>Next to the deployment, “time 2” means that the function started by itself at the second of its times, and “attempt 3” that it was trying for the third time. A start that was skipped, interrupted or impossible has its line too, with the reason.</p>
 <p>For each call you also see the <b>CPU</b> time and the <b>Memory</b> peak. A long duration with little CPU means that the function was waiting, for example for a site. If you choose the memory limit from the peak, leave a good margin: the limit counts the memory reserved, which can be more than the memory used. A dash means that the value is unknown.</p>
 
 <h2 id="chains">Chains</h2>
@@ -181,7 +215,7 @@ PASSWORD="two #words" # ask Anna for it</code></pre>
 <p>A zip contains code that will run: upload only those you trust.</p>
 
 <h2 id="dashboard">Dashboard</h2>
-<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg> <b>Dashboard</b>, at the top left, shows calls, errors and durations of the project in the last 24 hours, 7 or 30 days. A click on a row opens the log of that function. A function that is in several deployments has a row for each. Test runs are not counted, unless you choose <b>Include test runs</b>.</p>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg> <b>Dashboard</b>, at the top left, shows calls, errors and durations of the project in the last 24 hours, 7 or 30 days. A click on a row opens the log of that function. A function that is in several deployments has a row for each. Test runs are not counted, unless you choose <b>Include test runs</b>. Scheduled starts are counted, and every new attempt counts as a call: an error solved by a later attempt is still an error.</p>
 
 <h2 id="monitor">Monitor</h2>
 <p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>, under <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg> <b>Dashboard</b>, shows the CPU and the memory used by LiteFunc in the last hour, functions included, and the disk space of projects and deployments, log and libraries. It covers all the projects together. It refreshes by itself; to compute the space again press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg> <b>Refresh</b>. The charts start again at every restart.</p>
@@ -193,6 +227,9 @@ PASSWORD="two #words" # ask Anna for it</code></pre>
     <tr><td>404, the deployment has no active version</td><td>Open the deployment and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Activate</b> in the row of the version you want.</td></tr>
     <tr><td>In the console a deployment is “not answering”</td><td>Something is missing for its active version, for example the group of variables or a version of a function. The reason is written in the page of the deployment: put back what is missing, or activate another version.</td></tr>
     <tr><td>404, the deployment does not contain that name</td><td>Create a <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New version</b> that includes the function or the chain, then activate it.</td></tr>
+    <tr><td>404, the function starts on a schedule</td><td>A scheduled function does not answer at its address. To call it choose <b>HTTP call</b> in the <b>Settings</b> tab, publish and update the deployment.</td></tr>
+    <tr><td>A scheduled function did not start</td><td>Look at the page of the deployment: it says whether the function is suspended and when it will start. If it shows no times, the active version is an earlier one: update the deployment. If LiteFunc was off, that start is not made up for.</td></tr>
+    <tr><td>In the log a run was skipped</td><td>The one before it, of the same time, had not finished yet: leave more time between the starts, or make the function faster.</td></tr>
     <tr><td>I published, but the response is still the earlier one</td><td>The deployment still uses the earlier version: create a <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New version</b> with the one just published and activate it.</td></tr>
     <tr><td>It does not publish: a library needs its exact version</td><td>Copy into <b>Libraries, one per line</b> the line suggested by the error.</td></tr>
     <tr><td>405, method not allowed</td><td>Add the method in the <b>Settings</b> tab, publish and update the deployment.</td></tr>

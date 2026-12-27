@@ -61,6 +61,7 @@ def handler(event, context):
         raise InvalidData("quantity deve essere un numero intero")
     return {"double": quantity * 2}
 </code></pre>
+<p>Quando la funzione parte a orario non c'è una richiesta: <code>event.params</code> contiene i parametri scritti accanto all'orario, anche loro testo, e <code>event.method</code> è <code>POST</code>, o il primo metodo ammesso se <code>POST</code> non lo è. Tutto il resto è vuoto, quindi <code>event.json()</code> dà errore.</p>
 <p><code>event.json()</code> controlla solo che il JSON sia valido: può restituire anche una lista o un numero. Controlla tu che contenga ciò che ti serve.</p>
 
 <h2 id="files">event.files: i file ricevuti</h2>
@@ -155,6 +156,7 @@ def handler(event, context):
   </tbody>
 </table>
 <p>Nei primi due casi il log contiene anche i dettagli completi dell'errore. Poiché il messaggio arriva a chi chiama, non metterci password.</p>
+<p>Se nelle impostazioni hai scelto <b>Riprova</b>, dopo un errore Python la funzione viene eseguita di nuovo, da capo; dopo <code>InvalidData</code> no, perché gli stessi dati verrebbero rifiutati ancora. Chi chiama riceve solo l'ultimo esito.</p>
 
 <h2 id="chains">Dentro una catena</h2>
 <p>La funzione si scrive allo stesso modo, ma cambia ciò che riceve:</p>

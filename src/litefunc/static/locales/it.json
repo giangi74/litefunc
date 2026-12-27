@@ -331,7 +331,7 @@
   "dashboard.data": "Mostra i dati del grafico",
   "dashboard.detail": "{when} · Chiamate {calls} · Errori {errors}",
   "dashboard.empty": "Nessuna chiamata in questo periodo.",
-  "dashboard.note": "Tipica: metà delle chiamate dura di meno. Più lente: solo 5 chiamate su 100 durano di più. Totali e grafico non contano le catene, perché ogni loro passo è già la chiamata di una funzione.",
+  "dashboard.note": "Tipica: metà delle chiamate dura di meno. Più lente: solo 5 chiamate su 100 durano di più. Totali e grafico non contano le catene, perché ogni loro passo è già la chiamata di una funzione. Ogni nuovo tentativo dopo un errore conta come una chiamata.",
   "monitor.scope": "Tutti i progetti",
   "monitor.title": "Monitor",
   "monitor.caption": "Si aggiorna ogni 10 secondi",
