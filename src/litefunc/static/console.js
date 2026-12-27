@@ -125,6 +125,7 @@ class ApiError extends Error {
 // from this computer the console has a password; from any other name it has a token, kept until the tab is closed
 const outside = !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 const TOKEN_KEY = "litefunc-token";
+const TOKEN_HEADER = "X-LiteFunc-Token";
 let functionsUrl = null;
 
 /** Where the functions answer, as whoever installed the service says, or else at the address of the page. */
@@ -138,11 +139,12 @@ function credentials(token) {
     showLogin(true);
     throw new ApiError(401);
   }
-  return { "X-LiteFunc-Token": token };
+  return { [TOKEN_HEADER]: token };
 }
 
-/** The session or the token is not valid any more. */
-function loggedOut() {
+/** The session, or the token among the headers that were sent, is not valid any more. A late answer about an earlier token changes nothing. */
+function loggedOut(sent) {
+  if (outside && sent[TOKEN_HEADER] !== sessionStorage.getItem(TOKEN_KEY)) return;
   sessionStorage.removeItem(TOKEN_KEY);
   showLogin(true);
 }
@@ -156,14 +158,11 @@ function readStatus(status) {
 /** Calls the service. The body is a file, sent as it is, or a value, sent as JSON. */
 async function request(method, path, body, token) {
   const json = body && !(body instanceof Blob);
-  const response = await fetch(`/api${path}`, {
-    method,
-    headers: { "Accept-Language": language, ...(json && { "Content-Type": "application/json" }), ...(path !== "/languages" && credentials(token)) },
-    body: json ? JSON.stringify(body) : body,
-  });
+  const headers = { "Accept-Language": language, ...(json && { "Content-Type": "application/json" }), ...(path !== "/languages" && credentials(token)) };
+  const response = await fetch(`/api${path}`, { method, headers, body: json ? JSON.stringify(body) : body });
   if (response.ok) return response;
   const data = await response.json().catch(() => null);
-  if (response.status === 401 && path !== "/login" && !token) loggedOut(); // a token being tried is not the one in use
+  if (response.status === 401 && path !== "/login" && !token) loggedOut(headers); // a token being tried is not the one in use
   throw new ApiError(response.status, data?.error);
 }
 
@@ -1496,19 +1495,19 @@ const run = () =>
     });
     if (!request) return;
     try {
-      await showResponse(await fetch(...request), path);
+      await showResponse(await fetch(...request), path, request[1].headers);
     } catch (e) {
       if (isOpen(path)) $("outcome").textContent = "";
       throw e;
     }
   });
 
-/** Reads the response of a trial, ready to be shown by renderResult. Null if the session has expired. */
-async function readResponse(response, name) {
+/** Reads the response of a trial, ready to be shown by renderResult. Null if the session, or the token among the headers `sent`, has expired. */
+async function readResponse(response, name, sent) {
   const redirect = response.type === "opaqueredirect";
   const callId = response.headers.get("x-call-id");
   if (response.status === 401 && !callId) {
-    loggedOut();
+    loggedOut(sent);
     return null;
   }
   const type = response.headers.get("content-type") ?? "";
@@ -1538,8 +1537,8 @@ async function readResponse(response, name) {
   };
 }
 
-async function showResponse(response, path) {
-  const read = await readResponse(response, nameOf(path));
+async function showResponse(response, path, sent) {
+  const read = await readResponse(response, nameOf(path), sent);
   if (!read) return;
   if (!isOpen(path)) return toast(t("result.other", { name: nameOf(path), message: read.outcome })); // the user has opened another function
   $("outcome").textContent = read.outcome;
@@ -1798,13 +1797,15 @@ function renderCalls(calls, table, text, who) {
         for (const other of table.children) other.setAttribute("aria-current", String(other === row));
         text.textContent = log || t("result.no_messages");
       });
+      const [from, version] = who(call);
       const row = el("tr", {},
-        el("td", {}, el("button", { onclick: show }, formatDate(call.start))),
-        ...who(call).map((value) => el("td", {}, value)),
-        el("td", { class: call.status >= 400 ? "error" : "" }, String(call.status)),
-        el("td", {}, `${call.duration_ms} ms`),
-        el("td", {}, call.cpu_ms === null ? "–" : `${call.cpu_ms} ms`),
-        el("td", {}, call.memory === null ? "–" : formatSize(call.memory)),
+        el("td", {}, el("button", { onclick: show }, formatDate(call.start)), el("code", { class: "muted" }, call.id)),
+        el("td", {}, from),
+        el("td", { "data-head": t("log.version") }, version),
+        el("td", { "data-head": t("log.status"), class: call.status >= 400 ? "error" : "" }, String(call.status)),
+        el("td", { "data-head": t("log.duration") }, `${call.duration_ms} ms`),
+        el("td", { "data-head": t("monitor.cpu") }, call.cpu_ms === null ? "–" : `${call.cpu_ms} ms`),
+        el("td", { "data-head": t("monitor.memory") }, call.memory === null ? "–" : formatSize(call.memory)),
         el("td", {}, call.error ?? ""),
       );
       return row;
@@ -2084,7 +2085,15 @@ async function boot() {
   editor = monaco.editor.create($("editor"), { model: null, automaticLayout: true, minimap: { enabled: false }, scrollBeyondLastLine: false, fontSize: 13 });
   connect();
   if (outside && !sessionStorage.getItem(TOKEN_KEY)) return await showLogin(true); // nothing to ask the service yet
-  const status = await api("GET", "/status");
+  let status;
+  try {
+    status = await api("GET", "/status");
+  } catch (e) {
+    if (!outside || e.status === 401) throw e;
+    await showLogin(true); // the token stays: reloading the page is enough when the service answers again
+    $("login-error").textContent = errorText(e);
+    return;
+  }
   readStatus(status);
   if (status.logged_in) await start();
   else await showLogin(status.configured);

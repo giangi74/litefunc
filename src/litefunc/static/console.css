@@ -355,7 +355,21 @@ button.link:hover:not(:disabled) { background: none; text-decoration: underline;
 .split > * { min-width: 0; min-height: 0; }
 .split > :last-child { border-left: 1px solid var(--line); }
 .split.calls { grid-template-columns: minmax(300px, 3fr) 2fr; }
-.calls td:not(:last-child) { white-space: nowrap; }
+.calls td { white-space: nowrap; }
+.calls :is(td:nth-child(2), td:nth-child(3), td:last-child, code) { white-space: normal; overflow-wrap: anywhere; }
+.calls code { display: block; margin-top: 3px; font-size: 12px; }
+@media (max-width: 1600px) { /* the log goes below: next to it the eight columns do not fit */
+  .split.calls { grid-template: minmax(0, 3fr) minmax(0, 2fr) / minmax(0, 1fr); }
+  .split.calls > :last-child { border: solid var(--line); border-width: 1px 0 0; }
+}
+@media (max-width: 1000px) { /* a block for each call, as for the tokens */
+  .calls :is(table, tbody) { display: block; }
+  .calls thead { display: none; }
+  .calls tr { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  .calls td { padding: 0; border: 0; }
+  .calls td[data-head]::before { content: attr(data-head) ": "; color: var(--muted); }
+  .calls td:first-child { flex-basis: 100%; }
+}
 .call-log { margin: 0; padding: 10px 14px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 table { border-collapse: collapse; width: 100%; }
 th { text-align: left; font-weight: 600; position: sticky; top: 0; background: var(--bg); }

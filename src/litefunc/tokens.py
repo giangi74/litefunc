@@ -9,7 +9,7 @@ import re
 import secrets
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -206,7 +206,8 @@ class Tokens:
         except OSError as e:
             raise EngineError(500, t("service.disk", reason=e.strerror)) from None
         finally:
-            temporary.unlink(missing_ok=True)
+            with suppress(OSError):  # it must not hide the error that is on its way out
+                temporary.unlink()
 
     # the last one: after it, "list" in the annotations of this class would mean this method
     def list(self) -> list[Token]:

@@ -382,7 +382,7 @@ async function runDeployment() {
   $("deployment-outcome").className = "muted";
   const other = (message) => toast(t("result.other", { name: owner.name, message })); // the user has opened another one
   try {
-    const read = await readResponse(await fetch(...request), nameOf(id));
+    const read = await readResponse(await fetch(...request), nameOf(id), request[1].headers);
     if (!read) return;
     if (deployment !== owner) return other(read.outcome);
     owner.result = read;

@@ -63,13 +63,13 @@ def parse_settings(text: str) -> Settings:
     """Parses the content of function.yaml; ValueError explains what is wrong."""
     try:
         data = yaml.safe_load(text)
-    except (yaml.YAMLError, RecursionError) as e:
+        if isinstance(data, dict) and data.get("schedule") is not None:  # as text: the function must receive 042 and not 34
+            data["schedule"] = yaml.load(text, Loader=yaml.BaseLoader)["schedule"]
+    except Exception as e:  # PyYAML raises more than its own errors
         raise ValueError(t("settings.yaml", reason=e)) from e
     data = {} if data is None else data
     if not isinstance(data, dict):
         raise ValueError(t("settings.shape"))
-    if data.get("schedule") is not None:  # as text: the function must receive 042 and not 34
-        data["schedule"] = yaml.load(text, Loader=yaml.BaseLoader)["schedule"]
     return settings_from(data)
 
 

@@ -3,6 +3,7 @@
 import asyncio
 import re
 import shutil
+import sys
 import tempfile
 import time
 import traceback
@@ -275,6 +276,8 @@ class Engine:
         except EngineError:
             if release and answers_anyone(self.data, release, name):
                 return release, False
+            if failure and getattr(failure, "code", None) != 404:  # the caller is not told. One line: a stranger can ask again and again
+                print(f"{type(failure).__name__}: {' '.join(str(failure).split())}", file=sys.stderr)
             raise
         if isinstance(failure, EngineError) and failure.private and not token.allows("call"):
             traceback.print_exception(failure)  # only here: the message can show some of the file, and nobody knows whose it is

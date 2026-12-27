@@ -2972,6 +2972,46 @@ def test_log_says_schedule_and_attempt(report, data):
     expect(report.locator("#deployment-calls tr td:nth-child(2)")).to_have_text(["report · orario 2 · tentativo 3", "report · orario 1", "report"])
 
 
+@pytest.fixture
+def failed(console, make, data, project, write_chain, deploy):
+    """A deployment called d, with a public function and a public chain that fail."""
+    write_chain("festa", text="public: true\nsteps:\n- function: alfa\n")
+    deploy("alfa", "def handler(event, context): raise ValueError('a-word-that-is-too-long-for-a-column-of-the-table' * 3)", "public: true")
+    console.reload()
+    console.wait_for_selector(".view-line")
+    return console
+
+
+LOGS = {"functions/alfa/log": "#calls", "chains/festa/log": "#calls", "deployments/d/log": "#deployment-calls"}
+
+
+@pytest.mark.parametrize("address", LOGS)
+def test_the_number_a_stranger_receives_is_in_the_log(browser, failed, address):
+    stranger = browser.new_context()
+    r = stranger.request.post(f"{failed.base}/d/{'festa' if 'festa' in address else 'alfa'}")
+    number = r.headers["x-call-id"]
+    assert r.json()["error"] == {"code": 500, "message": t("call.failed"), "call": number}
+    stranger.close()
+    failed.goto(f"{failed.base}/console#/p/{address}")
+    failed.reload()
+    expect(failed.locator(f"{LOGS[address]} td:first-child code").filter(has_text=number)).to_be_visible()
+    assert failed.evaluate("number => window.find(number)", number)  # as the search of the browser does
+
+
+@pytest.mark.parametrize("width", [1280, 800])
+def test_the_log_does_not_scroll_sideways(failed, data, width):
+    log = CallLog(data / "calls.db")
+    outcome = Outcome(500, None, {}, b"", "a-word-that-is-too-long-for-a-column-of-the-table" * 3, "", 123456, 12345, 512 << 20)
+    for name, version in (("alfa", "0001"), ("chains/festa", "0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008"), ("x" * 63, "0001")):
+        log.add(name, name, version, time.time(), outcome, project="p", deployment="d", deployment_version="0001", schedule=2, attempt=3)
+    failed.set_viewport_size({"width": width, "height": 700})
+    for address, rows in LOGS.items():
+        failed.goto(f"{failed.base}/console#/p/{address}")
+        failed.reload()
+        expect(failed.locator(f"{rows} td:first-child code").first).to_be_visible()
+        assert failed.locator(".split.calls:visible > .scroll").evaluate("box => box.scrollWidth <= box.clientWidth"), address
+
+
 def day(days=0) -> str:
     """As the list shows it in Italian."""
     return (date.today() + timedelta(days)).strftime("%d/%m/%Y")
@@ -3260,6 +3300,74 @@ def test_revoked_while_working(outside, data):
     expect(outside.locator("#app")).to_be_visible()
     expect(outside.locator("#editor .view-lines")).to_contain_text("ancora da salvare")
     expect(outside.locator("#files .unsaved")).to_have_count(1)
+
+
+@pytest.mark.parametrize("damage", ["tokens.json", "proxy"])
+def test_the_service_does_not_answer_from_outside(outside, data, damage):
+    """The page says why, and keeps the token: it works again as soon as the service does."""
+    secret = management(data)[1]
+    enter(outside, secret)
+    outside.wait_for_selector(".view-line")
+    file = data / "tokens.json"
+    content = file.read_text()
+    if damage == "proxy":
+        outside.route("**/api/status", lambda route: route.fulfill(status=502, body="Bad Gateway"))
+    else:
+        file.write_text("{")
+    outside.reload()
+    expect(token_field(outside)).to_be_visible()
+    expect(outside.locator("#login-error")).to_contain_text("502" if damage == "proxy" else t("token.damaged"))
+    assert stored_token(outside) == secret
+    outside.unroute("**/api/status")
+    file.write_text(content)
+    outside.reload()
+    outside.wait_for_selector(".view-line")
+    expect(outside.locator("#login")).to_be_hidden()
+
+
+@pytest.mark.parametrize("held, start, done", [
+    ("**/api/projects/p/overview", "#open-project", None),
+    ("**/api/projects/p/functions/alfa/run*", "#run", "#run"),
+    ("**/api/deployments/d/versions/0001/run/alfa*", "#run-deployment", "#run-deployment"),
+], ids=["page", "trial of a draft", "trial of a version"])  # fmt: skip
+def test_a_late_refusal_keeps_the_new_token(outside, data, deploy, held, start, done):
+    """The answer is about the token of before: it says nothing about the one in use."""
+    deploy("alfa")
+    token, secret = management(data)
+    enter(outside, secret)
+    outside.wait_for_selector(".view-line")
+    if start == "#run-deployment":
+        outside.click("#deployments >> text=d")
+        outside.click("#deployment-tabs >> text=Prova")
+    waiting = []
+    outside.route(held, lambda route: route.fallback() if waiting else waiting.append(route))
+    with outside.expect_request(held):
+        outside.click(start)
+    Tokens(data).revoke(token.id)
+    outside.evaluate("dispatchEvent(new Event('focus'))" if start != "#open-project" else "document.querySelector('#save').click()")
+    expect(token_field(outside)).to_be_visible()
+    new = management(data, "nuovo")[1]
+    enter(outside, new)
+    expect(outside.locator("#app")).to_be_visible()
+    with outside.expect_response(lambda r: r.status == 401):
+        waiting[0].continue_()
+    if done:
+        expect(outside.locator(done)).to_be_enabled()  # the answer has been read
+    outside.click("#open-monitor")
+    expect(outside.locator("#disk tr")).to_have_count(3)
+    expect(outside.locator("#login")).to_be_hidden()
+    assert stored_token(outside) == new
+
+
+def test_a_network_error_keeps_the_token(outside, data):
+    secret = management(data)[1]
+    enter(outside, secret)
+    outside.wait_for_selector(".view-line")
+    outside.route("**/api/**", lambda route: route.abort())
+    outside.click("#open-monitor")
+    expect(outside.locator("#toast")).to_have_text(t("error.offline"))
+    expect(outside.locator("#login")).to_be_hidden()
+    assert stored_token(outside) == secret
 
 
 def test_leave_from_outside(outside, data):

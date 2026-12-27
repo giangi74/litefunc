@@ -668,6 +668,21 @@ def test_nothing_is_revealed_without_a_token(anonymous, deploy, data, project, w
         check("/d/open", "/d/open/a")
 
 
+def test_a_release_that_cannot_be_loaded_leaves_one_line(anonymous, deploy, data, capsys):
+    """Whoever calls without a valid token is not told why: the output of the service is. Not for a 404, which anyone can cause."""
+    deploy("f")
+    callers = ({}, {TOKEN_HEADER: "lf_invented"}, expired_token(data))
+    refused = [bare(anonymous.get("/missing/f", headers=headers), 401) for headers in callers]
+    assert capsys.readouterr().err == ""
+    file = data / "deployments/d/versions/0001.yaml"
+    file.chmod(0o644)
+    file.write_text("project: [reserved")
+    for headers, message in zip(callers, refused, strict=True):
+        assert bare(anonymous.get("/d/f", headers=headers), 401) == message
+        [line] = capsys.readouterr().err.splitlines()
+        assert "la versione «0001» del deployment «d» non è leggibile" in line and "[reserved" in line
+
+
 def test_a_name_that_does_not_exist_with_a_token(anonymous, deploy, data):
     """The names of the deployments are not secret for whoever has a token. What is in their files is."""
     deploy("f")

@@ -994,6 +994,17 @@ def test_parameters_stay_out_of_the_summaries(client, deploy):
         assert r.status_code == 200 and "secret" not in r.text, url
 
 
+@pytest.mark.parametrize("yaml", ["timeout: !!bool maybe", "timeout: !!timestamp x", "<<: {schedule: {timezone: UTC, times: []}}"])
+def test_one_broken_draft_does_not_stop_the_lists(client, make, yaml):
+    make("good")
+    make("bad", yaml=yaml)
+    for url in (f"{P}/functions", f"{P}/overview", f"{P}/parts"):
+        r = client.get(url)
+        assert r.status_code == 200 and "good" in r.text and "bad" in r.text, url
+    assert client.get("/api/home").json()[0]["functions"] == 2
+    assert "function.yaml non è YAML valido" in client.get(f"{P}/functions/bad").json()["settings"]["error"]
+
+
 # ---------- access tokens ----------
 
 NEEDS = {  # the table of the design, written out by hand and not taken from the code. ANY is every method

@@ -207,3 +207,10 @@ def test_create_from_the_terminal(data, monkeypatch, capsys):
     (data / "tokens.json").write_text("{")
     with pytest.raises(SystemExit, match="il file dei token non si legge"):
         main(["token", "create", "casa"])
+
+
+def test_the_terminal_says_when_the_data_folder_cannot_be_used(tmp_path, monkeypatch):
+    (tmp_path / "data").write_text("a file")
+    monkeypatch.setenv("LITEFUNC_DATA", str(tmp_path / "data"))
+    with pytest.raises(SystemExit, match="operazione sul disco non riuscita"):
+        main(["token", "create", "casa"])

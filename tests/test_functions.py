@@ -125,6 +125,13 @@ def test_invalid_values(make, yaml):
         read_settings(make("f", yaml=yaml))
 
 
+@pytest.mark.parametrize("yaml", ["timeout: !!bool maybe", "timeout: !!timestamp x", "<<: {schedule: {timezone: UTC, times: []}}"])
+def test_values_that_break_the_yaml_library(make, yaml):
+    """It raises KeyError or AttributeError, not one of its own errors."""
+    with pytest.raises(ValueError, match="function.yaml non è YAML valido"):
+        read_settings(make("f", yaml=yaml))
+
+
 @pytest.mark.parametrize("name", ["../x", "A b", "", "a\n", "missing"])
 def test_rejected_names(project, name):
     with pytest.raises(EngineError) as e:

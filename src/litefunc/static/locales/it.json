@@ -125,7 +125,7 @@
   "access.everywhere": "serve il permesso {permission} su tutti i progetti",
   "access.management": "serve un token di gestione",
   "access.console": "questa operazione si fa solo dalla console, senza token",
-  "request.external": "richiesta rifiutata: parte da un'altra pagina web",
+  "request.external": "richiesta rifiutata: da un altro computer o da un'altra pagina web serve un token",
   "request.not_json": "il corpo della richiesta non è JSON valido",
   "request.not_object": "il corpo della richiesta deve essere un oggetto JSON",
   "request.field": "campo mancante o errato: {name}",
