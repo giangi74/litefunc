@@ -1144,7 +1144,7 @@ HARD_TEXTS = [
 
 def test_rows_are_what_the_functions_receive(console):
     chance = random.Random(1)
-    pieces = ["A", "B", "=", "=", "#", " ", '"', "'", "\n", "\n", "\r\n", "\t", "x", "è", "\u2028", "\x85", "\x1f", "\ufeff"]
+    pieces = ["A", "B", "=", "=", "#", " ", '"', "'", "\n", "\n", "\r\n", "\t", "x", "è", "\u2028", "\x85", "\x1f", "\ufeff", "[secret]"]
     texts = HARD_TEXTS + ["".join(chance.choices(pieces, k=chance.randrange(30))) for _ in range(3000)]
     found = variables_js(console, "a.map((text) => { const r = m.readText(text); return [r, m.writeText(text, r.rows.map((row, origin) => ({ ...row, origin })))] })", texts)
     for text, (read, written) in zip(texts, found, strict=True):
@@ -1194,6 +1194,32 @@ def test_the_description_is_the_comment_after_the_value(console):
         for name, comment in (("A", " # nota di A\n"), ("E", " # prima era E=2\n")):
             written = write(name, value=value)
             assert parse_variables(written) == parse_variables(text) | {name: value} and comment in written
+
+
+def test_the_mark_of_a_secret_is_in_its_comment(console):
+    text = "A=1 # [secret] nota\nB=2 #[Secret]\nC=3 # nota [secret]\nD=4 # [secret] prima D=5\nE=5\n"
+    read = variables_js(console, "m.readText(a)", text)
+    assert [(r["name"], r["value"], r["secret"], r["description"]) for r in read["rows"]] == [
+        ("A", "1", True, "nota"), ("B", "2", True, ""), ("C", "3", False, "nota [secret]"), ("D", "4", True, ""), ("E", "5", False, ""),
+    ]  # fmt: skip
+
+    def write(name, /, **change):
+        return variables_js(console, """m.writeText(a[0], m.readText(a[0]).rows.map((row, origin) => ({ ...row, origin, ...(row.name === a[1] ? a[2] : {}) })))""", [text, name, change])
+
+    assert write("A", value="9") == text.replace("A=1", "A=9")
+    assert write("A", name="Z") == text.replace("A=1", "Z=1")
+    assert write("A", description="altra") == text.replace("# [secret] nota\nB", "# [secret] altra\nB")
+    assert write("A", description="") == text.replace("# [secret] nota\nB", "# [secret]\nB")
+    assert write("A", secret=False) == text.replace("# [secret] nota\nB", "# nota\nB")
+    assert write("B", secret=False) == text.replace(" #[Secret]", "")
+    assert write("D", value="9") == text.replace("D=4", "D=9")
+    assert write("D", secret=False) == text.replace("D=4 # [secret] prima D=5", "# prima D=5\nD=4")
+    assert write("E", secret=True) == text.replace("E=5", "E=5 # [secret]")
+    assert write("E", secret=True, value="") == text.replace("E=5", 'E="" # [secret]')
+    new = [{"origin": None, "name": "N", "value": "1", "description": "due", "secret": True}]
+    assert variables_js(console, "m.writeText('', a)", new) == "N=1 # [secret] due\n"
+    marked = variables_js(console, "a.map(m.hasSecrets)", [text, "#A=1 # [secret]", "rotta\nA=1 # [secret]", "A=1 # nota", "A=[secret]", ""])
+    assert marked == [True, True, True, False, False, False]
 
 
 def test_new_variables_go_at_the_end(console):

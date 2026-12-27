@@ -1,6 +1,6 @@
 /**
  * The text of a group of variables as rows, and back, with the same rules as `parse_variables` in the service.
- * The description of a variable is the comment after its value.
+ * The description of a variable is the comment after its value. If the comment starts with "[secret]", the value is sensitive.
  */
 
 const LINE_END = "\\r\\n|[\\n\\v\\f\\r\\x1c-\\x1e\\x85\\u2028\\u2029]"; // where Python ends a line
@@ -10,6 +10,9 @@ const EDGES = new RegExp(`^${SPACE}+|${SPACE}+$`, "g");
 const COMMENT_START = new RegExp(`^(?:#|${SPACE})+`);
 const QUOTED = new RegExp(`^(["'])(.*?)\\1(?:${SPACE}+(#.*))?$`, "s"); // up to the first quote that ends the line, or comes before a comment
 const COMMENT = new RegExp(`${SPACE}(#.*)$`, "s");
+const MARK = `#(?:#|${SPACE})*\\[secret\\]`;
+const SECRET = new RegExp(`^${MARK}`, "i"); // of one comment
+const ANY_SECRET = new RegExp(MARK, "i"); // of a whole text
 
 const strip = (text) => text.replace(EDGES, "");
 const describe = (comment) => strip(comment.replace(LINE_ENDS, " ").replace(COMMENT_START, ""));
@@ -17,6 +20,9 @@ const describe = (comment) => strip(comment.replace(LINE_ENDS, " ").replace(COMM
 export const isBlank = ({ origin, name, value, description }) => origin === null && !name && !value && !describe(description);
 
 export const edgeSpaces = (value) => strip(value) !== value;
+
+/** If any comment has the mark, even that of a variable switched off, or in a text that cannot be read. */
+export const hasSecrets = (text) => ANY_SECRET.test(text);
 
 /** What follows "=". A space and "#" start a comment, except inside quotes. */
 function readValue(text) {
@@ -41,7 +47,7 @@ function splitLines(text) {
 
 /**
  * A row for each variable. `line` is its position among the lines, `comment` what follows its value: it is the description,
- * unless it can be a variable switched off, with its value.
+ * unless it can be a variable switched off, with its value. `secret` is true if it has the mark, which is not in the description.
  * `comments` counts the comments that are not descriptions. `wrong` is the number of the first line that cannot be read, or null.
  */
 export function readText(text) {
@@ -58,12 +64,18 @@ export function readText(text) {
     const { value, comment } = readValue(line.slice(equals + 1));
     const switchedOff = comment.includes("=");
     if (switchedOff) comments++;
-    rows.push({ name, value, description: switchedOff ? "" : describe(comment), line: i, comment });
+    rows.push({ name, value, secret: SECRET.test(comment), description: switchedOff ? "" : describe(comment.replace(SECRET, "")), line: i, comment });
   }
   return { lines, rows, comments, wrong: null };
 }
 
 const assignment = ({ name, value }, comment) => `${name}=${quote(value, comment) ?? value}${comment}`;
+
+/** The variable with its mark and its description. */
+function described(row) {
+  const comment = [row.secret && "[secret]", describe(row.description)].filter(Boolean).join(" ");
+  return assignment(row, comment && ` # ${comment}`);
+}
 
 /** The text with the changes made to its rows. `origin` is the position of a row in the text, or null for a new one. */
 export function writeText(text, rows) {
@@ -73,17 +85,16 @@ export function writeText(text, rows) {
   for (const row of rows) {
     if (row.origin === null) continue;
     const { line, comment, ...old } = before[row.origin];
-    const description = describe(row.description);
     if (row.deleted) written[line] = "";
-    else if (description !== old.description) {
-      const kept = comment.includes("=") ? comment + end : ""; // on its own, above
-      written[line] = kept + assignment(row, description && ` # ${description}`) + lines[line].end;
+    else if (describe(row.description) !== old.description || row.secret !== old.secret) {
+      const kept = comment.includes("=") ? comment.replace(SECRET, "#") + end : ""; // on its own, above
+      written[line] = kept + described(row) + lines[line].end;
     } else if (row.name !== old.name || row.value !== old.value) written[line] = assignment(row, comment && ` ${comment}`) + lines[line].end;
   }
   let result = written.join("");
   const added = rows.filter((row) => row.origin === null && !row.deleted && !isBlank(row));
   if (added.length && splitLines(result).at(-1)?.end === "") result += end;
-  for (const row of added) result += assignment(row, describe(row.description) && ` # ${describe(row.description)}`) + end;
+  for (const row of added) result += described(row) + end;
   return result;
 }
 
