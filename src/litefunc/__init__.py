@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import os
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from litefunc.i18n import choose_language, language, t
@@ -11,9 +12,11 @@ def main(arguments: list[str] | None = None) -> None:
     system = os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or ""
     language.set(choose_language(system))
     parser = argparse.ArgumentParser(prog="litefunc", description=t("cli.description"))
-    commands = parser.add_subparsers(dest="command", required=True, metavar="{serve,publish}")
+    commands = parser.add_subparsers(dest="command", required=True, metavar="{serve,publish,token}")
     commands.add_parser("serve", help=t("cli.serve"))
     commands.add_parser("publish", help=t("cli.publish")).add_argument("name", metavar=t("cli.name_shape"))
+    actions = commands.add_parser("token", help=t("cli.token")).add_subparsers(dest="action", required=True, metavar="{create}")
+    actions.add_parser("create", help=t("cli.token_create")).add_argument("name", metavar=t("cli.token_name"))
     choice = parser.parse_args(arguments)
 
     data = Path(os.environ.get("LITEFUNC_DATA", "data"))
@@ -35,8 +38,22 @@ def main(arguments: list[str] | None = None) -> None:
         uvicorn.run(create_app(data, environments), host=host, port=port, access_log=False, timeout_graceful_shutdown=5)
         return
 
-    from litefunc.environments import publish_draft
     from litefunc.functions import EngineError
+
+    if choice.command == "token":
+        from litefunc.tokens import Tokens
+
+        expires = (datetime.now(UTC) + timedelta(days=90)).isoformat()
+        try:
+            token, secret = Tokens(data).create(choice.name, "management", {}, expires)
+        except EngineError as e:
+            raise SystemExit(str(e)) from None
+        # the secret alone on stdout, so that a script can collect it
+        print(t("cli.token_created", id=token.id, name=token.name, expires=token.expires), file=sys.stderr)
+        print(secret)
+        return
+
+    from litefunc.environments import publish_draft
     from litefunc.projects import project_folder
 
     project, _, name = choice.name.partition("/")

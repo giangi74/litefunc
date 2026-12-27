@@ -10,6 +10,7 @@ dati
 **/variables.env
 data/calls.db*
 data/console.json
+data/tokens.*
 data/.environments
 data/deployments
 data/projects/*/variables
