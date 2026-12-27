@@ -30,6 +30,7 @@ from litefunc.i18n import choose_language, language, t
 from litefunc.monitor import Monitor
 from litefunc.projects import project_folder, read_group
 from litefunc.scheduler import Scheduler, Start
+from litefunc.tokens import TOKEN_HEADER, Tokens
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 # The console shares this address: without it, a page produced by a function could use the console
@@ -122,7 +123,7 @@ async def read_request(request: Request, path: str, exchange: Path, max_mb: int,
     for key, value in request.query_params.multi_items():
         add_value(params, key, value)
     files = await read_form(request, exchange, params, max_mb)
-    headers = {k: ", ".join(request.headers.getlist(k)) for k in request.headers}
+    headers = {k: ", ".join(request.headers.getlist(k)) for k in request.headers if k != TOKEN_HEADER}
     if test:
         for name in ("cookie", GROUP_HEADER, VERSIONS_HEADER):  # the first holds the console session
             headers.pop(name, None)
@@ -199,12 +200,20 @@ class Engine:
         self.executor = Executor(environments, concurrent)
         self.call_log = CallLog(data / "calls.db")
         self.monitor = Monitor(self.data, environments)
+        self.tokens = Tokens(self.data)
         self.slots = concurrent + waiting
 
     async def __call__(self, scope, receive, send):
         deployment, _, rest = scope["path"].removeprefix("/").partition("/")
         name, slash, rest = rest.partition("/")
-        response = await self.handle(Request(scope, receive), lambda: active_release(self.data, deployment), name, slash + rest)
+        request = Request(scope, receive)
+
+        def load() -> Release:
+            if is_external(request.headers):
+                raise EngineError(403, t("request.external"))
+            return active_release(self.data, deployment)
+
+        response = await self.handle(request, load, name, slash + rest)
         await response(scope, receive, send)
 
     async def handle(self, request: Request, load: Callable[[], Release], name: str, path: str) -> Response:
@@ -217,8 +226,6 @@ class Engine:
         extra = {"x-call-id": id}  # headers added to every response, errors included
         subject = {}
         try:
-            if is_external(request.headers):
-                raise EngineError(403, t("request.external"))
             release = load()
             if release.deployment:
                 extra["x-deployment"] = f"{release.deployment}/{release.version}"

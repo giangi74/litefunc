@@ -10,16 +10,18 @@ import pytest
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from litefunc import overview
+from litefunc import console, overview
 from litefunc.call_log import CallLog
-from litefunc.deployments import activate, create_deployment, create_version
+from litefunc.deployments import activate, create_deployment, create_version, delete_deployment
 from litefunc.executor import Outcome
 from litefunc.functions import publish
 from litefunc.projects import create_group, group_file
 from litefunc.server import GROUP_HEADER, VERSIONS_HEADER, create_app
+from litefunc.tokens import PERMISSIONS, TOKEN_HEADER, Tokens
 
 VERSION = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text())["project"]["version"]
 BASE = "http://localhost:8080"
+OUTSIDE = "https://litefunc.example.com"
 P = "/api/projects/p"
 PASSWORD = "una password lunga"
 ECHO = """
@@ -110,10 +112,20 @@ def test_restart_keeps_password_but_not_sessions(client, data, environments):
     assert restarted.post("/api/login", json={"password": PASSWORD}).status_code == 204
 
 
-@pytest.mark.parametrize("headers", [{"origin": "http://altro.it"}, {"origin": "null"}, {"sec-fetch-site": "cross-site"}, {"host": "altro.it"}])  # fmt: skip
-def test_external_pages_cannot_use_the_api(client, headers):
-    error(client.get("/api/projects/p/functions", headers=headers), 403)
-    error(client.post("/api/login", json={"password": PASSWORD}, headers=headers), 403)
+@pytest.mark.parametrize("headers, status", [
+    ({}, 200), ({"origin": BASE}, 200), ({"sec-fetch-site": "same-origin"}, 200), ({"sec-fetch-site": "none"}, 200),
+    ({"host": "127.0.0.1:8080"}, 200), ({"host": "[::1]:8080"}, 200),
+    ({"origin": "http://altro.it"}, 403), ({"origin": "null"}, 403), ({"origin": "http://localhost:3000"}, 403),
+    ({"sec-fetch-site": "cross-site"}, 403), ({"sec-fetch-site": "same-site"}, 403),
+    ({"host": "altro.it"}, 403), ({"host": "localhost.altro.it:8080"}, 403), ({"host": "["}, 403),
+])  # fmt: skip
+def test_external_pages_cannot_use_the_api(client, make, headers, status):
+    make("f")
+    for url in ("/functions", "/functions/f/run"):
+        assert client.get(P + url, headers=headers).status_code == status, url
+    assert client.get("/api/status", headers=headers).status_code == status
+    assert client.post("/api/login", json={"password": PASSWORD}, headers=headers).status_code == (204 if status == 200 else 403)
+    assert client.get("/api/languages", headers=headers).status_code == 200  # needed before entering, and it holds no data
 
 
 def test_function_pages_are_sandboxed(client, make, deploy):
@@ -943,3 +955,336 @@ def test_parameters_stay_out_of_the_summaries(client, deploy):
     for url in ("/api/home", f"{P}/overview", f"{P}/deployments", f"{P}/functions", "/api/deployments/d", "/api/deployments/d/versions/0001/activation"):
         r = client.get(url)
         assert r.status_code == 200 and "secret" not in r.text, url
+
+
+# ---------- access tokens ----------
+
+NEEDS = {  # the table of the design, written out by hand and not taken from the code. ANY is every method
+    "read": [
+        "GET /projects/{project}/parts",
+        "GET /projects/{project}/overview",
+        "GET /projects/{project}/dashboard",
+        "GET /projects/{project}/variables",
+        "GET /projects/{project}/deployments",
+        "GET /projects/{project}/functions",
+        "GET /projects/{project}/chains",
+        "GET /projects/{project}/functions/{name}",
+        "GET /projects/{project}/functions/{name}/files/{path:path}",
+        "GET /projects/{project}/functions/{name}/diff/{before}/{after}",
+        "GET /projects/{project}/functions/{name}/calls",
+        "GET /projects/{project}/functions/{name}/package",
+        "GET /projects/{project}/chains/{name}",
+        "GET /projects/{project}/chains/{name}/files/{path:path}",
+        "GET /projects/{project}/chains/{name}/calls",
+        "GET /deployments/{name}",
+        "GET /deployments/{name}/versions/{version}/activation",
+        "GET /deployments/{name}/calls",
+        "GET /calls/{id}",
+    ],
+    "deploy": [
+        "POST /projects/{project}/functions/{name}/publish",
+        "POST /projects/{project}/deployments",
+        "POST /deployments/{name}/versions",
+        "ANY /deployments/{name}/versions/{version}/run/{target}{path:path}",
+        "POST /deployments/{name}/activate",
+        "PUT /deployments/{name}/paused/{function}",
+        "DELETE /deployments/{name}/paused/{function}",
+    ],
+    "secrets": [
+        "POST /projects/{project}/variables",
+        "GET /projects/{project}/variables/{group}",
+        "PUT /projects/{project}/variables/{group}",
+        "DELETE /projects/{project}/variables/{group}",
+        "POST /projects/{project}/variables/{group}/changes",
+    ],
+    "write": [
+        "DELETE /projects/{project}",
+        "POST /projects/{project}/functions",
+        "DELETE /projects/{project}/functions/{name}",
+        "POST /projects/{project}/functions/{name}/duplicate",
+        "PUT /projects/{project}/functions/{name}/settings",
+        "POST /projects/{project}/functions/{name}/load",
+        "POST /projects/{project}/functions/{name}/stash",
+        "DELETE /projects/{project}/functions/{name}/stash/{id}",
+        "ANY /projects/{project}/functions/{name}/run{path:path}",
+        "PUT /projects/{project}/functions/{name}/files/{path:path}",
+        "DELETE /projects/{project}/functions/{name}/files/{path:path}",
+        "PUT /projects/{project}/functions/{name}/tests/{test}",
+        "DELETE /projects/{project}/functions/{name}/tests/{test}",
+        "POST /projects/{project}/chains",
+        "DELETE /projects/{project}/chains/{name}",
+        "POST /projects/{project}/chains/{name}/duplicate",
+        "ANY /projects/{project}/chains/{name}/run{path:path}",
+        "PUT /projects/{project}/chains/{name}/files/{path:path}",
+        "PUT /projects/{project}/chains/{name}/tests/{test}",
+        "DELETE /projects/{project}/chains/{name}/tests/{test}",
+        "POST /projects/{project}/packages",
+        "POST /projects/{project}/packages/inspect",
+        "DELETE /deployments/{name}",
+        "DELETE /deployments/{name}/versions/{version}",
+    ],
+    "read *": ["GET /monitor", "GET /monitor/disk"],
+    "write *": ["POST /projects"],
+    "token": ["GET /projects", "GET /home", "GET /packages/template", "POST /syntax", "POST /schedule/next"],
+    "console": ["POST /password", "POST /login", "POST /logout"],
+    "anyone": ["GET /languages"],
+    "status": ["GET /status"],
+}
+INCLUDED_IN = {"read": {"read", "deploy", "secrets", "write"}, "deploy": {"deploy"}, "secrets": {"secrets"}, "write": {"write"}}
+
+
+@pytest.fixture
+def using(app, data):
+    """A client that arrives from outside with a new token: a management one without permissions."""
+
+    def _using(permissions=None):
+        secret = Tokens(data).create("t", "client" if permissions else "management", permissions or {}, None)[1]
+        return TestClient(app, base_url=OUTSIDE, headers={TOKEN_HEADER: secret})
+
+    return _using
+
+
+def log_call(data, id, project, deployment=None):
+    outcome = Outcome(500, None, {}, b"", "private", "private", 1)
+    CallLog(data / "calls.db").add(id, "f", "0001", time.time(), outcome, project=project, deployment=deployment)
+
+
+def test_the_table_has_every_operation(app):
+    written = [operation for operations in NEEDS.values() for operation in operations]
+    found = [
+        f"{method} {route.path.removeprefix('/api')}"
+        for route in app.routes if route.path.startswith("/api")
+        for method in (route.methods or {"ANY"}) - {"HEAD"}
+    ]  # fmt: skip
+    assert len(written) == 68 and sorted(found) == sorted(written)
+
+
+def test_an_operation_cannot_exist_without_a_permission(data, environments, monkeypatch):
+    monkeypatch.setattr(console, "NEEDS", console.NEEDS - {"publish"})
+    with pytest.raises(ValueError, match="publish"):
+        create_app(data, environments)
+
+
+def test_who_can_use_each_operation(app, data, deploy, project, using, write_chain):
+    (data / "projects/q").mkdir()
+    create_group(project, "v")
+    write_chain("c", "f")
+    deploy("f")
+    log_call(data, "of-p", "p")
+    clients = {(scope, x): using({scope: [x]}) for scope in ("p", "q", "*") for x in PERMISSIONS}
+    management, invented = using(), TestClient(app, base_url=BASE, headers={TOKEN_HEADER: "lf_invented"})
+
+    def ask(client, operation):
+        if not (data / "deployments/d").exists():
+            deploy()
+        method, path = operation.split(" ")
+        names = {"deployments": "d", "chains": "c"}
+        values = {
+            "project": "p", "name": next((names[part] for part in path.split("/") if part in names), "f"), "group": "v", "version": "0001",
+            "function": "f", "target": "f", "path": "" if "/run" in path else "x", "test": "t", "id": "of-p" if "/calls/" in path else "x",
+            "before": "0001", "after": "draft",
+        }  # fmt: skip
+        url = "/api" + re.sub(r"\{(\w+)(:path)?\}", lambda place: values[place[1]], path)
+        return client.request("POST" if method == "ANY" else method, url)
+
+    for group, operations in NEEDS.items():
+        permission, _, everywhere = group.partition(" ")
+        for operation in operations:
+            if permission in PERMISSIONS:
+                for (scope, granted), client in clients.items():
+                    r = ask(client, operation)
+                    if granted in INCLUDED_IN[permission] and scope in ({"*"} if everywhere else {"*", "p"}):
+                        assert r.status_code not in (401, 403), (operation, scope, granted, r.text)
+                    else:
+                        assert f"permesso {permission} " in error(r, 403)["message"], (operation, scope, granted)
+            elif permission == "console":
+                for client in (clients["*", "write"], management, invented):
+                    assert "console" in error(ask(client, operation), 403)["message"], operation
+                continue
+            else:
+                assert ask(clients["q", "call"], operation).status_code not in (401, 403), operation
+            assert ask(management, operation).status_code not in (401, 403), operation
+            assert ask(invented, operation).status_code == (200 if permission == "anyone" else 401), operation
+
+
+def test_a_token_works_from_anywhere(app, deploy, using):
+    deploy("f")
+    urls = ("/api/projects", "/api/deployments/d/versions/0001/run/f")
+    for url in urls:
+        assert using({"p": ["deploy"]}).get(url).status_code == 200, url
+        assert using({"p": ["deploy"]}).get(url, headers={"origin": "http://altro.it", "sec-fetch-site": "cross-site"}).status_code == 200, url
+        error(TestClient(app, base_url=OUTSIDE).get(url), 403)
+        error(TestClient(app, base_url=BASE, headers={TOKEN_HEADER: "lf_invented"}).get(url), 401)
+
+
+def test_the_session_is_ignored_with_a_token(client, make, using):
+    make("f")
+    for wrong in ("", "lf_invented"):
+        error(client.get("/api/projects", headers={TOKEN_HEADER: wrong}), 401)
+        error(client.post("/api/logout", headers={TOKEN_HEADER: wrong}), 403)
+    secret = using({"p": ["read"]}).headers[TOKEN_HEADER]
+    error(client.delete(f"{P}/functions/f", headers={TOKEN_HEADER: secret}), 403)
+    assert client.get("/api/projects").json() == ["p"]
+
+
+def test_lists_show_only_the_projects_of_the_token(data, project, using):
+    (data / "projects/q").mkdir()
+
+    def seen(permissions):
+        client = using(permissions)
+        return client.get("/api/projects").json(), [row["name"] for row in client.get("/api/home").json()]
+
+    assert seen({"p": ["read"]}) == (["p"], ["p"])
+    assert seen({"p": ["call"]}) == ([], [])
+    assert seen({"*": ["read"]}) == seen(None) == (["p", "q"], ["p", "q"])
+
+
+@pytest.fixture
+def reserved(data, deploy, project):
+    """Another project, called reserved, with the deployment other and a call."""
+    deploy("f")
+    shutil.copytree(project, data / "projects/reserved")
+    create_deployment(data, "reserved", "other", {"functions": {"f": "0001"}, "chains": {}, "variables": None})
+    log_call(data, "of-reserved", "reserved", "other")
+
+
+def test_what_a_refusal_says(data, reserved, using):
+    reader = using({"p": ["read"]})
+    for name in ("reserved", "missing"):
+        assert error(reader.get(f"/api/projects/{name}/functions"), 403)["message"] == f"serve il permesso read sul progetto «{name}»"
+    r = reader.get("/api/deployments/other")
+    assert error(r, 403)["message"] == "serve il permesso read su questo deployment o sul suo progetto"
+    call = reader.get("/api/calls/of-reserved")
+    assert error(call, 403)["message"] == "serve il permesso read sul progetto di questa chiamata"
+    assert "reserved" not in r.text + call.text and "private" not in call.text
+    for url in ("/api/deployments/missing", "/api/calls/missing"):
+        error(reader.get(url), 404)
+    log_call(data, "old", None)
+    assert error(reader.get("/api/calls/old"), 403)["message"] == "serve il permesso read su tutti i progetti"
+    assert using({"*": ["read"]}).get("/api/calls/old").json()["log"] == "private"
+    assert reader.get("/api/deployments/d").json()["project"] == "p"
+    assert "console" in error(using().post("/api/logout"), 403)["message"]
+
+
+def test_a_deployment_that_belongs_to_nobody(data, client, reserved, using):
+    """No version can be read: a token for some projects gets an error, without the content. The others can still delete it."""
+    file = data / "deployments/other/versions/0001.yaml"
+    file.chmod(0o644)
+    file.write_text("project: [reserved")
+    limited = using({"p": list(PERMISSIONS), "reserved": list(PERMISSIONS)})
+    for method, url in (("GET", ""), ("DELETE", ""), ("GET", "/versions/0001/run/f"), ("POST", "/activate")):
+        r = limited.request(method, f"/api/deployments/other{url}")
+        error(r, 500)
+        assert "reserved" not in r.text
+    for whole in (client, using({"*": ["read"]})):
+        assert "0001" in error(whole.get("/api/deployments/other"), 500)["message"]
+    assert using({"*": ["write"]}).delete("/api/deployments/other").status_code == 204
+
+
+def test_calls_of_a_deleted_deployment_stay_private(client, data, reserved):
+    parts = {"functions": {"f": "0001"}, "chains": {}, "variables": None}
+    create_deployment(data, "p", "live", parts)
+    log_call(data, "of-live", "p", "live")
+    assert [c["id"] for c in client.get("/api/deployments/live/calls").json()] == ["of-live"]
+    delete_deployment(data, "live")
+    create_deployment(data, "reserved", "live", parts)
+    assert client.get("/api/deployments/live/calls").json() == []
+
+
+def test_a_release_token_cannot_write_chains(client, data, deploy, using, write_chain):
+    old = write_chain("c", "f").read_text()
+    deploy("f")
+    saved, other = write_chain("c", "f", "f").read_text(), "steps: [{function: f}, {function: f}, {function: f}]"
+
+    def create(caller, chains, url="/api/deployments/d/versions", **more):
+        return caller.post(url, json={"functions": {"f": "0001"}, "chains": chains, "variables": None} | more)
+
+    release = using({"p": ["deploy"]})
+    for number, chains in enumerate(({"c": saved}, {"c": old}, {}), 1):
+        assert create(release, chains).status_code == 201, chains
+    for chains in ({"c": other}, {"x": saved}, {"x": old}, {"c": saved, "x": saved}, {"../chains/c": saved}):
+        assert error(create(release, chains), 403)["message"] == "serve il permesso write sul progetto «p»", chains
+    # a new deployment has no versions to take a text from
+    assert create(release, {"c": saved}, f"{P}/deployments", name="new").status_code == 201
+    error(create(release, {"c": old}, f"{P}/deployments", name="newer"), 403)
+    for caller in (using({"p": ["deploy", "write"]}), using({"p/d": ["deploy"], "p": ["write"]}), client):
+        assert create(caller, {"c": other, "x": saved}).status_code == 201
+
+
+def test_releasing_with_a_token(client, data, make, project, using, write_chain):
+    """The example of the design, with a chain and a group of variables."""
+    make("orders", "def handler(event, context): return 'old'")
+    publish(project, "orders")
+    create_group(project, "prod")
+    text = write_chain("c", "orders").read_text()
+    create_deployment(data, "p", "live", {"functions": {"orders": "0001"}, "chains": {"c": text}, "variables": "prod"})
+    activate(data, "live", "0001")
+    write_chain("c", "orders", "orders")  # the version in service keeps its own
+    make("orders", "def handler(event, context): return 'new'")
+
+    ci = using({"p/live": ["deploy"]})
+    assert ci.post(f"{P}/functions/orders/publish").json() == {"version": "0002"}
+    found = ci.get("/api/deployments/live").json()
+    active = next(v for v in found["versions"] if v["version"] == found["active"])
+    parts = {key: active[key] for key in ("functions", "chains", "variables")}
+    parts["functions"]["orders"] = "0002"
+    r = ci.post("/api/deployments/live/versions", json=parts)
+    assert (r.status_code, r.json()) == (201, {"version": "0002"})
+    assert ci.get("/api/deployments/live/versions/0002/run/orders").text == "new" and client.get("/live/orders").text == "old"
+    error(ci.post("/api/deployments/live/activate", json={"version": "0002", "active": None}), 409)
+    assert ci.post("/api/deployments/live/activate", json={"version": "0002", "active": "0001"}).status_code == 204
+    assert client.get("/live/orders").text == "new"
+
+
+def test_a_token_for_one_deployment(data, make, project, using):
+    make("f", yaml=EVERY_DAY)
+    publish(project, "f")
+    for name, group in (("live", "prod"), ("trial", "test")):
+        create_group(project, group)
+        create_deployment(data, "p", name, {"functions": {"f": "0001"}, "chains": {}, "variables": group})
+        activate(data, name, "0001")
+    limited, whole = using({"p/trial": ["deploy"]}), using({"p": ["deploy"]})
+
+    def create(caller, name, group):
+        return caller.post(f"/api/deployments/{name}/versions", json={"functions": {"f": "0001"}, "chains": {}, "variables": group})
+
+    assert limited.post(f"{P}/functions/f/publish").status_code == 200
+    for group in ("test", None):
+        assert create(limited, "trial", group).status_code == 201
+    assert error(create(limited, "trial", "prod"), 403)["message"] == "serve il permesso deploy sul progetto «p»"
+    error(create(limited, "trial", "missing"), 403)
+    assert create(whole, "trial", "prod").status_code == 201
+    for name, code in (("trial", 204), ("live", 403)):
+        url = f"/api/deployments/{name}"
+        assert limited.post(f"{url}/activate", json={"version": "0001", "active": "0001"}).status_code == code
+        assert limited.put(f"{url}/paused/f").status_code == limited.delete(f"{url}/paused/f").status_code == code
+        assert limited.get(url).status_code == 200
+    for r in (
+        create(limited, "live", "prod"), limited.get("/api/deployments/live/versions/0001/run/f"),
+        limited.post(f"{P}/deployments", json={"name": "new", "functions": {"f": "0001"}, "chains": {}, "variables": None}),
+        limited.delete("/api/deployments/trial"),
+    ):  # fmt: skip
+        error(r, 403)
+
+
+def test_a_trial_does_not_pass_the_token(anonymous, deploy, using):
+    deploy("f", "def handler(event, context): return event.headers")
+    caller = using({"p": ["deploy", "write"]})
+    headers = {"authorization": "Bearer mine"}
+    secret = {TOKEN_HEADER: caller.headers[TOKEN_HEADER]}
+    for r in (
+        caller.get(f"{P}/functions/f/run", headers=headers), caller.get("/api/deployments/d/versions/0001/run/f", headers=headers),
+        anonymous.get("/d/f", headers=headers | secret),
+    ):  # fmt: skip
+        assert r.json()["authorization"] == "Bearer mine" and TOKEN_HEADER not in r.json() and secret[TOKEN_HEADER] not in r.text
+
+
+def test_a_damaged_token_file_keeps_the_console(client, data, make, using):
+    make("f")
+    caller = using()
+    (data / "tokens.json").write_text("{private")
+    for url in ("/api/projects", "/api/status", f"{P}/functions/f/run"):
+        r = caller.get(url)
+        assert "token" in error(r, 500)["message"] and "private" not in r.text
+        assert client.get(url).status_code == 200, url
+    assert (data / "tokens.json").read_text() == "{private"

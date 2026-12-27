@@ -184,7 +184,7 @@ def create_deployment(data: Path, project: str, name: str, parts: dict) -> str:
 
 def create_version(data: Path, name: str, parts: dict) -> str:
     folder = _folder(data, name)
-    release = _checked(data, parts | {"project": _project(data, name)}, name)
+    release = _checked(data, parts | {"project": deployment_project(data, name)}, name)
     last = int((folder / "last").read_text()) if (folder / "last").exists() else 0
     number = f"{max([last, *map(int, _numbers(folder))]) + 1:04d}"
     _write(folder, release, number)
@@ -200,7 +200,7 @@ def _checked(data: Path, parts: dict, name: str) -> Release:
     return release
 
 
-def _project(data: Path, name: str) -> str:
+def deployment_project(data: Path, name: str) -> str:
     """Every version belongs to the same project."""
     folder = _folder(data, name)
     problem = EngineError(500, t("deployment.not_active", name=name))
@@ -326,7 +326,7 @@ def deployments_by_project(data: Path) -> dict[str, list[dict]]:
         if not is_valid_name(folder.name) or not folder.is_dir():
             continue
         try:
-            owner = _project(data, folder.name)
+            owner = deployment_project(data, folder.name)
         except EngineError:  # nothing in it can be read
             continue
         try:
@@ -376,7 +376,7 @@ def describe(data: Path, name: str) -> dict:
         versions.append(version | {
             "created": created, "variables": release.variables, "functions": release.functions, "chains": release.chains,
         })  # fmt: skip
-    return {"name": name, "project": _project(data, name), "active": active, "versions": versions}
+    return {"name": name, "project": deployment_project(data, name), "active": active, "versions": versions}
 
 
 def deployments_using(data: Path, project: str, *, function: str | None = None, group: str | None = None) -> list[dict]:
