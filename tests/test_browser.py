@@ -2194,7 +2194,7 @@ def test_activation_page_shows_the_consequences(console, shop, data, calls):
         expect(console.locator(f"#activation-{panel}")).to_contain_text(contents)
         expect(console.locator(f"#activation-{panel} .chip")).to_have_text("prod")
     expect(console.locator("#activation-warnings li")).to_have_text([
-        re.compile("/shop/beta smetterà di rispondere.*1 chiamata"), re.compile("negli ultimi 30 giorni: alfa, gamma, festa"),
+        re.compile("/shop/beta smetterà di rispondere.*1 chiamata"), re.compile("nessuna prova di questa versione: alfa, gamma, festa"),
     ])  # fmt: skip
     expect(changes.locator("tr", has_text="− tolta")).to_contain_text("beta")
     expect(changes.locator("tr", has_text="festa")).to_contain_text("alfa → gamma")
@@ -2256,7 +2256,7 @@ def test_activation_when_a_name_changes_kind(console, data, project, make):
     console.goto(f"{console.base}/console#/p/deployments/shop/activate/0002")
     console.reload()
     expect(console.locator("#activation-changes tr", has_text="alfa")).to_have_count(2)
-    expect(console.locator("#activation-warnings li")).to_have_text(["Mai provate in questa versione negli ultimi 30 giorni: alfa."])
+    expect(console.locator("#activation-warnings li")).to_have_text(["Nel log non c'è nessuna prova di questa versione: alfa."])
 
 
 def test_activation_counts_the_trials_of_this_version(console, shop, data):

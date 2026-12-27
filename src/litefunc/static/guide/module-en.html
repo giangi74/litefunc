@@ -142,7 +142,7 @@ def handler(event, context):
     context.log.info("%s files in the folder", len(files))
     return files
 </code></pre>
-<p>The first 256 KB of the log of each call are kept. Do not write passwords there: they stay readable for 30 days.</p>
+<p>The first 256 KB of the log of each call are kept. Do not write passwords there: they stay readable for 30 days, or longer if you chose so in the settings of the server.</p>
 <p>With the last values a function knows how it is running. For example, in a trial it can avoid sending for real, and at every new attempt it can use the same key, so that whoever receives it discards duplicates:</p>
 <pre><code class="python">import urllib.request
 

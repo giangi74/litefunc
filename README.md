@@ -16,7 +16,7 @@ Serve Docker.
 docker compose up -d --build --wait
 ```
 
-Apri <http://localhost:8080/console> e scegli la password. Per cambiarla, cancella `data/console.json` e ricarica la pagina.
+Apri <http://localhost:8080/console> e scegli la password. Si cambia nella pagina **Impostazioni e manutenzione**; se l'hai dimenticata, cancella `data/console.json` e ricarica la pagina.
 
 Su Linux, se il proprio utente non ha numero 1000, avviare con `LITEFUNC_UID=$(id -u) LITEFUNC_GID=$(id -g)`.
 
@@ -80,7 +80,7 @@ Un token si crea e si revoca nella pagina **Token** della console, e si manda ne
 - Ogni permesso vale su tutti i progetti, su uno solo o, per `call` e `deploy`, su un solo deployment: `shop/live` e non `shop/prova`. `monitor` vale solo su tutti i progetti.
 - `deploy`, `secrets` e `write` comprendono `read` sul progetto. Nessuno comprende `call`. Chi ha `read` su tutti i progetti può già leggere lo stato, anche senza `monitor`.
 - Il segreto si vede una volta sola. In `data/tokens.json` c'è solo la sua impronta, da cui non si può risalire al segreto.
-- La revoca vale dalla richiesta successiva. Per revocarli tutti insieme, cancella `data/tokens.json`. Cancellare `data/console.json` cambia la password, ma non revoca i token.
+- La revoca vale dalla richiesta successiva. Per revocarli tutti insieme, cancella `data/tokens.json`. Cambiare la password non revoca i token.
 
 **Funzioni pubbliche.** Senza un token una funzione risponde 401, anche dal computer su cui gira. Per farla rispondere a chiunque si sceglie **Chiunque** nella scheda Impostazioni, alla voce **Chi può chiamarla**, oppure si scrive `public: true` in `function.yaml` o nel file della catena. Fa parte della versione: vale dopo aver pubblicato e attivato.
 
@@ -127,7 +127,7 @@ functions.example.com {
 
 1. Scegli due nomi e falli puntare al server: uno per la console e le API, uno per le funzioni. Con uno solo, una pagina prodotta da una funzione avrebbe lo stesso indirizzo della console e, se la funzione toglie l'isolamento, potrebbe prenderne il token.
 2. Metti la configurazione nel `Caddyfile`, con i tuoi nomi al posto di `litefunc.example.com` e `functions.example.com`, e ricarica Caddy. Le porte 80 e 443 del server devono essere aperte.
-3. Avvia LiteFunc con `LITEFUNC_FUNCTIONS_URL=https://functions.example.com`, sulla stessa riga del comando di avvio o nel file `.env` accanto a `compose.yaml`. È facoltativo: dice solo quale indirizzo la console mostra e copia per le funzioni, non chi può chiamarle.
+3. Avvia LiteFunc con `LITEFUNC_FUNCTIONS_URL=https://functions.example.com`, sulla stessa riga del comando di avvio o nel file `.env` accanto a `compose.yaml`. È facoltativo: dice solo quale indirizzo la console mostra e copia per le funzioni, non chi può chiamarle. Si può scrivere anche dopo, in **Impostazioni e manutenzione**.
 4. Apri `https://litefunc.example.com/console`. Al posto della password chiede un token di gestione, come quello creato all'avvio. La pagina lo ricorda finché non chiudi la scheda; **Esci** lo dimentica, ma non lo revoca.
 
 **La regola da non togliere** è `header X-LiteFunc-Token *`: le API passano solo con un token. Senza, chiunque da fuori potrebbe scegliere la password al posto tuo, o provarle senza limiti. In questa configurazione anche i nomi dei siti fermano chi finge di essere sul server scrivendo `Host: localhost`, perché Caddy risponde solo a quelli.
@@ -163,12 +163,13 @@ L'icona **Guida** (?), in basso a sinistra, spiega le basi passo per passo, comp
 - **Porta in bozza**, nella scheda Versioni di una funzione, copia una versione nella bozza senza pubblicare nulla. La bozza di prima finisce **Da parte**, da dove si può riprendere; si può metterne da parte una copia anche a mano.
 - Le **variabili** di un gruppo si scrivono nella scheda **Elenco**, con nome, valore e una descrizione facoltativa; i valori restano nascosti finché non si chiede di vederli. La scheda **Testo** mostra lo stesso gruppo come file `.env`, per incollarne uno intero; la descrizione è il commento dopo il valore, `NOME=valore # descrizione`. Un valore che contiene uno spazio seguito da `#` va tra virgolette; dall'elenco le mette la console. La pagina dice quali deployment e quali test usano il gruppo.
 - **Duplica** copia una funzione (bozza e test, senza versioni) o una catena con un altro nome.
-- **Elimina** cancella per sempre ciò che è aperto. Ciò che è in uso non si può eliminare: una funzione usata da una catena o da un deployment, un gruppo di variabili usato da un deployment, un progetto che ha dei deployment. Le chiamate già registrate restano fino a 30 giorni, anche se crei un'altra funzione con lo stesso nome.
+- **Elimina** cancella per sempre ciò che è aperto. Ciò che è in uso non si può eliminare: una funzione usata da una catena o da un deployment, un gruppo di variabili usato da un deployment, un progetto che ha dei deployment. Le chiamate già registrate restano fino a 30 giorni, o quanto hai scelto, anche se crei un'altra funzione con lo stesso nome.
 - I **tag**, facoltativi, si scrivono nella scheda Impostazioni e filtrano la lista delle funzioni. Valgono appena salvati, senza pubblicare.
 - **Dashboard** mostra chiamate, errori e durate delle ultime 24 ore o degli ultimi 7 o 30 giorni, per le funzioni e le catene del progetto in ogni deployment. Non contiene le chiamate rifiutate prima di partire, per esempio per un metodo non ammesso. Ogni nuovo tentativo dopo un errore conta come una chiamata.
 - **Monitor** mostra CPU e memoria usate dal container nell'ultima ora, funzioni comprese, e lo spazio su disco. I grafici ripartono a ogni riavvio; senza Docker c'è solo lo spazio su disco.
 - **Token** elenca i token, con i permessi e la scadenza, ne crea di nuovi e li revoca.
 - **Modelli** elenca le funzioni già pronte da cui partire: otto di LiteFunc, per esempio per mandare un'email, ricevere un webhook, controllare un sito a orario o leggere un CSV, e le tue. **Salva come modello**, nella pagina di una funzione, ne aggiunge una, senza versioni né valori delle variabili. Solo la console, o un token di gestione, aggiunge ed elimina i modelli; chi può creare funzioni li può usare e leggere.
+- **Impostazioni e manutenzione** riguarda tutto il server: nome, lingua dei messaggi, quante chiamate insieme e in coda (all'inizio 4 e 20), per quanto conservare il log (30 giorni, 90 o un anno) e la password. Da lì si sospendono tutti gli orari insieme e si eliminano le librerie che nessuna funzione usa più. Vale subito, senza riavvio.
 - La scheda **Log** mostra per ogni chiamata il numero, la durata, il tempo di CPU e il picco di memoria. Il picco è quello del processo più grande, non la somma; per una catena è quello del passo più pesante, mentre la CPU è la somma dei passi. Un trattino indica un valore sconosciuto: chiamate precedenti a questa novità, o processi terminati di colpo.
 - Le bozze sono file normali: si possono modificare anche con un altro editor. Se un file cambia mentre è aperto nella console con modifiche non salvate, un avviso chiede quale copia tenere.
 - `Ctrl`/`Cmd`+`S` salva, `Ctrl`/`Cmd`+`Invio` prova.
@@ -198,6 +199,7 @@ data/
   templates/<nome>/        i tuoi modelli: draft/, tests/ e info.json con la descrizione
   tokens.json              nomi, permessi e impronte dei token
   schedules.json           ultimo controllo degli orari ed esecuzioni in corso
+  settings.json            impostazioni del server cambiate dalla console
 ```
 
 I nomi usano lettere minuscole, cifre e trattini. Per i deployment `api`, `console` e `health` sono riservati. Git tiene bozze, test, catene e modelli; variabili, versioni, deployment e token restano solo su questo computer: per conservarli fai un backup della cartella `data/`. I passi, anche per ripristinarlo, sono nella guida, alla voce **Fare un backup**.
@@ -327,7 +329,7 @@ Si caricano ancora anche gli zip di allora. Le loro variabili non vengono carica
 - `read` mostra log e test salvati: se una funzione scrive un segreto nel log, si legge. Mostra anche ciò che si è pubblicato attraverso un collegamento messo a mano nella bozza verso un file esterno, perché pubblicare ne copia il contenuto. Gli zip con dei collegamenti sono rifiutati.
 - I permessi seguono il nome del progetto: se lo elimini e ne crei un altro uguale, i token di prima valgono anche per quello.
 - Non resta traccia di quale token ha fatto che cosa.
-- Prima di tornare a una versione precedente di LiteFunc revoca i token con `monitor`: quella considera rovinato l'intero file dei token, e non funziona più nessuno. Poi, a servizio fermo, cancella `data/schedules.json`: altrimenti, quando passi di nuovo a una versione recente, le partenze a orario avvenute nel frattempo risultano perse.
+- Prima di tornare a una versione precedente di LiteFunc revoca i token con `monitor`: quella considera rovinato l'intero file dei token, e non funziona più nessuno. Poi, a servizio fermo, cancella `data/schedules.json`: altrimenti, quando passi di nuovo a una versione recente, le partenze a orario avvenute nel frattempo risultano perse. Le versioni fino alla 0.6.5 non leggono `data/settings.json`: cancellano subito dal log le chiamate più vecchie di 30 giorni e fanno partire gli orari che avevi sospeso tutti insieme.
 - Chi ruba un token di gestione ha tutta la console: per questo è meglio che scada.
 - Finché nessuno sceglie la password può farlo chiunque arrivi a `localhost` sul server: sceglila subito, anche se poi entri con un token.
 - Una funzione pubblica può essere chiamata da chiunque quante volte vuole, e usa gli stessi posti e la stessa coda delle altre, orari compresi: può rallentare tutto. Un limite alle richieste si mette nel proxy.
@@ -344,7 +346,7 @@ Si caricano ancora anche gli zip di allora. Le loro variabili non vengono carica
 - Senza token le API rispondono solo da `localhost`, a chi è entrato con la password, e rifiutano le richieste che partono da altre pagine web, comprese quelle su altre porte di `localhost`. Le funzioni pubbliche invece si possono chiamare da qualsiasi pagina, con un collegamento o un modulo; lo script di un sito con un altro indirizzo, di norma, non può leggerne la risposta.
 - Le pagine HTML prodotte dalle funzioni sono isolate con `Content-Security-Policy: sandbox`, perché da `localhost` condividono l'indirizzo con la console: i loro script non possono usarla. Una funzione che serve un'applicazione web completa può indicare la propria `Content-Security-Policy`, ma allora, aperta da `localhost`, i suoi script possono usare la console a nome di chi è entrato. Da fuori no, se le funzioni hanno un nome tutto loro.
 - Il limite di memoria vale per ogni processo, non per la somma dei processi figli, e solo su Linux (quindi sempre nel container).
-- Il registro (`data/calls.db`) conserva 30 giorni di esiti, consumi e log. Non contiene richieste e risposte, salvo ciò che la funzione stessa scrive nel log o in un messaggio d'errore. Le richieste di esempio salvate dalla console restano invece in `tests/`, file compresi.
+- Il registro (`data/calls.db`) conserva 30 giorni di esiti, consumi e log, o di più se lo scegli. Non contiene richieste e risposte, salvo ciò che la funzione stessa scrive nel log o in un messaggio d'errore. Le richieste di esempio salvate dalla console restano invece in `tests/`, file compresi.
 
 ### Lingue
 
@@ -390,7 +392,7 @@ You need Docker.
 docker compose up -d --build --wait
 ```
 
-Open <http://localhost:8080/console> and choose the password. To change it, delete `data/console.json` and reload the page.
+Open <http://localhost:8080/console> and choose the password. You change it in the **Settings and maintenance** page; if you have forgotten it, delete `data/console.json` and reload the page.
 
 On Linux, if your user is not number 1000, start it with `LITEFUNC_UID=$(id -u) LITEFUNC_GID=$(id -g)`.
 
@@ -454,7 +456,7 @@ You create and revoke a token in the **Tokens** page of the console, and send it
 - Each permission applies to all the projects, to a single one or, for `call` and `deploy`, to a single deployment: `shop/live` and not `shop/prova`. `monitor` applies only to all the projects.
 - `deploy`, `secrets` and `write` include `read` on the project. None includes `call`. Whoever has `read` on all the projects can already read the state, even without `monitor`.
 - The secret is shown only once. `data/tokens.json` holds only its hash, from which the secret cannot be worked out.
-- Revoking applies from the next request. To revoke them all together, delete `data/tokens.json`. Deleting `data/console.json` changes the password, but does not revoke the tokens.
+- Revoking applies from the next request. To revoke them all together, delete `data/tokens.json`. Changing the password does not revoke the tokens.
 
 **Public functions.** Without a token a function answers 401, even from the computer where it runs. To let it answer anyone choose **Anyone** in the Settings tab, under **Who can call it**, or write `public: true` in `function.yaml` or in the file of the chain. It is part of the version: it applies after you publish and activate.
 
@@ -501,7 +503,7 @@ functions.example.com {
 
 1. Choose two names and make them point to the server: one for the console and the API, one for the functions. With only one, a page produced by a function would have the same address as the console and, if the function removes the isolation, could take its token.
 2. Put the configuration in the `Caddyfile`, with your names in place of `litefunc.example.com` and `functions.example.com`, and reload Caddy. Ports 80 and 443 of the server must be open.
-3. Start LiteFunc with `LITEFUNC_FUNCTIONS_URL=https://functions.example.com`, on the same line as the start command or in the `.env` file next to `compose.yaml`. It is optional: it only says which address the console shows and copies for the functions, not who can call them.
+3. Start LiteFunc with `LITEFUNC_FUNCTIONS_URL=https://functions.example.com`, on the same line as the start command or in the `.env` file next to `compose.yaml`. It is optional: it only says which address the console shows and copies for the functions, not who can call them. You can also write it later, in **Settings and maintenance**.
 4. Open `https://litefunc.example.com/console`. Instead of the password it asks for a management token, such as the one created at the start. The page remembers it until you close the tab; **Log out** forgets it, but does not revoke it.
 
 **The rule not to remove** is `header X-LiteFunc-Token *`: the API is reached only with a token. Without it, anyone from outside could choose the password in your place, or try passwords without limits. In this configuration the names of the sites also stop whoever pretends to be on the server by writing `Host: localhost`, because Caddy answers only to those.
@@ -537,12 +539,13 @@ The **Guide** icon (?), at the bottom left, explains the basics step by step, th
 - **Bring into draft**, in the Versions tab of a function, copies a version into the draft without publishing anything. The earlier draft goes to **Set aside**, where you can take it back; you can also set a copy aside yourself.
 - The **variables** of a group are written in the **List** tab, with name, value and an optional description; the values stay hidden until you ask to see them. The **Text** tab shows the same group as a `.env` file, to paste a whole one; the description is the comment after the value, `NAME=value # description`. A value that contains a space followed by `#` goes in quotes; in the list the console adds them. The page says which deployments and which tests use the group.
 - **Duplicate** copies a function (draft and tests, without versions) or a chain under another name.
-- **Delete** removes what is open for good. What is in use cannot be deleted: a function used by a chain or by a deployment, a group of variables used by a deployment, a project that has deployments. Calls already logged stay for up to 30 days, even if you create another function with the same name.
+- **Delete** removes what is open for good. What is in use cannot be deleted: a function used by a chain or by a deployment, a group of variables used by a deployment, a project that has deployments. Calls already logged stay for up to 30 days, or as long as you have chosen, even if you create another function with the same name.
 - **Tags**, optional, are written in the Settings tab and filter the list of functions. They apply as soon as you save, without publishing.
 - **Dashboard** shows calls, errors and durations of the last 24 hours, 7 or 30 days, for the functions and the chains of the project in each deployment. It does not include calls rejected before starting, for example because of a method that is not allowed. Every new attempt after an error counts as a call.
 - **Monitor** shows the CPU and memory used by the container in the last hour, functions included, and the disk space. The charts start again at every restart; without Docker there is only the disk space.
 - **Tokens** lists the tokens, with their permissions and expiry, creates new ones and revokes them.
 - **Templates** lists the ready-made functions you can start from: eight from LiteFunc, for example to send an email, receive a webhook, check a site on a schedule or read a CSV, and yours. **Save as template**, in the page of a function, adds one, without versions or values of the variables. Only the console, or a management token, adds and deletes templates; whoever can create functions can use and read them.
+- **Settings and maintenance** is about the whole server: name, language of the messages, how many calls together and in the queue (at first 4 and 20), how long to keep the log (30 days, 90 or one year) and the password. From there you suspend every schedule at once and delete the libraries that no function uses any more. It applies at once, without a restart.
 - The **Log** tab shows the number, the duration, the CPU time and the memory peak of each call. The peak is that of the largest process, not the sum; for a chain it is that of the heaviest step, while the CPU is the sum of the steps. A dash means that the value is unknown: calls made before this feature, or processes that ended abruptly.
 - Drafts are ordinary files: you can edit them with another editor too. If a file changes while it is open in the console with unsaved edits, a dialog asks which copy to keep.
 - `Ctrl`/`Cmd`+`S` saves, `Ctrl`/`Cmd`+`Enter` runs.
@@ -572,6 +575,7 @@ data/
   templates/<name>/        your templates: draft/, tests/ and info.json with the description
   tokens.json              names, permissions and hashes of the tokens
   schedules.json           last check of the schedules and runs in progress
+  settings.json            settings of the server changed in the console
 ```
 
 Names use lowercase letters, digits and hyphens. For deployments `api`, `console` and `health` are reserved. Git keeps drafts, tests, chains and templates; variables, versions, deployments and tokens stay only on this computer: to keep them, make a backup of the `data/` folder. The steps, also to restore it, are in the guide, under **Make a backup**.
@@ -701,7 +705,7 @@ Zips of that time can still be uploaded. Their variables are not uploaded; the p
 - `read` shows logs and saved tests: if a function writes a secret to the log, it can be read. It also shows what was published through a link put by hand in the draft to a file outside, because publishing copies its content. Zips with links are refused.
 - Permissions follow the name of the project: if you delete it and create another one with the same name, the earlier tokens apply to that one too.
 - There is no trace of which token did what.
-- Before going back to an earlier version of LiteFunc revoke the tokens with `monitor`: that version takes the whole token file as damaged, and none of them works. Then, with the service stopped, delete `data/schedules.json`: otherwise, when you go forward again, the scheduled starts that happened in the meantime are taken for missed.
+- Before going back to an earlier version of LiteFunc revoke the tokens with `monitor`: that version takes the whole token file as damaged, and none of them works. Then, with the service stopped, delete `data/schedules.json`: otherwise, when you go forward again, the scheduled starts that happened in the meantime are taken for missed. Versions up to 0.6.5 do not read `data/settings.json`: they delete at once from the log the calls older than 30 days, and start the schedules that you had suspended all together.
 - Whoever steals a management token has the whole console: this is why it had better expire.
 - Until somebody chooses the password, anyone who gets to `localhost` on the server can do it: choose it at once, even if you then log in with a token.
 - A public function can be called by anyone as many times as they like, and uses the same slots and the same queue as the others, schedules included: it can slow everything down. A limit to the requests goes in the proxy.
@@ -718,7 +722,7 @@ Zips of that time can still be uploaded. Their variables are not uploaded; the p
 - Without a token the API answers only from `localhost`, to whoever logged in with the password, and rejects requests coming from other web pages, including those on other `localhost` ports. Public functions, instead, can be called from any page, with a link or a form; the script of a site with another address normally cannot read their answer.
 - HTML pages produced by functions are isolated with `Content-Security-Policy: sandbox`, because from `localhost` they share their address with the console: their scripts cannot use it. A function that serves a complete web app can set its own `Content-Security-Policy`, but then, when opened from `localhost`, its scripts can use the console on behalf of whoever is logged in. From outside they cannot, if the functions have a name of their own.
 - The memory limit applies to each process, not to the sum of its children, and only on Linux (so always in the container).
-- The call log (`data/calls.db`) keeps 30 days of outcomes, usage and messages. It does not contain requests and responses, except what the function itself writes to the log or to an error message. Sample requests saved by the console do stay in `tests/`, files included.
+- The call log (`data/calls.db`) keeps 30 days of outcomes, usage and messages, or more if you choose so. It does not contain requests and responses, except what the function itself writes to the log or to an error message. Sample requests saved by the console do stay in `tests/`, files included.
 
 ### Languages
 

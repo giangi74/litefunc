@@ -142,7 +142,7 @@ def handler(event, context):
     context.log.info("%s file nella cartella", len(files))
     return files
 </code></pre>
-<p>Del log di ogni chiamata si conservano i primi 256 KB. Non scriverci password: restano leggibili per 30 giorni.</p>
+<p>Del log di ogni chiamata si conservano i primi 256 KB. Non scriverci password: restano leggibili per 30 giorni, o più a lungo se nelle impostazioni del server hai scelto così.</p>
 <p>Con gli ultimi valori una funzione sa come sta girando. Per esempio, in prova può evitare di spedire davvero, e a ogni nuovo tentativo può usare la stessa chiave, così chi la riceve scarta i doppioni:</p>
 <pre><code class="python">import urllib.request
 

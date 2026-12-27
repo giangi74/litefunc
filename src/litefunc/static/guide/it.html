@@ -39,6 +39,7 @@
   <li><a href="#monitor">Monitor</a></li>
   <li><a href="#tokens">I token</a></li>
   <li><a href="#zabbix">Collegare Zabbix</a></li>
+  <li><a href="#server">Impostazioni e manutenzione</a></li>
   <li><a href="#backup">Fare un backup</a></li>
   <li><a href="#api">Comandare LiteFunc da un programma</a></li>
   <li><a href="#problems">Se qualcosa non va</a></li>
@@ -50,6 +51,7 @@
 <p>Accanto a ogni funzione un'icona dice come parte: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#http"/></svg> con una chiamata HTTP, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#schedule"/></svg> a orario. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#pause"/></svg> accanto a un deployment vuol dire che lì c'è una funzione a orario sospesa.</p>
 <p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Token</b>, sotto <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>, crea e revoca le chiavi che servono a un programma, o a te da un altro computer, per usare LiteFunc: vedi <a href="/console/guide/it.html#tokens">I token</a>.</p>
 <p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg> <b>Modelli</b>, sotto <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Token</b>, elenca le funzioni già pronte da cui partire: vedi <a href="/console/guide/it.html#templates">Modelli</a>.</p>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#settings"/></svg> <b>Impostazioni e manutenzione</b>, sotto <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg> <b>Modelli</b>, riguarda tutto il server: vedi <a href="/console/guide/it.html#server">Impostazioni e manutenzione</a>.</p>
 <p>In fondo al menu trovi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#guide"/></svg> <b>Guida</b>, la lingua, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#logout"/></svg> <b>Esci</b> e la versione di LiteFunc.</p>
 
 <h2 id="projects">Progetti</h2>
@@ -188,7 +190,7 @@ def handler(event, context):
   <li>Se in «Cron» indichi sia il giorno del mese sia quello della settimana, basta che ne valga uno.</li>
   <li>Quando cambia l'ora, un orario che quel giorno non esiste parte un'ora dopo, e uno che capita due volte parte una volta sola. Ciò che parte a ogni ora continua con lo stesso ritmo.</li>
 </ul>
-<p>Per fermarla senza cambiare versione, apri il deployment e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#pause"/></svg> <b>Sospendi</b> accanto alla funzione. Vale subito, per tutti i suoi orari e solo in quel deployment; un'esecuzione già partita finisce. Resta sospesa, anche dopo un riavvio o una nuova versione, finché non premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Riprendi</b>. Intanto un avviso lo ricorda nella Home e nelle pagine del progetto, del deployment e della funzione.</p>
+<p>Per fermarla senza cambiare versione, apri il deployment e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#pause"/></svg> <b>Sospendi</b> accanto alla funzione. Vale subito, per tutti i suoi orari e solo in quel deployment; un'esecuzione già partita finisce. Resta sospesa, anche dopo un riavvio o una nuova versione, finché non premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Riprendi</b>. Intanto un avviso lo ricorda nella Home e nelle pagine del progetto, del deployment e della funzione. Per fermare insieme gli orari di tutti i progetti vedi <a href="/console/guide/it.html#server">Impostazioni e manutenzione</a>.</p>
 
 <h2 id="settings">Impostazioni</h2>
 <p>Nella scheda <b>Impostazioni</b> scegli tempo massimo, memoria, dimensione delle richieste, come parte la funzione, chi può chiamarla, i metodi HTTP e che cosa fare se fallisce. Valgono per la bozza: come per il codice, per usarli davvero pubblica e aggiorna il deployment.</p>
@@ -226,7 +228,7 @@ PASSWORD="due #parole" # chiedila ad Anna</code></pre>
 <p>Attenzione: un gruppo si può modificare anche quando è in uso, e vale dalla chiamata successiva. In quel caso, prima di salvare, la console dice quali deployment cambiano. I valori di prima non si recuperano.</p>
 
 <h2 id="log">Log</h2>
-<p>La scheda <b>Log</b> elenca le ultime 100 chiamate, prove comprese. Di ognuna dice il numero, lo stesso che chi chiama riceve in <code>x-call-id</code>. Scegline una per leggere i messaggi scritti con <code>context.log</code> o <code>print</code>. Una più vecchia si legge con <code>GET /api/calls/&lt;numero&gt;</code> e un token che ha <code>read</code> sul progetto in cui è avvenuta: come si fa è in «Comandare LiteFunc da un programma». Le chiamate restano nel registro per 30 giorni; il contenuto di richieste e risposte non viene conservato.</p>
+<p>La scheda <b>Log</b> elenca le ultime 100 chiamate, prove comprese. Di ognuna dice il numero, lo stesso che chi chiama riceve in <code>x-call-id</code>. Scegline una per leggere i messaggi scritti con <code>context.log</code> o <code>print</code>. Una più vecchia si legge con <code>GET /api/calls/&lt;numero&gt;</code> e un token che ha <code>read</code> sul progetto in cui è avvenuta: come si fa è in «Comandare LiteFunc da un programma». Le chiamate restano nel registro per 30 giorni, o di più se lo scegli in <a href="/console/guide/it.html#server">Impostazioni e manutenzione</a>; il contenuto di richieste e risposte non viene conservato.</p>
 <p>Accanto al deployment, «orario 2» vuol dire che la funzione è partita da sola al secondo dei suoi orari, e «tentativo 3» che era la terza volta che provava. Anche una partenza saltata, persa, interrotta o impossibile ha la sua riga, con il motivo.</p>
 <p>Per ogni chiamata vedi anche il tempo di <b>CPU</b> e il picco di <b>Memoria</b>. Una durata lunga con poca CPU vuol dire che la funzione ha aspettato, per esempio un sito. Se scegli il limite di memoria guardando il picco, lascia un buon margine: il limite conta la memoria prenotata, che può essere più di quella usata. Un trattino indica un valore sconosciuto.</p>
 
@@ -252,7 +254,7 @@ steps:
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Elimina</b> cancella per sempre ciò che è aperto. Di una funzione toglie anche versioni e test: per conservarla, premi prima <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Scarica zip</b>.</li>
   <li>Ciò che è in uso non si elimina, e l'errore dice dove: una funzione usata da una catena o da un deployment, un gruppo di variabili usato da un deployment, la versione attiva di un deployment.</li>
   <li>Un gruppo di variabili usato solo da dei test si può eliminare: prima di farlo, la console li nomina.</li>
-  <li>Una catena si può sempre eliminare: i deployment ne hanno una copia. Il log delle chiamate già fatte si cancella da solo dopo 30 giorni.</li>
+  <li>Una catena si può sempre eliminare: i deployment ne hanno una copia. Il log delle chiamate già fatte si cancella da solo dopo 30 giorni, o dopo il tempo che hai scelto.</li>
 </ul>
 
 <h2 id="templates">Modelli</h2>
@@ -397,8 +399,8 @@ networks:
     <tr><td>«LiteFunc: not answering»</td><td>Da 5 minuti non arriva una risposta valida: LiteFunc è spento o non si raggiunge, rifiuta il token, oppure non riesce a leggere o scrivere il registro delle chiamate. Per il registro basta anche un blocco passeggero: l'avviso può aprirsi per circa un minuto.</td><td>Controlla che la console si apra e leggi i messaggi del container: sul server, nella cartella di LiteFunc, <code>docker compose logs litefunc</code>. Poi guarda <strong>Se i dati non arrivano</strong>, qui sotto.</td></tr>
     <tr><td>«LiteFunc: schedules are not being checked»</td><td>LiteFunc risponde, ma da 5 minuti non controlla gli orari: nessuna funzione a orario parte.</td><td>Leggi i messaggi del container e riavvia LiteFunc.</td></tr>
     <tr><td>«LiteFunc: the monitoring token is about to expire»</td><td>Il token di Zabbix scade tra meno di 14 giorni.</td><td>Cambia il token, come spiegato sotto.</td></tr>
-    <tr><td>«LiteFunc: calls are being refused»</td><td>Negli ultimi 5 minuti alcune chiamate hanno ricevuto 503: ce n'erano già troppe in corso o in attesa.</td><td>Apri <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b> e cerca le funzioni lente o chiamate troppo spesso.</td></tr>
-    <tr><td>«LiteFunc: deployment live cannot answer»</td><td>Manca, o non si legge, qualcosa che serve a tutto il deployment, per esempio la versione o il gruppo di variabili. Succede anche se non si legge l'elenco delle funzioni sospese: in quel caso le chiamate rispondono, e si fermano solo gli orari.</td><td>Apri il deployment: la pagina dice il motivo.</td></tr>
+    <tr><td>«LiteFunc: calls are being refused»</td><td>Negli ultimi 5 minuti alcune chiamate hanno ricevuto 503: ce n'erano già troppe in corso o in attesa.</td><td>Apri <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b> e cerca le funzioni lente o chiamate troppo spesso. Se la memoria basta, aumenta le <b>Chiamate contemporanee</b> in <a href="/console/guide/it.html#server">Impostazioni e manutenzione</a>.</td></tr>
+    <tr><td>«LiteFunc: deployment live cannot answer»</td><td>Manca, o non si legge, qualcosa che serve a tutto il deployment, per esempio la versione o il gruppo di variabili. Succede anche se non si legge l'elenco delle funzioni sospese o, ai deployment con degli orari, il file delle impostazioni del server: in quel caso le chiamate rispondono, e si fermano solo gli orari.</td><td>Apri il deployment: la pagina dice il motivo.</td></tr>
     <tr><td>«LiteFunc: disk data is almost full»</td><td>Sul disco resta libero meno del 10%.</td><td>Apri <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>: dice che cosa occupa lo spazio.</td></tr>
     <tr><td>«LiteFunc: live/orders is failing»</td><td>Negli ultimi 5 minuti almeno una chiamata è finita con un errore, da 500 in su. Le prove dalla console e le partenze a orario non contano.</td><td>Guarda il <b>Log</b> della funzione, o della catena.</td></tr>
     <tr><td>«LiteFunc: live/orders cannot answer»</td><td>Ogni chiamata si ferma prima di partire, perché manca o è rovinato qualcosa che serve alla funzione.</td><td>Apri il deployment: la pagina dice il motivo.</td></tr>
@@ -441,8 +443,32 @@ networks:
   </tbody>
 </table>
 
+<h2 id="server">Impostazioni e manutenzione</h2>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#settings"/></svg> <b>Impostazioni e manutenzione</b>, sotto <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg> <b>Modelli</b>, riguarda tutto il server e non un progetto solo. Ciò che salvi vale subito, senza riavviare LiteFunc.</p>
+<ul>
+  <li><b>Nome del server</b>: si legge sotto «LiteFunc» nel menu, nel titolo della scheda del browser e dove si entra. È utile se hai più di un LiteFunc, per esempio uno per le prove e uno vero.</li>
+  <li><b>Lingua</b>: quella dei messaggi per chi chiama senza chiederne una, e di ciò che LiteFunc scrive nel log per gli orari. La console resta nella lingua del browser.</li>
+  <li><b>Indirizzo delle funzioni</b>: quello che la console mostra e copia, per esempio <code>https://functions.example.com</code>. Non cambia dove rispondono le funzioni. Se è vuoto vale quello indicato all'avvio con <code>LITEFUNC_FUNCTIONS_URL</code> o, se manca, quello della pagina.</li>
+  <li><b>Chiamate contemporanee</b>: quante funzioni girano insieme, da 1 a 64. All'inizio sono 4. Di più vuol dire meno attese, ma più memoria: sotto il campo leggi quanta. Se lo abbassi, le chiamate in corso finiscono lo stesso.</li>
+  <li><b>Chiamate in coda</b>: quante aspettano il loro turno, da 0 a 1000. All'inizio sono 20. Le altre ricevono subito l'errore 503.</li>
+  <li><b>Conserva il log per</b>: 30 giorni, 90 giorni o un anno. Un log più lungo occupa più disco. Se accorci il tempo, le chiamate più vecchie si cancellano per sempre: prima una finestra dice quante sono.</li>
+</ul>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#confirm"/></svg> <b>Cambia password</b> chiede quella attuale e quella nuova. Chi era entrato da un altro browser deve entrare di nuovo; i token non cambiano. Funziona solo dal computer su cui gira LiteFunc, perché chi entra con un token non ha la password.</p>
+
+<h3>Fermare tutti gli orari</h3>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#pause"/></svg> <b>Sospendi tutti gli orari</b> ferma le partenze a orario di ogni progetto, per esempio durante una manutenzione. Le chiamate HTTP continuano, e un'esecuzione già partita finisce. Resta così, anche dopo un riavvio, finché non premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Riprendi gli orari</b>: intanto un avviso lo ricorda nella Home e nelle pagine dei progetti e dei deployment che hanno degli orari.</p>
+<ul>
+  <li>Ciò che doveva partire nel frattempo non si recupera, e nel log non lascia righe.</li>
+  <li>Le funzioni che avevi sospeso una per una restano sospese anche dopo.</li>
+  <li>Zabbix non avvisa: per lui sono orari fermati apposta.</li>
+</ul>
+
+<h3>Liberare spazio dalle librerie</h3>
+<p>Quando cambi le librerie di una funzione, quelle di prima restano sul disco. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Elimina le librerie non usate</b> toglie quelle che non servono a nessuna versione, bozza o bozza messa da parte, e i resti di operazioni interrotte. Accanto leggi quanto spazio si libera. Le funzioni continuano a rispondere. Se una libreria servirà di nuovo, LiteFunc la scaricherà: in quel momento serve Internet.</p>
+<p>Le librerie installate nell'ultima ora restano, perché possono servire a una pubblicazione in corso. Senza Docker, i file che <code>uv</code> conserva per tutto il computer non si toccano, e lo spazio liberato può essere poco.</p>
+
 <h2 id="backup">Fare un backup</h2>
-<p>Tutto ciò che crei è nella cartella <code>data/</code> del server: progetti, versioni, deployment, variabili, token, modelli, password della console e registro delle chiamate. Per fare un backup si copia quella cartella a servizio fermo, così nessun file cambia a metà della copia. Dal terminale del server, nella cartella di LiteFunc:</p>
+<p>Tutto ciò che crei è nella cartella <code>data/</code> del server: progetti, versioni, deployment, variabili, token, modelli, password della console, impostazioni e registro delle chiamate. Per fare un backup si copia quella cartella a servizio fermo, così nessun file cambia a metà della copia. Dal terminale del server, nella cartella di LiteFunc:</p>
 <pre><code>docker compose stop
 tar -czf ~/litefunc-$(date +%F).tar.gz data
 chmod 600 ~/litefunc-$(date +%F).tar.gz
@@ -587,7 +613,7 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td>Nella console un deployment «non risponde»</td><td>Alla sua versione attiva manca qualcosa, per esempio il gruppo di variabili o una versione di una funzione. Il motivo è scritto nella pagina del deployment: rimetti ciò che manca, o attiva un'altra versione.</td></tr>
     <tr><td>Con un token, 404: il deployment non contiene quel nome</td><td>Crea una <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova versione</b> che includa la funzione o la catena, poi attivala.</td></tr>
     <tr><td>Con un token, 404: la funzione parte a orario</td><td>Una funzione a orario non risponde al suo indirizzo. Per chiamarla scegli <b>Chiamata HTTP</b> nella scheda <b>Impostazioni</b>, pubblica e aggiorna il deployment.</td></tr>
-    <tr><td>Una funzione a orario non è partita</td><td>Guarda la pagina del deployment: dice se la funzione è sospesa e quando partirà. Se non c'è nessun orario, la versione attiva è precedente: aggiorna il deployment. Se LiteFunc era spento, quella partenza non si recupera: nel log c'è una riga che dice da quando a quando era fermo.</td></tr>
+    <tr><td>Una funzione a orario non è partita</td><td>Guarda la pagina del deployment: dice se la funzione è sospesa, da sola o con tutti gli orari, e quando partirà. Se non c'è nessun orario, la versione attiva è precedente: aggiorna il deployment. Se LiteFunc era spento, quella partenza non si recupera: nel log c'è una riga che dice da quando a quando era fermo.</td></tr>
     <tr><td>Nel log un'esecuzione è stata saltata</td><td>Quella prima, dello stesso orario, non era ancora finita: lascia più tempo tra una partenza e l'altra, o rendi la funzione più veloce.</td></tr>
     <tr><td>Ho pubblicato, ma la risposta è quella di prima</td><td>Il deployment usa ancora la versione precedente: crea una <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova versione</b> con quella appena pubblicata e attivala.</td></tr>
     <tr><td>Non pubblica: serve la versione esatta di una libreria</td><td>Copia in <b>Librerie, una per riga</b> la riga suggerita dall'errore.</td></tr>
@@ -596,9 +622,11 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td>422, dati non validi</td><td>La richiesta non è quella che la funzione si aspetta: leggi il messaggio.</td></tr>
     <tr><td>500, errore nel codice</td><td>Fai una prova con gli stessi dati: <b>Errori</b> indica il file e la riga. Chi chiama senza token vede solo un messaggio generico e il numero della chiamata: cercalo nel <b>Log</b>.</td></tr>
     <tr><td>500, il file dei token non si legge</td><td>Nessun token funziona finché non si sistema <code>data/tokens.json</code>. Se è rovinato, rimetti una copia, oppure cancellalo e crea dei token nuovi. Se «Permission denied», è di un altro utente del computer: succede se <code>litefunc token create</code> è stato lanciato da un utente diverso da quello del servizio.</td></tr>
+    <tr><td>503, troppe chiamate in attesa</td><td>Riprova tra poco. Se succede spesso, rendi più veloci le funzioni lente o, se la memoria basta, aumenta le <b>Chiamate contemporanee</b> in <a href="/console/guide/it.html#server">Impostazioni e manutenzione</a>.</td></tr>
+    <tr><td>La console dice che <code>data/settings.json</code> non si legge</td><td>Le funzioni rispondono, con le impostazioni iniziali, ma nessun orario parte. Controlla i valori in <a href="/console/guide/it.html#server">Impostazioni e manutenzione</a> e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva</b>: il file si scrive di nuovo. Poi premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Riprendi gli orari</b>.</td></tr>
     <tr><td>504, tempo scaduto</td><td>Aumenta <b>Tempo massimo (secondi)</b>, pubblica e aggiorna il deployment, oppure rendi la funzione più veloce.</td></tr>
     <tr><td>Zabbix non riceve i dati di LiteFunc</td><td>Il motivo e il rimedio sono in <a href="/console/guide/it.html#zabbix">Collegare Zabbix</a>, alla voce <strong>Se i dati non arrivano</strong>.</td></tr>
-    <tr><td>Password dimenticata</td><td>Cancella il file <code>data/console.json</code> e ricarica la pagina: potrai sceglierne una nuova. Le funzioni e i token non cambiano.</td></tr>
+    <tr><td>Password dimenticata</td><td>Cancella il file <code>data/console.json</code> e ricarica la pagina: potrai sceglierne una nuova. Le funzioni e i token non cambiano. Se la ricordi, cambiala in <a href="/console/guide/it.html#server">Impostazioni e manutenzione</a>.</td></tr>
   </tbody>
 </table>
 </body>
