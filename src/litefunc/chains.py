@@ -9,6 +9,7 @@ import yaml
 from litefunc import drafts
 from litefunc.functions import EngineError, check_free_name, function_folder, is_valid_name
 from litefunc.i18n import t
+from litefunc.schedules import is_params
 
 TEMPLATE = """\
 steps:
@@ -43,10 +44,7 @@ def _parse_step(number: int, step) -> Step:
     if unknown := set(step) - {"function", "params"}:
         raise ValueError(t("chain.step", number=number, message=t("chain.step_unknown", names=", ".join(sorted(unknown)))))
     params = step.get("params") or {}
-    if not isinstance(params, dict) or not all(
-        isinstance(value, str) or (isinstance(value, list) and all(isinstance(v, str) for v in value))
-        for value in params.values()
-    ):
+    if not is_params(params):
         raise ValueError(t("chain.step", number=number, message=t("chain.step_params")))
     return Step(step["function"], params)
 

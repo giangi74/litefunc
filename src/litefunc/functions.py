@@ -11,6 +11,7 @@ from pathlib import Path
 import yaml
 
 from litefunc.i18n import t
+from litefunc.schedules import Retry, Schedule, parse_retry, parse_schedule
 
 LANGUAGES = {"python"}
 
@@ -31,6 +32,8 @@ class Settings:
     max_request: int = 20  # MB
     methods: tuple[str, ...] = ("GET", "POST")
     tags: tuple[str, ...] = ()  # only for the list in the console
+    schedule: Schedule | None = None  # without it, the function answers to HTTP calls
+    retry: Retry | None = None
 
     def __post_init__(self):
         if not isinstance(self.language, str) or self.language not in LANGUAGES:
@@ -61,6 +64,8 @@ def parse_settings(text: str) -> Settings:
     data = {} if data is None else data
     if not isinstance(data, dict):
         raise ValueError(t("settings.shape"))
+    if data.get("schedule") is not None:  # as text: the function must receive 042 and not 34
+        data["schedule"] = yaml.load(text, Loader=yaml.BaseLoader)["schedule"]
     return settings_from(data)
 
 
@@ -74,6 +79,9 @@ def settings_from(data: dict) -> Settings:
     if isinstance(data.get("tags"), list):
         tags = [g.strip().lower() if isinstance(g, str) else g for g in data["tags"]]
         data = data | {"tags": tuple(g for i, g in enumerate(tags) if g not in tags[:i])}
+    for key, parse in (("schedule", parse_schedule), ("retry", parse_retry)):
+        if data.get(key) is not None:
+            data = data | {key: parse(data[key])}
     return Settings(**data)
 
 

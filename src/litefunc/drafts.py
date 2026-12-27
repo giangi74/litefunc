@@ -175,6 +175,9 @@ def update_settings(draft: Path, values: dict, fingerprint: str | None) -> dict:
     for key, value in _plain(wanted).items():
         if value == _plain(current)[key]:
             continue
+        if key in ("schedule", "retry"):
+            new = _replace_block(new, key, value)
+            continue
         if key == "tags":
             value = json.dumps(value, ensure_ascii=False)  # in quotes: YAML would read some words as numbers or booleans
         line = f"{key}: [{', '.join(value)}]" if isinstance(value, list) else f"{key}: {value}"
@@ -186,8 +189,18 @@ def update_settings(draft: Path, values: dict, fingerprint: str | None) -> dict:
     except ValueError:
         correct = False
     if not correct:  # unreadable, or for example a list written on several lines: rewrite everything
-        new = yaml.safe_dump(_plain(wanted), sort_keys=False, allow_unicode=True)
+        plain = {key: value for key, value in _plain(wanted).items() if value is not None}
+        new = yaml.safe_dump(plain, sort_keys=False, allow_unicode=True)
     return write(draft, "function.yaml", new, fingerprint)
+
+
+def _replace_block(text: str, key: str, value: dict | None) -> str:
+    """Rewrites a key with the lines indented under it, or removes them. After an empty line the rest is left behind: the caller checks."""
+    block = "" if value is None else yaml.safe_dump({key: value}, sort_keys=False, allow_unicode=True)
+    text, replaced = re.subn(rf"(?m)^{key}[ \t]*:.*(?:\n(?:[ \t]+\S|-[ \t]).*)*\n?", lambda m: block, text)
+    if replaced:
+        return text
+    return text + ("\n" if text and not text.endswith("\n") else "") + block
 
 
 def _plain(settings) -> dict:

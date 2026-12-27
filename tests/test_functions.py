@@ -8,6 +8,7 @@ from litefunc.functions import (
     read_settings,
     publish,
 )
+from litefunc.schedules import Retry
 
 
 def test_default_settings(make):
@@ -27,6 +28,67 @@ def test_settings_are_read(make):
 
 def test_tags_are_lowercase_and_unique(make):
     assert read_settings(make("f", yaml="tags: [Email, ' caffè lungo ', email]")).tags == ("email", "caffè lungo")
+
+
+SCHEDULE = """timeout: 5 # secondi
+schedule:
+  timezone: Europe/Rome
+  times:
+    - cron: "0 7 * * 1-5"
+      params: { code: 042, on: yes, day: 2026-12-28, many: [1, b] }
+    - { cron: "30 6 1 * *" }
+retry: { attempts: 3, wait: 0.5, policy: doubling }
+"""
+
+
+def test_schedule_and_retry(make):
+    settings = read_settings(make("f", yaml=SCHEDULE))
+    first, second = settings.schedule.times
+    assert (settings.timeout, settings.schedule.timezone, first.cron) == (5, "Europe/Rome", "0 7 * * 1-5")
+    assert first.params == {"code": "042", "on": "yes", "day": "2026-12-28", "many": ["1", "b"]} and second.params == {}
+    assert settings.retry == Retry(3, 0.5, "doubling")
+    assert read_settings(make("g", yaml="schedule:\nretry: null\n")) == Settings()
+
+
+ONE = "{ cron: '0 7 * * *' }"
+
+
+@pytest.mark.parametrize("yaml", [
+    f"schedule: {{ times: [{ONE}] }}",
+    f"schedule: {{ timezone: Europe/Roma, times: [{ONE}] }}",
+    f"schedule: {{ timezone: ../x, times: [{ONE}] }}",
+    f"schedule: {{ timezone: '', times: [{ONE}] }}",
+    f"schedule: {{ timezone: Europe, times: [{ONE}] }}",
+    "schedule: { timezone: UTC }",
+    "schedule: { timezone: UTC, times: [] }",
+    f"schedule: {{ timezone: UTC, times: {ONE} }}",
+    f"schedule: {{ timezone: UTC, times: [{ONE}, {ONE}] }}",
+    "schedule: { timezone: UTC, times: ['0 7 * * *'] }",
+    "schedule: { timezone: UTC, times: [{ cron: 5 }] }",
+    "schedule: { timezone: UTC, times: [{ cron: [0] }] }",
+    "schedule: { timezone: UTC, times: [{ params: { a: 1 } }] }",
+    "schedule: { timezone: UTC, times: [{ cron: '0 7 * * *', params: [a] }] }",
+    "schedule: { timezone: UTC, times: [{ cron: '0 7 * * *', params: { a: { b: 1 } } }] }",
+    "schedule: { timezone: UTC, times: [{ cron: '0 7 * * *', param: { a: 1 } }] }",
+    f"schedule: {{ timezone: UTC, zone: UTC, times: [{ONE}] }}",
+    "schedule: 0 7 * * *",
+    "retry: 3",
+    "retry: { wait: 1 }",
+    "retry: { attempts: 0 }",
+    "retry: { attempts: 11 }",
+    "retry: { attempts: 1.5 }",
+    "retry: { attempts: true }",
+    "retry: { attempts: 1, wait: -1 }",
+    "retry: { attempts: 1, wait: 3601 }",
+    "retry: { attempts: 1, wait: .nan }",
+    "retry: { attempts: 1, wait: true }",
+    "retry: { attempts: 1, policy: random }",
+    "retry: { attempts: 1, policy: [fixed] }",
+    "retry: { attempts: 1, times: 2 }",
+])
+def test_invalid_schedule_and_retry(make, yaml):
+    with pytest.raises(ValueError):
+        read_settings(make("f", yaml=yaml))
 
 
 def test_unknown_key(make):

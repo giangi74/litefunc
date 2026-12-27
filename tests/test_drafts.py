@@ -1,5 +1,6 @@
 import shutil
 import time
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
@@ -7,6 +8,7 @@ import pytest
 from litefunc import drafts
 from litefunc.drafts import Conflict
 from litefunc.functions import EngineError, Settings, read_settings, publish
+from litefunc.schedules import Retry
 
 
 @pytest.mark.parametrize("template", ["json", "file", "site"])
@@ -148,7 +150,31 @@ def test_update_settings_list_on_several_lines(make):
     assert read_settings(draft) == Settings(timeout=10, methods=("PUT",))
 
 
-@pytest.mark.parametrize("values", [{"timeout": 0}, {"methods": []}, {"timout": 1}])
+def test_update_schedule_keeps_the_rest(make):
+    draft = make("f", yaml="timeout: 5 # secondi\ntags: [x] # fine\n")
+    schedule = {"timezone": "Europe/Rome", "times": [{"cron": "*/5 * * * *", "params": {"code": "042", "note": "a # b: c", "many": ["1", "2"]}}]}
+    drafts.update_settings(draft, {"schedule": schedule}, yaml_fingerprint(draft))
+    assert (draft / "function.yaml").read_text().startswith("timeout: 5 # secondi\ntags: [x] # fine\nschedule:\n")
+    assert asdict(read_settings(draft).schedule) == schedule | {"times": tuple(schedule["times"])}
+    drafts.update_settings(draft, {"schedule": None, "retry": {"attempts": 2}}, yaml_fingerprint(draft))
+    assert read_settings(draft).schedule is None and read_settings(draft).retry == Retry(2)
+    drafts.update_settings(draft, {"retry": None}, yaml_fingerprint(draft))
+    assert (draft / "function.yaml").read_text() == "timeout: 5 # secondi\ntags: [x] # fine\n"
+
+
+@pytest.mark.parametrize("wanted", [None, {"timezone": "UTC", "times": [{"cron": "0 1 * * *", "params": {}}]}])
+def test_update_schedule_with_an_empty_line_inside(make, wanted):
+    """Written by hand: the lines after the empty one must not be left behind."""
+    text = "timeout: 5\nschedule: # orari\n  timezone: Europe/Rome\n  times:\n  - cron: 0 7 * * *\n\n  - cron: 0 8 * * *\ntags: [x]\n"
+    draft = make("f", yaml=text)
+    assert len(read_settings(draft).schedule.times) == 2
+    drafts.update_settings(draft, {"schedule": wanted}, yaml_fingerprint(draft))
+    settings = read_settings(draft)
+    assert (settings.timeout, settings.tags) == (5, ("x",))
+    assert (asdict(settings.schedule)["times"] if settings.schedule else None) == (wanted and tuple(wanted["times"]))
+
+
+@pytest.mark.parametrize("values", [{"timeout": 0}, {"schedule": {"timezone": "UTC", "times": [{"cron": "0 7 * * *", "params": {"a": 1}}]}}, {"methods": []}, {"timout": 1}])
 def test_update_settings_invalid_values(make, values):
     draft = make("f", yaml="timeout: 10\n")
     with pytest.raises(ValueError):
