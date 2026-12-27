@@ -20,7 +20,8 @@ def _size(*paths: Path) -> int:
     """Bytes taken on disk. The libraries are links to the files of uv's cache: each file counts once."""
     files = {}
     for path in paths:
-        for file in [path] if path.is_file() else (Path(folder, name) for folder, _, names in os.walk(path) for name in names):
+        # "" is the folder itself, which on Linux takes some room too
+        for file in [path] if path.is_file() else (Path(folder, name) for folder, _, names in os.walk(path) for name in ("", *names)):
             try:
                 found = file.lstat()
             except FileNotFoundError:  # deleted in the meantime

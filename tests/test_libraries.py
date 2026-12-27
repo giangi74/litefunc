@@ -9,7 +9,6 @@ from litefunc import environments as module
 from litefunc.drafts import stash_draft
 from litefunc.environments import environment_name, prepare, publish_draft
 from litefunc.libraries import clean, unused
-from litefunc.monitor import _size
 
 HOUR = 3600
 
@@ -162,17 +161,24 @@ def test_without_the_variable_the_cache_is_personal(data, install, folder, monke
     assert asked == []
 
 
+def on_disk(folder: Path) -> int:
+    """As `du` does: also the folders, which on Linux take some room."""
+    return sum({(s.st_dev, s.st_ino): s.st_blocks * 512 for s in map(os.lstat, [folder, *folder.rglob("*")])}.values())
+
+
 def test_the_room_that_is_announced(data, install, folder):
     first = install("f", "one")
-    (first / "big").write_bytes(os.urandom(3 << 20))
+    for i in range(100):
+        (first / f"{i}").mkdir()
+        (first / f"{i}/file").write_bytes(os.urandom(5000))
     install("f", "two")
     age(first, 2)
     announced = unused(data, folder)
-    before = _size(folder)
+    before = on_disk(folder)
     asyncio.run(clean(data, folder))
-    freed = before - _size(folder)
-    assert announced > 3 << 20 and abs(announced - freed) <= announced * 0.05
-    assert unused(data, folder) < 1 << 20
+    freed = before - on_disk(folder)
+    assert announced > 500_000 and abs(announced - freed) <= announced * 0.05
+    assert unused(data, folder) < 100_000
 
 
 def test_nothing_to_do(data, tmp_path):
