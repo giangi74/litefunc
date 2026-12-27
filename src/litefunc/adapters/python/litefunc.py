@@ -165,7 +165,7 @@ class Event:
         return files[0]
 
     def _check_kind(self, kind: type, allowed: dict) -> None:
-        if kind not in allowed:
+        if kind not in tuple(allowed):  # in a dict, [str] would fail as not hashable
             raise TypeError(fill(self._messages["adapter.kind_unknown"], value=repr(kind)))
 
     def _invalid(self, key: str, **values) -> InvalidData:

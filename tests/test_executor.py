@@ -210,7 +210,7 @@ def test_json_rejects(run, fields, body, message):
     assert (e.status, e.error) == (422, message)
 
 
-@pytest.mark.parametrize("reading", ["param('a', list)", "json(a=date)", "json(a=None)"])
+@pytest.mark.parametrize("reading", ["param('a', list)", "param('a', [int])", "json(a=date)", "json(a=None)", "json(a=[str])"])
 def test_type_not_allowed(run, reading):
     e = run(f"from datetime import date\ndef handler(event, context): return event.{reading}", b"{}")
     assert e.status == 500 and "tipo non ammesso" in e.error and e.error.endswith("(handler.py, riga 2)")
