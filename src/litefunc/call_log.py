@@ -11,7 +11,7 @@ from pathlib import Path
 from litefunc.executor import Outcome
 from litefunc.i18n import t
 
-SUMMARY = "id, function, version, start, duration_ms, status, error, cpu_ms, memory, project, deployment, deployment_version, test"
+SUMMARY = "id, function, version, start, duration_ms, status, error, cpu_ms, memory, project, deployment, deployment_version, test, schedule, attempt"
 ADDED = {  # after the first release: older files do not have these columns
     "cpu_ms": "INTEGER",
     "memory": "INTEGER",
@@ -19,6 +19,8 @@ ADDED = {  # after the first release: older files do not have these columns
     "deployment": "TEXT",
     "deployment_version": "TEXT",
     "test": "INTEGER NOT NULL DEFAULT 0",
+    "schedule": "INTEGER",  # which of the times of the function started it, from 1; nothing for the other calls
+    "attempt": "INTEGER NOT NULL DEFAULT 1",
 }
 
 
@@ -49,12 +51,13 @@ class CallLog:
     def add(
         self, id: str, function: str, version: str, start: float, outcome: Outcome, *,
         project: str | None = None, deployment: str | None = None, deployment_version: str | None = None, test: bool = False,
+        schedule: int | None = None, attempt: int = 1,
     ) -> None:  # fmt: skip
         try:
             self.db.execute(
-                f"INSERT INTO calls ({SUMMARY}, log) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                f"INSERT INTO calls ({SUMMARY}, log) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (id, function, version, start, outcome.duration_ms, outcome.status, outcome.error, outcome.cpu_ms,
-                 outcome.memory, project, deployment, deployment_version, test, outcome.log),
+                 outcome.memory, project, deployment, deployment_version, test, schedule, attempt, outcome.log),
             )
             self.db.execute("DELETE FROM calls WHERE start < ?", (time.time() - self.days * 86400,))
         except sqlite3.Error as e:  # the function has already run: the caller must get the response

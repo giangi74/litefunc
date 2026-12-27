@@ -174,6 +174,12 @@ def test_run_behaves_like_a_real_call(client, deploy):
     error(client.delete("/api/projects/p/functions/f/run"), 405)
 
 
+def test_a_trial_is_not_retried(client, make, flaky):
+    make("f", flaky(1), "retry: {attempts: 3, wait: 0}")
+    error(client.get("/api/projects/p/functions/f/run"), 500)
+    assert flaky.count() == 1
+
+
 def test_run_never_shows_the_session_cookie(client, make):
     make("f", ECHO)
     assert client.cookies

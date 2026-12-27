@@ -158,6 +158,18 @@ def in_step(number: int, step: Step) -> Iterator[None]:
         raise
 
 
+def restore(exchange: Path) -> None:
+    """Puts the request back as it was before an attempt, which may have changed it, and removes what the attempt left."""
+    original = exchange / "original"
+    for item in exchange.iterdir():
+        if item.is_dir() and not item.is_symlink():
+            if item != original:
+                shutil.rmtree(item)
+        else:
+            item.unlink()
+    shutil.copytree(original, exchange, dirs_exist_ok=True)
+
+
 def to_response(outcome: Outcome) -> Response:
     """ValueError if the function set a header that HTTP does not allow."""
     headers = {"content-security-policy": SANDBOX}
@@ -313,10 +325,10 @@ class Engine:
         except ValueError as e:
             raise EngineError(500, str(e)) from e
 
-    def _log(self, id: str, release: Release, name: str, version: str, start: float, outcome: Outcome) -> None:
+    def _log(self, id: str, release: Release, name: str, version: str, start: float, outcome: Outcome, **launch) -> None:
         self.call_log.add(
             id, name, version, start, outcome,
-            project=release.project, deployment=release.deployment, deployment_version=release.version, test=release.test,
+            project=release.project, deployment=release.deployment, deployment_version=release.version, test=release.test, **launch,
         )  # fmt: skip
 
     @contextmanager
@@ -332,23 +344,38 @@ class Engine:
             self.slots += 1
 
     async def _run(
-        self, id: str, release: Release, target: Target, request: FunctionRequest, exchange: Path
+        self, id: str, release: Release, target: Target, request: FunctionRequest, exchange: Path, schedule: int | None = None
     ) -> tuple[Outcome, Response | None]:
-        """Runs a function and logs the call. No response if it failed: the outcome says why."""
-        name, version, folder, settings, env = target
-        start = time.time()
+        """Runs a function, more than once if it fails and its settings say so. Every attempt is in the log: the last one with this id."""
+        name, version, _, settings, _ = target
+        attempts = settings.retry.attempts + 1 if settings.retry and not release.test else 1
+        if attempts > 1:
+            shutil.copytree(exchange, exchange / "original")
+        for attempt in range(1, attempts + 1):
+            start = time.time()
+            outcome, response, failed = await self._attempt(target, request, exchange)
+            last = not failed or attempt == attempts
+            self._log(id if last else uuid.uuid4().hex, release, name, version, start, outcome, schedule=schedule, attempt=attempt)
+            if last:
+                return outcome, response
+            await asyncio.sleep(settings.retry.delay(attempt))
+            restore(exchange)
+
+    async def _attempt(self, target: Target, request: FunctionRequest, exchange: Path) -> tuple[Outcome, Response | None, bool]:
+        """No response if the function failed: the outcome says why. The last value is true if another attempt could go better."""
+        _, _, folder, settings, env = target
         try:
             outcome = await self.executor.run(folder, settings, env, request, exchange)
+            failed = outcome.error is not None and outcome.status >= 500  # not 422: the same data would be rejected again
         except EngineError as e:  # for example a library that cannot be installed
-            outcome = Outcome(e.code, None, {}, b"", e.message, "", 0)
+            outcome, failed = Outcome(e.code, None, {}, b"", e.message, "", 0), False
         response = None
         if outcome.error is None:
             try:
                 response = to_response(outcome)
             except ValueError as e:
                 outcome.status, outcome.error = 500, str(e)
-        self._log(id, release, name, version, start, outcome)
-        return outcome, response
+        return outcome, response, failed
 
 
 async def health(request: Request) -> Response:

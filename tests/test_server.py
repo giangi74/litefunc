@@ -270,6 +270,67 @@ def test_content_stays_out_of_the_log_and_folders_are_deleted(client, deploy, da
     assert b"topsecret" not in (data / "calls.db").read_bytes()
 
 
+RETRY = "retry: {attempts: 2, wait: 0}"
+
+
+def test_retry_until_it_works(client, deploy, data, flaky):
+    deploy("f", flaky(2), RETRY)
+    r = client.get("/d/f")
+    assert (r.status_code, r.text) == (200, "3")
+    rows = CallLog(data / "calls.db").recent()
+    assert [(row["attempt"], row["status"]) for row in rows] == [(3, 200), (2, 500), (1, 500)]
+    assert rows[0]["id"] == r.headers["x-call-id"] and len({row["id"] for row in rows}) == 3
+
+
+@pytest.mark.parametrize("failure, status, runs", [
+    ("raise RuntimeError('no')", 500, 3), ("import time; time.sleep(9)", 504, 3), ("import os; os._exit(1)", 500, 3),
+    ("raise InvalidData('no')", 422, 1), ("return Response('no', status=500)", 500, 1),
+])  # fmt: skip
+def test_what_is_retried(client, deploy, data, flaky, failure, status, runs):
+    deploy("f", flaky(9, failure), RETRY + "\ntimeout: 1")
+    r = client.get("/d/f")
+    assert r.status_code == status and flaky.count() == runs
+    assert CallLog(data / "calls.db").recent()[0]["id"] == r.headers["x-call-id"]  # the caller gets the one of the last attempt
+
+
+def test_every_attempt_gets_the_original_request(client, deploy, tmp_path):
+    seen = tmp_path / "seen"
+    deploy("f", f"""
+import os, tempfile
+def handler(event, context):
+    f = event.files["doc"]
+    with open({str(seen)!r}, "a") as log:
+        log.write(open(f.path).read() + event.params["a"] + str(len(event.body)) + str(os.listdir(tempfile.gettempdir())) + ";")
+    open(os.path.join(tempfile.gettempdir(), "left"), "w").close()
+    os.remove(f.path)
+    1 / 0
+""", RETRY)  # fmt: skip
+    r = client.post("/d/f", data={"a": "1"}, files={"doc": ("x", b"content")})
+    assert "ZeroDivisionError" in error(r, 500)["message"]
+    first, *others = seen.read_text().split(";")[:-1]
+    assert first.startswith("content1") and first.endswith("[]") and others == [first, first]
+    assert list(client.exchanges.iterdir()) == []
+
+
+def test_library_that_cannot_be_installed_is_not_retried(client, deploy, make, project, data):
+    deploy("f", yaml=RETRY)
+    version = project / "functions/f/versions/0001"
+    version.chmod(0o755)
+    (version / "requirements.txt").chmod(0o644)
+    (version / "requirements.txt").write_text("--no-index\nmissing==1.0\n")
+    error(client.get("/d/f"), 500)
+    assert len(CallLog(data / "calls.db").recent()) == 1
+
+
+def test_waiting_does_not_take_a_place(deploy, data, environments, flaky):
+    deploy("retried", flaky(1), "retry: {attempts: 1, wait: 1}")
+    deploy("f")
+    app = create_app(data, environments, concurrent=1)
+    together(app, "/d/f")  # the environment is ready: only the wait counts
+    assert together(app, "/d/retried", "/d/f") == [("/d/f", 200), ("/d/retried", 200)]
+    assert flaky.count() == 2
+
+
 def together(app, *paths):
     """Simultaneous calls: returns statuses in order of arrival."""
 
@@ -325,9 +386,10 @@ def test_older_call_log_gets_the_new_columns(tmp_path):
                       duration_ms INTEGER, status INTEGER, error TEXT, log TEXT)""")
         db.execute("INSERT INTO calls VALUES ('old', 'f', '0001', ?, 5, 200, NULL, 'kept')", (time.time() - 60,))
     for id in ("a", "b"):  # the second time there is nothing left to add
+        extra = {"schedule": 2, "attempt": 3} if id == "b" else {}
         CallLog(tmp_path / "r.db").add(
             id, "f", "0002", time.time(), Outcome(200, None, {}, b"", None, "", 7, 3, 4096), project="p", deployment="d", deployment_version="0001",
-            test=id == "b",
+            test=id == "b", **extra,
         )  # fmt: skip
     call_log = CallLog(tmp_path / "r.db")
     assert [(r["id"], r["cpu_ms"], r["memory"]) for r in call_log.recent()] == [("b", 3, 4096), ("a", 3, 4096), ("old", None, None)]
@@ -335,6 +397,7 @@ def test_older_call_log_gets_the_new_columns(tmp_path):
     assert [(r["project"], r["deployment"], r["deployment_version"], r["test"]) for r in call_log.recent()] == [
         ("p", "d", "0001", 1), ("p", "d", "0001", 0), (None, None, None, 0),
     ]  # fmt: skip
+    assert [(r["schedule"], r["attempt"]) for r in call_log.recent()] == [(2, 3), (None, 1), (None, 1)]
     assert [r["id"] for r in call_log.recent(project="p")] == ["b", "a"]  # the older calls belong to no project
     assert [r["id"] for r in call_log.recent(project="p", deployment="d")] == ["a"]  # only the real ones
     assert [r["id"] for r in call_log.all("f", project="p")] == ["a", "b"]

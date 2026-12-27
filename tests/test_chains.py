@@ -295,3 +295,15 @@ def test_cpu_and_memory_of_a_chain(client, deploy, data, write_chain):
     [chain], [big], [small] = (log.recent(name) for name in ("chains/c", "big", "small"))
     assert chain["cpu_ms"] == big["cpu_ms"] + small["cpu_ms"]  # one after the other
     assert chain["memory"] == big["memory"] > small["memory"]  # never together
+
+
+def test_step_of_a_chain_is_retried(data, environments, deploy, write_chain, flaky):
+    deploy("f", flaky(2), "retry: {attempts: 2, wait: 0}")
+    write_chain("c", "f", "g")
+    deploy("g", "def handler(event, context): return event.json() + 1")
+    r = TestClient(create_app(data, environments), base_url=BASE).post("/d/c")
+    assert (r.status_code, r.text) == (200, "4")
+    rows = CallLog(data / "calls.db").recent()
+    assert sorted((row["function"], row["attempt"], row["status"]) for row in rows) == [
+        ("chains/c", 1, 200), ("f", 1, 500), ("f", 2, 500), ("f", 3, 200), ("g", 1, 200),
+    ]  # fmt: skip

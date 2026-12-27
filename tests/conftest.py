@@ -100,6 +100,28 @@ def deploy(make, data, project):
     return _deploy
 
 
+@pytest.fixture
+def flaky(tmp_path):
+    """The code of a function that counts its runs in a file and fails the first `times`."""
+    count = tmp_path / "count"
+
+    def code(times, failure="raise RuntimeError('no')"):
+        return f"""
+from pathlib import Path
+from litefunc import InvalidData, Response
+def handler(event, context):
+    count = Path({str(count)!r})
+    n = len(count.read_text()) + 1 if count.exists() else 1
+    count.write_text('x' * n)
+    if n <= {times}:
+        {failure}
+    return n
+"""
+
+    code.count = lambda: len(count.read_text()) if count.exists() else 0
+    return code
+
+
 @pytest.fixture(scope="session")
 def environments(tmp_path_factory):
     """Shared by the tests: installing libraries is the slow part."""
