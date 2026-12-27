@@ -17,7 +17,7 @@ from litefunc import monitor
 from litefunc.call_log import CallLog
 from litefunc.chains import Step, read_chain
 from litefunc.console import STATIC
-from litefunc.deployments import activate, active_version, create_deployment, create_version, delete_deployment
+from litefunc.deployments import activate, active_version, create_deployment, create_version, delete_deployment, pause
 from litefunc.executor import Outcome
 from litefunc.functions import parse_variables, publish, read_settings
 from litefunc.i18n import t
@@ -1811,7 +1811,7 @@ def test_every_page_says_what_it_shows(chain, project, deploy):
     chain.reload()
     chain.wait_for_selector(".view-line")
     for click, kind, name, title in (
-        ("#functions >> text=alfa", "Funzione · p", "alfa", "alfa · p – LiteFunc"),
+        ("#functions >> text=alfa", "Funzione HTTP · p", "alfa", "alfa · p – LiteFunc"),
         ("#chains >> text=festa", "Catena · p", "festa", "festa · p – LiteFunc"),
         ("#variables >> text=prod", "Gruppo di variabili · p", "prod", "prod · p – LiteFunc"),
         ("#deployments li button", "Deployment · p", "d", "d · p – LiteFunc"),
@@ -2329,7 +2329,7 @@ def test_variables_and_put_in_with_the_keyboard_only(console, shop, data, projec
             console.keyboard.press(key)
 
     focused = console.locator(":focus")
-    console.locator("#variables >> text=prova").focus()
+    console.locator("#variables button", has_text="prova").focus()
     press("Enter")
     expect(console.locator("#group-title")).to_have_text("prova")
     console.locator("#group-rows [data-field=name]").focus()
@@ -2353,7 +2353,7 @@ def test_variables_and_put_in_with_the_keyboard_only(console, shop, data, projec
     expect(console.locator("#toast")).to_contain_text("«prova» salvato")
     assert group_file(project, "prova").read_text().split() == ["KEY=nuovo", "ALTRO=due"]
 
-    console.locator("#functions >> text=alfa").focus()
+    console.locator("#functions button", has_text="alfa").focus()
     press("Enter")
     console.locator("#service .put-in").focus()
     press("Enter")
@@ -2603,3 +2603,135 @@ def test_same_schedule_changed_on_both_sides_asks(console, project):
     expect(console.locator("#toast")).to_have_text("Impostazioni salvate")
     assert draft(project, "function.yaml").read_text() == BY_HAND
     expect(rows).to_have_count(3)
+
+
+EVERY_DAY = "schedule: { timezone: Europe/Rome, times: [{ cron: '0 7 * * 1-5', params: { key: secret-1 } }, { cron: '30 6 1 * *' }] }"
+
+
+@pytest.fixture
+def report(console, data, project, make):
+    """In shop: report starts by itself, alfa answers to HTTP calls."""
+    make("report", yaml=EVERY_DAY)
+    for name in ("report", "alfa"):
+        publish(project, name)
+    create_deployment(data, "p", "shop", {"functions": {"alfa": "0001", "report": "0001"}, "chains": {}, "variables": None})
+    activate(data, "shop", "0001")
+    console.reload()
+    console.wait_for_selector(".view-line")
+    return console
+
+
+def launch(page, row):
+    """The icon next to a function, and its text."""
+    mark = page.locator(row).locator("[role=img]")
+    return mark.locator("use").get_attribute("href").split("#")[1], mark.get_attribute("title"), mark.get_attribute("aria-label")
+
+
+HTTP, SCHEDULE = ("http", "Funzione HTTP", "Funzione HTTP"), ("schedule", "Funzione a orario", "Funzione a orario")
+
+
+def test_icons_tell_how_a_function_starts(report):
+    assert launch(report, "[data-id='functions/alfa']") == HTTP and launch(report, "[data-id='functions/report']") == SCHEDULE
+    report.click("#open-project")
+    assert launch(report, "#overview-functions tr:has-text('alfa')") == HTTP and launch(report, "#overview-functions tr:has-text('report')") == SCHEDULE
+    report.click("#deployments >> text=shop")
+    assert launch(report, "#deployment-service tr:has-text('alfa')") == HTTP and launch(report, "#deployment-service tr:has-text('report')") == SCHEDULE
+    report.click("#functions >> text=report")
+    expect(report.locator("#kind")).to_have_text("Funzione a orario")
+    expect(report.locator("#badge")).to_have_attribute("href", "/console/icons.svg#schedule")
+    section(report, "Impostazioni")
+    report.check("#launch-http")
+    save_settings(report)
+    expect(report.locator("#kind")).to_have_text("Funzione HTTP")
+    expect(report.locator("#badge")).to_have_attribute("href", "/console/icons.svg#http")
+    assert launch(report, "[data-id='functions/report']") == HTTP
+
+
+PAUSED = ("#home-paused", "#overview-paused", "#deployment-paused", "#function-paused")
+
+
+def visit(page):
+    """Opens in turn the pages that can have a warning."""
+    for click, warning in zip(("#open-home", "#open-project", "#deployments >> text=shop", "#functions >> text=report"), PAUSED, strict=True):
+        page.click(click)
+        expect(page.locator("main:visible h2").first).to_have_text({"#home-paused": "Home", "#overview-paused": "p", "#deployment-paused": "shop"}.get(warning, "report"))
+        yield page.locator(warning)
+
+
+def test_pause_is_visible_everywhere(report, data):
+    for warning in visit(report):
+        expect(warning).to_be_hidden()
+    mark = report.locator("[data-id='deployments/shop'] [role=img]")
+    expect(mark).to_have_count(0)
+    report.click("#deployments >> text=shop")
+    row = report.locator("#deployment-service tr:has-text('report')")
+    expect(row).to_contain_text("lun, mar, mer, gio, ven alle 07:00")
+    expect(row).to_contain_text("il giorno 1 del mese alle 06:30")
+    expect(row).to_contain_text("Europe/Rome")
+    expect(row).to_contain_text(re.compile(r"prossima: \w+ \d\d/\d\d, 0[67]:[03]0"))
+    expect(row.locator(".address")).to_have_count(0)
+    expect(row).not_to_contain_text("secret")
+    row.get_by_role("button", name="Sospendi").click()
+    resume = row.get_by_role("button", name="Riprendi")
+    expect(resume).to_be_focused()
+    expect(resume.locator(".icon")).to_be_visible()
+    expect(row).not_to_contain_text("prossima")
+    expect(mark).to_have_attribute("title", "Funzioni a orario sospese")
+    assert active_version(data, "shop") == "0001"
+    for warning in visit(report):
+        expect(warning).to_contain_text("Funzioni a orario sospese")
+        expect(warning.locator("li")).to_have_text(re.compile(r"report.*shop · dal \d\d/\d\d/\d\d"))
+    expect(report.locator("#service")).to_contain_text("sospesa")
+    report.click("#open-home")
+    report.click("#home-paused >> text=report")
+    expect(report.locator("#deployment-title")).to_have_text("shop")
+    resume.press("Enter")
+    expect(row.get_by_role("button", name="Sospendi")).to_be_focused()
+    expect(mark).to_have_count(0)
+    for warning in visit(report):
+        expect(warning).to_be_hidden()
+
+
+def test_unreadable_pauses_are_explained(report, data):
+    (data / "deployments/shop/paused.json").write_text("[")
+    report.click("#deployments >> text=shop")
+    expect(report.locator("#deployment-paused li")).to_have_text(re.compile("report.*l'elenco delle sospensioni non si legge"))
+    report.get_by_role("button", name="Riprendi").click()
+    expect(report.locator("#deployment-paused")).to_be_hidden()
+
+
+def test_activation_of_schedules(report, data, project, make):
+    draft(project, "function.yaml").write_text(EVERY_DAY)
+    make("beta", yaml="schedule: { timezone: UTC, times: [{ cron: '*/15 * * * *' }] }")
+    for name in ("alfa", "beta"):
+        publish(project, name)
+    create_version(data, "shop", {"functions": {"alfa": "0002", "beta": "0001", "report": "0001"}, "chains": {}, "variables": None})
+    create_version(data, "shop", {"functions": {"alfa": "0001"}, "chains": {}, "variables": None})
+    warnings = report.locator("#activation-warnings li")
+    report.goto(f"{report.base}/console#/p/deployments/shop/activate/0002")
+    report.reload()
+    expect(warnings.filter(has_text="alfa partirà a orario: lun, mar, mer, gio, ven alle 07:00; il giorno 1 del mese alle 06:30 (Europe/Rome).")).to_have_count(1)
+    expect(warnings.filter(has_text="beta partirà a orario: ogni 15 minuti (UTC).")).to_have_count(1)
+    expect(warnings.filter(has_text="/shop/alfa smetterà di rispondere")).to_have_count(1)
+    expect(warnings.filter(has_text="/shop/beta")).to_have_count(0)
+    expect(warnings.filter(has_text="report")).to_have_count(0)  # nothing changes for it
+    pause(data, "shop", "report")
+    report.reload()
+    expect(warnings.filter(has_text="report resterà sospesa.")).to_have_count(1)
+    report.goto(f"{report.base}/console#/p/deployments/shop/activate/0003")
+    report.reload()
+    expect(warnings.filter(has_text="report non partirà più a orario.")).to_have_count(1)
+    expect(warnings.filter(has_text="/shop/report")).to_have_count(0)  # it never had an address
+
+
+def test_log_says_schedule_and_attempt(report, data):
+    log = CallLog(data / "calls.db")
+    for id, extra in (("a", {}), ("b", {"schedule": 1}), ("c", {"schedule": 2, "attempt": 3})):
+        log.add(id, "report", "0001", time.time(), Outcome(200, None, {}, b"", None, "", 1), project="p", deployment="shop", deployment_version="0001", **extra)
+    report.click("#functions >> text=report")
+    section(report, "Log")
+    expect(report.locator("#calls tr td:nth-child(2)")).to_have_text(["shop 0001 · orario 2 · tentativo 3", "shop 0001 · orario 1", "shop 0001"])
+    report.click("#deployments >> text=shop")
+    section_of = report.locator("#deployment-tabs >> text=Log")
+    section_of.click()
+    expect(report.locator("#deployment-calls tr td:nth-child(2)")).to_have_text(["report · orario 2 · tentativo 3", "report · orario 1", "report"])

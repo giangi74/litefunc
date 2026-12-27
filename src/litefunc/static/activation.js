@@ -4,6 +4,7 @@ import {
   $, action, api, callsText, contentsText, diffFile, el, formatDate, icon, project, queued, showPage, t, toast, variablesChip,
 } from "./console.js";
 import { createdOn, differences, openDeployment, tryVersion } from "./deployments.js";
+import { cronText } from "./schedule.js";
 
 const NOTHING = { functions: {}, chains: {}, variables: null }; // what answers without an active version
 const logName = ({ kind, name }) => (kind === "chains" ? `chains/${name}` : name);
@@ -89,9 +90,13 @@ function nowPanel({ name, active, problems }, now) {
   return [el("p", { class: "muted" }, t("activation.now")), el("h3", {}, active ?? t("run.no_variables")), text];
 }
 
-function listWarnings({ name: deployment, calls }, { missing, trials }, changes, next) {
+function listWarnings({ name: deployment, calls }, { missing, trials, schedules: { before, after }, paused }, changes, next) {
   const names = (items) => items.map((c) => c.name).join(", ");
-  const stopped = changes.filter((c) => c.change === "removed" && !(c.name in next.functions) && !(c.name in next.chains));
+  const gone = (c) => c.change === "removed" && !(c.name in next.functions) && !(c.name in next.chains);
+  // a function that starts by itself has no address
+  const stopped = changes.filter((c) => !(c.name in before) && (gone(c) || (c.change === "changed" && c.kind === "functions" && c.name in after)));
+  const when = ({ timezone, times }) => `${times.map(({ cron }) => cronText(cron)).join("; ")} (${timezone})`;
+  const starting = Object.keys(after).filter((name) => !(name in paused) && !(name in before && when(before[name]) === when(after[name])));
   const older = changes.filter((c) => c.kind === "functions" && c.change === "changed" && Number(c.after) < Number(c.before));
   const checked = changes.filter((c) => c.kind !== "variables" && c.change !== "removed");
   const never = checked.filter((c) => !trials[logName(c)]);
@@ -100,6 +105,9 @@ function listWarnings({ name: deployment, calls }, { missing, trials }, changes,
     ...stopped.map((c) => [
       el("strong", {}, `/${deployment}/${c.name}`), ` ${t("activation.stops")} ${t("overview.day")}: `, ...callsText(calls[logName(c)] ?? { calls: 0, errors: 0 }), ".",
     ]),
+    ...starting.map((name) => t("activation.starts", { name, times: when(after[name]) })),
+    ...Object.keys(before).filter((name) => !(name in after)).map((name) => t("activation.no_schedule", { name })),
+    ...Object.keys(paused).map((name) => t("activation.still_paused", { name })),
     ...older.map(({ name, before, after }) => t("activation.older", { name, before, after })),
     ...(missing.length ? [t("activation.missing", { names: missing.join(", ") })] : []),
     ...(never.length ? [t("activation.never_tried", { names: names(never) })] : []),

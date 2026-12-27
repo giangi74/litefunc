@@ -104,6 +104,7 @@
       </header>
       <div class="content">
         <p id="home-error" class="error" role="alert"></p>
+        <div id="home-paused" class="paused"></div>
         <section id="home-start" class="start" hidden>
           <h3 data-text="start.title"></h3>
           <ol>
@@ -129,6 +130,7 @@
       </header>
       <div class="content">
         <p id="overview-error" class="error" role="alert"></p>
+        <div id="overview-paused" class="paused"></div>
         <section id="start" class="start" hidden>
           <h3 data-text="start.title"></h3>
           <ol>
@@ -209,6 +211,7 @@
         <button id="new-version" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="deployment.new_version"></span></button>
       </header>
 
+      <div id="deployment-paused" class="paused"></div>
       <div class="tabs"><div id="deployment-tabs" role="tablist" data-label="tab.label"></div></div>
 
       <section id="deployment-tab-versions" class="versions" role="tabpanel" data-label="tab.versions">
@@ -400,6 +403,7 @@
         <button id="publish" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg><span></span></button>
       </header>
 
+      <div id="function-paused" class="paused"></div>
       <div class="tabs">
         <div id="tabs" role="tablist" data-label="tab.label"></div>
         <div id="status" class="status"><span id="latest"></span><span id="service"></span></div>

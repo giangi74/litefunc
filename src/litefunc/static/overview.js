@@ -1,8 +1,9 @@
 /** The page with all the projects, and the one of a project: what they contain and what is in service. */
 
 import {
-  $, address, api, callsText, contentsText, el, errorText, icon, link, openProject, project, queued, serviceChips, showPage, t, variablesChip,
+  $, address, api, callsText, contentsText, el, errorText, icon, launchIcon, link, openProject, project, queued, serviceChips, showPage, t, variablesChip,
 } from "./console.js";
+import { createdOn } from "./deployments.js";
 
 const PARTS = {
   deployments: ({ name, active, functions, chains, variables, problem, calls, errors }) => [
@@ -13,8 +14,8 @@ const PARTS = {
     active ? callsText({ calls, errors }) : muted("overview.nothing"),
     active ? address(`/${name}/`) : muted("service.stopped"),
   ],
-  functions: ({ name, tags, latest, deployments }) => [
-    [link(`functions/${name}`), ...tags.map((tag) => el("span", { class: "tag" }, tag))],
+  functions: ({ name, tags, latest, scheduled, deployments }) => [
+    [el("span", { class: "what functions" }, launchIcon(scheduled), link(`functions/${name}`)), ...tags.map((tag) => el("span", { class: "tag" }, tag))],
     latest ?? muted("header.never"),
     inService(serviceChips(deployments, latest)),
   ],
@@ -33,6 +34,21 @@ const PARTS = {
 const muted = (key) => el("span", { class: "muted" }, t(key));
 const inService = (chips, otherwise = "overview.no") => (chips.length ? el("div", { class: "chips" }, ...chips) : muted(otherwise));
 
+/** The functions stopped in some deployments, as `pausedNotice` wants them. `of` is the project, if it is not the open one. */
+export const pausedIn = (deployments, of) =>
+  deployments.flatMap(({ name: deployment, paused }) => Object.entries(paused).map(([name, since]) => ({ project: of, deployment, name, since })));
+
+/** The warning that something scheduled is not running. Each name opens its deployment, where it can start again. */
+export function pausedNotice(items) {
+  if (!items.length) return "";
+  const line = ({ project: of, deployment, name, since }) => {
+    const open = queued(() => openProject(of ?? project, `deployments/${deployment}`), false);
+    const when = since ? t("paused.since", { date: createdOn(since) }) : t("paused.unreadable");
+    return el("li", {}, el("button", { class: "quiet link", onclick: open }, name), ` · ${[of, deployment, when].filter(Boolean).join(" · ")}`);
+  };
+  return el("div", { class: "warnings", role: "note" }, el("h3", {}, icon("pause"), t("paused.title")), el("ul", {}, ...items.map(line)));
+}
+
 /** The projects or, without any, the first steps. */
 export async function showHome() {
   let found = [];
@@ -50,6 +66,7 @@ export async function showHome() {
   $("home-start").hidden = Boolean(failure) || found.length > 0;
   $("home-new-project").hidden = !$("home-start").hidden; // the first step has its own
   $("home-projects").replaceChildren(...found.map(homeRow));
+  $("home-paused").replaceChildren(pausedNotice(found.flatMap(({ name, deployments }) => pausedIn(deployments ?? [], name))));
 }
 
 function homeRow({ name, error, functions, chains, variables, deployments, calls, errors }) {
@@ -81,6 +98,7 @@ export async function showProject() {
   history.replaceState(null, "", `#/${project}`);
   $("overview-error").textContent = failure ? errorText(failure) : "";
   $("start").hidden = $("overview").hidden = true; // never old data as if they were current
+  $("overview-paused").replaceChildren(pausedNotice(pausedIn(found?.deployments ?? [])));
   if (!found) return;
   for (const [part, cells] of Object.entries(PARTS)) {
     $(`overview-${part}-count`).textContent = found[part].length;

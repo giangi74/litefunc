@@ -96,7 +96,11 @@ textarea { width: 100%; resize: vertical; }
 #tag-filter button { max-width: 100%; padding: 0 9px; border-radius: 10px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 #tag-filter [aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 #sidebar ul { margin-left: 11px; border-left: 1px solid var(--line); }
-#sidebar ul button { width: 100%; margin-left: -1px; text-align: left; border: 0; border-left: 3px solid transparent; border-radius: 0 5px 5px 0; background: none; overflow: hidden; text-overflow: ellipsis; }
+#sidebar ul button { display: flex; align-items: center; gap: 7px; width: 100%; margin-left: -1px; text-align: left; border: 0; border-left: 3px solid transparent; border-radius: 0 5px 5px 0; background: none; }
+#sidebar ul .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#sidebar ul .icon { width: 15px; height: 15px; vertical-align: -3px; color: var(--muted); }
+#sidebar ul .text + .sign .icon { color: var(--variables); }
+.sign { flex: none; }
 #sidebar ul button:hover { background: var(--hover); }
 #sidebar ul button[aria-current=true] { background: var(--hover); border-left-color: var(--group); font-weight: 600; }
 .guide { color: inherit; justify-self: start; }
@@ -179,6 +183,11 @@ button.chip { max-width: 100%; gap: 5px; white-space: normal; overflow-wrap: any
 .side h3 { margin: 0; font-size: 20px; }
 .arrow { color: var(--muted); }
 .warnings { padding: 10px 14px; border: 1px solid var(--variables); border-radius: 8px; background: color-mix(in srgb, var(--variables) 9%, transparent); }
+.warnings h3 { margin: 0 0 4px; font-size: 14px; }
+.warnings h3 .icon { margin-right: 6px; color: var(--variables); }
+.paused:empty { display: none; }
+.work > .paused { flex: none; padding: 0 14px 10px; }
+.starts { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; }
 .warnings ul { display: grid; gap: 4px; padding-left: 18px; list-style: disc; overflow-wrap: anywhere; }
 .steps > tbody > tr > td, .steps th { white-space: nowrap; vertical-align: middle; }
 .steps > tbody > tr:has(+ .more) > td { border-bottom: 0; }

@@ -3,13 +3,14 @@
  * This module and console.js import each other: use what is imported only inside functions.
  */
 import {
-  $, action, address, api, ask, buildRequest, callsText, defaultTest, el, errorText, formatDate, functionPath, icon, isChain, link, loadSidebar,
+  $, action, address, api, ask, buildRequest, callsText, defaultTest, el, errorText, formatDate, functionPath, icon, isChain, launchIcon, launchText, link, loadSidebar,
   nameInput, nameOf, noResult, project, queued, readResponse, readTest, renderCalls, renderResult, renderTabs,
   showPage, t, toast, variablesChip,
 } from "./console.js";
 import { openActivation } from "./activation.js";
 import { closeGroup } from "./group.js";
-import { showProject } from "./overview.js";
+import { pausedIn, pausedNotice, showProject } from "./overview.js";
+import { cronText, runText } from "./schedule.js";
 
 /** Another project is about to be opened, or the page to be left. */
 export function closePages() {
@@ -39,6 +40,7 @@ export async function openDeployment(name, tab = "versions") {
   const versions = Object.fromEntries(parts.functions.map((f) => [f.name, f.versions]));
   Object.assign(deployment, found, { parts: { functions: versions, chains: parts.chains } }); // the parts of the project, to say what is newer there
   $("deployment-title").textContent = name;
+  $("deployment-paused").replaceChildren(pausedNotice(pausedIn([deployment])));
   await showDeploymentTab(tab in DEPLOYMENT_TABS ? tab : "versions");
 }
 
@@ -103,7 +105,7 @@ function serviceCard(active) {
 
 /** A function or a chain of the active version: what it is, whether it answers and where. */
 function serviceRow(name, { functions, chains }) {
-  const { parts, problems } = deployment;
+  const { parts, problems, schedules } = deployment;
   const version = functions[name];
   const inProject = version ? parts.functions[name] : parts.chains[name];
   const newer = version && inProject?.[0] !== undefined && Number(inProject[0]) > Number(version);
@@ -113,11 +115,33 @@ function serviceRow(name, { functions, chains }) {
   const problem = problems.names[name];
   return el("tr", {},
     el("td", {}, el("span", { class: `what ${version ? "functions" : "chains"}` },
-      icon(version ? "functions" : "chains"), inProject === undefined ? el("strong", {}, name) : link(`${version ? "functions" : "chains"}/${name}`))),
+      version ? launchIcon(name in schedules) : icon("chains"), inProject === undefined ? el("strong", {}, name) : link(`${version ? "functions" : "chains"}/${name}`))),
     el("td", {}, version ?? ""),
     el("td", { class: "muted" }, notes.filter(Boolean).join(" · "), problem ? el("p", { class: "error" }, `${t("service.stopped")}: ${problem}`) : ""),
-    el("td", {}, address(`/${deployment.name}/${name}`)),
+    el("td", {}, name in schedules ? scheduleCell(name) : address(`/${deployment.name}/${name}`)),
   );
+}
+
+/** When a function starts by itself, in place of the address, and the button to stop it only here. */
+function scheduleCell(name) {
+  const { timezone, times } = deployment.schedules[name];
+  const stopped = name in deployment.paused;
+  const next = runText(Math.min(...times.map((time) => time.next)), timezone);
+  const label = t(stopped ? "schedule.resume" : "schedule.pause");
+  const button = el("button", { "data-pause": name, "aria-label": `${label} ${name}`, onclick: queued(() => setPaused(name, !stopped), false) }, icon(stopped ? "run" : "pause"), label);
+  return el("div", { class: "starts" },
+    el("div", {},
+      ...times.map(({ cron }) => el("p", {}, cronText(cron))),
+      el("p", { class: "muted" }, `${timezone} · ${stopped ? t("paused.short") : t("schedule.next_run", { time: next })}`)),
+    button);
+}
+
+/** Stops or starts again a scheduled function, at once and only in this deployment. */
+async function setPaused(name, stop) {
+  await api(stop ? "PUT" : "DELETE", deploymentPath(`/paused/${name}`));
+  await loadSidebar();
+  await openDeployment(deployment.name);
+  $("deployment-service").querySelector(`[data-pause="${name}"]`)?.focus();
 }
 
 /** What activating `after` changes, given that `before` answers now: functions and chains by name, then the group of variables. */
@@ -373,7 +397,7 @@ async function runDeployment() {
 
 async function loadDeploymentCalls() {
   const calls = await api("GET", deploymentPath("/calls"));
-  renderCalls(calls, $("deployment-calls"), $("deployment-call-log"), (call) => [nameOf(call.function), call.deployment_version]);
+  renderCalls(calls, $("deployment-calls"), $("deployment-call-log"), (call) => [[nameOf(call.function), launchText(call)].filter(Boolean).join(" · "), call.deployment_version]);
 }
 
 /* ---------- commands ---------- */

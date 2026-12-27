@@ -1,11 +1,11 @@
 import { openActivation } from "./activation.js";
 import { closePages, connectPages, openDeployment, putIn } from "./deployments.js";
 import { canLeaveGroup, connectGroupPage, groupHasUnsaved, openGroup } from "./group.js";
-import { showHome, showProject } from "./overview.js";
+import { pausedNotice, showHome, showProject } from "./overview.js";
 import { connectSchedule, readRetry, readSchedule, showRetry, showSchedule } from "./schedule.js";
 
 export {
-  $, action, address, api, ask, buildRequest, callsText, contentsText, defaultTest, diffFile, el, errorText, formatDate, formatPairs, functionPath, icon, isChain, link, loadSidebar,
+  $, action, address, api, ask, buildRequest, callsText, contentsText, defaultTest, diffFile, el, errorText, formatDate, formatPairs, functionPath, icon, isChain, launchIcon, launchText, link, loadSidebar,
   nameInput, nameOf, noResult, offerToSave, openProject, parsePairs, project, queued, readResponse, readTest, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
   showPage, t, toast, variablesChip,
 };
@@ -93,6 +93,11 @@ function icon(name) {
   svg.append(use);
   return svg;
 }
+
+/** An icon that says something by itself. */
+const sign = (image, text) => el("span", { class: "sign", role: "img", title: text, "aria-label": text }, image);
+/** How a function starts: by itself, or called through HTTP. */
+const launchIcon = (scheduled) => (scheduled ? sign(icon("schedule"), t("kind.schedule")) : sign(icon("http"), t("kind.http")));
 
 class ApiError extends Error {
   constructor(status, error) {
@@ -307,9 +312,15 @@ async function loadSidebar(...wanted) {
 
   functions = found;
   groups = foundGroups;
-  for (const [kind, names] of [["deployments", deployments.map((d) => d.name)], ["chains", chains.map((c) => c.name)], ["variables", groups]]) {
-    $(kind).replaceChildren(...names.map((name) => sidebarItem(`${kind}/${name}`)));
-    $(`${kind}-count`).textContent = names.length;
+  const pauseSign = ({ paused }) => (Object.keys(paused).length ? sign(icon("pause"), t("paused.title")) : "");
+  const items = {
+    deployments: deployments.map((d) => sidebarItem(`deployments/${d.name}`, "", pauseSign(d))),
+    chains: chains.map((c) => sidebarItem(`chains/${c.name}`)),
+    variables: groups.map((name) => sidebarItem(`variables/${name}`)),
+  };
+  for (const [kind, nodes] of Object.entries(items)) {
+    $(kind).replaceChildren(...nodes);
+    $(`${kind}-count`).textContent = nodes.length;
   }
   renderGroupChoice(fn ? $("group-choice").value : undefined);
   renderFunctions();
@@ -377,8 +388,8 @@ function openItem(id, tab, version) {
   return kind === "variables" ? openGroup(name) : openFunction(id, tab);
 }
 
-const sidebarItem = (id) =>
-  el("li", {}, el("button", { "data-id": id, title: nameOf(id), onclick: queued(() => openItem(id), false) }, nameOf(id)));
+const sidebarItem = (id, before = "", after = "") =>
+  el("li", {}, el("button", { "data-id": id, title: nameOf(id), onclick: queued(() => openItem(id), false) }, before, el("span", { class: "text" }, nameOf(id)), after));
 
 /** The list of the functions, with the tags in use above it. */
 function renderFunctions() {
@@ -393,7 +404,7 @@ function renderFunctions() {
     ...tags.map((tag) => el("button", { "aria-pressed": String(tag === chosenTag), title: tag, onclick: () => choose(tag) }, tag)),
   );
   const shown = functions.filter((f) => !chosenTag || f.tags.includes(chosenTag));
-  $("functions").replaceChildren(...shown.map(({ name }) => sidebarItem(`functions/${name}`)));
+  $("functions").replaceChildren(...shown.map(({ name, scheduled }) => sidebarItem(`functions/${name}`, launchIcon(scheduled))));
   $("functions-count").textContent = chosenTag ? `${shown.length}/${functions.length}` : functions.length;
   markCurrent();
 }
@@ -509,8 +520,7 @@ async function openFunction(id, wanted = tab) {
   showPage("work", id);
   $("title").textContent = fn.name;
   $("work-title").className = `title ${isChain(id) ? "chains" : "functions"}`;
-  $("kind").textContent = isChain(id) ? t("dashboard.chain") : t("dashboard.function");
-  $("badge").setAttribute("href", `/console/icons.svg#${isChain(id) ? "chains" : "functions"}`);
+  renderKind();
   for (const control of ["publish", "download", "new-file", "delete-file", "test-path-label"]) $(control).hidden = isChain(id);
   tab = wanted in tabs() ? wanted : "code";
   clearResult();
@@ -523,6 +533,12 @@ async function openFunction(id, wanted = tab) {
   await showTab(tab);
 }
 
+function renderKind() {
+  const kind = isChain(fn.id) ? "chains" : fn.settings.values.schedule ? "schedule" : "http";
+  $("kind").textContent = t({ chains: "dashboard.chain", schedule: "kind.schedule", http: "kind.http" }[kind]);
+  $("badge").setAttribute("href", `/console/icons.svg#${kind}`);
+}
+
 function renderHeader() {
   const { latest, deployments } = fn;
   const used = deployments.length > 0;
@@ -531,6 +547,8 @@ function renderHeader() {
   const chips = serviceChips(deployments, latest);
   const uses = deployments.map((use, i) => el("span", { class: "use" }, chips[i], ...(isBehind(use, latest) ? [putInButton(use.deployment)] : [])));
   $("service").replaceChildren(...(used ? [deployments.some((use) => !use.problem) ? t("service.label") : t("service.none"), ...uses] : [latest ? t("service.none") : ""]));
+  const stopped = deployments.filter((use) => use.paused !== null);
+  $("function-paused").replaceChildren(pausedNotice(stopped.map(({ deployment, paused }) => ({ deployment, name: fn.name, since: paused }))));
 }
 
 /** True if a deployment uses a version of the function older than the latest, or another text of the chain. */
@@ -577,13 +595,14 @@ function address(path) {
 /** A button for each deployment that has something in service, as the service lists them. `latest` is the newest version of a function. */
 function serviceChips(uses, latest = null) {
   return uses.map((use) => {
-    const { deployment, version, changed, problem } = use;
+    const { deployment, version, changed, problem, paused } = use;
     const notes = problem
       ? [deployment, t("service.stopped")]
       : [
           version ? `${deployment} ${version}` : deployment,
           version && isBehind(use, latest) && t("deployment.available", { version: latest }),
           changed && t("deployment.modified"),
+          paused !== null && t("paused.short"),
         ];
     const open = queued(() => openItem(`deployments/${deployment}`), false);
     return el("button", { class: "chip deployments", onclick: open }, icon("deployments"), notes.filter(Boolean).join(" · "));
@@ -1587,10 +1606,12 @@ function showField(key, value) {
 async function refreshForm() {
   if (isChain(fn.id)) return;
   const listed = functions.find((f) => f.name === fn.name);
-  if (listed && String(listed.tags) !== String(fn.settings.values.tags)) {
-    listed.tags = fn.settings.values.tags;
+  const { tags, schedule } = fn.settings.values;
+  if (listed && (String(listed.tags) !== String(tags) || listed.scheduled !== Boolean(schedule))) {
+    Object.assign(listed, { tags, scheduled: Boolean(schedule) });
     renderFunctions();
   }
+  renderKind();
   const requirements = fn.files.has("requirements.txt") ? await loadFile("requirements.txt") : null;
   const text = requirements?.model?.getValue(monaco.editor.EndOfLinePreference.LF) ?? "";
   if ($("requirements").value !== text) $("requirements").value = text;
@@ -1676,11 +1697,15 @@ async function saveSettings(repair = false) {
 const usedDeployment = ({ test, deployment, deployment_version: version }) =>
   [test && t("log.trial"), deployment && `${deployment} ${version}`].filter(Boolean).join(" · ");
 
+/** What started a call, if it was a schedule, and which attempt it is after the first. */
+const launchText = ({ schedule, attempt }) =>
+  [schedule && t("log.schedule", { number: schedule }), attempt > 1 && t("log.attempt", { number: attempt })].filter(Boolean).join(" · ");
+
 async function loadCalls() {
   const owner = fn;
   const calls = await api("GET", functionPath("/calls"));
   if (owner !== fn) return;
-  renderCalls(calls, $("calls"), $("call-log"), (call) => [usedDeployment(call), call.version.replaceAll("draft", t("log.draft"))]);
+  renderCalls(calls, $("calls"), $("call-log"), (call) => [[usedDeployment(call), launchText(call)].filter(Boolean).join(" · "), call.version.replaceAll("draft", t("log.draft"))]);
 }
 
 /** Fills a table of calls. `who` gives the texts of the second and third column. A click on a call shows its log. */
