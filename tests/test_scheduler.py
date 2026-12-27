@@ -7,6 +7,7 @@ import sqlite3
 import threading
 import time
 from contextlib import suppress
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -17,6 +18,7 @@ from litefunc import scheduler
 from litefunc.call_log import CallLog
 from litefunc.deployments import activate, create_deployment, create_version, pause
 from litefunc.executor import Outcome
+from litefunc.options import Options
 from litefunc.projects import create_group, group_file
 from litefunc.scheduler import Scheduler, due
 from litefunc.server import Engine
@@ -240,6 +242,7 @@ def test_turns(monkeypatch, capsys, tmp_path):
 
     class NoEngine:
         data = tmp_path
+        options = Options()
         call_log = CallLog(tmp_path / "calls.db")
 
     with pytest.raises(asyncio.CancelledError):
@@ -672,3 +675,67 @@ def test_a_run_that_ends_during_a_turn(play, deploy, data, monkeypatch):
     monkeypatch.setattr(scheduler, "due", slow_due)
     assert [row["status"] for row in play((T - 60, T), (T, T + 60))] == [200, 200]
     assert found == [T]
+
+
+# ---------- all the schedules stopped together ----------
+
+
+def options(data, **chosen):
+    data.mkdir(exist_ok=True)
+    (data / "settings.json").write_text(json.dumps(chosen))
+
+
+def test_with_every_schedule_stopped_nothing_starts(data, environments, deploy, monkeypatch):
+    """Also after a restart, and without rows about what is missed: it is what the user wants."""
+    deploy("report", OK, at(("* * * * *", {})))
+    state(data, T - 3600)
+    options(data, schedules_stopped="2026-12-27T10:00:00Z")
+    assert restarted(data, environments, T, monkeypatch, turns=3) == []
+    assert saved(data)["checked"] >= T + 120
+
+
+def test_a_run_cut_short_is_in_the_log_even_if_the_schedules_are_stopped(data, environments, monkeypatch):
+    state(data, T - 1800, CUT)
+    options(data, schedules_stopped="2026-12-27T10:00:00Z")
+    [row] = restarted(data, environments, T, monkeypatch)
+    assert row["status"] == 503 and "Interrotta" in row["error"]
+
+
+def test_schedules_start_again_from_the_next_turn(data, environments, deploy, monkeypatch):
+    """What was due meanwhile is not made up for, and a function stopped by itself stays so."""
+    deploy("report", OK, at(("* * * * *", {})))
+    deploy("other", OK, at(("* * * * *", {})))
+    pause(data, "d", "other")
+    options(data, schedules_stopped="2026-12-27T10:00:00Z")
+    engines = []
+    init = scheduler.Scheduler.__init__
+    monkeypatch.setattr(scheduler.Scheduler, "__init__", lambda self, engine: engines.append(engine) or init(self, engine))
+
+    def meanwhile(turns):
+        if turns == 3:
+            engines[0].set_options(replace(engines[0].options, schedules_stopped=None))
+
+    rows = restarted(data, environments, T, monkeypatch, turns=5, meanwhile=meanwhile)
+    assert [(row["function"], row["status"]) for row in rows] == [("report", 200)] * 2
+
+
+def test_the_log_is_in_the_language_of_the_server(data, environments, deploy, monkeypatch):
+    deploy("report", OK, at(("* * * * *", {})))
+    state(data, T - 3600, CUT)
+    options(data, language="en")
+    rows = restarted(data, environments, T, monkeypatch)
+    assert [row["error"].split(":")[0] for row in rows if row["error"]] == ["Interrupted", "It did not start"]
+
+
+def test_the_language_can_change_while_it_runs(data, environments, deploy, monkeypatch):
+    deploy("report", "def handler(event, context): raise ValueError", at(("* * * * *", {})))
+    engines = []
+    init = scheduler.Scheduler.__init__
+    monkeypatch.setattr(scheduler.Scheduler, "__init__", lambda self, engine: engines.append(engine) or init(self, engine))
+
+    def meanwhile(turns):
+        if turns == 1:
+            engines[0].set_options(Options(language="en"))
+
+    rows = restarted(data, environments, T, monkeypatch, turns=2, meanwhile=meanwhile)
+    assert ["riga" in row["error"] for row in rows] == [True, False] and "line 1" in rows[1]["error"]

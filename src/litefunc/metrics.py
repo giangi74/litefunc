@@ -29,6 +29,13 @@ def read(engine, expires: str | None) -> dict:
     except sqlite3.Error as e:
         traceback.print_exc()
         raise EngineError(500, t("metrics.no_log")) from e
+    if engine.options.schedules_stopped is not None:
+        for schedule in schedules:
+            schedule["paused"] = True
+    if engine.options_error:  # nobody has stopped them: who has some must be warned
+        silent = {schedule["deployment"] for schedule in schedules}
+        for deployment in deployments:
+            deployment["ready"] = deployment["ready"] and deployment["name"] not in silent
     monitor, executor = engine.monitor, engine.executor
     sample = monitor.samples[-1] if monitor.samples else None
     if not sample or sample["time"] < now - STALE:  # the sampling has stopped

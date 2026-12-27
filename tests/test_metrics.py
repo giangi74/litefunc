@@ -4,6 +4,7 @@ import shutil
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from unittest.mock import ANY
 
 import pytest
@@ -14,7 +15,7 @@ from test_monitor import MB, cgroup  # noqa: F401  (cgroup is a fixture)
 
 from litefunc import metrics, monitor
 from litefunc.call_log import CallLog
-from litefunc.deployments import delete_deployment, pause
+from litefunc.deployments import activate, create_deployment, delete_deployment, pause
 from litefunc.executor import Outcome
 from litefunc.functions import publish
 from litefunc.projects import create_group
@@ -319,6 +320,27 @@ def test_paused(client, data, project, make, write_chain, deploy):
     pause(data, "d", "report")
     found = metrics_of(client.app, data)
     assert found["deployments"][0]["ready"] is True and found["schedules"][0]["paused"] is True
+
+
+def test_every_schedule_stopped(client, data, project, make, write_chain, deploy):
+    """Nobody is warned: it is what the user wants."""
+    service(project, make, write_chain, deploy)
+    engine = client.app.routes[-1].endpoint
+    engine.set_options(replace(engine.options, schedules_stopped="2026-12-27T10:00:00Z"))
+    found = metrics_of(client.app, data)
+    assert [s["paused"] for s in found["schedules"]] == [True] * len(found["schedules"]) != []
+    assert [d["ready"] for d in found["deployments"]] == [True]
+
+
+def test_damaged_options(data, environments, deploy, project):
+    """No schedule starts, and it is not what the user wants: who has some must be warned."""
+    deploy("f")
+    create_deployment(data, "p", "plain", {"functions": {"f": "0001"}, "chains": {}, "variables": None})
+    activate(data, "plain", "0001")
+    deploy("report", yaml="schedule: {timezone: Europe/Rome, times: [{cron: '0 7 * * *'}]}")
+    (data / "settings.json").write_text("{")
+    found = metrics_of(create_app(data, environments), data)
+    assert {d["name"]: d["ready"] for d in found["deployments"]} == {"d": False, "plain": True}
 
 
 def test_deployment_without_active_version(client, data, deploy):

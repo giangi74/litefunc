@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 
 from litefunc.deployments import Release, _replace, active_release, deployment_names, paused, scheduled
 from litefunc.functions import EngineError
-from litefunc.i18n import t
+from litefunc.i18n import language, t
 from litefunc.schedules import Time, next_run
 
 LATE = 120  # seconds: a turn can be this late; after a longer stop, what was missed is not made up for
@@ -153,13 +153,21 @@ class Scheduler:
                 print(t("schedule.state_not_saved", reason=e.strerror), file=sys.stderr)
             self.saved = False
 
+    def _stopped(self) -> bool:
+        return self.engine.options.schedules_stopped is not None
+
+    def _speak(self) -> None:
+        """Nobody asks for a language here: what goes in the log is in that of the server, if someone has chosen it."""
+        if self.engine.options.language:
+            language.set(self.engine.options.language)
+
     def _ended(self, task: asyncio.Task) -> None:
         del self.running[task]
         self._save()
 
     async def log_missed(self, since: float, until: float) -> None:
-        """One row for each time that was due, however many starts it has lost."""
-        missed = await asyncio.to_thread(due, self.engine.data, since, until)
+        """One row for each time that was due, however many starts it has lost. None if the user has stopped them all."""
+        missed = [] if self._stopped() else await asyncio.to_thread(due, self.engine.data, since, until)
         for start in missed:
             zone = start.timezone
             self.engine.not_run(start, 503, t("schedule.missed", since=_moment(since, zone), until=_moment(until, zone), timezone=zone))
@@ -167,7 +175,12 @@ class Scheduler:
         self._save()
 
     async def start_due(self, since: float, until: float) -> None:
-        for start in await asyncio.to_thread(due, self.engine.data, since, until, self.unread):
+        if self._stopped():
+            starts = []
+            self.unread.clear()  # what they had left behind is not made up for
+        else:
+            starts = await asyncio.to_thread(due, self.engine.data, since, until, self.unread)
+        for start in starts:
             if any(_same(start, other) for other in self.running.values()):
                 self.engine.not_run(start, 409, t("schedule.still_running"))
                 continue
@@ -179,6 +192,7 @@ class Scheduler:
 
     async def run(self) -> None:
         floor = time.time()  # what was missed before now is not made up for. First of all: a locked log takes seconds
+        self._speak()
         last = self.recover()
         try:
             if last < floor:  # at once: at the first turn there could be schedules that were not in service then
@@ -188,6 +202,7 @@ class Scheduler:
             traceback.print_exc()
         while True:
             await next_minute()
+            self._speak()
             now = time.time()
             if now <= max(last, floor):
                 if max(last, floor) - now > LATE:  # someone has moved the clock back
