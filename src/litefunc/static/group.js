@@ -59,9 +59,9 @@ function showContent(text, tab) {
   renderTabs($("group-tabs"), Object.entries(TABS).map(([key, label]) => ({ key, label: t(label) })), group.tab, queued(chooseTab, false));
 }
 
-/** In the text, the values that end where "#" has no space after it: more than a comment, it can be a piece of a password. */
+/** In the text, the values that may end too early. */
 function showCutValues() {
-  const found = group.rows ? [] : readText(group.base ?? "").rows.filter((row) => /^#[^#\s]/.test(row.comment));
+  const found = group.rows ? [] : readText(group.base ?? "").rows.filter((row) => row.cut);
   const text = found.length ? t("group.cut", { lines: found.map(({ line, name }) => `${line + 1} (${name})`).join(", ") }) : "";
   if ($("group-cut").textContent !== text) $("group-cut").textContent = text; // or it would be read aloud at every key
 }
@@ -239,9 +239,10 @@ async function saveGroup() {
   return true;
 }
 
-/** Draws again what has been saved. The focus goes back to its row and field: one can save while writing. */
+/** Draws again what has been saved. The focus goes back to its row and field, and to its place: one can save while writing. */
 function showSaved() {
   const { activeElement } = document;
+  const { selectionStart, selectionEnd } = activeElement;
   const index = activeElement.closest("#group-rows tr")?.sectionRowIndex;
   const row = group.rows?.[index];
   const before = group.rows?.slice(0, index).filter((r) => !r.deleted && !isBlank(r)).length;
@@ -251,8 +252,11 @@ function showSaved() {
     addRow(newRow());
     check();
   }
-  const view = isBlank(row) ? $("group-rows").lastElementChild : $("group-rows").rows[before];
-  view.querySelector(`[data-field=${activeElement.dataset.field ?? "name"}]`).focus();
+  const i = isBlank(row) ? group.rows.length - 1 : before;
+  const field = `[data-field=${activeElement.dataset.field ?? "name"}]`;
+  const writing = activeElement.matches("input");
+  changeRow(group.rows[i], $("group-rows").rows[i], { shown: writing && field === "[data-field=value]" }, field);
+  if (writing) document.activeElement.setSelectionRange(selectionStart, selectionEnd);
 }
 
 async function newGroup() {

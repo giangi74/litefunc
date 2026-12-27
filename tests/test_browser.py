@@ -1213,13 +1213,42 @@ def test_the_mark_of_a_secret_is_in_its_comment(console):
     assert write("A", secret=False) == text.replace("# [secret] nota\nB", "# nota\nB")
     assert write("B", secret=False) == text.replace(" #[Secret]", "")
     assert write("D", value="9") == text.replace("D=4", "D=9")
-    assert write("D", secret=False) == text.replace("D=4 # [secret] prima D=5", "# prima D=5\nD=4")
+    assert write("D", secret=False) == text.replace("D=4 # [secret] prima", "D=4 # prima")
     assert write("E", secret=True) == text.replace("E=5", "E=5 # [secret]")
     assert write("E", secret=True, value="") == text.replace("E=5", 'E="" # [secret]')
     new = [{"origin": None, "name": "N", "value": "1", "description": "due", "secret": True}]
     assert variables_js(console, "m.writeText('', a)", new) == "N=1 # [secret] due\n"
     marked = variables_js(console, "a.map(m.hasSecrets)", [text, "#A=1 # [secret]", "rotta\nA=1 # [secret]", "A=1 # nota", "A=[secret]", ""])
     assert marked == [True, True, True, False, False, False]
+
+
+def test_a_mark_is_never_overlooked(console):
+    text = "A=abc #123 # [secret]\nB=1 # nota # [secret]\nC=1 # [secret] [secret] x\nD=nuova # [secret] D=vecchia\n"
+    read = variables_js(console, "m.readText(a)", text)
+    assert [(r["secret"], r["description"]) for r in read["rows"]] == [(True, "123"), (True, "nota"), (True, "x"), (True, "")]
+    write = lambda change: variables_js(console, "m.writeText(a[0], m.readText(a[0]).rows.map((row, origin) => ({ ...row, origin, ...a[1] })))", [text, change])  # noqa: E731
+    assert write({"secret": False}) == "A=abc #123\nB=1 # nota\nC=1 # x\nD=nuova # D=vecchia\n"
+    assert write({"description": "y"}).endswith("C=1 # [secret] y\n# [secret] D=vecchia\nD=nuova # [secret] y\n")  # the earlier password too
+
+
+def test_marking_keeps_the_warning_of_a_cut_value(console):
+    text = "A=1 #[secret]\nB=ab #cd\nC=ab # [secret] #cd\nD=abc #123 # [secret]\nE=1 # [secret] nota\n"
+    assert [r["name"] for r in variables_js(console, "m.readText(a)", text)["rows"] if r["cut"]] == ["B", "C", "D"]
+    written = variables_js(console, "m.writeText(a, m.readText(a).rows.map((row, origin) => ({ ...row, origin, secret: !row.secret })))", text)
+    assert written == "A=1\nB=ab # [secret] #cd\nC=ab #cd\nD=abc #123\nE=1 # nota\n"
+
+
+def test_the_mark_never_changes_what_the_functions_receive(console):
+    chance = random.Random(2)
+    pieces = ["A", "B", "=", "=", "#", " ", " # ", '"', "'", "\n", "\t", "x", "[secret]", " # [secret]"]
+    texts = HARD_TEXTS + ["".join(chance.choices(pieces, k=chance.randrange(30))) for _ in range(3000)]
+    toggle = """a.map((text) => { const { rows, wrong } = m.readText(text); if (wrong) return null;
+        const written = m.writeText(text, rows.map((row, origin) => ({ ...row, origin, secret: !row.secret })));
+        return [written, m.readText(written).rows.every((row, i) => row.secret !== rows[i].secret)] })"""
+    found = [(text, *result) for text, result in zip(texts, variables_js(console, toggle, texts), strict=True) if result]
+    assert len(found) > 500
+    for text, written, toggled in found:
+        assert toggled and parse_variables(written) == parse_variables(text), repr(text)
 
 
 def test_new_variables_go_at_the_end(console):
@@ -1503,6 +1532,20 @@ def test_list_and_text_have_the_same_edits(console, prod):
     group_tab(console, "Elenco")
     expect(field(console, 3, "name")).to_have_value("NUOVA")
     assert prod.read_text() == PROD
+
+
+def test_saving_while_writing_a_value_keeps_the_place(console, prod):
+    for row, before in ((1, "EUR"), (0, "segreto-1")):
+        field(console, row, "value").click()
+        console.keyboard.press("End")
+        console.keyboard.type("xyz")
+        with console.expect_response(lambda r: r.request.method == "PUT"):
+            console.keyboard.press("ControlOrMeta+s")
+        expect(console.locator("#save-group")).to_be_enabled()
+        console.keyboard.type("più parole")
+        expect(field(console, row, "value")).to_have_value(f"{before}xyzpiù parole")
+    console.click("#save-group")
+    expect(field(console, 0, "value")).to_have_text("••••••••")
 
 
 def test_text_with_secrets_is_covered(console, prod):
