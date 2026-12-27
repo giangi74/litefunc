@@ -9,6 +9,7 @@ import json
 import sys
 import time
 import traceback
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -104,8 +105,11 @@ class Scheduler:
         self.running: dict[asyncio.Task, Start] = {}
         self.unread: dict[str, float] = {}  # see due
         self.file = engine.data / "schedules.json"
-        self.checked = time.time()  # what was due until then has started, or is in the log
+        self.checked = time.time()  # what was due until then has started, or is in the log, or in `lost`
         self.saved = True  # false while the state cannot be written
+        # the rows that the log has not taken yet, each with the reason and the moment of the first attempt
+        # shortcut: in memory, so they end with the process; save them in the state if that ever happens
+        self.lost: list[tuple[Start, str, float]] = []
 
     def recover(self) -> float:
         """
@@ -117,6 +121,10 @@ class Scheduler:
             state = json.loads(self.file.read_bytes())
             known = 0 <= state["checked"] <= self.checked  # not if the clock was moved back
             for run in state["running"]:  # the deployment may no longer exist: what the log needs is all here
+                names = [run[key] for key in ("project", "deployment", "deployment_version", "function", "version")]
+                "".join(names).encode()  # what SQLite would never take fails here, and so does a number too large
+                if not 0 < run["schedule"] < 2**63:
+                    raise ValueError("schedule")
                 release = Release(run["project"], {run["function"]: run["version"]}, deployment=run["deployment"], version=run["deployment_version"])
                 start = Start(release, run["function"], run["schedule"], Time(""), run["timezone"], run["at"])
                 cut.append((start, t("schedule.cut", time=_moment(start.at, start.timezone), timezone=start.timezone)))
@@ -127,10 +135,22 @@ class Scheduler:
         except Exception as e:  # whatever it contains, the functions must start
             cut = []
             print(t("schedule.state_unreadable", reason=getattr(e, "strerror", None) or repr(e)), file=sys.stderr)
-        for start, reason in cut:
-            self.engine.not_run(start, 503, reason)
+        self._log_lost(cut)
         self._save()
         return self.checked
+
+    def _log_lost(self, found: Iterable[tuple[Start, str]] = ()) -> None:
+        """
+        One row for each start that was lost, and for those that the log has refused until now. Even if written later, a
+        row has the time of its first attempt: with a later one, it would hide a good run that began in the meantime.
+        """
+        now = time.time()
+        self.lost += [(start, reason, now) for start, reason in found]
+        while self.lost:
+            start, reason, moment = self.lost[0]
+            if not self.engine.not_run(start, 503, reason, moment):
+                return  # all of them at the next turn: with a locked file, each attempt stops the service for seconds
+            del self.lost[0]
 
     def _save(self) -> None:
         running = [
@@ -155,9 +175,11 @@ class Scheduler:
 
     async def log_missed(self, since: float, until: float) -> None:
         """One row for each time that was due, however many starts it has lost."""
-        for start in await asyncio.to_thread(due, self.engine.data, since, until):
-            zone = start.timezone
-            self.engine.not_run(start, 503, t("schedule.missed", since=_moment(since, zone), until=_moment(until, zone), timezone=zone))
+        missed = await asyncio.to_thread(due, self.engine.data, since, until)
+        self._log_lost([
+            (start, t("schedule.missed", since=_moment(since, start.timezone), until=_moment(until, start.timezone), timezone=start.timezone))
+            for start in missed
+        ])  # fmt: skip
         self.checked = until
         self._save()
 
@@ -192,6 +214,8 @@ class Scheduler:
                 if last < since:
                     await self.log_missed(last, since)
                     last = since  # even if the rest fails: once is enough
+                else:
+                    self._log_lost()
                 await self.start_due(since, now)
                 last = now  # not after an error: the next turn tries these minutes again
             except Exception:
@@ -199,7 +223,9 @@ class Scheduler:
 
     async def stop(self) -> None:
         """Interrupts what is running, which writes it in the log."""
+        await asyncio.sleep(0)  # a task cancelled before its first step would write nothing
         for task in self.running:
             task.cancel()
         await asyncio.gather(*self.running, return_exceptions=True)
         self._save()
+        self._log_lost()  # the last chance. After the rest, which must not wait for it

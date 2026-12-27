@@ -595,6 +595,17 @@ def test_call_log_keeps_thirty_days(tmp_path):
     assert len(call_log.recent(limit=1)) == 1
 
 
+def test_the_call_log_says_whether_it_has_written_a_row(tmp_path, capsys):
+    call_log = CallLog(tmp_path / "r.db")
+    outcome = Outcome(200, None, {}, b"", None, "log", 5)
+    assert call_log.add("a", "f", "0001", time.time(), outcome) is True
+    assert call_log.add("a", "f", "0001", time.time(), outcome) is False  # the id is taken
+    call_log.db.execute("UPDATE calls SET start = 0")
+    call_log.db.execute("CREATE TRIGGER stuck BEFORE DELETE ON calls BEGIN SELECT RAISE(ABORT, 'disk'); END")
+    assert call_log.add("b", "f", "0001", time.time(), outcome) is True  # even if the old ones could not be deleted
+    assert len(call_log.recent()) == 2 and len(capsys.readouterr().err.splitlines()) == 2
+
+
 def test_broken_call_log_does_not_change_the_response(client, deploy, data, capsys):
     deploy("f", "def handler(event, context): return 1")
     with sqlite3.connect(data / "calls.db") as db:

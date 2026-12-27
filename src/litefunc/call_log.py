@@ -57,7 +57,9 @@ class CallLog:
         self, id: str, function: str, version: str, start: float, outcome: Outcome, *,
         project: str | None = None, deployment: str | None = None, deployment_version: str | None = None, test: bool = False,
         schedule: int | None = None, attempt: int = 1, final: bool = True,
-    ) -> None:  # fmt: skip
+    ) -> bool:  # fmt: skip
+        """Whether the row has been written."""
+        written = False
         try:
             self.db.execute(
                 f"INSERT INTO calls ({SUMMARY}, log, ended) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -65,9 +67,11 @@ class CallLog:
                  outcome.memory, project, deployment, deployment_version, test, schedule, attempt, outcome.log,
                  time.time() if final else None),
             )
+            written = True
             self.db.execute("DELETE FROM calls WHERE start < ?", (time.time() - self.days * 86400,))
         except sqlite3.Error as e:  # the function has already run: the caller must get the response
             print(t("service.not_logged", id=id, reason=e), file=sys.stderr)
+        return written
 
     def recent(
         self, function: str | None = None, limit: int = 100, *, project: str | None = None, deployment: str | None = None

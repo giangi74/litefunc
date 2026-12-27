@@ -265,6 +265,14 @@ def test_stop_is_in_the_log(play, deploy, data, tmp_path):
         os.kill(int(pid.read_text()), signal.SIG_DFL)
 
 
+def test_stop_before_a_run_has_begun_is_in_the_log(play, deploy, data):
+    """The turn has just created the tasks, and none has taken its first step."""
+    deploy("report", OK, at(("0 7 * * *", {"n": "1"}), ("0 7 * * *", {"n": "2"})))
+    rows = play((T - 60, T), before_waiting=lambda engine: engine.stop())
+    assert sorted((row["schedule"], row["status"]) for row in rows) == [(1, 503), (2, 503)]
+    assert all("interrotta" in row["error"] for row in rows) and saved(data)["running"] == []
+
+
 def test_scheduled_run_is_retried(play, deploy, data, flaky):
     deploy("report", flaky(1), at(("0 7 * * *", {}), extra="retry: {attempts: 1, wait: 0.5}"))
 
@@ -306,27 +314,28 @@ def restarted(data, environments, now, monkeypatch, turns=1, until=None, meanwhi
     """
     Starts the scheduler as the service does, for some turns, and gives back the log, oldest first. The clock starts at
     `now` and skips the wait for the next minute; for the last turn it goes to `until`, if given. In between it runs,
-    or two rows could have the same time. `meanwhile` is what happens before the first turn.
+    or two rows could have the same time. What a turn starts ends before the next one. `meanwhile` is called before
+    each turn and before the stop, with the number of turns already done.
     """
-    ahead = now - CLOCK()
+    ahead, done = now - CLOCK(), 0
 
     async def next_minute():
-        nonlocal ahead, turns, meanwhile
+        nonlocal ahead, done
+        await asyncio.gather(*engine.running)
         if meanwhile:
-            meanwhile = meanwhile()
-        if not turns:
+            meanwhile(done)
+        if done == turns:
             raise asyncio.CancelledError
-        turns -= 1
-        ahead += until - time.time() if until and not turns else 60 - time.time() % 60
+        done += 1
+        ahead += until - time.time() if until and done == turns else 60 - time.time() % 60
 
     monkeypatch.setattr(scheduler, "next_minute", next_minute)
     monkeypatch.setattr(scheduler.time, "time", lambda: CLOCK() + ahead)
+    engine = Scheduler(Engine(data, environments, 4, 20))
 
     async def service():
-        engine = Scheduler(Engine(data, environments, 4, 20))
         with suppress(asyncio.CancelledError):
             await engine.run()
-        await asyncio.gather(*engine.running)
         await engine.stop()
 
     asyncio.run(service())
@@ -389,9 +398,10 @@ def test_a_schedule_activated_after_the_restart_misses_nothing(data, environment
     state(data, T - 3600)
     before = []
 
-    def activate_another():
-        before.extend(CallLog(data / "calls.db").recent())
-        deploy("other", OK, at(("*/5 * * * *", {})))
+    def activate_another(turns):
+        if turns == 0:
+            before.extend(CallLog(data / "calls.db").recent())
+            deploy("other", OK, at(("*/5 * * * *", {})))
 
     rows = restarted(data, environments, T + 580, monkeypatch, meanwhile=activate_another)
     assert [(row["function"], row["status"]) for row in before] == [("report", 503)]
@@ -452,7 +462,12 @@ def test_after_a_long_sleep(data, environments, deploy, monkeypatch):
     assert (last["schedule"], last["status"]) == (2, 200)
 
 
-@pytest.mark.parametrize("content", ["", "[]", "{", '{"checked": "x"}', '{"checked": 1, "running": [{}]}'])
+@pytest.mark.parametrize("content", [
+    "", "[]", "{", '{"checked": "x"}', '{"checked": 1, "running": [{}]}',
+    *(json.dumps({"checked": 1, "running": [CUT, CUT | wrong]}) for wrong in (  # the log does not take these values
+        {"schedule": 2**70}, {"schedule": []}, {"function": "\ud800"}, {"project": {}},
+    )),
+])  # fmt: skip
 def test_a_damaged_state_starts_from_now(data, environments, deploy, monkeypatch, capsys, content):
     deploy("report", OK, SEVEN)
     (data / "schedules.json").write_text(content)
@@ -460,6 +475,84 @@ def test_a_damaged_state_starts_from_now(data, environments, deploy, monkeypatch
     [line] = capsys.readouterr().err.splitlines()
     assert "schedules.json" in line
     assert saved(data) == {"checked": pytest.approx(T + 660, abs=5), "running": []}
+
+
+def log_takes(data, rows):
+    """From now on the log refuses the rows beyond this number, as with a full disk. With None, it takes them all again."""
+    db = CallLog(data / "calls.db").db
+    db.execute("DROP TRIGGER IF EXISTS full")
+    if rows is not None:
+        db.execute(f"""CREATE TRIGGER full BEFORE INSERT ON calls WHEN (SELECT COUNT(*) FROM calls) >= {rows}
+                       BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END""")
+
+
+def test_a_row_refused_at_the_start_is_written_at_the_first_turn(data, environments, deploy, monkeypatch):
+    """A full disk can also be why the process ended."""
+    deploy("report", OK, at(("0 7 * * *", {}), ("*/5 * * * *", {})))
+    state(data, T - 1800, CUT)
+    log_takes(data, 0)
+    found = []
+
+    def free_the_disk(turns):
+        found.append(len(CallLog(data / "calls.db").recent()))
+        log_takes(data, None)
+
+    rows = restarted(data, environments, T + 600, monkeypatch, turns=2, meanwhile=free_the_disk)
+    assert found == [0, 3, 3]  # once each
+    assert sorted((row["schedule"], row["status"], "Interrotta" in row["error"]) for row in rows) == [(1, 503, False), (2, 503, False), (2, 503, True)]
+
+
+def test_a_row_written_late_does_not_hide_a_good_run(data, environments, deploy, monkeypatch):
+    deploy("report", f"""
+        import sqlite3
+        def handler(event, context):  # frees the disk: its own row is written, and before those that wait
+            sqlite3.connect({str(data / "calls.db")!r}).execute("DROP TRIGGER full")
+            return 1
+    """, at(("1 7 * * *", {})))  # fmt: skip
+    state(data, T - 86400)
+    log_takes(data, 0)
+    found = []
+
+    def look(turns):
+        found.append([row["status"] for row in CallLog(data / "calls.db").recent()])
+
+    rows = restarted(data, environments, T + 30, monkeypatch, turns=2, meanwhile=look)
+    assert found == [[], [200], [200, 503]]
+    assert T + 30 <= rows[0]["start"] < T + 60  # of the first attempt
+    assert CallLog(data / "calls.db").last_start("d", "report", 1)[1] == 200
+
+
+def test_only_some_rows_fit_in_the_log(data, environments, deploy, monkeypatch):
+    deploy("report", OK, at(("0 7 * * *", {}), ("*/5 * * * *", {})))
+    state(data, T - 3600)
+    log_takes(data, 1)
+    found = []
+
+    def look(turns):
+        found.append(sorted(row["schedule"] for row in CallLog(data / "calls.db").recent()))
+        if turns == 1:
+            log_takes(data, None)
+
+    restarted(data, environments, T + 600, monkeypatch, turns=3, meanwhile=look)
+    assert found == [[1], [1], [1, 2], [1, 2]]
+
+
+def test_a_refused_row_is_tried_again_before_the_stop(data, environments, deploy, monkeypatch):
+    """Whoever frees the disk may then restart the service."""
+    deploy("report", OK, SEVEN)
+    state(data, T - 3600)
+    log_takes(data, 0)
+    [row] = restarted(data, environments, T + 600, monkeypatch, turns=0, meanwhile=lambda turns: log_takes(data, None))
+    assert row["status"] == 503
+
+
+def test_the_functions_start_even_if_the_log_refuses_every_row(data, environments, deploy, monkeypatch, capsys, flaky):
+    deploy("report", flaky(0), at(("* * * * *", {}), *((f"{n} 6 * * *", {}) for n in range(1, 20))))
+    state(data, T - 3600)
+    log_takes(data, 0)
+    assert restarted(data, environments, T + 600, monkeypatch, turns=2) == []
+    assert flaky.count() == 2
+    assert len(capsys.readouterr().err.splitlines()) < 20  # not one for each row at every turn
 
 
 def test_the_state_cannot_be_saved(play, deploy, data, capsys):
