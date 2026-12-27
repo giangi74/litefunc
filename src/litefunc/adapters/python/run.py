@@ -52,15 +52,15 @@ def describe(e: BaseException, folder: Path, messages: dict[str, str]) -> str:
     return message
 
 
-def refusal(e: BaseException, folder: Path, messages: dict[str, str]) -> tuple[int, str]:
-    """The status and the message that the caller gets for an error."""
+def refusal(e: BaseException, folder: Path, messages: dict[str, str]) -> tuple[int, str, bool]:
+    """The status and the message for an error, and whether the function wrote that message for its caller."""
     if isinstance(e, InvalidData):
-        return 422, str(e)
+        return 422, str(e), True
     if isinstance(e, Failure):
         if isinstance(e.status, int) and 400 <= e.status <= 599:  # HTTPStatus.NOT_FOUND is an int too
-            return int(e.status), str(e)
-        return 500, fill(messages["adapter.failure"], value=repr(e.status))
-    return 500, describe(e, folder, messages)
+            return int(e.status), str(e), True
+        return 500, fill(messages["adapter.failure"], value=repr(e.status)), False
+    return 500, describe(e, folder, messages), False
 
 
 def usage() -> dict[str, int]:
@@ -97,8 +97,8 @@ def main() -> None:
         (exchange / "result.json").write_text(json.dumps(result), encoding="utf-8")
     except BaseException as e:  # sys.exit() must become a readable error too
         traceback.print_exc()
-        status, message = refusal(e, folder, messages)
-        (exchange / "error.json").write_text(json.dumps({"status": status, "message": message}), encoding="utf-8")
+        status, message, chosen = refusal(e, folder, messages)
+        (exchange / "error.json").write_text(json.dumps({"status": status, "message": message, "chosen": chosen}), encoding="utf-8")
 
 
 if __name__ == "__main__":  # multiprocessing may import this file again in child processes

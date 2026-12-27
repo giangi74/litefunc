@@ -8,6 +8,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from conftest import Caller
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
@@ -24,6 +25,7 @@ VERSION = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_t
 BASE = "http://localhost:8080"
 OUTSIDE = "https://litefunc.example.com"
 P = "/api/projects/p"
+UNKNOWN = "/api/{path:path}"  # not an operation: it answers for the addresses that do not exist
 PASSWORD = "una password lunga"
 ECHO = """
 def handler(event, context):
@@ -48,8 +50,8 @@ def anonymous(app):
 
 
 @pytest.fixture
-def client(app):
-    c = TestClient(app, base_url=BASE)
+def client(app, data):
+    c = Caller(app, data, base_url=BASE)
     assert c.post("/api/password", json={"password": PASSWORD}).status_code == 204
     return c
 
@@ -73,7 +75,7 @@ def test_everything_requires_login(app, anonymous, make):
     make("f")
     checked = 0
     for route in app.routes:
-        if not isinstance(route, Route) or not route.path.startswith("/api/"):
+        if not isinstance(route, Route) or not route.path.startswith("/api/") or route.path == UNKNOWN:
             continue
         if route.path in ("/api/status", "/api/languages", "/api/password", "/api/login"):
             continue
@@ -330,6 +332,15 @@ def test_syntax(client):
 
 def test_unknown_api_address(client):
     error(client.get("/api/missing"), 404)
+
+
+def test_nothing_can_be_called_below_api(anonymous, client, data, deploy, using):
+    deploy("f", yaml="public: true")
+    shutil.copytree(data / "deployments/d", data / "deployments/api")  # by hand: the console refuses the name
+    for caller in (anonymous, client, using(), using({"*": ["call"]}), using({"p": ["read"]})):
+        for method in ("GET", "POST", "DELETE", "OPTIONS", "PROPFIND"):
+            r = caller.request(method, "/api/f", headers={"accept-language": "en"})
+            assert error(r, 404) == {"code": 404, "message": "this address does not exist"}, method
 
 
 def test_console_page(anonymous):
@@ -1056,7 +1067,7 @@ def test_the_table_has_every_operation(app):
     written = [operation for operations in NEEDS.values() for operation in operations]
     found = [
         f"{method} {route.path.removeprefix('/api')}"
-        for route in app.routes if route.path.startswith("/api")
+        for route in app.routes if route.path.startswith("/api") and route.path != UNKNOWN
         for method in (route.methods or {"ANY"}) - {"HEAD"}
     ]  # fmt: skip
     assert len(written) == 71 and sorted(found) == sorted(written)
@@ -1275,7 +1286,7 @@ def test_a_token_for_one_deployment(data, make, project, using):
 
 def test_a_trial_does_not_pass_the_token(anonymous, deploy, using):
     deploy("f", "def handler(event, context): return event.headers")
-    caller = using({"p": ["deploy", "write"]})
+    caller = using({"p": ["call", "deploy", "write"]})
     headers = {"authorization": "Bearer mine"}
     secret = {TOKEN_HEADER: caller.headers[TOKEN_HEADER]}
     for r in (

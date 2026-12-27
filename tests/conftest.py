@@ -1,12 +1,38 @@
 import json
 import textwrap
 import zipfile
+from functools import cached_property
 
 import pytest
+from starlette.testclient import TestClient
 
 from litefunc.deployments import activate, create_deployment, create_version
 from litefunc.functions import publish
 from litefunc.i18n import DEFAULT, language
+from litefunc.tokens import TOKEN_HEADER, Tokens
+
+
+def call_token(data) -> str:
+    """The secret of a new token that can call everything, and do nothing else."""
+    return Tokens(data).create("caller", "client", {"*": ["call"]}, None)[1]
+
+
+class Caller(TestClient):
+    """Calls the functions with a token. To the API it does not send it: there the session counts, as in the console."""
+
+    def __init__(self, app, data, **options):
+        super().__init__(app, **options)
+        self.data = data
+
+    @cached_property
+    def secret(self) -> str:  # only if needed: some tests look at the list of the tokens
+        return call_token(self.data)
+
+    def build_request(self, *args, **options):
+        request = super().build_request(*args, **options)
+        if not request.url.path.startswith("/api/"):
+            request.headers.setdefault(TOKEN_HEADER, self.secret)
+        return request
 
 
 @pytest.fixture(autouse=True)

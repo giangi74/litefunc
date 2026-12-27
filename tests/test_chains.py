@@ -2,6 +2,7 @@ import json
 import time
 
 import pytest
+from conftest import Caller
 from starlette.testclient import TestClient
 
 from litefunc.call_log import CallLog
@@ -9,6 +10,7 @@ from litefunc.chains import Step, check_chain, create_chain, list_chains, is_pub
 from litefunc.deployments import activate
 from litefunc.executor import Executor
 from litefunc.functions import EngineError
+from litefunc.projects import create_group, group_file
 from litefunc.server import create_app
 
 BASE = "http://localhost:8080"
@@ -97,7 +99,7 @@ def test_read_errors(project, write_chain):
 
 @pytest.fixture
 def client(data, environments):
-    with TestClient(create_app(data, environments), base_url=BASE) as c:
+    with Caller(create_app(data, environments), data, base_url=BASE) as c:
         yield c
 
 
@@ -309,7 +311,6 @@ def test_errors_of_the_chain(client, deploy, data, write_chain):
     r = client.get("/d/c")
     error(r, 405, chain="c", deployment="d")
     assert r.headers["allow"] == "POST"
-    error(client.post("/d/c", headers={"origin": "http://evil.example"}), 403)
     file = data / "deployments/d/versions/0001.yaml"
     file.chmod(0o644)
     file.write_text(json.dumps({"project": "p", "functions": {"f": "0001"}, "chains": {"c": "steps: [", "d": "steps: [{function: g}]"}}))  # by hand
@@ -321,7 +322,7 @@ def test_waiting_slots_are_released(data, environments, deploy, write_chain):
     deploy("f", "def handler(e, c): return 1 / 0")
     write_chain("c", "f")
     deploy()
-    with TestClient(create_app(data, environments, concurrent=1, waiting=0), base_url=BASE) as client:
+    with Caller(create_app(data, environments, concurrent=1, waiting=0), data, base_url=BASE) as client:
         for _ in range(3):
             error(client.post("/d/c"), 500)
 
@@ -364,9 +365,90 @@ def test_step_of_a_chain_is_retried(data, environments, deploy, write_chain, fla
     deploy("f", flaky(2), "retry: {attempts: 2, wait: 0}")
     write_chain("c", "f", "g")
     deploy("g", "def handler(event, context): return event.json() + 1")
-    r = TestClient(create_app(data, environments), base_url=BASE).post("/d/c")
+    r = Caller(create_app(data, environments), data, base_url=BASE).post("/d/c")
     assert (r.status_code, r.text) == (200, "4")
     rows = CallLog(data / "calls.db").recent()
     assert sorted((row["function"], row["attempt"], row["status"]) for row in rows) == [
         ("chains/c", 1, 200), ("f", 1, 500), ("f", 2, 500), ("f", 3, 200), ("g", 1, 200),
     ]  # fmt: skip
+
+
+# ---------- who can call ----------
+
+
+@pytest.fixture
+def anonymous(client):
+    return TestClient(client.app, base_url=BASE)
+
+
+def public_chain(write_chain, *steps):
+    return write_chain("c", text=json.dumps({"steps": [{"function": step} for step in steps], "public": True}))
+
+
+def generic(response, code):
+    """The error of a public chain without a token, when its message is not for the caller."""
+    message = error(response, code)["message"]
+    assert set(response.json()["error"]) == {"code", "message", "call"} and not {"x-version", "x-deployment"} & set(response.headers)
+    assert message.startswith("la funzione non ha risposto per un errore")
+
+
+def test_public_chain_with_protected_functions(anonymous, client, deploy, write_chain):
+    deploy("one", "def handler(e, c): return e.text.upper()")
+    deploy("two", "def handler(e, c): return e.text + '!'")
+    public_chain(write_chain, "one", "two")
+    deploy()
+    r = anonymous.post("/d/c", content="a")
+    assert (r.status_code, r.text) == (200, "A!") and not {"x-version", "x-deployment"} & set(r.headers)
+    for step in ("one", "two"):
+        error(anonymous.post(f"/d/{step}", content="a"), 401)
+    assert client.post("/d/c", content="a").headers["x-version"] == "0001, 0001"
+    error(anonymous.post("/d/c/x"), 404)
+    r = anonymous.get("/d/c")
+    assert "POST" in error(r, 405)["message"] and r.headers["allow"] == "POST"
+
+
+@pytest.mark.parametrize("code, yaml, status, detail", [
+    ("return Response('private', status=409)", "", 409, "private"),
+    ("return Response('private', status=302)", "", 500, "private"),
+    ("raise ValueError('private')", "", 500, "private"),
+    ("return 1", "max_request: 1", 413, "1 MB"),  # the output of the step before it is too large
+])  # fmt: skip
+def test_a_public_chain_hides_its_steps(anonymous, client, deploy, data, write_chain, code, yaml, status, detail):
+    deploy("first", "def handler(e, c): return 'x' * 1_100_000")
+    deploy("second", f"from litefunc import Response\ndef handler(e, c):\n    {code}", yaml)
+    public_chain(write_chain, "first", "second")
+    deploy()
+    r = anonymous.post("/d/c")
+    generic(r, status)
+    assert detail in error(client.post("/d/c"), status, chain="c", function="second", step=2, deployment="d")["message"]
+    assert CallLog(data / "calls.db").get(r.headers["x-call-id"])["status"] == status
+
+
+@pytest.mark.parametrize("failure, status", [("Failure('for everyone', 404)", 404), ("InvalidData('for everyone')", 422)])
+def test_what_a_step_says_to_the_caller(anonymous, deploy, write_chain, failure, status):
+    public_chain(write_chain, "f")
+    deploy("f", f"from litefunc import Failure, InvalidData\ndef handler(e, c): raise {failure}")
+    r = anonymous.post("/d/c")
+    assert error(r, status)["message"] == "for everyone" and set(r.json()["error"]) == {"code", "message", "call"}
+
+
+def test_a_public_chain_that_cannot_start(anonymous, client, deploy, data, project, write_chain):
+    """Whoever calls without a token is told to look in the log: the reason must be there."""
+    create_group(project, "v")
+    public_chain(write_chain, "f")
+    deploy("f")
+    group_file(project, "v").unlink()  # by hand
+    r = anonymous.post("/d/c")
+    generic(r, 500)
+    row = CallLog(data / "calls.db").get(r.headers["x-call-id"])
+    assert (row["function"], row["status"], row["error"]) == ("chains/c", 500, error(client.post("/d/c"), 500, step=1)["message"])
+
+
+def test_a_damaged_public_chain_is_closed(anonymous, deploy, data, write_chain):
+    public_chain(write_chain, "f")
+    deploy("f")
+    file = data / "deployments/d/versions/0001.yaml"
+    file.chmod(0o644)
+    for text in ("steps: [", "steps: [{function: f}]\npublic: yes", "public: true"):
+        file.write_text(json.dumps({"project": "p", "functions": {"f": "0001"}, "chains": {"c": text}}))
+        assert "token" in error(anonymous.post("/d/c"), 401)["message"]

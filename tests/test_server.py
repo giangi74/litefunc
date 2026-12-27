@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import shutil
 import socket
@@ -10,15 +11,17 @@ import time
 
 import httpx2
 import pytest
+from conftest import Caller, call_token
 from starlette.testclient import TestClient
 
 from litefunc import drafts
-from litefunc.deployments import activate, active_release, create_deployment, problems
-from litefunc.executor import Outcome
+from litefunc.deployments import activate, active_release, create_deployment, delete_deployment, problems
+from litefunc.executor import Executor, Outcome
 from litefunc.functions import EngineError, publish
 from litefunc.call_log import CallLog
 from litefunc.projects import create_group, group_file
 from litefunc.server import create_app
+from litefunc.tokens import PERMISSIONS, TOKEN_HEADER, Tokens
 
 BASE = "http://localhost:8080"
 SUM = "def handler(event, context):\n    d = event.json()\n    return d['a'] + d['b']\n"
@@ -34,7 +37,7 @@ def client(data, environments, tmp_path, monkeypatch):
     exchanges = tmp_path / "exchanges"
     exchanges.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(exchanges))
-    with TestClient(create_app(data, environments), base_url=BASE) as c:
+    with Caller(create_app(data, environments), data, base_url=BASE) as c:
         c.exchanges = exchanges
         yield c
 
@@ -238,30 +241,28 @@ def test_204_has_no_body(client, deploy):
 
 
 @pytest.mark.parametrize(
-    "headers, status",
+    "headers",
     [
-        ({}, 200),
-        ({"origin": BASE}, 200),
-        ({"sec-fetch-site": "same-origin"}, 200),
-        ({"sec-fetch-site": "none"}, 200),
-        ({"host": "127.0.0.1:8080"}, 200),
-        ({"host": "[::1]:8080"}, 200),
-        ({"origin": "http://altro.it"}, 403),
-        ({"origin": "null"}, 403),
-        ({"origin": "http://localhost:3000"}, 403),
-        ({"sec-fetch-site": "cross-site"}, 403),
-        ({"sec-fetch-site": "same-site"}, 403),
-        ({"host": "altro.it"}, 403),
-        ({"host": "localhost.altro.it:8080"}, 403),
-        ({"host": "["}, 403),
+        {},
+        {"origin": BASE},
+        {"sec-fetch-site": "same-origin"},
+        {"sec-fetch-site": "none"},
+        {"host": "127.0.0.1:8080"},
+        {"host": "[::1]:8080"},
+        {"origin": "http://altro.it"},
+        {"origin": "null"},
+        {"origin": "http://localhost:3000"},
+        {"sec-fetch-site": "cross-site"},
+        {"sec-fetch-site": "same-site"},
+        {"host": "altro.it"},
+        {"host": "localhost.altro.it:8080"},
+        {"host": "["},
     ],
 )
-def test_external_sites(client, deploy, headers, status):
+def test_external_sites(client, deploy, headers):
+    """What counts is the token, not where the call comes from."""
     deploy("f", "def handler(event, context): return 1")
-    r = client.get("/d/f", headers=headers)
-    assert r.status_code == status
-    if status == 403:
-        error(r, 403)
+    assert client.get("/d/f", headers=headers).status_code == 200
 
 
 def test_content_stays_out_of_the_log_and_folders_are_deleted(client, deploy, data):
@@ -402,17 +403,17 @@ def test_waiting_does_not_take_a_place(deploy, data, environments, flaky):
     deploy("retried", flaky(1), "retry: {attempts: 1, wait: 1}")
     deploy("f")
     app = create_app(data, environments, concurrent=1)
-    together(app, "/d/f")  # the environment is ready: only the wait counts
-    assert together(app, "/d/retried", "/d/f") == [("/d/f", 200), ("/d/retried", 200)]
+    together(app, data, "/d/f")  # the environment is ready: only the wait counts
+    assert together(app, data, "/d/retried", "/d/f") == [("/d/f", 200), ("/d/retried", 200)]
     assert flaky.count() == 2
 
 
-def together(app, *paths):
+def together(app, data, *paths):
     """Simultaneous calls: returns statuses in order of arrival."""
 
     async def run_all():
         arrivals = []
-        async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app), base_url=BASE) as c:
+        async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app), base_url=BASE, headers={TOKEN_HEADER: call_token(data)}) as c:
 
             async def one(p):
                 r = await c.get(p)
@@ -427,8 +428,8 @@ def together(app, *paths):
 def test_too_many_calls(deploy, data, environments):
     deploy("f", "import time\ndef handler(event, context): time.sleep(0.5)", "")
     app = create_app(data, environments, concurrent=1, waiting=1)
-    assert sorted(s for _, s in together(app, "/d/f", "/d/f", "/d/f")) == [204, 204, 503]
-    assert together(app, "/d/f") == [("/d/f", 204)]  # the slots are free again
+    assert sorted(s for _, s in together(app, data, "/d/f", "/d/f", "/d/f")) == [204, 204, 503]
+    assert together(app, data, "/d/f") == [("/d/f", 204)]  # the slots are free again
 
 
 def test_waiting_for_a_new_attempt_keeps_no_place(deploy, data, environments, flaky):
@@ -437,7 +438,7 @@ def test_waiting_for_a_new_attempt_keeps_no_place(deploy, data, environments, fl
     app = create_app(data, environments, concurrent=1, waiting=0)
 
     async def run_all():
-        async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app), base_url=BASE) as c:
+        async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app), base_url=BASE, headers={TOKEN_HEADER: call_token(data)}) as c:
             broken = asyncio.create_task(c.get("/d/broken"))
             while not CallLog(data / "calls.db").recent():  # the first attempt
                 await asyncio.sleep(0.05)
@@ -445,7 +446,7 @@ def test_waiting_for_a_new_attempt_keeps_no_place(deploy, data, environments, fl
             return other.status_code, broken.done(), (await broken).status_code
 
     assert asyncio.run(run_all()) == (200, False, 200)
-    assert sorted(s for _, s in together(app, "/d/f", "/d/f")) == [200, 503]  # as many places as before
+    assert sorted(s for _, s in together(app, data, "/d/f", "/d/f")) == [200, 503]  # as many places as before
 
 
 def test_a_waiting_caller_does_not_hold_up_the_stop(deploy, data, environments):
@@ -465,7 +466,7 @@ def test_a_waiting_caller_does_not_hold_up_the_stop(deploy, data, environments):
             except OSError:
                 time.sleep(0.05)
         with caller:
-            caller.sendall(f"GET /d/f HTTP/1.1\r\nhost: localhost:{port}\r\n\r\n".encode())
+            caller.sendall(f"GET /d/f HTTP/1.1\r\nhost: localhost:{port}\r\n{TOKEN_HEADER}: {call_token(data)}\r\n\r\n".encode())
             while not CallLog(data / "calls.db").recent():
                 time.sleep(0.05)
             service.terminate()
@@ -478,7 +479,7 @@ def test_a_waiting_caller_does_not_hold_up_the_stop(deploy, data, environments):
 def test_a_stuck_function_does_not_stop_the_others(deploy, data, environments):
     deploy("stuck", "def handler(event, context):\n    while True: pass", "timeout: 1")
     deploy("f", "def handler(event, context): return 1")
-    assert together(create_app(data, environments), "/d/stuck", "/d/f") == [("/d/f", 200), ("/d/stuck", 504)]
+    assert together(create_app(data, environments), data, "/d/stuck", "/d/f") == [("/d/f", 200), ("/d/stuck", 504)]
 
 
 def test_call_log_keeps_thirty_days(tmp_path):
@@ -559,3 +560,202 @@ def test_problems_are_those_of_a_real_call(client, data, project, deploy, write_
     with pytest.raises(EngineError) as e:
         activate(data, "d", release.version)
     assert e.value.code == 422
+
+
+# ---------- who can call ----------
+
+
+@pytest.fixture
+def anonymous(client):
+    return TestClient(client.app, base_url=BASE)
+
+
+def token(data, permissions=None):
+    """The header with a new token: a management one without permissions."""
+    return {TOKEN_HEADER: Tokens(data).create("t", "client" if permissions else "management", permissions or {}, None)[1]}
+
+
+def expired_token(data):
+    headers = token(data, {"*": ["call"]})
+    file = data / "tokens.json"
+    content = json.loads(file.read_text())
+    content[Tokens(data).check(headers[TOKEN_HEADER]).id]["expires"] = "2020-01-01T00:00:00Z"
+    file.write_text(json.dumps(content))
+    return headers
+
+
+def bare(response, code):
+    """An error for somebody who must not see the details."""
+    content = error(response, code)
+    assert set(content) == {"code", "message", "call"} and not {"x-version", "x-deployment"} & set(response.headers)
+    return content["message"]
+
+
+def test_who_can_call(anonymous, deploy, data, write_chain):
+    write_chain("c", "f")
+    deploy("f")
+    (data / "projects/q").mkdir()
+    create_deployment(data, "p", "other", {"functions": {"f": "0001"}, "chains": {}, "variables": None})
+    everything_else = [permission for permission in PERMISSIONS if permission != "call"]
+    for headers, status, reason in (
+        ({}, 401, "serve un token con il permesso call"),
+        ({"host": "localhost"}, 401, "serve un token con il permesso call"),
+        ({TOKEN_HEADER: ""}, 401, "sconosciuto"),
+        ({TOKEN_HEADER: "lf_invented"}, 401, "sconosciuto"),
+        (expired_token(data), 401, "scaduto"),
+        (token(data, {"p/d": ["call"]}), 200, None),
+        (token(data, {"p": ["call"]}), 200, None),
+        (token(data, {"*": ["call"]}), 200, None),
+        (token(data), 200, None),
+        (token(data, {"p/other": ["call"]}), 403, "permesso call su questo deployment"),
+        (token(data, {"q": ["call"]}), 403, "permesso call su questo deployment"),
+        (token(data, {"*": everything_else}), 403, "permesso call su questo deployment"),
+    ):
+        for name in ("f", "c"):
+            r = anonymous.post(f"/d/{name}", headers=headers)
+            assert r.status_code == status, (headers, name, r.text)
+            if reason:
+                assert reason in bare(r, status)
+    assert len(CallLog(data / "calls.db").recent("f")) == 8  # the refused calls are not in the log
+
+
+def test_a_token_does_not_follow_a_deployment_to_another_project(anonymous, deploy, data, project):
+    deploy("f")
+    shutil.copytree(project, data / "projects/q")
+    parts = {"functions": {"f": "0001"}, "chains": {}, "variables": None}
+    create_deployment(data, "p", "live", parts)
+    activate(data, "live", "0001")
+    headers = token(data, {"p/live": ["call"]})
+    assert anonymous.get("/live/f", headers=headers).status_code == 200
+    delete_deployment(data, "live")
+    create_deployment(data, "q", "live", parts)
+    activate(data, "live", "0001")
+    bare(anonymous.get("/live/f", headers=headers), 403)
+
+
+def test_nothing_is_revealed_without_a_token(anonymous, deploy, data, project, write_chain):
+    deploy("report", yaml="public: true\nschedule: { timezone: UTC, times: [{ cron: '0 7 * * *' }] }")
+    deploy("open", yaml="public: true")
+    write_chain("c", "f")
+    deploy("f", yaml="max_request: 1\nmethods: [GET]")
+    create_deployment(data, "p", "idle", {"functions": {"f": "0001"}, "chains": {}, "variables": None})
+
+    def answer(method, url, **request):
+        r = anonymous.request(method, url, **request)
+        content = r.json()
+        assert content["error"].pop("call") == r.headers.pop("x-call-id")
+        return r.status_code, content, r.headers.raw
+
+    expected = answer("GET", "/missing/f")
+    assert expected[:2] == (401, {"error": {"code": 401, "message": "serve un token con il permesso call"}})
+
+    def check(*others):
+        for url in ("/d/f", "/d/f/a/b", "/d/missing", "/d/c", "/d/c/x", "/d/report", "/d", "/d/", "/idle/f", "/..%2F..%2Fx", "/chains/c", *others):
+            for method in ("GET", "POST", "DELETE", "OPTIONS"):
+                assert answer(method, url) == expected, (method, url)
+        assert answer("POST", "/d/f", content=b"x" * (2 << 20)) == expected
+        assert answer("POST", "/d/f", content=b"x", headers={"content-type": "multipart/form-data"}) == expected
+
+    check()
+    settings, deployed = project / "functions/open/versions/0001/function.yaml", data / "deployments/d"
+    for file, text in (
+        (settings, "public: true\ntimeout: ["), (settings, "public: true\nother: 1"), (settings, "public: !!bool x"), (settings, "public: 'true'"),
+        (deployed / "versions/0003.yaml", "project: [private"), (deployed / "active", "x"), (data / "tokens.json", "{"),
+    ):  # fmt: skip
+        if file.exists():
+            file.chmod(0o644)
+        file.write_text(text)
+        check("/d/open", "/d/open/a")
+
+
+def test_a_name_that_does_not_exist_with_a_token(anonymous, deploy, data):
+    """The names of the deployments are not secret for whoever has a token. What is in their files is."""
+    deploy("f")
+    (data / "projects/q").mkdir()
+    for headers in (token(data, {"q": ["read"]}), token(data, {"*": ["call"]})):
+        assert "«missing» non esiste" in bare(anonymous.get("/missing/f", headers=headers), 404)
+    callers = [(token(data, permissions), shown) for permissions, shown in (
+        ({"q": ["read"]}, False), ({"p/d": ["call"]}, False), ({"*": ["call"]}, True), (None, True),
+    )]  # fmt: skip
+    file = data / "deployments/d/versions/0001.yaml"
+    file.chmod(0o644)
+    file.write_text("project: [private")
+    for headers, shown in callers:
+        assert ("private" in bare(anonymous.get("/d/f", headers=headers), 500)) == shown
+
+
+def test_public_function(anonymous, deploy, data):
+    deploy("f", "def handler(event, context): return event.headers", "public: true")
+    allowed = token(data, {"p": ["call"]})
+    for headers in (
+        {}, {TOKEN_HEADER: ""}, {TOKEN_HEADER: "lf_invented"}, expired_token(data), token(data, {"*": ["read"]}), {"host": "altro.it"},
+        {"origin": "http://altro.it", "sec-fetch-site": "cross-site"}, allowed,
+    ):  # fmt: skip
+        r = anonymous.get("/d/f", headers=headers)
+        assert r.status_code == 200 and TOKEN_HEADER not in r.json() and r.headers["x-call-id"], headers
+        shown = {name: r.headers.get(name) for name in ("x-version", "x-deployment")}
+        assert shown == ({"x-version": "0001", "x-deployment": "d/0001"} if headers is allowed else {"x-version": None, "x-deployment": None})
+    (data / "tokens.json").write_text("{")
+    r = anonymous.get("/d/f", headers=allowed)
+    assert r.status_code == 200 and "x-version" not in r.headers
+
+
+@pytest.mark.parametrize("code, status, shown", [
+    ("raise ValueError('private')", 500, False),
+    ("import sys; sys.exit('private')", 500, False),
+    ("raise Failure('private', 200)", 500, False),
+    ("import time; time.sleep(9)", 504, False),
+    ("return Response('x', headers={'private': '\\n'})", 500, False),
+    ("raise Failure('for everyone', 502)", 502, True),
+    ("raise Failure('for everyone', 404)", 404, True),
+    ("raise InvalidData('for everyone')", 422, True),
+])  # fmt: skip
+def test_details_only_with_a_token(anonymous, deploy, data, code, status, shown):
+    code = f"from litefunc import Failure, InvalidData, Response\ndef handler(event, context):\n    {code}"
+    deploy("orders", code, "public: true\ntimeout: 1")
+    r = anonymous.get("/d/orders")
+    message = bare(r, status)
+    assert ("for everyone" in message) == shown and not any(word in message for word in ("private", "handler.py", "orders", "tempo"))
+    detailed = anonymous.get("/d/orders", headers=token(data, {"p/d": ["call"]}))
+    e = error(detailed, status)
+    assert (e["function"], e["deployment"], detailed.headers["x-version"]) == ("orders", "d", "0001")
+    assert shown or e["message"] != message
+    log = CallLog(data / "calls.db")
+    assert log.get(r.headers["x-call-id"])["error"] == log.get(e["call"])["error"] == e["message"]
+
+
+def test_a_call_that_stops_before_running_is_found_in_the_log(anonymous, deploy, data, project, monkeypatch):
+    """Whoever calls without a token is told to look there."""
+    create_group(project, "v")
+    deploy("f", yaml="public: true")
+
+    async def failing(*arguments):
+        raise OSError("private")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Executor, "run", failing)
+        broken = anonymous.get("/d/f")
+    group_file(project, "v").unlink()  # by hand
+    log = CallLog(data / "calls.db")
+    for r, reason in ((broken, "errore interno"), (anonymous.get("/d/f"), "gruppo di variabili «v»")):
+        assert reason not in bare(r, 500)
+        row = log.get(r.headers["x-call-id"])
+        assert reason in row["error"] and (row["function"], row["version"], row["status"], row["deployment"]) == ("f", "0001", 500, "d")
+
+
+def test_a_full_service_says_so_to_everyone(deploy, data, environments):
+    deploy("f", yaml="public: true")
+    r = TestClient(create_app(data, environments, concurrent=0, waiting=0), base_url=BASE).get("/d/f")
+    assert "troppe chiamate" in bare(r, 503)
+
+
+def test_methods_of_a_public_function(anonymous, deploy):
+    deploy("f", yaml="public: true\nmethods: [GET]")
+    r = anonymous.delete("/d/f")
+    assert bare(r, 405) == "metodo DELETE non ammesso, usare GET" and r.headers["allow"] == "GET"
+
+
+def test_what_is_wrong_with_the_request_is_for_everyone(anonymous, deploy):
+    deploy("f", yaml="public: true\nmax_request: 1")
+    assert "1 MB" in bare(anonymous.post("/d/f", content=b"x" * (2 << 20)), 413)
+    assert "modulo malformato" in bare(anonymous.post("/d/f", content=b"x", headers={"content-type": "multipart/form-data"}), 400)

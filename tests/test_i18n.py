@@ -6,6 +6,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
+from conftest import Caller, call_token
 from starlette.testclient import TestClient
 
 import litefunc
@@ -13,6 +14,7 @@ from litefunc import drafts, main
 from litefunc.deployments import RESERVED
 from litefunc.i18n import LANGUAGES, choose_language, language, t
 from litefunc.server import create_app
+from litefunc.tokens import TOKEN_HEADER
 
 BASE = "http://localhost:8080"
 PACKAGE = Path(litefunc.__file__).parent
@@ -78,7 +80,7 @@ def test_user_text_is_not_a_template():
 
 @pytest.fixture
 def client(data, environments):
-    c = TestClient(create_app(data, environments), base_url=BASE, headers=EN)
+    c = Caller(create_app(data, environments), data, base_url=BASE, headers=EN)
     c.post("/api/password", json={"password": "una password lunga"})
     return c
 
@@ -112,7 +114,7 @@ def test_languages_do_not_mix(data, environments, deploy):
 
     async def call_all():
         transport = httpx2.ASGITransport(create_app(data, environments))
-        async with httpx2.AsyncClient(transport=transport, base_url=BASE, timeout=30) as c:
+        async with httpx2.AsyncClient(transport=transport, base_url=BASE, timeout=30, headers={TOKEN_HEADER: call_token(data)}) as c:
             return await asyncio.gather(*(c.post("/d/f", content="x", headers={"accept-language": l}) for l in ("it", "en") * 3))
 
     for wanted, r in zip(("il corpo", "the body") * 3, asyncio.run(call_all()), strict=True):

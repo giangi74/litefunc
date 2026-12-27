@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from conftest import Caller
 from starlette.testclient import TestClient
 
 from litefunc import main
@@ -24,7 +25,7 @@ def publish_example(data, project, deploy, environments, monkeypatch):
         main(["publish", f"p/{name}"])
         assert not (data / "deployments").exists()  # publishing puts nothing into service
         deploy()
-        return TestClient(create_app(data, environments), base_url="http://localhost:8080")
+        return Caller(create_app(data, environments), data, base_url="http://localhost:8080")
 
     return _publish
 
@@ -46,6 +47,7 @@ def test_hello_reads_its_variable(publish_example, project):
 
 def test_text_stats(publish_example):
     client = publish_example("text-stats")
+    assert TestClient(client.app).post("/d/text-stats", json={"text": ""}).status_code == 401
     body = {"text": "Light as\na feather"}
     assert client.post("/d/text-stats", json=body).json() == {"lines": 2, "words": 4, "characters": 18}
     r = client.post("/d/text-stats", params={"format": "csv"}, json=body)

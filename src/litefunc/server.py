@@ -22,7 +22,7 @@ from starlette.routing import Route
 
 from litefunc.call_log import CallLog
 from litefunc.chains import Step, parse_chain
-from litefunc.deployments import Release, active_release
+from litefunc.deployments import Release, active_release, answers_anyone
 from litefunc.drafts import version_folder
 from litefunc.executor import CallInfo, Executor, FunctionRequest, Outcome
 from litefunc.functions import EngineError, Settings, draft_folder, read_settings
@@ -138,7 +138,7 @@ def expected_method(settings: Settings) -> str:
 def next_request(response: Response, exchange: Path, max_mb: int) -> FunctionRequest:
     """The output of a step of a chain becomes the request of the next one."""
     if len(response.body) > max_mb * 1024 * 1024:
-        raise EngineError(413, t("request.too_large", max=max_mb))
+        raise EngineError(413, t("request.too_large", max=max_mb), private=True)  # not what the caller sent
     (exchange / "body").write_bytes(response.body)
     headers = {k: v for k, v in response.headers.items() if k == "content-type"}
     return FunctionRequest("POST", "", {}, headers, {})
@@ -152,7 +152,7 @@ def refused(response: Response) -> EngineError:
             message += f": {text[:MAX_QUOTE]}"
     except UnicodeDecodeError:
         pass
-    return EngineError(response.status_code if response.status_code >= 400 else 500, message)
+    return EngineError(response.status_code if response.status_code >= 400 else 500, message, private=True)
 
 
 @contextmanager
@@ -208,25 +208,22 @@ class Engine:
         name, slash, rest = rest.partition("/")
         request = Request(scope, receive)
 
-        def load() -> Release:
-            if is_external(request.headers):
-                raise EngineError(403, t("request.external"))
-            return active_release(self.data, deployment)
-
-        response = await self.handle(request, load, name, slash + rest)
+        response = await self.handle(request, lambda: active_release(self.data, deployment), name, slash + rest, check=True)
         await response(scope, receive, send)
 
-    async def handle(self, request: Request, load: Callable[[], Release], name: str, path: str) -> Response:
+    async def handle(self, request: Request, load: Callable[[], Release], name: str, path: str, check: bool = False) -> Response:
         """Runs a function or a chain of the release that `load` returns. Every error comes out in the same JSON format.
 
         The release is read once: activating another version does not change a call that has already started.
+        `check` is for the public addresses: the API has already checked who is asking.
         """
         language.set(choose_language(request.headers.get("accept-language", "")))
         id = uuid.uuid4().hex
         extra = {"x-call-id": id}  # headers added to every response, errors included
         subject = {}
+        detailed, failure = True, None
         try:
-            release = load()
+            release, detailed = self._admit(request, load, name) if check else (load(), True)
             if release.deployment:
                 extra["x-deployment"] = f"{release.deployment}/{release.version}"
                 subject["deployment"] = release.deployment
@@ -243,14 +240,48 @@ class Engine:
             else:
                 raise EngineError(404, t("address.not_found"))
         except EngineError as e:
-            response = error_response(e.code, e.message, **subject | e.details, call=id)
+            failure, logged = e, "x-version" in extra  # set when all is ready to run: from there on, the log has the private errors
         except ClientDisconnect:
             response = Response(status_code=400)  # nobody will read it
         except Exception:
             traceback.print_exc()
-            response = error_response(500, t("service.failed"), **subject, call=id)
+            failure, logged = EngineError(500, t("service.failed")), False
+        if failure and detailed:
+            response = error_response(failure.code, failure.message, **subject | failure.details, call=id)
+        elif failure:
+            if failure.private and not logged:  # the caller is told to look there
+                outcome = Outcome(failure.code, None, {}, b"", failure.message, "", 0)
+                self._log(id, release, f"chains/{name}" if "chain" in subject else name, release.functions.get(name, ""), time.time(), outcome)
+            response = error_response(failure.code, t("call.failed") if failure.private else failure.message, call=id)
+        if not detailed:
+            extra = {key: value for key, value in extra.items() if key not in ("x-version", "x-deployment")}
         response.headers.update(extra)
         return response
+
+    def _admit(self, request: Request, load: Callable[[], Release], name: str) -> tuple[Release, bool]:
+        """The release, and whether the caller can see the details: only with a token. EngineError if it cannot call this name."""
+        release = failure = None
+        try:
+            release = load()
+        except Exception as e:  # without a token, it must look like any other address
+            failure = e
+        try:
+            secret = request.headers.get(TOKEN_HEADER)
+            if secret is None:
+                raise EngineError(401, t("token.required"))
+            token = self.tokens.check(secret)
+            if release and not token.allows("call", release.project, release.deployment):
+                raise EngineError(403, t("access.deployment", permission="call"))
+        except EngineError:
+            if release and answers_anyone(self.data, release, name):
+                return release, False
+            raise
+        if isinstance(failure, EngineError) and failure.private and not token.allows("call"):
+            traceback.print_exception(failure)  # only here: the message can show some of the file, and nobody knows whose it is
+            raise EngineError(failure.code, t("service.failed"))
+        if failure:
+            raise failure
+        return release, True
 
     async def _call(self, request: Request, id: str, release: Release, name: str, path: str, extra: dict) -> Response:
         target = _, version, _, settings, _ = self._target(release, name)
@@ -265,7 +296,7 @@ class Engine:
             function_request = await read_request(request, path, exchange, settings.max_request, release.test)
             outcome, response = await self._run(id, release, target, function_request, exchange)
         if response is None:
-            raise EngineError(outcome.status, outcome.error)
+            raise EngineError(outcome.status, outcome.error, private=not outcome.chosen)
         return response
 
     async def _call_chain(self, request: Request, id: str, release: Release, chain: str, extra: dict) -> Response:
@@ -305,7 +336,7 @@ class Engine:
                         done.append(outcome)
                         log.append(f"[{number}] {function} {version}: {outcome.status}, {outcome.duration_ms} ms\n{outcome.log}")
                         if response is None:
-                            raise EngineError(outcome.status, outcome.error)
+                            raise EngineError(outcome.status, outcome.error, private=not outcome.chosen)
                         if response.status_code >= 300:
                             logged = t("chain.refused", status=response.status_code)  # without the content
                             raise refused(response)
@@ -361,7 +392,7 @@ class Engine:
             return name, version, folder, read_settings(folder), read_group(project, release.variables)
         except EngineError as e:
             if release.deployment:  # deleted by hand: it is not the caller who asked for something wrong
-                e.code = 500
+                e.code, e.private = 500, True
             raise
         except ValueError as e:
             raise EngineError(500, str(e)) from e
@@ -379,7 +410,7 @@ class Engine:
         waits for its turn: nobody would repeat a refused start.
         """
         if limited and self.slots <= 0:
-            raise EngineError(503, t("service.busy"))
+            raise EngineError(503, t("service.busy"), private=False)
         self.slots -= limited
         try:
             with tempfile.TemporaryDirectory(prefix="litefunc-", ignore_cleanup_errors=True) as temporary:

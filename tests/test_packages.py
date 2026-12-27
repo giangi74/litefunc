@@ -7,6 +7,7 @@ import tracemalloc
 import zipfile
 
 import pytest
+from conftest import Caller
 from starlette.testclient import TestClient
 
 from litefunc import drafts, packages
@@ -40,7 +41,7 @@ def tree(folder):
 
 @pytest.fixture
 def client(data, project, environments):
-    c = TestClient(create_app(data, environments), base_url=BASE)
+    c = Caller(create_app(data, environments), data, base_url=BASE)
     c.post("/api/password", json={"password": "una password lunga"})
     return c
 

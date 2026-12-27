@@ -12,6 +12,7 @@ import zipfile
 import pytest
 import uvicorn
 import yaml
+from conftest import call_token
 
 from litefunc import monitor
 from litefunc.call_log import CallLog
@@ -24,6 +25,7 @@ from litefunc.i18n import t
 from litefunc.projects import create_group, group_file
 from litefunc.schedules import Retry, Time, next_run
 from litefunc.server import create_app
+from litefunc.tokens import TOKEN_HEADER
 
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
@@ -74,6 +76,14 @@ def console(browser, data, project, environments, make, request):
         page.close()
         server.should_exit = True
         thread.join()
+
+
+@pytest.fixture
+def calls(browser, data):
+    """Calls the functions as another program does: with a token, and without the session of the console."""
+    context = browser.new_context(extra_http_headers={TOKEN_HEADER: call_token(data)})
+    yield context.request
+    context.close()
 
 
 def section(page, name):
@@ -580,12 +590,11 @@ def test_template_and_wrong_file(console, tmp_path):
     expect(console.locator("#toast")).to_contain_text("non è uno zip valido")
 
 
-def test_dashboard(console, project, make, deploy):
+def test_dashboard(console, project, make, deploy, calls):
     make("dashboard")
     for name in ("alfa", "dashboard"):
         publish(project, name)
     deploy()
-    calls = console.context.request
     for path in ("/d/alfa", "/d/alfa", "/d/dashboard"):
         assert calls.get(console.base + path).status == 200
     console.click("#run")
@@ -1632,7 +1641,7 @@ def confirm(page):
     expect(page.locator("#dialog")).to_be_hidden()
 
 
-def test_deployment_from_creation_to_rollback(console, project):
+def test_deployment_from_creation_to_rollback(console, project, calls):
     publish(project, "alfa")
     console.click("#new-deployment")
     console.fill("#dialog-content input", "negozio")
@@ -1651,7 +1660,7 @@ def test_deployment_from_creation_to_rollback(console, project):
     expect(console.locator("#deployment-address")).to_contain_text(f"{console.base}/negozio/ risponde 404")
 
     def call():
-        return console.context.request.get(console.base + "/negozio/alfa")
+        return calls.get(console.base + "/negozio/alfa")
 
     assert call().status == 404
     console.click("#deployment-versions >> text=Attiva")
@@ -1689,7 +1698,7 @@ def test_deployment_from_creation_to_rollback(console, project):
     assert call().text() == "ciao"
 
 
-def test_chain_in_a_deployment_keeps_its_text(chain, data, project):
+def test_chain_in_a_deployment_keeps_its_text(chain, data, project, calls):
     edit_chain(chain, "steps:\n- function: alfa\n- function: beta")
     chain.click("#save")
     expect(chain.locator("#toast")).to_have_text("Catena salvata")
@@ -1714,7 +1723,7 @@ def test_chain_in_a_deployment_keeps_its_text(chain, data, project):
     expect(chain.locator("#deployment-versions tr")).to_have_count(3)
     for version, result in {"0001": "ciao!", "0002": "ciao!", "0003": "ciao"}.items():
         activate(data, "negozio", version)
-        assert chain.context.request.post(f"{chain.base}/negozio/festa").text() == result
+        assert calls.post(f"{chain.base}/negozio/festa").text() == result
 
 
 def test_deployment_is_tried_with_a_saved_test(console, make, project):
@@ -1745,8 +1754,8 @@ def test_deployment_is_tried_with_a_saved_test(console, make, project):
     expect(console.locator("#deployment-result")).to_contain_text("KeyError")
 
 
-def test_deployment_log_and_deletion(console, data, project, deployed):
-    console.context.request.get(f"{console.base}/negozio/alfa")
+def test_deployment_log_and_deletion(console, data, project, deployed, calls):
+    calls.get(f"{console.base}/negozio/alfa")
     console.click("#deployments >> text=negozio")
     console.click("#deployment-tabs >> text=Prova")
     console.click("#run-deployment")
@@ -1817,11 +1826,11 @@ def test_result_stays_with_its_deployment(console, data, make, project):
     expect(console.locator("#deployment-outcome")).to_have_text("")
 
 
-def test_dashboard_opens_the_log_of_a_chain_that_is_only_deployed(chain, data, project):
+def test_dashboard_opens_the_log_of_a_chain_that_is_only_deployed(chain, data, project, calls):
     parts = {"functions": {"alfa": "0001"}, "chains": {"festa": "steps:\n- function: alfa"}, "variables": None}
     create_deployment(data, "p", "negozio", parts)
     activate(data, "negozio", "0001")
-    chain.context.request.post(f"{chain.base}/negozio/festa")
+    calls.post(f"{chain.base}/negozio/festa")
     (project / "chains/festa.yaml").unlink()
     chain.goto(f"{chain.base}/console#/p/dashboard")
     chain.reload()
@@ -1935,13 +1944,13 @@ def shop(console, data, project, make, write_chain):
     console.wait_for_selector(".view-line")
 
 
-def test_project_page_shows_what_it_contains(console, shop, data, project, make):
+def test_project_page_shows_what_it_contains(console, shop, data, project, make, calls):
     make("bozza")
     (project / "chains/rotta.yaml").write_text("steps: [")
     create_group(project, "guasto")
     group_file(project, "guasto").write_text("solo-un-segreto")
     create_deployment(data, "p", "fermo", {"functions": {"alfa": "0001"}, "chains": {}, "variables": "prova"})
-    console.context.request.get(f"{console.base}/shop/alfa")
+    calls.get(f"{console.base}/shop/alfa")
     console.click("#open-project")
 
     def check(part, name, *texts):
@@ -1997,8 +2006,8 @@ def test_address_is_copied_only_where_the_browser_allows(console, shop):
     expect(console.locator("[data-tip='address.copy']")).to_have_count(0)
 
 
-def test_deployment_page_shows_what_answers(console, shop, project):
-    console.context.request.get(f"{console.base}/shop/beta")
+def test_deployment_page_shows_what_answers(console, shop, project, calls):
+    calls.get(f"{console.base}/shop/beta")
     console.click("#deployments >> text=shop")
     card = console.locator("#deployment-service")
     title = console.locator("#deployment-active")
@@ -2057,8 +2066,8 @@ def test_deployment_page_with_long_names(console, data, make, project):
         console.click(button, trial=True)
 
 
-def test_activation_page_shows_the_consequences(console, shop, data):
-    console.context.request.get(f"{console.base}/shop/beta")
+def test_activation_page_shows_the_consequences(console, shop, data, calls):
+    calls.get(f"{console.base}/shop/beta")
     console.click("#deployments >> text=shop")
     console.click("#deployment-versions >> text=Attiva")
     page, changes = console.locator("#activation-page"), console.locator("#activation-changes")
@@ -2222,8 +2231,8 @@ def test_project_page_never_shows_old_data(console, shop):
     expect(console.locator("#overview-error")).to_have_text("")
 
 
-def test_put_a_new_version_in_a_deployment(console, shop, data):
-    answer = lambda: console.request.get(f"{console.base}/shop/alfa").text()  # noqa: E731
+def test_put_a_new_version_in_a_deployment(console, shop, data, calls):
+    answer = lambda: calls.get(f"{console.base}/shop/alfa").text()  # noqa: E731
     before = answer()
     console.click("#service .put-in")
     expect(console.locator("#activation-title")).to_contain_text("0003")

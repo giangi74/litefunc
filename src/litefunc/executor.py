@@ -55,6 +55,7 @@ class Outcome:
     cpu_ms: int | None = None  # unknown if the process ended abruptly
     memory: int | None = None  # peak, in bytes
     stop: bool = False  # the function asked to end the chain here
+    chosen: bool = False  # the error is a message that the function wrote for its caller
 
 
 def _usage(pid: int) -> dict[str, int]:
@@ -96,7 +97,7 @@ class Executor:
             error = json.loads((exchange / "error.json").read_bytes())
             # JSON can contain lone surrogates, which neither SQLite nor HTTP accept
             message = error["message"].encode(errors="replace").decode()
-            return Outcome(error["status"], None, {}, b"", message, log, duration, **usage)
+            return Outcome(error["status"], None, {}, b"", message, log, duration, chosen=error["chosen"], **usage)
         if (exchange / "result.json").exists():
             result = json.loads((exchange / "result.json").read_bytes())
             body = (exchange / "result").read_bytes()

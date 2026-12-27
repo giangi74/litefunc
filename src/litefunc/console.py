@@ -835,6 +835,12 @@ def console_routes(engine: Engine) -> list[Route | Mount]:
     async def revoke_token(request):
         await run_in_threadpool(engine.tokens.revoke, request.path_params["id"])
 
+    async def unknown(request):
+        raise EngineError(404, t("address.not_found"))
+
+    # Not an operation, and after all of them: without it, these addresses would reach the engine as those of a function
+    routes.append(Route("/api/{path:path}", Endpoint(unknown, access, engine, "", "anyone")))
+
     async def page(request):
         return FileResponse(STATIC / "index.html", headers=PAGE_HEADERS)
 

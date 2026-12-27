@@ -17,10 +17,11 @@ LANGUAGES = {"python"}
 
 
 class EngineError(Exception):
-    def __init__(self, code: int, message: str, **details):
+    def __init__(self, code: int, message: str, private: bool | None = None, **details):
         super().__init__(message)
         self.code = code
         self.message = message
+        self.private = code >= 500 if private is None else private  # not to be read by a caller without a token
         self.details = details  # for example the step of a chain
 
 
