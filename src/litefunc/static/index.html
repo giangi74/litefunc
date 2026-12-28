@@ -503,7 +503,7 @@
               <p id="server-name-hint" class="muted" data-text="server.name_hint"></p>
               <p id="server-language-hint" class="muted" data-text="server.language_hint"></p>
             </div>
-            <label><span data-text="server.url"></span> <input id="server-url" type="url" autocomplete="off" aria-describedby="server-url-hint"></label>
+            <label><span data-text="server.url"></span> <input id="server-url" type="url" autocomplete="off" spellcheck="false" aria-describedby="server-url-hint"></label>
             <p id="server-url-hint" class="muted" data-text="server.url_hint"></p>
             <div class="pair">
               <label><span data-text="server.concurrent"></span> <input id="server-concurrent" type="number" min="1" max="64" required aria-describedby="server-memory"></label>
@@ -577,9 +577,9 @@
       <section id="tab-test" role="tabpanel" data-label="tab.test" hidden>
         <form id="test-form" class="form">
           <div class="row">
-            <label><span data-text="name.label"></span> <input id="test-name" maxlength="60" data-placeholder="test.example"></label>
+            <label><span data-text="name.label"></span> <input id="test-name" maxlength="60" autocomplete="off" spellcheck="false" data-placeholder="test.example"></label>
             <label><span data-text="test.method"></span> <select id="test-method"></select></label>
-            <label id="test-path-label"><span data-text="test.path"></span> <input id="test-path" data-placeholder="test.path_example"></label>
+            <label id="test-path-label"><span data-text="test.path"></span> <input id="test-path" autocomplete="off" spellcheck="false" data-placeholder="test.path_example"></label>
           </div>
           <label><span data-text="test.params"></span>
             <textarea id="test-params" rows="3" spellcheck="false"></textarea></label>
@@ -597,7 +597,7 @@
             <legend data-text="test.files"></legend>
             <ul id="test-files"></ul>
             <div class="row">
-              <label><span data-text="test.field"></span> <input id="test-file-field" value="file"></label>
+              <label><span data-text="test.field"></span> <input id="test-file-field" value="file" autocomplete="off" spellcheck="false"></label>
               <label><span data-text="test.file"></span> <input id="test-file" type="file"></label>
             </div>
           </fieldset>
@@ -650,7 +650,7 @@
               <p id="retry-text" class="muted" role="status"></p>
             </fieldset>
           </fieldset>
-          <label><span data-text="form.tags"></span> <input id="tags" autocomplete="off"></label>
+          <label><span data-text="form.tags"></span> <input id="tags" autocomplete="off" spellcheck="false"></label>
           <label><span data-text="form.requirements"></span>
             <textarea id="requirements" rows="6" spellcheck="false" placeholder="requests==2.32.5"></textarea></label>
           <button class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="form.save"></span></button>

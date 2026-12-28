@@ -47,7 +47,7 @@ button:has(> .icon) { display: inline-flex; align-items: center; justify-content
 main:focus-visible { outline: none; }
 #skip { position: fixed; z-index: 10; top: 12px; left: 10px; }
 #skip:not(:focus) { top: -100px; }
-input, select, textarea { padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); }
+input, select, textarea { padding: 5px 8px; border: 1px solid var(--button-line); border-radius: 5px; background: var(--bg); }
 textarea, pre { font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; }
 textarea { width: 100%; resize: vertical; }
 .muted { color: var(--muted); }
@@ -97,10 +97,10 @@ textarea { width: 100%; resize: vertical; }
 .group h2 button { display: flex; align-items: center; justify-content: start; gap: 7px; width: 100%; padding: 4px; border: 0; background: none; font-weight: 600; color: var(--group); }
 .group h2 button::before { content: "›"; width: 8px; font-size: 18px; line-height: 1; text-align: center; }
 .group h2 button[aria-expanded=true]::before { rotate: 90deg; }
-.count { padding: 0 7px; border-radius: 9px; background: color-mix(in srgb, var(--group) 15%, transparent); font-size: 12px; font-variant-numeric: tabular-nums; }
+.count { padding: 0 7px; border-radius: 9px; background: color-mix(in srgb, var(--group) 12%, transparent); font-size: 12px; font-variant-numeric: tabular-nums; }
 #tag-filter { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 0 8px 12px; }
 #tag-filter:empty, #overview-error:empty, #home-error:empty { display: none; }
-#tag-filter button { max-width: 100%; padding: 0 9px; border-radius: 10px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+#tag-filter button { max-width: 100%; min-height: 24px; padding: 0 9px; border-radius: 10px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 #tag-filter [aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 #sidebar ul { margin-left: 11px; border-left: 1px solid var(--line); }
 #sidebar ul button { display: flex; align-items: center; gap: 7px; width: 100%; margin-left: -1px; text-align: left; border: 0; border-left: 3px solid transparent; border-radius: 0 5px 5px 0; background: none; }
@@ -277,7 +277,7 @@ button.link:hover:not(:disabled) { background: none; text-decoration: underline;
 .variables-list :is(.value, .tools) { display: flex; align-items: center; gap: 2px; }
 .variables-list .tools { height: 32px; }
 .secret-row[aria-pressed=false] { color: var(--muted); }
-.hidden-value { border-color: var(--line); background: var(--bg); text-align: left; font-weight: 400; color: var(--muted); letter-spacing: 1px; }
+.hidden-value { background: var(--bg); text-align: left; font-weight: 400; color: var(--muted); letter-spacing: 1px; }
 .hidden-value i { letter-spacing: 0; }
 .report .variables-list tr.removed { background: var(--removed); }
 .variables-list .removed td { padding: 10px 8px; vertical-align: middle; overflow-wrap: anywhere; }

@@ -868,6 +868,48 @@ def test_dialogs_columns_and_messages_have_a_name(console, shop):
     expect(console.locator("#toast")).to_be_hidden()
 
 
+def contrast(page, selector, front, back, under=None):
+    """The WCAG ratio between two colours of an element. If the second one is transparent, below it is the background of `under`."""
+    paint = """(e, [front, back, under]) => [[back], [back, front]].map((names) => {
+        const pen = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d");
+        const style = getComputedStyle(e);
+        for (const colour of [under && getComputedStyle(document.querySelector(under)).backgroundColor, ...names.map((name) => style[name])]) {
+            if (!colour) continue;
+            pen.fillStyle = colour; // also color-mix, which is not given back as rgb()
+            pen.fillRect(0, 0, 1, 1);
+        }
+        return [...pen.getImageData(0, 0, 1, 1).data];
+    })"""
+
+    def luminance(pixel):
+        assert pixel[3] == 255, f"{selector}: what is below {back}?"
+        linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in (value / 255 for value in pixel[:3])]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+    dark, light = sorted(luminance(pixel) for pixel in page.locator(selector).evaluate(paint, [front, back, under]))
+    return (light + 0.05) / (dark + 0.05)
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_fields_and_counts_have_enough_contrast(console, project, make, scheme):
+    make("alfa", yaml="tags: [email]\n")
+    console.emulate_media(color_scheme=scheme)
+    console.reload()
+    console.wait_for_selector(".view-line")
+    section(console, "Impostazioni")
+    for field in ("#timeout", "#tags", "#requirements", "#project-choice"):
+        assert contrast(console, field, "borderTopColor", "backgroundColor") >= 3, field
+    for kind in ("deployments", "functions", "chains", "variables"):
+        assert contrast(console, f"#{kind}-count", "color", "backgroundColor", under="#sidebar") >= 4.5, kind
+    assert console.locator("#tag-filter button").first.bounding_box()["height"] >= 24
+
+
+def test_technical_fields_are_not_corrected(console):
+    fields = ("#test-name", "#test-path", "#test-file-field", "#tags", "#server-url", "#server-name", "#token-name")
+    for field in fields:
+        assert console.locator(field).evaluate("e => [e.spellcheck, e.autocomplete]") == [False, "off"], field
+
+
 def test_buttons_with_consequences_have_icon_and_text(console, project):
     publish(project, "alfa"), publish(project, "alfa")
     console.reload()
