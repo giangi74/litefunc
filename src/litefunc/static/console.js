@@ -569,21 +569,26 @@ function showSidebar(open) {
   else localStorage.setItem(NARROW_KEY, "1");
 }
 
+const closedKey = (group) => `litefunc-closed-${group}`;
+
+/** Shows a section of the sidebar as the browser remembers it or, while it holds the shown page, open. */
+function showGroup(group, holdsPage = false) {
+  const open = holdsPage || !localStorage.getItem(closedKey(group));
+  $(`${group}-toggle`).setAttribute("aria-expanded", String(open));
+  $(`${group}-body`).hidden = !open;
+}
+
 /** The sections of the sidebar open and close; the browser remembers it. */
 function connectGroup(group) {
-  const key = `litefunc-closed-${group}`;
   const toggle = $(`${group}-toggle`);
-  const show = (open) => {
-    toggle.setAttribute("aria-expanded", String(open));
-    $(`${group}-body`).hidden = !open;
-  };
   const choose = (open) => {
-    show(open);
-    if (open) localStorage.removeItem(key);
-    else localStorage.setItem(key, "1");
+    if (open) localStorage.removeItem(closedKey(group));
+    else localStorage.setItem(closedKey(group), "1");
+    showGroup(group);
   };
-  show(!localStorage.getItem(key));
+  showGroup(group);
   toggle.onclick = () => choose(toggle.getAttribute("aria-expanded") !== "true");
+  if (group === "server") return; // the reduced sidebar shows its pages, without a shortcut
   $(`${group}-shortcut`).onclick = () => {
     showSidebar(true);
     choose(true);
@@ -604,7 +609,10 @@ let shown = null; // the item of the sidebar that the page belongs to
 let shownPage = null;
 /** Shows one of the pages. The open function and group stay open behind the others, with their unsaved edits. */
 function showPage(page, id = null) {
-  if (page !== shownPage) openForm = null; // something written in the other page while this one was being read
+  if (page !== shownPage) {
+    openForm = null; // something written in the other page while this one was being read
+    showGroup("server", ["monitor", "tokens", "new-token", "templates", "settings"].includes(page));
+  }
   shown = id;
   shownPage = page;
   for (const other of ["home-page", "project-page", "group-page", "deployment-page", "activation-page", "compose-page", "work", "dashboard", "monitor", "tokens", "new-token", "templates", "settings"]) $(other).hidden = other !== page;
@@ -2249,7 +2257,7 @@ function connect() {
   connectMenus();
   showSidebar(!localStorage.getItem(NARROW_KEY));
   $("toggle-sidebar").onclick = () => showSidebar($("app").classList.contains("narrow-sidebar"));
-  for (const group of ["deployments", "functions", "chains", "variables"]) connectGroup(group);
+  for (const group of ["deployments", "functions", "chains", "variables", "server"]) connectGroup(group);
   for (const id of ["new-function", "start-function"]) $(id).onclick = queued(newFunction);
   for (const id of ["upload", "start-upload"]) $(id).onclick = queued(uploadPackage);
   $("download").onclick = queued(downloadFunction);

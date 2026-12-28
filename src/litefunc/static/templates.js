@@ -40,7 +40,7 @@ async function deleteTemplate(name, index) {
   } finally {
     await showTemplates(); // also when it was already deleted elsewhere
     const left = $("template-rows-own").querySelectorAll("button");
-    (left[Math.min(index, left.length - 1)] ?? $("open-templates")).focus();
+    (left[Math.min(index, left.length - 1)] ?? [$("open-templates"), $("server-toggle")].find((button) => button.checkVisibility())).focus();
   }
 }
 

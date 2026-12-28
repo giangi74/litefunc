@@ -65,27 +65,27 @@ textarea { width: 100%; resize: vertical; }
 :is(#boot, #login) h1 { display: flex; align-items: center; gap: 10px; }
 
 #app { display: grid; grid-template-columns: 240px minmax(0, 1fr); height: 100%; }
-#sidebar { display: flex; flex-direction: column; gap: 8px; padding: 14px 10px; background: var(--side); border-right: 1px solid var(--line); min-height: 0; }
+#sidebar { display: flex; flex-direction: column; gap: 2px; padding: 14px 10px; background: var(--side); border-right: 1px solid var(--line); min-height: 0; }
 .narrow-sidebar .wide, #app:not(.narrow-sidebar) .narrow { display: none !important; }
 #app.narrow-sidebar { grid-template-columns: 56px minmax(0, 1fr); }
-.project { display: flex; align-items: center; gap: 4px; }
+.project { display: flex; align-items: center; gap: 4px; margin: 4px 0; }
 .project select { flex: 1; min-width: 0; font-weight: 600; }
-#sidebar .page { justify-content: start; padding: 6px 4px 6px 8px; border-color: transparent; background: none; white-space: normal; text-align: left; }
+#sidebar .page { justify-content: start; padding: 5px 4px 5px 8px; border: 0; background: none; white-space: normal; text-align: left; }
 #sidebar .page:hover:not(:disabled) { background: var(--hover); }
-#sidebar footer { display: flex; align-items: center; gap: 6px; margin-top: auto; }
+#sidebar footer { display: flex; align-items: center; gap: 6px; }
 #sidebar footer select { flex: 1; min-width: 0; }
 #toggle-sidebar { margin-left: auto; }
 #version { padding-left: 8px; font-size: 12px; }
 .narrow-sidebar .brand, .narrow-sidebar #sidebar footer { flex-direction: column; padding: 0; }
 .narrow-sidebar #toggle-sidebar { margin: 0; }
 .narrow-sidebar #toggle-sidebar .icon { scale: -1 1; }
-.narrow-sidebar #sidebar .page { justify-content: center; }
+.narrow-sidebar #sidebar .page { justify-content: center; padding-block: 7px; }
 .narrow-sidebar #version { padding: 0; text-align: center; font-size: 11px; }
 #deployments-shortcut { color: var(--deployments); }
 #functions-shortcut { color: var(--accent); }
 #chains-shortcut { color: var(--chains); }
 #variables-shortcut { color: var(--variables); }
-#sidebar > .page[aria-current=true] { background: var(--hover); font-weight: 600; }
+#sidebar .page[aria-current=true] { background: var(--hover); font-weight: 600; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 4px 6px; font-size: 17px; font-weight: 600; }
 #groups { flex: 1; min-height: 0; overflow: auto; margin: 6px -10px 0; padding: 0 10px; scroll-padding-top: 40px; } /* the height of a header, which stays above the items */
 .group { --group: var(--accent); }
@@ -93,6 +93,10 @@ textarea { width: 100%; resize: vertical; }
 .group.deployments { --group: var(--deployments); }
 .group.chains { --group: var(--chains); }
 .group.variables { --group: var(--variables); }
+.group.server { --group: var(--muted); margin: auto -10px 0; padding: 4px 10px; border-top: 1px solid var(--line); }
+.group.server > header { position: static; } /* nothing scrolls under it, and it must not cover the focus of the first page */
+#server-body { display: grid; }
+.narrow-sidebar #server-body { display: grid !important; } /* closed or not: without its header the section could not be opened */
 .group > header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; padding: 4px 0; background: var(--side); }
 .group h2 { flex: 1; min-width: 0; font-size: 13px; }
 .group h2 button { display: flex; align-items: center; justify-content: start; gap: 7px; width: 100%; padding: 4px; border: 0; background: none; font-weight: 600; color: var(--group); }

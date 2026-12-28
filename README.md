@@ -37,7 +37,7 @@ Il progetto `examples` contiene due funzioni commentate da cui partire. Per farl
 1. Nella console, con il progetto `examples` aperto, apri `hello` e premi **Pubblica**: nasce la versione 0001. Fai lo stesso con `text-stats`.
 2. Accanto a **Deployment** premi **+**, scrivi il nome `demo`, scegli la versione 0001 di entrambe e premi **Crea versione**.
 3. Nella riga della versione premi **Attiva**, poi conferma con **Attiva la 0001** nella pagina che si apre.
-4. Nel menu premi **Token**, poi **Nuovo token**. Scrivi un nome, spunta `call` nella riga di `examples`, premi **Crea token** e copia il segreto.
+4. Nel menu, sotto **Server**, premi **Token**, poi **Nuovo token**. Scrivi un nome, spunta `call` nella riga di `examples`, premi **Crea token** e copia il segreto.
 
 `hello` è pubblica, perché nel suo `function.yaml` c'è `public: true`, e risponde a chiunque. `text-stats` no: vuole il token, anche da questo stesso computer. Al posto di `lf_...` metti il segreto:
 
@@ -149,7 +149,7 @@ Quel blocco però non vale per un sito che ha un `log` con delle impostazioni su
 
 ### Console
 
-L'icona **Guida** (?), in basso a sinistra, spiega le basi passo per passo, comprese le altre icone. Il menu a sinistra si può ridurre a una colonna di icone; passando il mouse su un'icona se ne legge il nome.
+L'icona **Guida** (?), in basso a sinistra, spiega le basi passo per passo, comprese le altre icone. Nel menu a sinistra c'è in alto ciò che riguarda il progetto aperto; in basso, sotto **Server**, le pagine che valgono per tutti: Monitor, Token, Modelli, Impostazioni e manutenzione. Il menu si può ridurre a una colonna di icone; passando il mouse su un'icona se ne legge il nome.
 
 - **Home** è la pagina che si apre per prima: per ogni progetto mostra i deployment in servizio, il contenuto e le chiamate con gli errori delle ultime 24 ore. Senza progetti dice da dove cominciare.
 - **Prova** salva ed esegue la bozza, con il gruppo di variabili scelto lì accanto, che si salva insieme al test: ciò che risponde a chi chiama non cambia.
@@ -414,7 +414,7 @@ The project `examples` contains two commented functions to start from. To make t
 1. In the console, with the project `examples` open, open `hello` and press **Publish**: this creates version 0001. Do the same with `text-stats`.
 2. Next to **Deployments** press **+**, type the name `demo`, choose version 0001 of both and press **Create version**.
 3. In the row of the version press **Activate**, then confirm with **Activate 0001** in the page that opens.
-4. In the menu press **Tokens**, then **New token**. Type a name, tick `call` in the row of `examples`, press **Create token** and copy the secret.
+4. In the menu, under **Server**, press **Tokens**, then **New token**. Type a name, tick `call` in the row of `examples`, press **Create token** and copy the secret.
 
 `hello` is public, because its `function.yaml` has `public: true`, and answers anyone. `text-stats` is not: it wants the token, even from this same computer. In place of `lf_...` put the secret:
 
@@ -526,7 +526,7 @@ That block, though, does not apply to a site that has a `log` with settings of i
 
 ### Console
 
-The **Guide** icon (?), at the bottom left, explains the basics step by step, the other icons included. The menu on the left can be reduced to a column of icons; move the mouse over an icon to read its name.
+The **Guide** icon (?), at the bottom left, explains the basics step by step, the other icons included. In the menu on the left, what concerns the open project is at the top; at the bottom, under **Server**, there are the pages that apply to all of them: Monitor, Tokens, Templates, Settings and maintenance. The menu can be reduced to a column of icons; move the mouse over an icon to read its name.
 
 - **Home** is the page that opens first: for each project it shows the deployments in service, the contents and the calls with the errors of the last 24 hours. Without projects it says where to start.
 - **Run** saves and runs the draft, with the group of variables chosen next to it, which is saved with the test: what callers get does not change.

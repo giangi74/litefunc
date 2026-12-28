@@ -1095,6 +1095,79 @@ def test_sidebar_is_reduced_to_icons(console):
     expect(console.locator("#chains-toggle")).to_be_focused()
 
 
+def test_the_menu_puts_the_server_last(console):
+    toggle, monitor = console.locator("#server-toggle"), console.locator("#open-monitor")
+    expect(toggle).to_have_text("Server")
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    console.focus("#toggle-sidebar")
+    found = []
+    while len(found) < 30 and "logout" not in found:
+        console.keyboard.press("Tab")
+        found.append(console.evaluate("(({ id, dataset, classList }) => id || dataset.id || classList[0])(document.activeElement)"))
+    assert found == [
+        "open-home", "project-choice", "new-project", "open-project", "open-dashboard",
+        "deployments-toggle", "new-deployment", "functions-toggle", "upload", "new-function", "functions/alfa",
+        "chains-toggle", "new-chain", "variables-toggle", "new-group",
+        "server-toggle", "open-monitor", "open-tokens", "open-templates", "open-settings", "guide", "language", "logout",
+    ]  # fmt: skip
+    line = "(({ borderTopWidth, borderTopStyle }) => [borderTopWidth, borderTopStyle])(getComputedStyle(document.querySelector('.group.server')))"
+    assert console.evaluate(line) == ["1px", "solid"]
+
+    def reload(address):
+        console.goto(f"{console.base}/console{address}")
+        console.reload()
+
+    toggle.click()
+    expect(monitor).to_be_hidden()
+    reload("#/p/functions/alfa/code")
+    expect(console.locator("#title")).to_have_text("alfa")
+    expect(monitor).to_be_hidden()
+    for address, page in {"#monitor": "monitor", "#tokens": "tokens", "#tokens/new": "new-token", "#templates": "templates", "#settings": "settings"}.items():
+        reload(address)  # a page of the section: it is seen open
+        expect(console.locator(f"#{page}")).to_be_visible()
+        expect(toggle).to_have_attribute("aria-expanded", "true")
+        expect(console.locator(".server [aria-current=true]")).to_be_visible()
+    reload("#monitor")
+    expect(monitor).to_be_visible()
+    toggle.click()  # it can be closed there too, and reading the page again leaves it so
+    with console.expect_response("**/api/monitor*"):
+        console.click("#refresh-monitor")
+    expect(monitor).to_be_hidden()
+    reload("#monitor")
+    expect(monitor).to_be_visible()
+    console.click("#open-home")
+    expect(console.locator("#home-page")).to_be_visible()
+    expect(monitor).to_be_hidden()  # it was open only for its page
+    toggle.click()
+    monitor.click()
+    console.click("#open-home")
+    expect(console.locator("#home-page")).to_be_visible()
+    expect(monitor).to_be_visible()
+
+
+@pytest.mark.parametrize("console", ["it-IT", "en-GB"], indirect=True)
+def test_the_menu_leaves_room_for_the_project(console):
+    console.set_viewport_size({"width": 1280, "height": 800})
+    height = "document.querySelector('#groups').clientHeight"
+    assert console.evaluate(height) >= 340
+    console.click("#server-toggle")
+    assert console.evaluate(height) >= 460
+
+
+def test_the_narrow_menu_always_shows_the_server(console):
+    console.click("#server-toggle")
+    expect(console.locator("#open-monitor")).to_be_hidden()
+    console.click("#toggle-sidebar")
+    expect(console.locator("#server-toggle")).to_be_hidden()
+    icons = "[...document.querySelectorAll('#sidebar .page')].filter((b) => b.checkVisibility()).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map((b) => b.id)"
+    assert console.evaluate(icons) == [
+        "open-home", "open-project", "open-dashboard", "deployments-shortcut", "functions-shortcut", "chains-shortcut", "variables-shortcut",
+        "open-monitor", "open-tokens", "open-templates", "open-settings",
+    ]  # fmt: skip
+    console.click("#toggle-sidebar")
+    expect(console.locator("#open-monitor")).to_be_hidden()
+
+
 def test_icons_have_a_name(console):
     """Every button without a text says what it does, to the eye and to a screen reader."""
     console.click("#toggle-sidebar")
@@ -1127,7 +1200,7 @@ def test_every_page_has_one_title(console, shop):
         expect(console.locator("main:visible")).to_have_id(page)
         expect(console.get_by_role("heading", level=1)).to_have_count(1)
         expect(console.locator("main:visible").get_by_role("heading", level=1)).not_to_be_empty()
-    expect(console.locator("#sidebar").get_by_role("heading", level=2)).to_have_count(4)
+    expect(console.locator("#sidebar").get_by_role("heading", level=2)).to_have_count(5)
 
 
 def test_skip_to_the_content(console):
@@ -5035,9 +5108,11 @@ def test_save_use_and_delete_a_template(console, project):
     expect(console.locator("#template-rows-builtin button")).to_have_count(0)
     expect(console.locator("#template-rows-own")).to_contain_text("Dice <b>ciao</b>")
     console.reload()
+    console.click("#server-toggle")
     console.click("#template-rows-own >> text=Elimina")
     console.click("#dialog-buttons .primary")
     expect(console.locator("#no-templates")).to_be_visible()
+    expect(console.locator("#server-toggle")).to_be_focused()  # the entry of the menu that takes the focus is closed
     assert draft(project, "handler.py", "beta").read_text() == draft(project, "handler.py").read_text()
 
 

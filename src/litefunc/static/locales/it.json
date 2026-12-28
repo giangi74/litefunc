@@ -245,6 +245,7 @@
   "sidebar.functions": "Funzioni",
   "sidebar.chains": "Catene",
   "sidebar.variables": "Variabili",
+  "sidebar.server": "Server",
   "run.no_variables": "nessuna",
   "sidebar.filter": "Filtra per tag",
   "sidebar.open": "Apri il menu",
