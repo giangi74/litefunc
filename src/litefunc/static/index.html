@@ -303,6 +303,36 @@
       </footer>
     </main>
 
+    <main id="compose-page" class="work" hidden>
+      <header class="title deployments">
+        <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg></span>
+        <div class="name"><p class="kind"><span id="compose-kind"></span> <span class="muted">· <span data-project></span></span></p><h1 id="compose-title"></h1></div>
+      </header>
+      <section>
+        <form id="compose-form" class="form">
+          <p id="compose-error" class="error" role="alert" tabindex="-1"></p>
+          <p id="compose-note" role="status"></p>
+          <p id="compose-nothing" data-text="compose.nothing" hidden></p>
+          <p id="compose-about" class="muted"></p>
+          <div id="compose-naming">
+            <label><span data-text="name.label"></span></label>
+            <p id="compose-where" class="muted"><span data-text="compose.where"></span> <code></code></p>
+          </div>
+          <div>
+            <label><span data-text="sidebar.variables"></span> <select id="compose-variables" aria-describedby="compose-variables-hint"></select></label>
+            <p id="compose-variables-hint" class="muted" data-text="compose.variables_hint"></p>
+          </div>
+          <fieldset class="choices"><legend data-text="sidebar.functions"></legend><div id="compose-functions"></div></fieldset>
+          <fieldset class="choices"><legend data-text="sidebar.chains"></legend><div id="compose-chains"></div></fieldset>
+        </form>
+      </section>
+      <footer class="decide">
+        <span id="compose-later" class="muted" data-text="compose.later"></span><span class="spacer"></span>
+        <button id="compose-cancel"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#cancel"/></svg><span data-text="action.cancel"></span></button>
+        <button id="compose-create" form="compose-form" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#go"/></svg><span data-text="compose.create"></span></button>
+      </footer>
+    </main>
+
     <main id="dashboard" class="report" hidden>
       <header class="title">
         <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg></span>

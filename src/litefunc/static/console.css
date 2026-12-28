@@ -209,7 +209,7 @@ button.chip { max-width: 100%; gap: 5px; white-space: normal; overflow-wrap: any
 .what.variables .icon { color: var(--variables); }
 #activation-same { margin-top: 10px; overflow-wrap: anywhere; }
 .decide { display: flex; flex-wrap: wrap; flex: none; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--side); }
-@media (max-width: 1000px) { #activation-back { flex-basis: 100%; } }
+@media (max-width: 1000px) { :is(#activation-back, #compose-later) { flex-basis: 100%; } }
 
 .report { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .report .bar { gap: 16px; padding: 6px 14px; }
@@ -329,6 +329,16 @@ button.link:hover:not(:disabled) { background: none; text-decoration: underline;
 .time .next { min-height: 1.45em; overflow-wrap: anywhere; }
 .form > button { justify-self: start; }
 #settings-error { white-space: pre-line; }
+.form .choices { min-width: 0; padding: 0; border: 0; }
+.choices legend { margin-bottom: 4px; padding: 0; font-weight: 600; }
+.choice { display: grid; grid-template-columns: minmax(0, 1fr) 170px minmax(0, 1fr); align-items: center; gap: 12px; min-height: 42px; padding: 4px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.choice label { display: flex; align-items: center; gap: 8px; }
+.choice .muted { grid-column: 3; }
+#compose-form, #compose-form label:not(.choice label) { grid-template-columns: minmax(0, 1fr); }
+#compose-form select { max-width: 100%; justify-self: start; }
+#compose-form :is(#compose-error, #compose-note, #compose-about):empty { display: none; }
+#compose-form code { overflow-wrap: anywhere; }
+#compose-form label + p { margin-top: 4px; }
 #access-box:not(:has(#access-anyone:checked)) .warnings { display: none; }
 #access-box .warnings { margin-top: 10px; }
 #access-box .warnings .icon { margin-right: 6px; color: var(--variables); }
@@ -438,11 +448,6 @@ tr[aria-current=true] { background: var(--hover); }
 dialog { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); width: min(460px, 90vw); padding: 20px; }
 dialog::backdrop { background: rgb(0 0 0 / .4); }
 dialog form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-dialog:has(.choices) { width: min(620px, 92vw); }
-.choices { display: grid; gap: 8px; }
-.choices h3 { margin: 8px 0 0; font-size: 14px; }
-#dialog-content .choices label { display: grid; grid-template-columns: minmax(0, 1fr) 170px minmax(0, 1fr); align-items: center; gap: 12px; }
-.choices span { overflow-wrap: anywhere; }
 #dialog-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; overflow-wrap: anywhere; }
 #dialog-content label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 #dialog-content label:has([type=checkbox], [type=radio]) { display: flex; align-items: baseline; gap: 8px; }

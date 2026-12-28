@@ -4,10 +4,11 @@
  */
 import {
   $, action, address, api, ask, askToDelete, buildRequest, callsText, canLeavePage, defaultTest, el, errorText, formatDate, functionPath, functionsOrigin, holdFocus, icon, isChain, launchIcon, launchText, link, loadSidebar,
-  nameInput, nameOf, noResult, openSign, project, queued, readResponse, readServer, readTest, renderCalls, renderResult, renderTabs,
+  nameOf, noResult, openSign, project, queued, readResponse, readServer, readTest, renderCalls, renderResult, renderTabs,
   showPage, t, toast, variablesChip,
 } from "./console.js";
 import { openActivation } from "./activation.js";
+import { openCompose } from "./compose.js";
 import { closeGroup } from "./group.js";
 import { pausedIn, pausedNotice, showProject, stoppedNotice } from "./overview.js";
 import { cronText, runText } from "./schedule.js";
@@ -207,25 +208,10 @@ async function deleteDeployment() {
   await showProject();
 }
 
-async function newDeployment() {
-  const name = nameInput();
-  const first = [el("p", {}, t("new_deployment.text")), el("label", {}, t("name.label"), name)];
-  const create = (parts) => api("POST", `/projects/${project}/deployments`, { name: name.value, ...parts });
-  if (!(await askParts(t("new_deployment.title"), first, null, create))) return;
-  await loadSidebar();
-  await openDeployment(name.value);
-}
-
-/** Starts from the active version or, without one, from the latest that can be read. */
-async function newVersion() {
-  const { name } = deployment;
-  const { versions } = await api("GET", deploymentPath());
-  const readable = versions.filter((v) => !v.error);
-  const base = readable.find((v) => v.active) ?? readable[0];
-  const created = await askParts(t("deployment.new_version_title", { name }), base ? startsFrom(base) : [], base, (parts) => api("POST", deploymentPath("/versions"), parts));
-  if (!created) return;
-  await openDeployment(name);
-  toast(t("deployment.version_created", created));
+/** The version that already has these parts, if there is one: first of all the active one. */
+export function equalVersion(versions, parts) {
+  const equal = versions.filter((v) => !v.error && !differences(parts, v).length);
+  return equal.find((v) => v.active) ?? equal[0];
 }
 
 /**
@@ -237,87 +223,16 @@ export async function putIn(name, kind, item, value) {
   const active = versions.find((v) => v.active);
   // it can have changed since the button was shown: never back to an older version
   if (!active || active.error || (kind === "functions" && Number(active.functions[item]) > Number(value))) return await openDeployment(name);
-  const wanted = { ...active, [kind]: { ...active[kind], [item]: value } };
-  const create = ({ functions, chains, variables }) => {
-    const parts = { functions, chains, variables };
-    return versions.find((v) => !v.error && !differences(parts, v).length) ?? api("POST", `/deployments/${name}/versions`, parts);
-  };
-  let created;
+  const parts = { functions: active.functions, chains: active.chains, variables: active.variables };
+  parts[kind] = { ...parts[kind], [item]: value };
+  let made;
   try {
-    created = await create(wanted);
+    made = equalVersion(versions, parts) ?? (await api("POST", `/deployments/${name}/versions`, parts));
   } catch (e) {
-    if (!isRefusal(e)) throw e;
-    created = await askParts(t("deployment.new_version_title", { name }), startsFrom(active), active, create, wanted, e.message);
+    if (e.status !== 409 && e.status !== 422) throw e;
+    return await openCompose({ deployment: name, start: parts, reason: e.message });
   }
-  if (created) await openActivation(name, created.version);
-}
-
-const startsFrom = ({ version }) => [el("p", { class: "muted" }, t("deployment.starts_from", { version }))];
-const isRefusal = (e) => e.status === 409 || e.status === 422;
-
-/**
- * Asks what a new version is made of and sends it. `base` is the version it comes from, `start` has the choices already made.
- * If the service refuses it, asks again: the choices stay, with the `reason` above them. Resolves to the answer of the service,
- * or to null if the user stopped.
- */
-async function askParts(title, first, base, send, start = base, reason = "") {
-  const found = await api("GET", `/projects/${project}/parts`);
-  const choice = (props, options, value, change = () => {}) => {
-    // what is gone stays in the menu, for the service to refuse it: it must not be left out without saying so
-    const all = options.some(([key]) => key === value) ? options : [...options, [value, value]];
-    const select = el("select", { ...props, onchange: change }, ...all.map(([key, text]) => el("option", { value: key }, text)));
-    select.value = value;
-    return select;
-  };
-  const row = (name, select, note) => el("label", {}, el("span", {}, name), select, note);
-  const same = (name) => [name, name];
-
-  const group = choice({ "data-group": "" }, [["", t("run.no_variables")], ...found.variables.map(same)], start?.variables ?? "");
-
-  const included = new Map(Object.entries(start?.functions ?? {}));
-  const functions = found.functions.map(({ name, versions }) => {
-    const note = el("span", { class: "muted" });
-    const explain = () => {
-      const newer = select.value && select.value !== versions[0];
-      note.textContent = !versions.length ? t("deployment.unpublished") : newer ? t("deployment.available", { version: versions[0] }) : "";
-    };
-    const select = choice({ "data-function": name }, [["", t("deployment.excluded")], ...versions.map(same)], included.get(name) ?? "", explain);
-    explain();
-    return { name, select, note };
-  });
-
-  const before = new Map(Object.entries(base?.chains ?? {}));
-  const now = new Map(Object.entries(found.chains));
-  const chains = [...new Set([...before.keys(), ...now.keys()])].sort().map((name) => {
-    const options = [["", t("deployment.excluded")]];
-    if (before.has(name)) options.push(["before", t("deployment.as_in", { version: base.version })]);
-    if (now.has(name)) options.push(["now", t("deployment.current")]);
-    const changed = before.has(name) && before.get(name) !== now.get(name);
-    const note = !changed ? "" : now.has(name) ? t("deployment.modified") : t("deployment.gone");
-    const wanted = start?.chains[name];
-    const chosen = wanted === undefined ? "" : wanted === before.get(name) ? "before" : "now";
-    return { name, select: choice({ "data-chain": name }, options, chosen), note: el("span", { class: "muted" }, note) };
-  });
-
-  const list = (heading, rows) => (rows.length ? [el("h3", {}, heading), ...rows.map(({ name, select, note }) => row(name, select, note))] : []);
-  const problem = el("p", { class: "error", role: "alert", hidden: !reason }, reason);
-  const choices = el("div", { class: "choices" },
-    row(t("sidebar.variables"), group, ""), ...list(t("sidebar.functions"), functions), ...list(t("sidebar.chains"), chains));
-  for (;;) {
-    if (!(await ask(title, [problem, ...first, choices], [["ok", t("deployment.create_version"), icon("add")]]))) return null;
-    const chosen = (rows, value) => Object.fromEntries(rows.filter(({ select }) => select.value).map(({ name, select }) => [name, value(name, select.value)]));
-    try {
-      return await send({
-        functions: chosen(functions, (_, version) => version),
-        chains: chosen(chains, (name, which) => (which === "now" ? now : before).get(name)),
-        variables: group.value || null,
-      });
-    } catch (e) {
-      if (!isRefusal(e)) throw e;
-      problem.textContent = e.message;
-      problem.hidden = false;
-    }
-  }
+  await openActivation(name, made.version);
 }
 
 /* ---------- trials and log of a deployment ---------- */
@@ -415,7 +330,7 @@ async function loadDeploymentCalls() {
 
 export function connectPages() {
   const commands = {
-    "new-deployment": newDeployment, "new-version": newVersion, "delete-deployment": deleteDeployment, "refresh-deployment-log": loadDeploymentCalls,
+    "new-version": () => openCompose({ deployment: deployment.name }), "delete-deployment": deleteDeployment, "refresh-deployment-log": loadDeploymentCalls,
   };
   for (const [id, work] of Object.entries(commands)) $(id).onclick = queued(() => work(), false);
   $("run-deployment").onclick = action(runDeployment);

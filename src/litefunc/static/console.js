@@ -1,4 +1,5 @@
 import { openActivation } from "./activation.js";
+import { connectCompose, openCompose } from "./compose.js";
 import { closePages, connectPages, openDeployment, putIn } from "./deployments.js";
 import { canLeaveGroup, connectGroupPage, groupHasUnsaved, openGroup } from "./group.js";
 import { pausedNotice, showHome, showProject } from "./overview.js";
@@ -406,6 +407,7 @@ async function openAddress() {
   if (location.hash === "#settings") return await showSettings();
   if (!project || wanted !== project) return await showHome();
   if (kind === "dashboard") return await showDashboard();
+  if (kind === "new-deployment") return await openCompose();
   const id = `${kind}/${name}`;
   if (!sidebarButtons().some((b) => b.dataset.id === id)) return await showProject();
   await openItem(id, wantedTab, version);
@@ -509,6 +511,7 @@ let chosenTag = null;
 function openItem(id, tab, version) {
   const [kind, name] = id.split("/");
   if (kind === "deployments" && tab === "activate" && version) return openActivation(name, version);
+  if (kind === "deployments" && tab === "new-version") return openCompose({ deployment: name });
   if (kind === "deployments") return openDeployment(name, tab);
   return kind === "variables" ? openGroup(name) : openFunction(id, tab);
 }
@@ -585,7 +588,7 @@ function showPage(page, id = null) {
   if (page !== shownPage) openForm = null; // something written in the other page while this one was being read
   shown = id;
   shownPage = page;
-  for (const other of ["home-page", "project-page", "group-page", "deployment-page", "activation-page", "work", "dashboard", "monitor", "tokens", "new-token", "templates", "settings"]) $(other).hidden = other !== page;
+  for (const other of ["home-page", "project-page", "group-page", "deployment-page", "activation-page", "compose-page", "work", "dashboard", "monitor", "tokens", "new-token", "templates", "settings"]) $(other).hidden = other !== page;
   if (page !== "new-token") forgetSecret();
   for (const node of document.querySelectorAll("[data-project]")) node.textContent = project;
   showTitle();
@@ -597,7 +600,7 @@ const brand = () => [serverName, "LiteFunc"].filter(Boolean).join(" · ");
 
 /** The title of the tab of the browser. */
 function showTitle() {
-  const pages = { "home-page": t("home.title"), dashboard: t("dashboard.title"), monitor: t("monitor.title"), tokens: t("tokens.title"), "new-token": t("tokens.new"), templates: t("templates.title"), settings: t("server.title") };
+  const pages = { "home-page": t("home.title"), "compose-page": t("new_deployment.title"), dashboard: t("dashboard.title"), monitor: t("monitor.title"), tokens: t("tokens.title"), "new-token": t("tokens.new"), templates: t("templates.title"), settings: t("server.title") };
   const ofAll = ["home-page", "monitor", "tokens", "new-token", "templates", "settings"].includes(shownPage); // about every project, not only the open one
   const names = [shown ? nameOf(shown) : pages[shownPage], !ofAll && project].filter(Boolean);
   document.title = names.length ? `${names.join(" · ")} – ${brand()}` : brand();
@@ -2222,6 +2225,7 @@ function connect() {
   $("delete").onclick = queued(deleteOpen);
   $("new-chain").onclick = queued(newChain);
   connectPages();
+  connectCompose();
   connectGroupPage();
   connectSchedule();
   connectTokens();

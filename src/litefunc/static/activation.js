@@ -6,7 +6,7 @@ import {
 import { createdOn, differences, openDeployment, tryVersion } from "./deployments.js";
 import { cronText } from "./schedule.js";
 
-const NOTHING = { functions: {}, chains: {}, variables: null }; // what answers without an active version
+export const NOTHING = { functions: {}, chains: {}, variables: null }; // what answers without an active version
 const logName = ({ kind, name }) => (kind === "chains" ? `chains/${name}` : name);
 const muted = (text) => el("span", { class: "muted" }, text);
 
