@@ -25,6 +25,7 @@
   </main>
 
   <div id="app" hidden>
+    <button id="skip"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#go"/></svg><span data-text="skip.content"></span></button>
     <nav id="sidebar" data-label="sidebar.label">
       <div class="brand">
         <img src="/console/logo.svg" width="28" height="28" alt=""><span class="wide">LiteFunc<span id="brand-name" class="server-name"></span></span>
@@ -48,20 +49,20 @@
       <div id="groups" class="wide">
         <section class="group deployments">
           <header>
-            <h1><button id="deployments-toggle" aria-controls="deployments-body">
+            <h2><button id="deployments-toggle" aria-controls="deployments-body">
               <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg>
               <span data-text="sidebar.deployments"></span> <span id="deployments-count" class="count"></span>
-            </button></h1>
+            </button></h2>
             <button id="new-deployment" class="quiet square" data-tip="new_deployment.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg></button>
           </header>
           <div id="deployments-body"><ul id="deployments"></ul></div>
         </section>
         <section class="group functions">
           <header>
-            <h1><button id="functions-toggle" aria-controls="functions-body">
+            <h2><button id="functions-toggle" aria-controls="functions-body">
               <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg>
               <span data-text="sidebar.functions"></span> <span id="functions-count" class="count"></span>
-            </button></h1>
+            </button></h2>
             <button id="upload" class="quiet square" data-tip="package.upload"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg></button>
             <button id="new-function" class="quiet square" data-tip="new_function.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg></button>
           </header>
@@ -72,20 +73,20 @@
         </section>
         <section class="group chains">
           <header>
-            <h1><button id="chains-toggle" aria-controls="chains-body">
+            <h2><button id="chains-toggle" aria-controls="chains-body">
               <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#chains"/></svg>
               <span data-text="sidebar.chains"></span> <span id="chains-count" class="count"></span>
-            </button></h1>
+            </button></h2>
             <button id="new-chain" class="quiet square" data-tip="new_chain.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg></button>
           </header>
           <div id="chains-body"><ul id="chains"></ul></div>
         </section>
         <section class="group variables">
           <header>
-            <h1><button id="variables-toggle" aria-controls="variables-body">
+            <h2><button id="variables-toggle" aria-controls="variables-body">
               <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#variables"/></svg>
               <span data-text="sidebar.variables"></span> <span id="variables-count" class="count"></span>
-            </button></h1>
+            </button></h2>
             <button id="new-group" class="quiet square" data-tip="new_group.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg></button>
           </header>
           <div id="variables-body"><ul id="variables"></ul></div>
@@ -102,7 +103,7 @@
     <main id="home-page" class="report" hidden>
       <header class="title">
         <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#home"/></svg></span>
-        <div class="name"><p class="kind"><span data-text="monitor.scope"></span></p><h2 data-text="home.title"></h2></div>
+        <div class="name"><p class="kind"><span data-text="monitor.scope"></span></p><h1 data-text="home.title"></h1></div>
         <span class="spacer"></span>
         <button id="home-new-project" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="new_project.title"></span></button>
       </header>
@@ -128,7 +129,7 @@
     <main id="project-page" class="report" hidden>
       <header class="title">
         <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg></span>
-        <div class="name"><p class="kind"><span data-text="project.title"></span></p><h2 id="project-title"></h2></div>
+        <div class="name"><p class="kind"><span data-text="project.title"></span></p><h1 id="project-title"></h1></div>
         <span class="spacer"></span>
         <button id="delete-project"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="project.delete"></span></button>
       </header>
@@ -170,7 +171,7 @@
     <main id="group-page" class="report" hidden>
       <header class="title variables">
         <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#variables"/></svg></span>
-        <div class="name"><p class="kind"><span data-text="group.title"></span> <span class="muted">· <span data-project></span></span></p><h2 id="group-title"></h2></div>
+        <div class="name"><p class="kind"><span data-text="group.title"></span> <span class="muted">· <span data-project></span></span></p><h1 id="group-title"></h1></div>
         <span class="spacer"></span>
         <button id="delete-group"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
         <button id="save-group" class="primary" data-keys="action.save_keys"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="action.save"></span></button>
@@ -180,7 +181,7 @@
         <p id="group-unreadable" class="error" data-text="group.not_editable" hidden></p>
         <div id="group-list">
           <table class="variables-list">
-            <thead><tr><th data-text="name.label"></th><th data-text="group.value"></th><th data-text="group.description"></th><th></th></tr></thead>
+            <thead><tr><th data-text="name.label"></th><th data-text="group.value"></th><th data-text="group.description"></th><th><span class="unseen" data-text="table.actions"></span></th></tr></thead>
             <tbody id="group-rows"></tbody>
           </table>
           <div class="under"><button id="add-variable"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="group.add"></span></button><span id="group-comments" class="muted"></span></div>
@@ -213,7 +214,7 @@
     <main id="deployment-page" class="work" hidden>
       <header class="title deployments">
         <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg></span>
-        <div class="name"><p class="kind"><span data-text="log.deployment"></span> <span class="muted">· <span data-project></span></span></p><h2 id="deployment-title"></h2></div>
+        <div class="name"><p class="kind"><span data-text="log.deployment"></span> <span class="muted">· <span data-project></span></span></p><h1 id="deployment-title"></h1></div>
         <span class="spacer"></span>
         <button id="delete-deployment"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
         <button id="new-version" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="deployment.new_version"></span></button>
@@ -227,7 +228,7 @@
         <div id="deployment-others" class="others">
           <h3 id="deployment-others-title"></h3>
           <table>
-            <thead><tr><th data-text="versions.version"></th><th data-text="deployment.created"></th><th id="deployment-differences"></th><th></th></tr></thead>
+            <thead><tr><th data-text="versions.version"></th><th data-text="deployment.created"></th><th id="deployment-differences"></th><th><span class="unseen" data-text="table.actions"></span></th></tr></thead>
             <tbody id="deployment-versions"></tbody>
           </table>
         </div>
@@ -269,7 +270,7 @@
     <main id="activation-page" class="work" hidden>
       <header class="title deployments">
         <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg></span>
-        <div class="name"><p class="kind"><span data-text="log.deployment"></span> <span id="activation-name"></span> <span class="muted">· <span data-project></span></span></p><h2 id="activation-title"></h2></div>
+        <div class="name"><p class="kind"><span data-text="log.deployment"></span> <span id="activation-name"></span> <span class="muted">· <span data-project></span></span></p><h1 id="activation-title"></h1></div>
       </header>
       <section class="activation">
         <div class="swap"><div id="activation-now" class="side"></div><svg class="icon arrow" aria-hidden="true"><use href="/console/icons.svg#go"/></svg><div id="activation-next" class="side after"></div></div>
@@ -277,7 +278,7 @@
         <div>
           <h3 data-text="activation.changes"></h3>
           <div id="activation-table" class="scroll"><table class="steps">
-            <thead><tr><th data-text="name.label"></th><th></th><th data-text="activation.now"></th><th data-text="activation.then"></th><th data-text="overview.day"></th><th id="activation-trials"></th></tr></thead>
+            <thead><tr><th data-text="name.label"></th><th><span class="unseen" data-text="table.change"></span></th><th data-text="activation.now"></th><th data-text="activation.then"></th><th data-text="overview.day"></th><th id="activation-trials"></th></tr></thead>
             <tbody id="activation-changes"></tbody>
           </table></div>
           <p id="activation-same" class="muted"></p>
@@ -294,7 +295,7 @@
     <main id="dashboard" class="report" hidden>
       <header class="title">
         <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg></span>
-        <div class="name"><p class="kind"><span data-text="project.title"></span> <span class="muted">· <span data-project></span></span></p><h2 data-text="dashboard.title"></h2></div>
+        <div class="name"><p class="kind"><span data-text="project.title"></span> <span class="muted">· <span data-project></span></span></p><h1 data-text="dashboard.title"></h1></div>
       </header>
       <div class="bar">
         <label><span data-text="dashboard.period"></span> <select id="period">
@@ -350,7 +351,7 @@
     <main id="monitor" class="report" hidden>
       <header class="title">
         <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg></span>
-        <div class="name"><p class="kind"><span data-text="monitor.scope"></span></p><h2 data-text="monitor.title"></h2></div>
+        <div class="name"><p class="kind"><span data-text="monitor.scope"></span></p><h1 data-text="monitor.title"></h1></div>
       </header>
       <div class="bar">
         <span class="muted" data-text="monitor.caption"></span>
@@ -400,7 +401,7 @@
     <main id="tokens" class="report" hidden>
       <header class="title">
         <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg></span>
-        <div class="name"><p class="kind"><span data-text="monitor.scope"></span></p><h2 data-text="tokens.title"></h2></div>
+        <div class="name"><p class="kind"><span data-text="monitor.scope"></span></p><h1 data-text="tokens.title"></h1></div>
         <span class="spacer"></span>
         <button id="add-token" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="tokens.new"></span></button>
       </header>
@@ -410,7 +411,7 @@
         <table id="token-list">
           <thead><tr>
             <th data-text="name.label"></th><th data-text="tokens.id"></th><th data-text="tokens.permissions"></th>
-            <th data-text="tokens.created"></th><th data-text="tokens.expires"></th><th></th>
+            <th data-text="tokens.created"></th><th data-text="tokens.expires"></th><th><span class="unseen" data-text="table.actions"></span></th>
           </tr></thead>
           <tbody id="token-rows"></tbody>
         </table>
@@ -420,7 +421,7 @@
     <main id="new-token" class="report" hidden>
       <header class="title">
         <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg></span>
-        <div class="name"><p class="kind"><span data-text="monitor.scope"></span></p><h2 data-text="tokens.new"></h2></div>
+        <div class="name"><p class="kind"><span data-text="monitor.scope"></span></p><h1 data-text="tokens.new"></h1></div>
       </header>
       <div class="content">
         <form id="token-form" class="form">
@@ -466,7 +467,7 @@
     <main id="templates" class="report" hidden>
       <header class="title">
         <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg></span>
-        <div class="name"><p class="kind"><span data-text="monitor.scope"></span></p><h2 data-text="templates.title"></h2></div>
+        <div class="name"><p class="kind"><span data-text="monitor.scope"></span></p><h1 data-text="templates.title"></h1></div>
       </header>
       <div class="content">
         <p id="templates-error" class="error" role="alert"></p>
@@ -479,7 +480,7 @@
           <h3 data-text="templates.own"></h3>
           <p id="no-templates" class="muted" data-text="templates.empty"></p>
           <table id="own-templates">
-            <thead><tr><th data-text="name.label"></th><th data-text="templates.description"></th><td></td></tr></thead>
+            <thead><tr><th data-text="name.label"></th><th data-text="templates.description"></th><th><span class="unseen" data-text="table.actions"></span></th></tr></thead>
             <tbody id="template-rows-own"></tbody>
           </table>
         </div>
@@ -489,7 +490,7 @@
     <main id="settings" class="report" hidden>
       <header class="title">
         <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#settings"/></svg></span>
-        <div class="name"><p class="kind"><span data-text="monitor.scope"></span></p><h2 data-text="server.title"></h2></div>
+        <div class="name"><p class="kind"><span data-text="monitor.scope"></span></p><h1 data-text="server.title"></h1></div>
       </header>
       <div class="content">
         <p id="settings-failure" class="error" role="alert"></p>
@@ -544,7 +545,7 @@
     <main id="work" class="work" hidden>
       <header id="work-title" class="title">
         <span class="badge"><svg class="icon" aria-hidden="true"><use id="badge" href="/console/icons.svg#functions"/></svg></span>
-        <div class="name"><p class="kind"><span id="kind"></span> <span class="muted">· <span data-project></span></span></p><h2 id="title"></h2></div>
+        <div class="name"><p class="kind"><span id="kind"></span> <span class="muted">· <span data-project></span></span></p><h1 id="title"></h1></div>
         <span class="spacer"></span>
         <button id="delete"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
         <button id="duplicate" class="square" data-tip="action.duplicate"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#duplicate"/></svg></button>
@@ -676,7 +677,7 @@
           <thead><tr><th data-text="versions.version"></th><th data-text="versions.date"></th>
             <th><button id="stash"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#stash"/></svg><span data-text="stash.action"></span></button></th></tr></thead>
           <tbody id="versions"></tbody>
-          <tbody id="stash-title"><tr><th data-text="stash.title"></th><th data-text="log.when"></th><th></th></tr></tbody>
+          <tbody id="stash-title"><tr><th data-text="stash.title"></th><th data-text="log.when"></th><th><span class="unseen" data-text="table.actions"></span></th></tr></tbody>
           <tbody id="stashes"></tbody></table></div>
         <div id="diff-bar" class="bar">
           <label><span data-text="diff.from"></span> <select id="diff-from"></select></label>
@@ -699,7 +700,7 @@
     </main>
   </div>
 
-  <dialog id="dialog"><form method="dialog">
+  <dialog id="dialog" aria-labelledby="dialog-title"><form method="dialog">
     <h2 id="dialog-title"></h2>
     <div id="dialog-content"></div>
     <div id="dialog-buttons" class="row"></div>

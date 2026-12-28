@@ -830,6 +830,44 @@ def test_icons_have_a_name(console):
     expect(tooltip).to_be_hidden()
 
 
+def test_every_page_has_one_title(console, shop):
+    for button, page in (
+        ("#open-home", "home-page"), ("#open-project", "project-page"), ("#open-dashboard", "dashboard"), ("#open-monitor", "monitor"), ("#open-tokens", "tokens"),
+        ("#add-token", "new-token"), ("#open-templates", "templates"), ("#open-settings", "settings"), ("#variables >> text=prod", "group-page"),
+        ("#deployments >> text=shop", "deployment-page"), ("#deployment-versions >> text=Attiva", "activation-page"), ("#functions >> text=alfa", "work"),
+    ):  # fmt: skip
+        console.click(button)
+        expect(console.locator("main:visible")).to_have_id(page)
+        expect(console.get_by_role("heading", level=1)).to_have_count(1)
+        expect(console.locator("main:visible").get_by_role("heading", level=1)).not_to_be_empty()
+    expect(console.locator("#sidebar").get_by_role("heading", level=2)).to_have_count(4)
+
+
+def test_skip_to_the_content(console):
+    console.focus("#toggle-sidebar")  # it was the first
+    console.keyboard.press("Shift+Tab")
+    skip = console.get_by_role("button", name="Salta al contenuto")
+    expect(skip).to_be_focused()
+    expect(skip).to_be_in_viewport()
+    address = console.url
+    console.keyboard.press("Enter")
+    expect(console.locator("#work")).to_be_focused()
+    assert console.url == address  # the address says which page is open
+    console.keyboard.press("Tab")
+    assert console.evaluate("document.activeElement.closest('main')?.id") == "work"
+    expect(skip).not_to_be_in_viewport()
+
+
+def test_dialogs_columns_and_messages_have_a_name(console, shop):
+    console.click("#new-chain")
+    expect(console.get_by_role("dialog", name="Nuova catena")).to_be_visible()
+    console.keyboard.press("Escape")
+    empty = "[...document.querySelectorAll('th')].filter((th) => !th.textContent.trim() && !['activation-trials', 'deployment-differences'].includes(th.id)).length"
+    assert console.evaluate(empty) == 0
+    assert console.evaluate("getComputedStyle(document.getElementById('toast')).display") != "none"  # there before the message, or it is not announced
+    expect(console.locator("#toast")).to_be_hidden()
+
+
 def test_buttons_with_consequences_have_icon_and_text(console, project):
     publish(project, "alfa"), publish(project, "alfa")
     console.reload()
@@ -2213,7 +2251,7 @@ def test_every_page_says_what_it_shows(chain, project, deploy):
     ):
         chain.click(click)
         expect(chain.locator("main:visible .kind")).to_have_text(kind)
-        expect(chain.locator("main:visible h2").first).to_have_text(name)
+        expect(chain.locator("main:visible h1")).to_have_text(name)
         expect(chain.locator("main:visible .badge .icon")).to_be_visible()
         expect(chain).to_have_title(title)
 
@@ -2429,7 +2467,7 @@ def test_activation_page_shows_the_consequences(console, shop, data, calls):
     console.click("#deployment-versions >> text=Attiva")
     page, changes = console.locator("#activation-page"), console.locator("#activation-changes")
     expect(page.locator(".kind")).to_have_text("Deployment shop · p")
-    expect(page.locator("h2")).to_have_text("Attiva la versione 0002")
+    expect(page.locator("h1")).to_have_text("Attiva la versione 0002")
     expect(console).to_have_title("shop · p – LiteFunc")
     expect(console.locator("#dialog")).to_be_hidden()
     for panel, version, contents in (("now", "0001", "2 funzioni, 1 catena"), ("next", "0002", "2 funzioni, 1 catena")):
@@ -3135,7 +3173,7 @@ def visit(page):
     """Opens in turn the pages that can have a warning."""
     for click, warning in zip(("#open-home", "#open-project", "#deployments >> text=shop", "#functions >> text=report"), PAUSED, strict=True):
         page.click(click)
-        expect(page.locator("main:visible h2").first).to_have_text({"#home-paused": "Home", "#overview-paused": "p", "#deployment-paused": "shop"}.get(warning, "report"))
+        expect(page.locator("main:visible h1")).to_have_text({"#home-paused": "Home", "#overview-paused": "p", "#deployment-paused": "shop"}.get(warning, "report"))
         yield page.locator(warning)
 
 

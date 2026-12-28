@@ -2071,6 +2071,12 @@ function connect() {
   $("open-home").onclick = queued(showHome, false);
   $("open-project").onclick = queued(showProject, false);
   $("delete-project").onclick = queued(deleteProject, false);
+  $("skip").onclick = () => {
+    const page = $(shownPage);
+    if (!page) return; // still opening the first one
+    page.tabIndex = -1;
+    page.focus();
+  };
   connectTooltips();
   showSidebar(!localStorage.getItem(NARROW_KEY));
   $("toggle-sidebar").onclick = () => showSidebar($("app").classList.contains("narrow-sidebar"));
