@@ -1,31 +1,35 @@
 /** The page with all the projects, and the one of a project: what they contain and what is in service. */
 
 import {
-  $, address, api, callsText, canLeavePage, contentsText, el, errorText, icon, launchIcon, link, openSign, project, readServer, serviceChips, setAddress, showPage, t, variablesChip,
+  $, accessSign, address, api, callsText, canLeavePage, chip, contentsText, el, errorText, icon, itemChip, launchIcon, part, project, readServer, serviceChips, setAddress, showPage, stoppedPart, t, variablesChip,
 } from "./console.js";
 import { createdOn } from "./deployments.js";
 
+/** The active version of a deployment, in its label. */
+const activePart = (version, problem) => part("version", version, t(problem ? "deployment.stopped" : "deployment.in_service", { version }));
+
 const PARTS = {
   deployments: ({ name, active, functions, chains, variables, problem, calls, errors }) => [
-    [link(`deployments/${name}`), ...(problem ? [el("p", { class: "error" }, `${t("service.stopped")}: ${problem}`)] : [])],
-    active ?? muted("run.no_variables"),
+    [itemChip(`deployments/${name}`, [active ? activePart(active, problem) : part("none", t("deployment.none_active"))]), ...(problem ? [el("p", { class: "error" }, `${t("service.stopped")}: ${problem}`)] : [])],
     functions ? contentsText(functions, chains) : muted("overview.nothing"),
     functions ? (variables ? variablesChip(variables) : muted("run.no_variables")) : muted("overview.nothing"),
     active ? callsText({ calls, errors }) : muted("overview.nothing"),
     active ? address(`/${name}/`) : muted("service.stopped"),
   ],
   functions: ({ name, tags, latest, scheduled, public: open, deployments }) => [
-    [el("span", { class: "what functions" }, launchIcon(scheduled), link(`functions/${name}`)), ...tags.map((tag) => el("span", { class: "tag" }, tag)), ...(open ? [openSign()] : [])],
-    latest ?? muted("header.never"),
-    inService(serviceChips(deployments, latest)),
+    [
+      itemChip(`functions/${name}`, [latest ? part("version", latest, `${t("header.latest")}: ${latest}`) : part("none", t("header.never"))], launchIcon(scheduled)),
+      ...(scheduled ? [] : [accessSign(open)]), ...tags.map((tag) => el("span", { class: "tag" }, tag)),
+    ],
+    inService(serviceChips(deployments, latest, open)),
   ],
   chains: ({ name, steps, error, public: open, deployments }) => [
-    [link(`chains/${name}`), ...(open ? [openSign()] : [])],
+    [itemChip(`chains/${name}`), ...(error ? [] : [accessSign(open)])],
     error ? el("p", { class: "error" }, error) : steps.join(" → "),
-    inService(serviceChips(deployments)),
+    inService(serviceChips(deployments, null, open)),
   ],
   variables: ({ name, count, error, used, deployments }) => [
-    link(`variables/${name}`),
+    variablesChip(name),
     error ? el("p", { class: "error" }, error) : String(count),
     inService(serviceChips(deployments), used ? "overview.not_active" : "overview.no"),
   ],
@@ -81,8 +85,7 @@ function homeRow({ name, error, functions, chains, variables, deployments, calls
   const open = el("td", {}, el("a", { class: "place quiet link", href: `#/${name}` }, name));
   if (error) return el("tr", {}, open, el("td", { colSpan: 3, class: "error" }, error));
   const chips = deployments.map(({ name: deployment, version, problem }) =>
-    el("a", { class: "place chip deployments", href: `#/${name}/deployments/${deployment}`, ...(problem && { title: problem }) },
-      icon("deployments"), `${[deployment, version].filter(Boolean).join(" ")}${problem ? ` · ${t("service.stopped")}` : ""}`));
+    Object.assign(chip("deployments", deployment, [version && activePart(version, problem), problem && stoppedPart()], { href: `#/${name}/deployments/${deployment}` }), problem && { title: problem }));
   const empty = !functions && !chains && !variables;
   return el("tr", {}, open,
     el("td", {}, chips.length ? el("div", { class: "chips" }, ...chips) : muted("overview.none")),

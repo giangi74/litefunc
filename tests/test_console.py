@@ -774,7 +774,7 @@ def test_overview(client, data, deploy, make, project, write_chain):
     client.get("/api/deployments/d/versions/0001/run/f")  # a trial does not count
     r = client.get(f"{P}/overview")
     found = r.json()
-    use = {"deployment": "d", "version": None, "changed": False, "problem": None, "paused": None}
+    use = {"deployment": "d", "version": None, "changed": False, "problem": None, "paused": None, "public": False}
     assert found["deployments"] == [
         {"name": "d", "active": "0001", "functions": 1, "chains": 1, "variables": "v", "problem": None, "paused": {}, "calls": 2, "errors": 0},
         {"name": "idle", "active": None, "functions": 0, "chains": 0, "variables": None, "problem": None, "paused": {}, "calls": 0, "errors": 0},

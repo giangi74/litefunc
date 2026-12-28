@@ -2,7 +2,7 @@
  * The page of a group of variables.
  * This module and console.js import each other: use what is imported only inside functions.
  */
-import { $, api, ask, askAndSend, canLeavePage, el, icon, leaveFor, link, loadSidebar, nameInput, nameOf, offerToSave, project, queued, redraw, renderTabs, resolveConflict, setAddress, showPage, t, toast } from "./console.js";
+import { $, api, ask, askAndSend, canLeavePage, chip, el, icon, itemChip, leaveFor, loadSidebar, nameInput, nameOf, offerToSave, part, project, queued, redraw, renderTabs, resolveConflict, setAddress, showPage, t, toast } from "./console.js";
 import { showProject } from "./overview.js";
 import { edgeSpaces, hasSecrets, isBlank, readText, rowErrors, writeText } from "./variables.js";
 
@@ -185,11 +185,11 @@ export async function openGroup(name) {
   $("group-title").textContent = name;
   redraw(
     $("group-deployments"),
-    ...found.deployments.map((d) => el("li", {}, link(`deployments/${d.name}`), ` ${d.version}`, d.active ? ` (${t("deployment.active")})` : "")),
+    ...found.deployments.map((d) => el("li", {}, itemChip(`deployments/${d.name}`, [part("version", d.version)]), d.active ? ` (${t("deployment.active")})` : "")),
   );
   $("group-unused").hidden = found.deployments.length > 0;
   group.tests = found.tests;
-  redraw($("group-tests"), ...found.tests.map(({ id, test }) => el("li", {}, link(id, "test"), ` · ${test}`)));
+  redraw($("group-tests"), ...found.tests.map(({ id, test }) => el("li", {}, chip(id.split("/")[0], nameOf(id), [], { href: `#/${project}/${id}/test` }), ` · ${test}`)));
   $("group-untested").hidden = found.tests.length > 0;
   showGroup();
 }

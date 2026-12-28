@@ -1,7 +1,7 @@
 /** The page to read before activating a version of a deployment: activating changes at once what answers to the callers. */
 
 import {
-  $, action, api, callsText, canLeavePage, contentsText, diffFile, el, formatDate, functionsOrigin, icon, leaveFor, project, queued, setAddress, showPage, t, toast, variablesChip,
+  $, action, api, callsText, canLeavePage, chip, contentsText, diffFile, el, formatDate, functionsOrigin, leaveFor, part, project, queued, setAddress, showPage, t, toast, variablesChip,
 } from "./console.js";
 import { createdOn, differences, openDeployment, tryVersion } from "./deployments.js";
 import { cronText } from "./schedule.js";
@@ -45,9 +45,9 @@ export async function openActivation(name, version, created = false) {
   $("activation-changes").replaceChildren(...items.flatMap((change) => changeRows(change, found, about)));
   const changed = new Set(changes.map(({ kind, name }) => `${kind}/${name}`));
   const same = ["functions", "chains"].flatMap((kind) =>
-    Object.keys(next[kind]).filter((item) => !changed.has(`${kind}/${item}`)).map((item) => (kind === "functions" ? `${item} ${next.functions[item]}` : item)));
-  if (readable?.variables && readable.variables === next.variables) same.push(t("activation.group", { name: next.variables }));
-  $("activation-same").textContent = !items.length ? t("activation.nothing", { version: now?.version }) : same.length ? t("activation.same", { names: same.join(", ") }) : "";
+    Object.keys(next[kind]).filter((item) => !changed.has(`${kind}/${item}`)).map((item) => chip(kind, item, [kind === "functions" && part("version", next.functions[item])])));
+  if (readable?.variables && readable.variables === next.variables) same.push(variablesChip(next.variables));
+  $("activation-same").replaceChildren(...(!items.length ? [t("activation.nothing", { version: now?.version })] : same.length ? [t("activation.same"), ...same.flatMap((label) => [" ", label])] : []));
 
   $("activation-back").textContent = found.active ? t("activation.back", { version: found.active }) : "";
   $("activation-cancel").onclick = queued(async () => {
@@ -140,9 +140,9 @@ function changeRows(change, { calls }, { trials, steps, chains }) {
   const { kind, name, before, after } = change;
   const nothing = muted(t("overview.nothing"));
   const value = (side, content) => {
-    if (kind === "variables") return content ?? muted(t("run.no_variables"));
-    if (content === null) return nothing.cloneNode(true);
-    return kind === "functions" ? content : (steps[side][name]?.join(" → ") ?? nothing.cloneNode(true));
+    if (content === null) return kind === "variables" ? muted(t("run.no_variables")) : nothing.cloneNode(true);
+    if (kind === "chains") return steps[side][name]?.join(" → ") ?? nothing.cloneNode(true);
+    return el("span", { class: `chip ${kind}` }, part(side === "before" ? "was" : "now", content));
   };
   const trial = trials[logName(change)];
   const outcome = trial && `${trial.status < 400 ? t("result.ok") : t("result.failed")} ${trial.status}`;
@@ -151,7 +151,7 @@ function changeRows(change, { calls }, { trials, steps, chains }) {
     : trial ? [el("span", { class: trial.status < 400 ? "" : "error" }, outcome), `, ${formatDate(trial.start)}`] : muted(t("activation.no_trial"));
   const counted = kind === "variables" || change.change === "added" ? [nothing.cloneNode(true)] : callsText(calls[logName(change)] ?? { calls: 0, errors: 0 });
   const row = el("tr", {},
-    el("td", {}, el("span", { class: `what ${kind}` }, icon(kind), el("strong", {}, name ?? t("sidebar.variables")))),
+    el("td", {}, chip(kind, name ?? t("sidebar.variables"))),
     el("td", {}, el("span", { class: `change ${change.change}` }, t(CHANGES[change.change]))),
     el("td", {}, value("before", before)),
     el("td", {}, value("after", after)),

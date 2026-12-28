@@ -138,10 +138,32 @@ textarea { width: 100%; resize: vertical; }
   #app:not(.narrow-sidebar) .commands { flex-basis: 100%; justify-content: end; }
 }
 
-a.chip { max-width: 100%; gap: 5px; white-space: normal; overflow-wrap: anywhere; text-align: left; padding: 1px 9px 1px 7px; border-color: transparent; border-radius: 11px; background: color-mix(in srgb, var(--group) 12%, transparent); color: var(--group); font-size: 13px; }
-.chip .icon { width: 14px; height: 14px; }
-.chip.deployments { --group: var(--deployments); }
-.chip.variables { --group: var(--variables); }
+/* a name and what goes with it: each part has the colour of what it is about */
+.functions { --kind: var(--accent); }
+.chains { --kind: var(--chains); }
+.deployments { --kind: var(--deployments); }
+.variables { --kind: var(--variables); }
+:is(span, a).chip {
+  display: inline-flex; max-width: 100%; padding: 0; border: 1px solid color-mix(in srgb, var(--kind) 50%, var(--bg)); border-radius: 6px; overflow: hidden;
+  background: var(--bg); color: var(--kind); font-size: 13px; font-weight: 400; line-height: 20px; vertical-align: middle;
+}
+a.chip:hover { border-color: var(--kind); background: var(--bg); box-shadow: 0 0 0 1px var(--kind); }
+.chip .icon { width: 13px; height: 13px; stroke-width: 2; }
+.chip .sign { display: inline-flex; }
+.chip > span { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; color: var(--kind); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chip > .who { flex: 0 1 auto; min-width: 0; font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
+.chip > * + span:not(.version, .now, .stopped, :is(.added, .removed) + *) { border-left: 1px solid color-mix(in srgb, var(--kind) 30%, var(--bg)); }
+.chip > .version { background: color-mix(in srgb, var(--kind) 15%, var(--bg)); }
+.chip > :is(.was, .none) { color: var(--muted); }
+.chip > .now { background: var(--kind); color: var(--on-accent); font-weight: 600; }
+.chip > :is(.newer, .paused, .open) { gap: 2px; padding: 0 5px; font-weight: 600; }
+.chip > .added { background: var(--added); color: var(--text); }
+.chip > :is(.removed, .stopped) { background: var(--removed); color: var(--error); }
+.access { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; padding: 0 5px; border: 1px solid var(--line); border-radius: 11px; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 20px; vertical-align: middle; white-space: nowrap; }
+.access.public { border-color: var(--variables); color: var(--variables); }
+.access .icon { width: 14px; height: 14px; }
+.kind .access { margin: 0; padding: 0; border: 0; line-height: inherit; vertical-align: bottom; }
+.kind .access .icon { width: 13px; height: 13px; }
 
 .work { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .work > section { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
@@ -189,9 +211,6 @@ a.chip { max-width: 100%; gap: 5px; white-space: normal; overflow-wrap: anywhere
 .facts > span { display: inline-flex; align-items: center; gap: 6px; }
 .service td { padding: 4px 14px; vertical-align: middle; }
 .service tr:last-child td { border-bottom: 0; }
-.what { display: inline-flex; align-items: center; gap: 7px; min-width: 110px; }
-.what.functions .icon { color: var(--accent); }
-.what.chains .icon { color: var(--chains); }
 .others td:first-child, .others td:nth-child(2) { white-space: nowrap; }
 .others td:last-child { width: 1%; }
 .others td:last-child .row { justify-content: end; }
@@ -229,7 +248,6 @@ a.chip { max-width: 100%; gap: 5px; white-space: normal; overflow-wrap: anywhere
 .steps summary { cursor: pointer; }
 .steps .diff { margin-top: 8px; }
 .steps .diff summary { position: static; }
-.what.variables .icon { color: var(--variables); }
 #activation-same { margin-top: 10px; overflow-wrap: anywhere; }
 .decide { display: flex; flex-wrap: wrap; flex: none; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--side); }
 @media (max-width: 1000px) { :is(#activation-back, #compose-later) { flex-basis: 100%; } }
@@ -275,11 +293,10 @@ a.chip { max-width: 100%; gap: 5px; white-space: normal; overflow-wrap: anywhere
 .part p { min-width: 220px; white-space: pre-wrap; overflow-wrap: anywhere; font-weight: 400; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px 6px; }
 a.link { padding: 0; font-weight: 600; white-space: normal; text-align: left; }
-td .chip { white-space: nowrap; }
+td .chip > .who { white-space: nowrap; }
+.calls .chip > .who { white-space: normal; } /* eight columns: a long name must not push the others out */
 a.link:hover { background: none; text-decoration: underline; }
 .tag { margin-left: 6px; padding: 0 8px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; }
-.tag.open { border-color: var(--variables); white-space: nowrap; }
-.kind .tag { margin: 0; }
 .address { display: inline-flex; align-items: center; gap: 4px; }
 .start ol { display: grid; gap: 18px; margin: 12px 0 24px; padding-left: 20px; }
 .start li::marker { font-weight: 600; color: var(--muted); }

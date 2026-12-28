@@ -3,9 +3,9 @@
  * This module and console.js import each other: use what is imported only inside functions.
  */
 import {
-  $, action, address, api, ask, askToDelete, buildRequest, callsText, canLeavePage, defaultTest, el, errorText, formatDate, functionPath, functionsOrigin, holdFocus, icon, isChain, launchIcon, launchText, leaveFor, link, loadSidebar,
-  nameOf, noResult, openSign, project, queued, readResponse, readServer, readTest, renderCalls, renderResult, renderTabs,
-  setAddress, showPage, t, toast, variablesChip,
+  $, accessSign, action, address, api, ask, askToDelete, buildRequest, callsText, canLeavePage, chip, defaultTest, dotted, el, errorText, formatDate, functionPath, functionsOrigin, holdFocus, icon, isChain, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
+  nameOf, newerPart, noResult, part, project, queued, readResponse, readServer, readTest, renderCalls, renderResult, renderTabs,
+  setAddress, showPage, t, toast, variablesChip, versionChip,
 } from "./console.js";
 import { NOTHING, openActivation } from "./activation.js";
 import { openCompose } from "./compose.js";
@@ -76,7 +76,7 @@ function renderDeploymentVersions() {
 
 function serviceCard(active) {
   const { name, active: version, problems } = deployment;
-  const title = (text) => el("h3", { id: "deployment-active" }, text);
+  const title = (...text) => el("h3", { id: "deployment-active" }, ...text);
   if (!version) {
     const address = el("p", { id: "deployment-address" }, t("deployment.no_answer", { address: deploymentAddress() }));
     return [el("header", {}, title(t("deployment.none_active"))), address];
@@ -86,7 +86,9 @@ function serviceCard(active) {
 
   const names = [...Object.keys(active.functions), ...Object.keys(active.chains)];
   const stopped = Object.keys(problems.names).length;
-  const state = reason || stopped === names.length ? t("deployment.stopped", { version }) : stopped ? t("deployment.partly_stopped", { version }) : t("deployment.in_service", { version });
+  const state = reason || stopped === names.length
+    ? [t("deployment.stopped", { version })]
+    : stopped ? [t("deployment.partly_stopped", { version })] : [t("overview.in_service"), " ", versionChip("deployments", version)];
   const day = { calls: 0, errors: 0 };
   for (const [id, { calls, errors }] of Object.entries(deployment.calls)) {
     if (isChain(id)) continue; // each of its steps is already a call
@@ -96,7 +98,7 @@ function serviceCard(active) {
   const fact = (label, ...value) => el("span", {}, el("span", { class: "muted" }, `${t(label)}:`), " ", el("span", {}, ...value));
   return [
     el("header", { class: reason || stopped ? "stopped" : "" },
-      title(state), el("span", { class: "muted" }, t("deployment.created_on", { date: createdOn(active.created) })), el("span", { class: "spacer" }), tryButton(version)),
+      title(...state), el("span", { class: "muted" }, t("deployment.created_on", { date: createdOn(active.created) })), el("span", { class: "spacer" }), tryButton(version)),
     ...(reason ? [el("p", { class: "error" }, reason)] : []),
     el("div", { class: "facts" },
       fact("sidebar.variables", active.variables ? variablesChip(active.variables) : t("run.no_variables")),
@@ -110,17 +112,19 @@ function serviceRow(name, { functions, chains }) {
   const { parts, problems, schedules } = deployment;
   const version = functions[name];
   const inProject = version ? parts.functions[name] : parts.chains[name];
-  const newer = version && inProject?.[0] !== undefined && Number(inProject[0]) > Number(version);
-  const notes = version
-    ? [newer && t("deployment.available", { version: inProject[0] })]
-    : [t("deployment.post_only"), inProject === undefined ? t("deployment.gone") : inProject !== chains[name] && t("deployment.modified")];
+  const known = inProject !== undefined;
+  const newer = known && (version ? Number(inProject[0]) > Number(version) : inProject !== chains[name]);
+  const label = [
+    [version && part("version", version), newer && newerPart(version && inProject[0], true)],
+    version ? launchIcon(name in schedules) : icon("chains"),
+  ];
+  const kind = version ? "functions" : "chains";
+  const notes = version ? [] : [t("deployment.post_only"), !known && t("deployment.gone")];
   const problem = problems.names[name];
   return el("tr", {},
-    el("td", {}, el("span", { class: `what ${version ? "functions" : "chains"}` },
-      version ? launchIcon(name in schedules) : icon("chains"), inProject === undefined ? el("strong", {}, name) : link(`${version ? "functions" : "chains"}/${name}`))),
-    el("td", {}, version ?? ""),
+    el("td", {}, known ? itemChip(`${kind}/${name}`, ...label) : chip(kind, name, label[0], { image: label[1] }), ...(name in schedules ? [] : [accessSign(deployment.public.includes(name))])),
     el("td", { class: "muted" }, notes.filter(Boolean).join(" · "), problem ? el("p", { class: "error" }, `${t("service.stopped")}: ${problem}`) : ""),
-    el("td", {}, ...(name in schedules ? [scheduleCell(name)] : [address(`/${deployment.name}/${name}`), ...(deployment.public.includes(name) ? [openSign()] : [])])),
+    el("td", {}, ...(name in schedules ? [scheduleCell(name)] : [address(`/${deployment.name}/${name}`)])),
   );
 }
 
@@ -160,27 +164,32 @@ export function differences(before, after) {
   return changes;
 }
 
-/** The differences from a version, in short. The signs say the same as the colours. */
+const SIGNS = { added: "+", removed: "−" };
+
+/** The differences from a version, in short: what was there, then what will be. The signs say the same as the colours. */
 export function changeList(changes, version) {
-  const text = ({ kind, name, change, before, after }) => {
-    if (kind === "variables") return t("deployment.variables_change", { before: before ?? t("run.no_variables"), after: after ?? t("run.no_variables") });
-    if (change === "removed") return `− ${name}`;
-    if (change === "added") return kind === "functions" ? `+ ${name} ${after}` : `+ ${name}`;
-    return kind === "functions" ? `${name} ${before} → ${after}` : t("deployment.chain_change", { name });
+  const none = t("run.no_variables");
+  const parts = {
+    functions: ({ change, before, after }) => [change === "changed" && part("was", before), change !== "removed" && part("now", change === "added" ? after : `→ ${after}`)],
+    chains: ({ change }) => [change === "changed" && part("now", t("deployment.chain_change"))],
+    variables: ({ before, after }) => [part("was", before ?? none), part("now", `→ ${after ?? none}`)],
   };
-  const items = changes.map((change) => el("span", { class: `change ${change.change}` }, text(change)));
+  const items = changes.map((change) => {
+    const label = chip(change.kind, change.name ?? t("sidebar.variables"), parts[change.kind](change));
+    if (change.change in SIGNS) label.prepend(part(change.change, SIGNS[change.change]), " ");
+    return label;
+  });
   return el("div", { class: "changes" }, ...(items.length ? items : [el("span", { class: "muted" }, t("deployment.same_as", { version }))]));
 }
 
 function versionRow({ version, error, created, ...parts }, base) {
-  const contents = error ?? [
-    ...Object.entries(parts.functions).map(([name, number]) => `${name} ${number}`),
-    ...Object.keys(parts.chains),
-    ...(parts.variables ? [`${t("sidebar.variables")}: ${parts.variables}`] : []),
-  ].join(" · ");
+  const contents = error ?? el("div", { class: "chips" },
+    ...Object.entries(parts.functions).map(([name, number]) => chip("functions", name, [part("version", number)])),
+    ...Object.keys(parts.chains).map((name) => chip("chains", name)),
+    ...(parts.variables ? [variablesChip(parts.variables)] : []));
   const compared = base && !error;
   return el("tr", {},
-    el("td", {}, version),
+    el("td", {}, versionChip("deployments", version)),
     el("td", {}, createdOn(created)),
     el("td", { class: error ? "error" : "" },
       ...(compared ? [changeList(differences(base, parts), base.version), el("details", {}, el("summary", {}, t("deployment.full_contents")), contents)] : [contents])),
@@ -343,7 +352,10 @@ async function loadDeploymentCalls() {
   const errors = $("only-deployment-errors").checked;
   const calls = await api("GET", deploymentPath(errors ? "/calls?errors=1" : "/calls"));
   $("deployment-log-caption").textContent = errors ? t("deployment.log_caption_errors") : t("deployment.log_caption");
-  renderCalls(calls, errors, $("deployment-calls"), $("deployment-call-log"), (call) => [[nameOf(call.function), launchText(call)].filter(Boolean).join(" · "), call.deployment_version]);
+  renderCalls(calls, errors, $("deployment-calls"), $("deployment-call-log"), (call) => {
+    const chain = isChain(call.function);
+    return [dotted(chip(chain ? "chains" : "functions", nameOf(call.function), [!chain && part("version", call.version)]), launchText(call)), versionChip("deployments", call.deployment_version)];
+  }, t("log.deployment"));
 }
 
 /* ---------- commands ---------- */
