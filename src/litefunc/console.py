@@ -602,7 +602,9 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     @api("GET", "/deployments/{name}/calls", needs="read")
     async def deployment_calls(request):
         found = describe(data, request.path_params["name"])
-        return engine.call_log.recent(project=found["project"], deployment=found["name"])  # another project may have used the name
+        errors = "errors" in request.query_params
+        # with the project, because another one may have used the name
+        return engine.call_log.recent(project=found["project"], deployment=found["name"], errors=errors)
 
     # ---------- functions ----------
 
@@ -746,7 +748,8 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     @api("GET", "/projects/{project}/functions/{name}/calls", needs="read")
     async def calls(request):
         function_folder(project(request), request.path_params["name"])
-        return engine.call_log.recent(request.path_params["name"], project=request.path_params["project"])
+        name, errors = request.path_params["name"], "errors" in request.query_params
+        return engine.call_log.recent(name, project=request.path_params["project"], errors=errors)
 
     @api("GET", "/projects/{project}/chains", needs="read")
     async def chains(request):
@@ -851,7 +854,8 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     @api("GET", "/projects/{project}/chains/{name}/calls", needs="read")
     async def chain_calls(request):
         file = chain_file(project(request), request.path_params["name"])
-        return engine.call_log.recent(f"chains/{file.stem}", project=request.path_params["project"])
+        errors = "errors" in request.query_params
+        return engine.call_log.recent(f"chains/{file.stem}", project=request.path_params["project"], errors=errors)
 
     @api("GET", "/calls/{id}", needs="read")
     async def call(request):

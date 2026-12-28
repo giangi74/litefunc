@@ -2319,7 +2319,7 @@ def test_deployment_log_and_deletion(console, data, project, deployed, calls):
     expect(console.locator("#deployment-calls tr")).to_have_count(1)  # the real one
     expect(console.locator("#deployment-calls td:nth-child(-n+4)")).to_have_text([re.compile("."), "alfa", "0001", "200"])
     console.click("#deployment-calls button")
-    expect(console.locator("#deployment-call-log")).to_have_text("Nessun messaggio.")
+    expect(console.locator("#deployment-call-log")).to_have_text(re.compile(r"^Chiamata \w{32}\s+Nessun messaggio\.$"))
     console.reload()  # the address keeps the page
     expect(console.locator("#deployment-calls tr")).to_have_count(1)
 
@@ -3569,6 +3569,47 @@ def test_the_number_a_stranger_receives_is_in_the_log(browser, failed, address):
     failed.reload()
     expect(failed.locator(f"{LOGS[address]} td:first-child code").filter(has_text=number)).to_be_visible()
     assert failed.evaluate("number => window.find(number)", number)  # as the search of the browser does
+    failed.click(f"{LOGS[address]} tr:has-text('{number}') button")
+    expect(failed.locator(".call-log:visible")).to_have_text(re.compile(rf"^Chiamata {number}\s"))  # whole, to be copied
+
+
+@pytest.mark.parametrize("address", LOGS)
+def test_only_errors_in_the_log(failed, data, address):
+    log = CallLog(data / "calls.db")
+    name = {"functions/alfa/log": "alfa", "chains/festa/log": "chains/festa", "deployments/d/log": "alfa"}[address]
+
+    def add(id, status, ago):
+        log.add(id, name, "0001", time.time() - ago, Outcome(status, None, {}, b"", None, "", 1), project="p", deployment="d", deployment_version="0001")
+
+    for i in range(120):
+        add(f"fine-{i}", 200, 1000 + i)
+    failed.goto(f"{failed.base}/console#/p/{address}")
+    failed.reload()
+    rows, caption = failed.locator(f"{LOGS[address]} tr"), failed.locator(".bar:has(+ .split.calls):visible .muted")
+    trials = "escluse le prove" if "deployments" in address else "comprese le prove"
+    expect(rows).to_have_count(100)
+    expect(caption).to_have_text(f"Ultime 100 chiamate, {trials}")
+    only = failed.get_by_role("checkbox", name="Solo errori")
+    only.focus()
+    failed.keyboard.press("Space")
+    expect(rows).to_have_text(["Nessun errore."])
+    expect(caption).to_have_text(f"Ultimi 100 errori, {trials}")
+    add("old", 404, 5000)
+    failed.click("button[data-tip='log.refresh']:visible")
+    expect(rows.locator("code")).to_have_text(["old"])
+
+    failed.click("#functions >> text=alfa" if "festa" in address else "#chains >> text=festa")  # another log: the choice stays, and it is seen
+    failed.click("#tabs >> text=Log")
+    if "deployments" in address:
+        expect(failed.locator("#only-errors")).not_to_be_checked()  # it has its own
+        failed.click("#deployments >> text=d")
+        failed.click("#deployment-tabs >> text=Log")
+        expect(rows.locator("code")).to_have_text(["old"])
+    else:
+        expect(rows).to_have_text(["Nessun errore."])
+    expect(only).to_be_checked()
+    only.uncheck()
+    expect(caption).to_have_text(f"Ultime 100 chiamate, {trials}")
 
 
 @pytest.mark.parametrize("width", [1280, 800])
@@ -3583,6 +3624,11 @@ def test_the_log_does_not_scroll_sideways(failed, data, width):
         failed.reload()
         expect(failed.locator(f"{rows} td:first-child code").first).to_be_visible()
         assert failed.locator(".split.calls:visible > .scroll").evaluate("box => box.scrollWidth <= box.clientWidth"), address
+        # the number is on the line of the date, however long it is
+        assert failed.locator(f"{rows} td:first-child").evaluate_all("""cells => cells.every(cell => {
+            const [date, number] = [...cell.children].map(part => part.getBoundingClientRect());
+            return number.left >= date.right && number.top < date.bottom && number.bottom > date.top && number.width < 100;
+        })"""), address
 
 
 def day(days=0) -> str:

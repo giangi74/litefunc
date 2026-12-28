@@ -1912,20 +1912,25 @@ const launchText = ({ schedule, attempt }) =>
 
 async function loadCalls() {
   const owner = fn;
-  const calls = await api("GET", functionPath("/calls"));
+  const errors = $("only-errors").checked;
+  const calls = await api("GET", functionPath(errors ? "/calls?errors=1" : "/calls"));
   if (owner !== fn) return;
-  renderCalls(calls, $("calls"), $("call-log"), (call) => [[usedDeployment(call), launchText(call)].filter(Boolean).join(" · "), call.version.replaceAll("draft", t("log.draft"))]);
+  $("log-caption").textContent = errors ? t("log.caption_errors") : t("log.caption");
+  renderCalls(calls, errors, $("calls"), $("call-log"), (call) => [[usedDeployment(call), launchText(call)].filter(Boolean).join(" · "), call.version.replaceAll("draft", t("log.draft"))]);
 }
 
-/** Fills a table of calls. `who` gives the texts of the second and third column. A click on a call shows its log. */
-function renderCalls(calls, table, text, who) {
+/**
+ * Fills a table of calls, which are only the errors if `errors` says so. `who` gives the texts of the second and third
+ * column. A click on a call shows its whole number and its log.
+ */
+function renderCalls(calls, errors, table, text, who) {
   text.textContent = t("log.choose");
   table.replaceChildren(
     ...calls.map((call) => {
       const show = action(async () => {
         const { log } = await api("GET", `/calls/${call.id}`);
         for (const other of table.children) other.setAttribute("aria-current", String(other === row));
-        text.textContent = log || t("result.no_messages");
+        text.replaceChildren(el("span", { class: "muted" }, t("log.number", { id: call.id })), `\n\n${log || t("result.no_messages")}`);
       });
       const [from, version] = who(call);
       const row = el("tr", {},
@@ -1941,7 +1946,7 @@ function renderCalls(calls, table, text, who) {
       return row;
     }),
   );
-  if (!calls.length) table.replaceChildren(el("tr", {}, el("td", { colSpan: 8, class: "muted" }, t("log.empty"))));
+  if (!calls.length) table.replaceChildren(el("tr", {}, el("td", { colSpan: 8, class: "muted" }, errors ? t("log.no_errors") : t("log.empty"))));
 }
 
 /* ---------- versions ---------- */
@@ -2169,7 +2174,7 @@ function connect() {
   };
   $("new-file").onclick = queued(newFile);
   $("delete-file").onclick = queued(deleteFile);
-  $("refresh-log").onclick = queued(loadCalls);
+  $("refresh-log").onclick = $("only-errors").onchange = queued(loadCalls);
   $("logout").onclick = queued(async () => {
     if (!(await canLeave())) return;
     if (outside) sessionStorage.removeItem(TOKEN_KEY); // it stays valid: it is only forgotten here

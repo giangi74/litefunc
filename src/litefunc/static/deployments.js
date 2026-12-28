@@ -405,8 +405,10 @@ async function runDeployment() {
 }
 
 async function loadDeploymentCalls() {
-  const calls = await api("GET", deploymentPath("/calls"));
-  renderCalls(calls, $("deployment-calls"), $("deployment-call-log"), (call) => [[nameOf(call.function), launchText(call)].filter(Boolean).join(" · "), call.deployment_version]);
+  const errors = $("only-deployment-errors").checked;
+  const calls = await api("GET", deploymentPath(errors ? "/calls?errors=1" : "/calls"));
+  $("deployment-log-caption").textContent = errors ? t("deployment.log_caption_errors") : t("deployment.log_caption");
+  renderCalls(calls, errors, $("deployment-calls"), $("deployment-call-log"), (call) => [[nameOf(call.function), launchText(call)].filter(Boolean).join(" · "), call.deployment_version]);
 }
 
 /* ---------- commands ---------- */
@@ -419,4 +421,5 @@ export function connectPages() {
   $("run-deployment").onclick = action(runDeployment);
   for (const id of ["deployment-version", "deployment-target"]) $(id).onchange = queued(() => (clearTrial(), renderTrial()), false);
   $("deployment-test").onchange = clearTrial;
+  $("only-deployment-errors").onchange = queued(loadDeploymentCalls, false);
 }

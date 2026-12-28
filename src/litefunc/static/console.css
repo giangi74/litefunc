@@ -384,8 +384,8 @@ button.link:hover:not(:disabled) { background: none; text-decoration: underline;
 .split > :last-child { border-left: 1px solid var(--line); }
 .split.calls { grid-template-columns: minmax(300px, 3fr) 2fr; }
 .calls td { white-space: nowrap; }
-.calls :is(td:nth-child(2), td:nth-child(3), td:last-child, code) { white-space: normal; overflow-wrap: anywhere; }
-.calls code { display: block; margin-top: 3px; font-size: 12px; }
+.calls :is(td:nth-child(2), td:nth-child(3), td:last-child) { white-space: normal; overflow-wrap: anywhere; }
+.calls code { display: inline-block; max-width: 10ch; margin-left: 8px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; font-size: 12px; } /* whole above the log */
 @media (max-width: 1600px) { /* the log goes below: next to it the eight columns do not fit */
   .split.calls { grid-template: minmax(0, 3fr) minmax(0, 2fr) / minmax(0, 1fr); }
   .split.calls > :last-child { border: solid var(--line); border-width: 1px 0 0; }

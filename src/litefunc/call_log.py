@@ -145,14 +145,18 @@ class CallLog:
         return rows
 
     def recent(
-        self, function: str | None = None, limit: int = 100, *, project: str | None = None, deployment: str | None = None
+        self, function: str | None = None, limit: int = 100, *, project: str | None = None, deployment: str | None = None, errors: bool = False
     ) -> list[dict]:
-        """Latest calls first, without their log. With a deployment, only the real calls and not the trials."""
+        """
+        Latest calls first, without their log. With a deployment, only the real calls and not the trials. With `errors`,
+        only the outcomes from 400 on: they may be few and old, so the status comes first, because SQLite reads the
+        project and the deployment of a row only after going through its log.
+        """
         rows = self.db.execute(
-            f"SELECT {SUMMARY} FROM calls WHERE (:function IS NULL OR function = :function)"
+            f"SELECT {SUMMARY} FROM calls WHERE (NOT :errors OR status >= 400) AND (:function IS NULL OR function = :function)"
             " AND (:project IS NULL OR project = :project)"
             " AND (:deployment IS NULL OR (deployment = :deployment AND NOT test)) ORDER BY start DESC LIMIT :limit",
-            {"function": function, "project": project, "deployment": deployment, "limit": limit},
+            {"errors": errors, "function": function, "project": project, "deployment": deployment, "limit": limit},
         )
         return [dict(r) for r in rows]
 

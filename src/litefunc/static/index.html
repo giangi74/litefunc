@@ -262,7 +262,8 @@
       </section>
 
       <section id="deployment-tab-log" role="tabpanel" data-label="tab.log" hidden>
-        <div class="bar"><span class="muted" data-text="deployment.log_caption"></span><span class="spacer"></span>
+        <div class="bar"><span id="deployment-log-caption" class="muted" data-text="deployment.log_caption"></span><span class="spacer"></span>
+          <label><input id="only-deployment-errors" type="checkbox"> <span data-text="log.only_errors"></span></label>
           <button id="refresh-deployment-log" class="square" data-tip="log.refresh"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg></button></div>
         <div class="split calls">
           <div class="scroll"><table>
@@ -676,7 +677,8 @@
       </section>
 
       <section id="tab-log" role="tabpanel" data-label="tab.log" hidden>
-        <div class="bar"><span class="muted" data-text="log.caption"></span><span class="spacer"></span>
+        <div class="bar"><span id="log-caption" class="muted" data-text="log.caption"></span><span class="spacer"></span>
+          <label><input id="only-errors" type="checkbox"> <span data-text="log.only_errors"></span></label>
           <button id="refresh-log" class="square" data-tip="log.refresh"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg></button></div>
         <div class="split calls">
           <div class="scroll"><table>
