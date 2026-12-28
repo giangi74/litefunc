@@ -23,6 +23,7 @@ from litefunc.i18n import LANGUAGES, language, t
 ADAPTER = Path(__file__).parent / "adapters/python/run.py"
 MAX_LOG = 256 * 1024
 MAX_JSON = 8 * 1024 * 1024
+MAX_RESULT = 512  # MB. The settings are written by whoever writes the function
 
 
 @dataclass
@@ -97,8 +98,8 @@ def _text(value: object) -> bool:
     return type(value) is str
 
 
-# what the adapter can write in each file. The numbers of the usage go into SQLite
-USAGE = {"cpu_ms": _integer(0, 2**63 - 1), "memory": _integer(0, 2**63 - 1)}
+# what the adapter can write in each file. The usage goes into SQLite, and a chain adds up that of its steps
+USAGE = {"cpu_ms": _integer(0, 2**40), "memory": _integer(0, 2**40)}
 ERROR = {"status": _integer(400, 599), "message": _text, "chosen": _boolean}
 RESULT = {
     "status": _integer(200, 599),
@@ -188,7 +189,7 @@ class Executor:
                 return Outcome(error["status"], None, {}, b"", message, log, duration, chosen=error["chosen"], **usage)
             if result := _read_json(exchange, "result.json", RESULT):
                 # a real body fits in the memory of the function: a bigger one is there to fill the memory of the service
-                body = read_answer(exchange, "result", settings.memory * 1024 * 1024)
+                body = read_answer(exchange, "result", min(settings.memory, MAX_RESULT) * 1024 * 1024)
                 if body is None:
                     raise Tampered
                 return Outcome(**result, body=body, error=None, log=log, duration_ms=duration, **usage)

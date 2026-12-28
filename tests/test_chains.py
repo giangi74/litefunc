@@ -98,6 +98,24 @@ def test_read_errors(project, write_chain):
 # ---------- calls ----------
 
 
+def test_the_largest_usage_a_step_can_declare(client, deploy, data, write_chain):
+    write_chain("c", "f", "f")
+    deploy("f", """
+import os, sys
+def handler(event, context):
+    os.chdir(sys.argv[1])
+    open("result", "w").close()
+    with open("result.json", "w") as f:
+        f.write('{"status": 200, "type": null, "headers": {}, "stop": false}')
+    with open("usage.json", "w") as f:
+        f.write('{"cpu_ms": %d, "memory": %d}' % (2**40, 2**40))
+    os._exit(0)
+""")
+    assert client.post("/d/c").status_code == 200
+    [row] = [row for row in CallLog(data / "calls.db").recent() if row["function"] == "chains/c"]
+    assert (row["status"], row["cpu_ms"]) == (200, 2**41)
+
+
 @pytest.fixture
 def client(data, environments):
     with Caller(create_app(data, environments), data, base_url=BASE) as c:

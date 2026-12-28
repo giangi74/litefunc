@@ -625,6 +625,8 @@ def test_answer_that_is_not_a_plain_file(run, secret, name, trick):
     ("usage.json", '{"cpu_ms": "1", "memory": 1}'),
     ("usage.json", '{"cpu_ms": 1, "memory": 9223372036854775808}'),
     ("usage.json", '{}'),
+    ("usage.json", f'{{"cpu_ms": {2**40 + 1}, "memory": 1}}'),
+    ("usage.json", f'{{"cpu_ms": 1, "memory": {2**40 + 1}}}'),
 ])  # fmt: skip
 def test_answer_written_by_hand(run, name, text):
     e = run(BY_HAND.format(change=f"with open({name!r}, 'w') as f:\n        f.write({text!r})"))
@@ -635,6 +637,18 @@ def test_answer_written_by_hand(run, name, text):
 def test_answer_half_written(run, change):
     e = run(BY_HAND.format(change=change))
     assert (e.status, e.error) == (500, TAMPERED), e.log
+
+
+# the author of the function writes its settings: a large memory must not raise what the service reads
+@pytest.mark.parametrize("memory, size", [(4096, (512 << 20) + 1), (128, (128 << 20) + 1)])
+def test_result_too_big(run, memory, size):
+    e = run(BY_HAND.format(change=f"os.truncate('result', {size})"), yaml=f"memory: {memory}")
+    assert (e.status, e.error) == (500, TAMPERED), e.log
+
+
+def test_big_honest_result(run):
+    e = run("def handler(event, context): return b'x' * 10_000_000")
+    assert (e.status, len(e.body)) == (200, 10_000_000), e.error
 
 
 def test_log_replaced_by_a_link(run, secret):
