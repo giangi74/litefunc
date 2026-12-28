@@ -49,6 +49,7 @@ textarea, pre { font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; }
 textarea { width: 100%; resize: vertical; }
 .muted { color: var(--muted); }
 .error { color: var(--error); }
+[aria-invalid=true] { border-color: var(--error); }
 .spacer { flex: 1; }
 .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
 .scroll { overflow: auto; }
@@ -268,7 +269,6 @@ button.link:hover:not(:disabled) { background: none; text-decoration: underline;
 .variables-list th:last-child { width: 72px; }
 .variables-list :is(input, .hidden-value) { width: 100%; min-width: 0; height: 32px; }
 .variables-list :is([data-field=name], input[data-field=value]) { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
-.variables-list [aria-invalid=true] { border-color: var(--error); }
 .variables-list p { margin: 2px 0 0; }
 .variables-list :is(.value, .tools) { display: flex; align-items: center; gap: 2px; }
 .variables-list .tools { height: 32px; }

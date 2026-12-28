@@ -2,7 +2,7 @@
  * The page of a group of variables.
  * This module and console.js import each other: use what is imported only inside functions.
  */
-import { $, api, ask, el, icon, link, loadSidebar, nameInput, nameOf, offerToSave, project, queued, redraw, renderTabs, resolveConflict, showPage, t, toast } from "./console.js";
+import { $, api, ask, askAndSend, el, icon, link, loadSidebar, nameInput, nameOf, offerToSave, project, queued, redraw, renderTabs, resolveConflict, showPage, t, toast } from "./console.js";
 import { showProject } from "./overview.js";
 import { edgeSpaces, hasSecrets, isBlank, readText, rowErrors, writeText } from "./variables.js";
 
@@ -262,8 +262,8 @@ function showSaved() {
 async function newGroup() {
   const name = nameInput();
   const content = [el("p", {}, t("new_group.text")), el("label", {}, t("name.label"), name)];
-  if (!(await ask(t("new_group.title"), content, [["ok", t("action.create"), icon("add")]]))) return;
-  await api("POST", `/projects/${project}/variables`, { name: name.value });
+  const send = () => api("POST", `/projects/${project}/variables`, { name: name.value });
+  if (!(await askAndSend(t("new_group.title"), content, [t("action.create"), icon("add")], name, send))) return;
   await loadSidebar();
   await openGroup(name.value);
   $("group-rows").querySelector("input")?.focus();

@@ -8,7 +8,7 @@ import { connectTemplates, showTemplates } from "./templates.js";
 import { connectTokens, forgetSecret, showNewToken, showTokens } from "./tokens.js";
 
 export {
-  $, action, address, api, ask, buildRequest, callsText, contentsText, defaultTest, diffFile, el, errorText, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, icon, isChain, launchIcon, launchText, link, loadSidebar,
+  $, action, address, api, ask, askAndSend, buildRequest, callsText, contentsText, defaultTest, diffFile, el, errorText, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, icon, isChain, launchIcon, launchText, link, loadSidebar,
   nameInput, nameOf, noResult, offerToSave, openProject, openSign, outside, parsePairs, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
   showPage, t, toast, variablesChip,
 };
@@ -251,6 +251,38 @@ function ask(title, content, buttons) {
   return new Promise((resolve) => dialog.addEventListener("close", () => resolve(dialog.returnValue), { once: true }));
 }
 
+/**
+ * Asks, then sends the answer. If that fails the dialog opens again: the choices stay, and the reason is next to `field`
+ * until it is changed. `button` is [label, icon]. False if the user stopped.
+ */
+async function askAndSend(title, content, button, field, send) {
+  const problem = el("p", { id: "dialog-error", class: "error", role: "alert" });
+  const clear = () => {
+    problem.remove();
+    for (const name of ["aria-invalid", "aria-describedby"]) field.removeAttribute(name);
+  };
+  field.addEventListener("input", clear);
+  for (;;) {
+    const answer = ask(title, content, [["ok", ...button]]);
+    if (problem.textContent) {
+      // only now that the dialog is open, so that it is announced
+      field.closest("label").after(problem);
+      field.setAttribute("aria-invalid", "true");
+      field.setAttribute("aria-describedby", problem.id);
+      field.focus();
+    }
+    if (!(await answer)) return false;
+    clear();
+    try {
+      await send();
+      return true;
+    } catch (e) {
+      if (e.status === 401) throw e;
+      problem.textContent = errorText(e);
+    }
+  }
+}
+
 /** Shows the name of the icons, and the keys of the commands that have them, on hover and on keyboard focus. */
 function connectTooltips() {
   const tooltip = $("tooltip");
@@ -431,8 +463,8 @@ async function newProject() {
   if (!(await canLeave())) return;
   const name = nameInput();
   const content = [el("p", {}, t("project.text")), el("label", {}, t("name.label"), name)];
-  if (!(await ask(t("new_project.title"), content, [["ok", t("action.create"), icon("add")]]))) return;
-  await api("POST", "/projects", { name: name.value });
+  const send = () => api("POST", "/projects", { name: name.value });
+  if (!(await askAndSend(t("new_project.title"), content, [t("action.create"), icon("add")], name, send))) return;
   await loadSidebar(name.value);
   await showProject();
 }
@@ -688,7 +720,7 @@ function serviceChips(uses, latest = null) {
   });
 }
 
-const nameInput = () => el("input", { required: true, pattern: NAME, autocomplete: "off", title: t("name.hint") });
+const nameInput = () => el("input", { required: true, pattern: NAME, autocomplete: "off", spellcheck: "false", title: t("name.hint") });
 
 async function newFunction() {
   const found = await api("GET", "/templates");
@@ -703,8 +735,8 @@ async function newFunction() {
   template.onchange = describe;
   describe();
   const content = [el("label", {}, t("name.label"), name), el("label", {}, t("new_function.template"), template), about];
-  if (!(await ask(t("new_function.title"), content, [["ok", t("action.create"), icon("add")]]))) return;
-  await api("POST", `/projects/${project}/functions`, { name: name.value, template: template.value });
+  const send = () => api("POST", `/projects/${project}/functions`, { name: name.value, template: template.value });
+  if (!(await askAndSend(t("new_function.title"), content, [t("action.create"), icon("add")], name, send))) return;
   await loadSidebar();
   tab = "code";
   await openFunction(`functions/${name.value}`);
@@ -766,8 +798,8 @@ async function downloadFunction() {
 
 async function newChain() {
   const name = nameInput();
-  if (!(await ask(t("new_chain.title"), el("label", {}, t("name.label"), name), [["ok", t("action.create"), icon("add")]]))) return;
-  await api("POST", `/projects/${project}/chains`, { name: name.value });
+  const send = () => api("POST", `/projects/${project}/chains`, { name: name.value });
+  if (!(await askAndSend(t("new_chain.title"), el("label", {}, t("name.label"), name), [t("action.create"), icon("add")], name, send))) return;
   await loadSidebar();
   tab = "code";
   await openFunction(`chains/${name.value}`);
@@ -778,8 +810,8 @@ async function duplicate() {
   const name = nameInput();
   const text = t(isChain(fn.id) ? "duplicate.chain" : "duplicate.function");
   const content = [el("p", {}, text), el("label", {}, t("name.label"), name)];
-  if (!(await ask(t("duplicate.title", { name: fn.name }), content, [["ok", t("action.duplicate"), icon("duplicate")]]))) return;
-  await api("POST", functionPath("/duplicate"), { name: name.value });
+  const send = () => api("POST", functionPath("/duplicate"), { name: name.value });
+  if (!(await askAndSend(t("duplicate.title", { name: fn.name }), content, [t("action.duplicate"), icon("duplicate")], name, send))) return;
   await loadSidebar();
   await openFunction(`${fn.id.split("/")[0]}/${name.value}`);
 }
@@ -790,8 +822,8 @@ async function saveAsTemplate() {
   name.value = fn.name;
   const description = el("input", { maxlength: "120", autocomplete: "off" });
   const content = [el("p", {}, t("save_template.text")), el("label", {}, t("name.label"), name), el("label", {}, t("templates.description"), description)];
-  if (!(await ask(t("save_template.title"), content, [["ok", t("action.save"), icon("save")]]))) return;
-  await api("POST", "/templates", { name: name.value, description: description.value, project, function: fn.name });
+  const send = () => api("POST", "/templates", { name: name.value, description: description.value, project, function: fn.name });
+  if (!(await askAndSend(t("save_template.title"), content, [t("action.save"), icon("save")], name, send))) return;
   toast(t("save_template.done", { name: name.value }));
 }
 
@@ -1177,11 +1209,14 @@ async function saveAll() {
 const saveEverything = async () => (await saveAll()) && (!fn.testDirty || (await saveTest()));
 
 async function newFile() {
-  const name = el("input", { required: true, autocomplete: "off", placeholder: t("files.example") });
-  if (!(await ask(t("files.new"), el("label", {}, t("files.name"), name), [["ok", t("action.create"), icon("add")]]))) return;
-  const path = name.value.trim();
-  if (fn.files.has(path)) return openFile(path);
-  const saved = await api("PUT", functionPath(`/files/${encodePath(path)}`), { text: "", fingerprint: null });
+  const name = el("input", { required: true, autocomplete: "off", spellcheck: "false", placeholder: t("files.example") });
+  let path, saved;
+  const send = async () => {
+    path = name.value.trim();
+    if (!fn.files.has(path)) saved = await api("PUT", functionPath(`/files/${encodePath(path)}`), { text: "", fingerprint: null });
+  };
+  if (!(await askAndSend(t("files.new"), el("label", {}, t("files.name"), name), [t("action.create"), icon("add")], name, send))) return;
+  if (!saved) return openFile(path);
   const file = { path };
   fn.files.set(path, file);
   setContent(file, saved);

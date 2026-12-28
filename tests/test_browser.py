@@ -20,7 +20,7 @@ from litefunc.call_log import CallLog
 from litefunc.chains import Step, read_chain
 from litefunc.console import STATIC
 from litefunc.deployments import activate, active_version, create_deployment, create_version, delete_deployment, pause
-from litefunc.drafts import save_template
+from litefunc.drafts import TEMPLATES, save_template, translate
 from litefunc.executor import Outcome
 from litefunc.functions import parse_variables, publish, read_settings
 from litefunc.i18n import t
@@ -1046,6 +1046,60 @@ def test_projects_are_separate(console, data):
     console.reload()
     expect(console.locator("#project-choice")).to_have_value("p")
     expect(console.locator("#title")).to_have_text("alfa")
+
+
+@pytest.mark.parametrize("button, taken, error", [
+    ("#new-project", "p", "il progetto «p» esiste già"), ("#new-function", "alfa", "la funzione «alfa» esiste già"),
+    ("#new-chain", "festa", "la catena «festa» esiste già"), ("#new-group", "prod", "il gruppo di variabili «prod» esiste già"),
+    ("#duplicate", "alfa", "la funzione «alfa» esiste già"), ("#save-template", "json", "esiste già un modello chiamato «json»"),
+])  # fmt: skip
+def test_a_refused_name_keeps_the_dialog(console, project, write_chain, button, taken, error):
+    write_chain("festa", "alfa")
+    create_group(project, "prod")
+    console.click(button)
+    field, problem = console.locator("#dialog-content input").first, console.locator("#dialog-error")
+    field.fill(taken)
+    console.keyboard.press("Enter")
+    expect(problem).to_have_text(error)
+    expect(field).to_be_focused()
+    expect(field).to_have_value(taken)
+    expect(field).to_have_attribute("aria-invalid", "true")
+    expect(field).to_have_attribute("aria-describedby", "dialog-error")
+    expect(console.locator("#toast")).to_be_empty()
+    field.fill(f"{taken}-2")
+    expect(problem).to_have_count(0)
+    expect(field).not_to_have_attribute("aria-invalid", "true")
+    console.keyboard.press("Enter")
+    expect(console.locator("#dialog")).to_be_hidden()
+
+
+def test_a_dialog_keeps_the_choices_when_the_service_is_gone(console, project):
+    console.route("**/projects/p/functions", lambda route: route.abort() if route.request.method == "POST" else route.fallback())
+    console.click("#new-function")
+    console.fill("#dialog-content input", "posta")
+    console.select_option("#dialog-content select", "email")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#dialog-error")).to_have_text("Il servizio non risponde")
+    expect(console.locator("#dialog-content select")).to_have_value("email")
+    console.unroute("**/projects/p/functions")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#title")).to_have_text("posta")
+    assert (project / "functions/posta/draft/handler.py").read_text() == translate((TEMPLATES / "email/handler.py").read_text())
+
+
+def test_new_file_refused_or_already_there(console):
+    def ask_for(path):
+        console.click("#new-file")
+        console.fill("#dialog-content input", path)
+        console.click("#dialog-buttons .primary")
+
+    ask_for("../fuori.py")
+    expect(console.locator("#dialog-error")).not_to_be_empty()
+    expect(console.locator("#dialog-content input")).to_have_value("../fuori.py")
+    console.click("#dialog-buttons >> text=Annulla")
+    ask_for("function.yaml")  # nothing is lost: it opens
+    expect(console.locator("#dialog")).to_be_hidden()
+    expect(console.locator("#files [aria-selected=true]")).to_have_text("function.yaml")
 
 
 def test_forgotten_project_does_not_block_the_console(console):
