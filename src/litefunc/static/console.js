@@ -632,7 +632,7 @@ async function openFunction(id, wanted = tab) {
   if (!(await canLeaveFunction())) return;
   const detail = await api("GET", functionPath("", id));
   closeFunction();
-  fn = { ...detail, id, files: new Map(), path: null, form: {}, testDirty: false, test: "", testFiles: [], chosen: {} };
+  fn = { ...detail, id, files: new Map(), path: null, form: {}, refused: "", testDirty: false, test: "", testFiles: [], chosen: {} };
   for (const file of detail.files) fn.files.set(file.path, { ...file });
 
   if (!sidebarButtons().some((b) => b.dataset.id === id)) {
@@ -1757,6 +1757,13 @@ function showField(key, value) {
   );
 }
 
+/** Above the form: why the file cannot be read or, if it can, why the service refused the last settings. */
+function showRefusal(reason = fn.refused) {
+  fn.refused = reason;
+  const { error } = fn.settings;
+  $("settings-error").textContent = error ? t("form.rewrite", { error }) : reason;
+}
+
 /** Shows what is on disk, except in the fields changed by the user. */
 async function refreshForm() {
   if (isChain(fn.id)) return;
@@ -1772,8 +1779,7 @@ async function refreshForm() {
   if ($("requirements").value !== text) $("requirements").value = text;
   $("requirements").disabled = Boolean(requirements && !requirements.model);
 
-  const { error } = fn.settings;
-  $("settings-error").textContent = error ? t("form.rewrite", { error }) : "";
+  showRefusal();
   const now = formValues();
   const changed = changedFields();
   for (const [key, value] of Object.entries(diskValues())) if (!changed.includes(key) || now[key] === value) showField(key, value);
@@ -1836,7 +1842,10 @@ async function saveSettings(repair = false) {
       current = await api("PUT", functionPath("/settings"), { values, fingerprint });
       for (const key of keys) fn.form[key] = now[key];
     } catch (e) {
-      if (e.status !== 409) throw e;
+      if (e.status !== 409) {
+        if (e.status !== 401) showRefusal(errorText(e));
+        throw e;
+      }
       conflict = true;
       ({ current } = e);
     }
@@ -1845,6 +1854,7 @@ async function saveSettings(repair = false) {
     if (conflict && repair) throw new Error(t("form.changed"));
     repair = false;
   }
+  showRefusal("");
   return true;
 }
 
@@ -2130,6 +2140,7 @@ function connect() {
   for (const id of ["diff-from", "diff-to"]) $(id).onchange = queued(() => showDiff());
 
   $("requirements").oninput = editRequirements;
+  $("settings-form").oninput = () => showRefusal("");
   $("settings-form").onsubmit = queued(async () => {
     const repair = Boolean(fn.settings.error); // the form was showing the warning
     for (const path of ["function.yaml", "requirements.txt"]) if (fn.files.has(path) && !(await saveFile(path))) return;

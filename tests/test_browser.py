@@ -258,6 +258,24 @@ def test_repaired_settings_are_not_undone(console, project):
     assert draft(project, "requirements.txt").read_text() == "six==1.17.0"
 
 
+def test_refused_settings_say_why_in_their_tab(console, project):
+    section(console, "Impostazioni")
+    console.fill("#tags", "x" * 40)
+    console.click("#settings-form > button.primary")
+    error = console.locator("#settings-error")
+    expect(error).to_contain_text("ogni tag ha al massimo 30 caratteri")
+    section(console, "Codice")
+    section(console, "Impostazioni")
+    expect(error).to_contain_text("ogni tag ha al massimo 30 caratteri")  # still true: it was not saved
+    expect(console.locator("#tags")).to_have_value("x" * 40)
+    console.fill("#tags", "email")
+    expect(error).to_be_empty()
+    console.click("#settings-form > button.primary")
+    expect(console.locator("#toast")).to_have_text("Impostazioni salvate")
+    expect(error).to_be_empty()
+    assert "email" in draft(project, "function.yaml").read_text()
+
+
 def test_settings_form_repairs_a_broken_file(console, project):
     edit(console, "function.yaml", "timeout: zero")
     section(console, "Impostazioni")
