@@ -64,6 +64,8 @@ def service(browser, data, project, environments, make):
         server = uvicorn.Server(uvicorn.Config(app, port=port, log_level="error"))
         thread = threading.Thread(target=server.run)
         thread.start()
+        while thread.is_alive() and not server.started:  # a busy machine takes its time
+            time.sleep(0.01)
         context = browser.new_context(locale=locale)
         page = context.new_page()
         errors = []
