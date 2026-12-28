@@ -9,6 +9,16 @@
 </head>
 <!-- The texts are in locales/: data-text fills the element, the others fill the attribute they name -->
 <body>
+  <!-- These texts are written here too: they are needed when the others do not arrive -->
+  <main id="boot">
+    <div>
+      <h1><img src="/console/logo.svg" width="40" height="40" alt="">LiteFunc</h1>
+      <p id="boot-text" role="status" data-text="boot.loading">Loading…</p>
+      <p id="boot-error" class="error" role="alert" data-text="boot.service" hidden>The service does not answer. Check that it is running, then try again.</p>
+      <button id="boot-retry" class="primary" hidden><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg><span data-text="boot.retry">Try again</span></button>
+    </div>
+  </main>
+
   <main id="login" hidden>
     <form id="login-form">
       <h1><img src="/console/logo.svg" width="40" height="40" alt="">LiteFunc</h1>

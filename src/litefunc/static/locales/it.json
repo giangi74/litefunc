@@ -222,9 +222,13 @@
   "action.run_keys": "Ctrl o Cmd + Invio",
   "error.status": "errore {status}",
   "error.offline": "Il servizio non risponde",
+  "boot.loading": "Caricamento…",
+  "boot.service": "Il servizio non risponde. Controlla che sia avviato, poi riprova.",
+  "boot.retry": "Riprova",
   "login.claim": "Funzioni leggere. Il tuo server.",
   "login.password": "Password",
   "login.enter": "Entra",
+  "login.entering": "Accesso…",
   "login.ask": "Inserisci la password della console.",
   "login.first": "Primo avvio: scegli la password della console, di almeno 8 caratteri.",
   "login.token": "Token",
@@ -783,5 +787,5 @@
   "diff.removed": "rimosso",
   "diff.changed": "modificato",
   "editor.missing": "L'editor non è installato: vedi «Sviluppo» nel README.",
-  "editor.failed": "L'editor non si carica"
+  "editor.failed": "L'editor non si carica. Controlla che il servizio sia avviato, poi riprova."
 }

@@ -222,9 +222,13 @@
   "action.run_keys": "Ctrl or Cmd + Enter",
   "error.status": "error {status}",
   "error.offline": "The service does not answer",
+  "boot.loading": "Loading…",
+  "boot.service": "The service does not answer. Check that it is running, then try again.",
+  "boot.retry": "Try again",
   "login.claim": "Light functions. Your server.",
   "login.password": "Password",
   "login.enter": "Log in",
+  "login.entering": "Logging in…",
   "login.ask": "Enter the console password.",
   "login.first": "First start: choose the console password, at least 8 characters long.",
   "login.token": "Token",
@@ -783,5 +787,5 @@
   "diff.removed": "removed",
   "diff.changed": "changed",
   "editor.missing": "The editor is not installed: see “Development” in the README.",
-  "editor.failed": "The editor does not load"
+  "editor.failed": "The editor does not load. Check that the service is running, then try again."
 }

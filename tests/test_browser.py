@@ -2337,6 +2337,79 @@ def test_title_comes_back_after_the_session_expires(console):
     expect(console.locator("#editor .view-lines")).to_contain_text("mia")
 
 
+def test_the_page_says_that_it_is_loading(service):
+    page = service()
+    expect(page.locator("#login")).to_be_visible()  # the first start is over: what is held belongs to the second
+    held = []
+    page.route("**/api/status", held.append)
+    with page.expect_request("**/api/status"):
+        page.reload()
+    expect(page.locator("#boot")).to_contain_text("Caricamento…")
+    expect(page.locator("#boot-retry")).to_be_hidden()
+    held[0].continue_()
+    expect(page.locator("#login")).to_be_visible()
+    expect(page.locator("#boot")).to_be_hidden()
+
+
+@pytest.mark.parametrize("broken, error", [
+    ("**/api/status", "Il servizio non risponde. Controlla che sia avviato, poi riprova."),
+    ("**/api/languages", "The service does not answer. Check that it is running, then try again."),
+    ("**/vs/loader.js", "L'editor non"),
+    ("**/vs/editor/editor.main.js", "L'editor non si carica. Controlla che il servizio sia avviato, poi riprova."),
+])  # fmt: skip
+def test_a_failed_start_can_be_tried_again(service, broken, error):
+    page = service()
+    page.route(broken, lambda route: route.abort())
+    page.reload()
+    expect(page.locator("#boot-error")).to_contain_text(error)
+    expect(page.locator("#boot-text")).to_be_hidden()
+    expect(page.locator("#boot-retry")).to_be_focused()
+    expect(page.locator("#login")).to_be_hidden()
+    page.unroute(broken)
+    page.keyboard.press("Enter")
+    log_in(page)
+
+
+@pytest.mark.parametrize("broken, answer, error", [
+    ("**/api/status", {"json": {"error": {"message": "disco guasto"}}}, "disco guasto"),
+    ("**/api/languages", {"body": "Bad Gateway"}, "The service does not answer. Check that it is running, then try again."),
+])  # fmt: skip
+def test_a_refused_start_says_why(service, broken, answer, error):
+    """A proxy answers without a message, maybe before there are any texts."""
+    page = service()
+    page.route(broken, lambda route: route.fulfill(status=502, **answer))
+    page.reload()
+    expect(page.locator("#boot-error")).to_have_text(error)
+
+
+def test_a_late_error_does_not_look_like_a_failed_start(console):
+    console.route("**/api/projects", lambda route: route.fulfill(status=500, json={"error": {"message": "disco guasto"}}))
+    console.reload()
+    expect(console.locator("#toast")).to_have_text("disco guasto")
+    expect(console.locator("#app")).to_be_visible()
+    expect(console.locator("#boot")).to_be_hidden()
+
+
+def test_logging_in_is_sent_once(service):
+    page = service()
+    held = []
+    page.route("**/api/password", held.append)  # the first access chooses the password
+    page.fill("#password", PASSWORD)
+    button = page.locator("#login-form button")
+    page.keyboard.press("Enter")
+    expect(button).to_be_disabled()
+    expect(button).to_have_text("Accesso…")
+    page.keyboard.press("Enter")
+    held[0].abort()
+    expect(page.locator("#login-error")).to_have_text("Il servizio non risponde")
+    assert len(held) == 1
+    expect(button).to_have_text("Entra")
+    expect(page.locator("#password")).to_be_focused()
+    page.unroute("**/api/password")
+    page.keyboard.press("Enter")
+    page.wait_for_selector(".view-line")
+
+
 def test_long_names_do_not_cover_the_buttons(console, make):
     name = "a" * 63
     make(name)
@@ -3717,6 +3790,17 @@ def test_the_service_does_not_answer_from_outside(outside, data, damage):
     outside.reload()
     outside.wait_for_selector(".view-line")
     expect(outside.locator("#login")).to_be_hidden()
+
+
+def test_a_token_revoked_before_the_start_asks_for_another(outside, data):
+    token, secret = management(data)
+    enter(outside, secret)
+    outside.wait_for_selector(".view-line")
+    Tokens(data).revoke(token.id)
+    outside.reload()
+    expect(token_field(outside)).to_be_visible()
+    expect(outside.locator("#boot")).to_be_hidden()
+    assert stored_token(outside) is None
 
 
 @pytest.mark.parametrize("held, start, done", [

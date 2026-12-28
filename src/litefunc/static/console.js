@@ -350,7 +350,7 @@ function renderTabs(container, items, selected, choose) {
 
 async function showLogin(configured) {
   document.title = brand();
-  $("app").hidden = true;
+  $("boot").hidden = $("app").hidden = true;
   forgetSecret(); // whoever logs in next must not find it
   $("login").hidden = false;
   if (outside) $("password-label").textContent = t("login.token");
@@ -358,12 +358,18 @@ async function showLogin(configured) {
   $("password").autocomplete = outside ? "off" : configured ? "current-password" : "new-password";
   $("login-form").onsubmit = async (event) => {
     event.preventDefault();
+    const button = $("login-form").querySelector("button");
+    button.disabled = true;
+    button.lastElementChild.textContent = t("login.entering");
     try {
       if (outside) await enterWithToken($("password").value.trim());
       else await api("POST", configured ? "/login" : "/password", { password: $("password").value });
     } catch (e) {
       $("login-error").textContent = errorText(e);
-      return;
+      return $("password").focus();
+    } finally {
+      button.disabled = false;
+      button.lastElementChild.textContent = t("login.enter");
     }
     $("password").value = $("login-error").textContent = "";
     $("login").hidden = true;
@@ -383,6 +389,7 @@ async function enterWithToken(token) {
 }
 
 async function start() {
+  $("boot").hidden = true;
   $("app").hidden = false;
   if (fn || openForm) return showTitle(); // the session had expired: unsaved work is still open
   await inTurn(openAddress, false); // the menu can already be used: what is chosen meanwhile opens after this
@@ -2067,8 +2074,11 @@ async function diffFile({ path, state, before, after, hunks }) {
 
 /* ---------- startup ---------- */
 
+/** Why the console does not open, in words for the user. */
+class BootError extends Error {}
+
 const loadScript = (src) =>
-  new Promise((resolve, reject) => document.head.append(el("script", { src, onload: resolve, onerror: () => reject(new Error(t("editor.missing"))) })));
+  new Promise((resolve, reject) => document.head.append(el("script", { src, onload: resolve, onerror: () => reject(new BootError(t("editor.missing"))) })));
 
 async function loadMonaco() {
   const base = "/console/monaco/min/vs";
@@ -2077,7 +2087,7 @@ async function loadMonaco() {
   await loadScript(`${base}/loader.js`);
   window.require.config({ paths: { vs: base } });
   return await new Promise((resolve, reject) =>
-    window.require(["vs/editor/editor.main"], (loaded) => resolve(loaded?.editor ? loaded : window.monaco), reject),
+    window.require(["vs/editor/editor.main"], (loaded) => resolve(loaded?.editor ? loaded : window.monaco), (cause) => reject(new BootError(t("editor.failed"), { cause }))),
   );
 }
 
@@ -2186,12 +2196,7 @@ function connect() {
 async function boot() {
   const dark = matchMedia("(prefers-color-scheme: dark)");
   await loadLanguage();
-  try {
-    monaco = await loadMonaco();
-  } catch (e) {
-    console.error(e);
-    return toast(e.message ?? t("editor.failed"));
-  }
+  monaco = await loadMonaco();
   const setTheme = () => monaco.editor.setTheme(dark.matches ? "vs-dark" : "vs");
   dark.addEventListener("change", setTheme);
   dark.addEventListener("change", queued(renderDiff)); // its colours are those of the theme it was made with
@@ -2209,8 +2214,17 @@ async function boot() {
     return;
   }
   readStatus(status);
-  if (status.logged_in) await start();
+  if (status.logged_in) await action(start)(); // the console is open: from here on the errors are messages
   else await showLogin(status.configured);
 }
 
-action(boot)();
+boot().catch((e) => {
+  if ($("boot").hidden) return; // the login is on the page, because the token is not valid any more
+  console.error(e);
+  // a proxy answers without a message, and the texts may not have arrived: then what the page has says enough
+  if (e instanceof BootError || (e instanceof ApiError && e.message !== "error.status")) $("boot-error").textContent = e.message;
+  $("boot-text").hidden = true;
+  $("boot-error").hidden = $("boot-retry").hidden = false;
+  $("boot-retry").onclick = () => location.reload();
+  $("boot-retry").focus();
+});
