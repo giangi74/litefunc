@@ -9,8 +9,8 @@ import { showTemplates } from "./templates.js";
 import { connectTokens, forgetSecret, showNewToken, showTokens } from "./tokens.js";
 
 export {
-  $, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, contentsText, defaultTest, diffFile, editForm, el, errorText, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, holdFocus, icon, isChain, launchIcon, launchText, link, loadSidebar,
-  nameInput, nameOf, noResult, offerToSave, openSign, outside, parsePairs, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
+  $, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, contentsText, defaultTest, diffFile, editForm, el, errorText, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, holdFocus, icon, isChain, launchIcon, launchText, leaveFor, link, loadSidebar,
+  nameInput, nameOf, noResult, offerToSave, openForm, openSign, outside, parsePairs, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
   setAddress, showPage, t, toast, variablesChip,
 };
 
@@ -156,9 +156,10 @@ function loggedOut(sent) {
 function readStatus(status) {
   $("version").textContent = `v${status.version}`;
   functionsUrl = status.functions_url;
+  const renamed = serverName !== status.name;
   serverName = status.name;
   $("brand-name").textContent = $("login-name").textContent = serverName;
-  showTitle();
+  if (renamed) showTitle(); // not always: while a page is opening, the title would go to the step of the history before it
   return status;
 }
 
@@ -232,7 +233,11 @@ const queued = (work, sameFunction) => action((...args) => inTurn(() => work(...
 /** Shows a dialog with buttons [value, label, icon]. Resolves to the value of the chosen one, or to "" if it is closed. */
 function ask(title, content, buttons) {
   const dialog = $("dialog");
-  if (dialog.open || hasMoved()) return Promise.resolve(""); // about a page that is being left: like Cancel
+  if (dialog.open) return Promise.resolve("");
+  if (hasMoved()) {
+    toast(t("dialog.left", { title })); // about a page that is being left: like Cancel
+    return Promise.resolve("");
+  }
   $("dialog-title").textContent = title;
   $("dialog-content").replaceChildren(...[content].flat());
   $("dialog-buttons").replaceChildren(
@@ -277,7 +282,7 @@ async function askAndSend(title, content, button, field, send) {
       await send();
       return true;
     } catch (e) {
-      if (e.status === 401) throw e;
+      if (e.status === 401 || hasMoved()) throw e; // the dialog would not open again
       problem.textContent = errorText(e);
     }
   }
@@ -436,7 +441,9 @@ let arrived = false; // what it says, or what takes its place, is shown
 /** True if the browser has gone elsewhere, for example with Back, since the work in progress started: that opens after this. */
 const hasMoved = () => location.hash !== (followed ?? shownAt.hash);
 
-const writeAddress = (step) => history[step ? "pushState" : "replaceState"](null, "", shownAt.hash);
+/** Each step of the history remembers the page `before` it, if it is known. */
+const writeAddress = (step, before = null) =>
+  step ? history.pushState({ before }, "", shownAt.hash) : history.replaceState(history.state, "", shownAt.hash);
 
 /**
  * Writes in the address what is shown. Another `page` is a step of the history; another `rest` (a tab, a period) of the
@@ -445,9 +452,26 @@ const writeAddress = (step) => history[step ? "pushState" : "replaceState"](null
  */
 function setAddress(page, rest = "", step = page !== shownAt.page) {
   const elsewhere = followed !== null || hasMoved(); // followAddress writes it, or is about to open another one
+  const before = shownAt.page;
   shownAt = { page, hash: `#${page}${rest}` };
   arrived = true;
-  if (!elsewhere) writeAddress(step);
+  if (!elsewhere) writeAddress(step, before);
+}
+
+/**
+ * To be called just before opening `page`, when what is shown is gone, or done: Back must not stop there. The new page
+ * takes its place or, if it is already the step before, the browser goes back to it.
+ */
+async function leaveFor(page) {
+  if (followed !== null || hasMoved()) return;
+  if (history.state?.before === page) {
+    await new Promise((resolve) => {
+      window.addEventListener("popstate", resolve, { once: true });
+      history.back();
+    });
+    shownAt.hash = location.hash;
+  }
+  shownAt.page = page;
 }
 
 /**
@@ -463,14 +487,14 @@ async function followAddress(anew = false) {
   try {
     await openAddress(followed, anew);
   } catch (e) {
-    // what the service refuses must not stop Back here every time; and what was open in the project of before is closed
-    if (e.status !== 401 && !arrived && (e.status || project !== before)) await showProject();
+    // what the service refuses must not stop Back here every time; what was open in the project of before is closed; and at
+    // the start there is nothing to stay on
+    if (e.status !== 401 && !arrived && (e.status || project !== before || !shownAt.page)) await showProject();
     if (e.status === 404) await loadSidebar(); // it still had what is gone
     throw e;
   } finally {
     const moved = hasMoved();
     followed = null;
-    if (!shownAt.page) shownAt.hash = location.hash; // nothing is shown yet
     if (!moved && location.hash !== shownAt.hash && !$("app").hidden) writeAddress(!arrived);
   }
 }
@@ -581,6 +605,7 @@ async function deleteProject() {
   }
   if (!(await askToDelete(t("project.delete_title", { name: project }), t("project.delete_text"), project, () => api("DELETE", path)))) return;
   await loadSidebar();
+  await leaveFor("/");
   await showHome();
 }
 
@@ -724,7 +749,8 @@ let openForm = null;
 /**
  * The form of the shown page whose edits would be lost by leaving it: { name, save, discard }, or null. Functions and
  * groups do not need it, they stay open behind the other pages. Without `save` the edits can only be discarded; `discard`
- * puts the form back as it was, because the page may stay: the user can still stop at the next question.
+ * puts the form back as it was, because the page may stay: the user can still stop at the next question. With `leave` it
+ * is the form that asks, and says whether the page can be left.
  */
 const editForm = (form) => (openForm = form);
 
@@ -753,7 +779,7 @@ const canLeave = async () => (await canLeavePage()) && (await canLeaveFunction()
 
 /** Before showing another page, or this one again. False if the user stopped. */
 async function canLeavePage() {
-  if (openForm && !(await offerToSave(openForm.name, openForm.save))) return false;
+  if (openForm && !(await (openForm.leave ? openForm.leave() : offerToSave(openForm.name, openForm.save)))) return false;
   openForm?.discard?.(); // if it was saved, it is no longer an edited form
   openForm = null;
   return true;
@@ -1010,6 +1036,7 @@ async function deleteOpen() {
   await api("DELETE", functionPath());
   closeFunction();
   await loadSidebar();
+  await leaveFor(`/${project}`);
   await showProject();
 }
 
@@ -1442,6 +1469,7 @@ async function deleteFile() {
 async function syncWithDisk() {
   if (!fn || $("app").hidden) return;
   const detail = await api("GET", functionPath());
+  const newer = versionsChanged(detail);
   const onDisk = new Map(detail.files.map((f) => [f.path, f]));
   Object.assign(fn, {
     latest: detail.latest, versions: detail.versions, stash: detail.stash, settings: detail.settings, functions: detail.functions, deployments: detail.deployments, public: detail.public,
@@ -1467,6 +1495,7 @@ async function syncWithDisk() {
   }
   await refreshForm();
   await openFile(fn.files.has(fn.path) ? fn.path : [...fn.files.keys()][0]);
+  if (tab === "versions" && newer) await renderVersions();
 }
 
 const syntaxTimers = new WeakMap();
@@ -2133,9 +2162,11 @@ function renderCalls(calls, errors, table, text, who) {
 
 /* ---------- versions ---------- */
 
+const versionsChanged = ({ versions, stash }) => JSON.stringify([versions, stash]) !== JSON.stringify([fn.versions, fn.stash]);
+
 async function refreshVersions() {
   const { latest, versions, stash, deployments } = await api("GET", functionPath());
-  const changed = JSON.stringify([versions, stash]) !== JSON.stringify([fn.versions, fn.stash]);
+  const changed = versionsChanged({ versions, stash });
   Object.assign(fn, { latest, versions, stash, deployments });
   renderHeader();
   if (tab === "versions" && changed) await renderVersions(); // comparing big files can take seconds

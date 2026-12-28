@@ -1660,6 +1660,17 @@ def test_after_publishing_the_new_version_is_compared(console, project):
     expect(left).to_have_value("0001")
 
 
+def test_versions_published_elsewhere_arrive_in_the_list(console, project):
+    publish(project, "alfa")
+    console.reload()
+    section(console, "Versioni")
+    expect(console.locator("#versions tr")).to_have_count(1)
+    publish(project, "alfa")
+    console.evaluate("dispatchEvent(new Event('focus'))")
+    expect(console.locator("#versions tr")).to_have_count(2)
+    expect(console.locator("#diff-from")).to_have_value("0002")
+
+
 def test_versions_are_compared_once(console, project):
     publish(project, "alfa")
     console.reload()
@@ -4610,9 +4621,9 @@ def test_back_to_something_deleted(console, project, make, where):
     console.click("#open-monitor")
     at(console, "monitor", "monitor")
     console.go_back()
-    at(console, *(("/p", "project-page") if where == "here" else ("/p/functions/alfa/code", "work")))
-    console.go_back()
     if where == "elsewhere":
+        at(console, "/p/functions/alfa/code", "work")
+        console.go_back()
         expect(console.locator("#toast")).to_contain_text("beta")
     at(console, "/p", "project-page")
     expect(console.locator("#functions li")).to_have_text(["alfa"])
@@ -4729,6 +4740,130 @@ def test_back_after_creating_a_version(console, shop):
     at(console, "/p/deployments/shop/activate/0003", "activation-page")
     console.go_back()
     at(console, "/p/deployments/shop/versions", "deployment-page")
+
+
+def test_back_after_activating(console, shop, data):
+    """Back leaves the deployment at once: neither the form nor the page to activate are still there to be crossed."""
+    console.click("#open-monitor")
+    at(console, "monitor", "monitor")
+    compose(console, "shop")
+    console.uncheck("[data-include='functions/beta']")
+    console.click("#compose-create")
+    at(console, "/p/deployments/shop/activate/0003", "activation-page")
+    console.click("#activation-confirm")
+    expect(console.locator("#toast")).to_contain_text("0003")
+    at(console, "/p/deployments/shop/versions", "deployment-page")
+    console.go_back()
+    at(console, "monitor", "monitor")
+
+    console.click("#functions >> text=alfa")  # from a page that is not the deployment
+    at(console, "/p/functions/alfa/code", "work")
+    write_address(console, "/p/deployments/shop/activate/0001")
+    at(console, "/p/deployments/shop/activate/0001", "activation-page")
+    console.click("#activation-confirm")
+    at(console, "/p/deployments/shop/versions", "deployment-page")
+    console.go_back()
+    at(console, "/p/functions/alfa/code", "work")
+    assert active_version(data, "shop") == "0001"
+
+
+def test_back_after_deleting_what_was_opened_from_the_project(console, make):
+    make("beta")
+    console.reload()
+    console.click("#open-monitor")
+    at(console, "monitor", "monitor")
+    console.click("#open-project")
+    at(console, "/p", "project-page")
+    console.click("#functions >> text=beta")
+    at(console, "/p/functions/beta/code", "work")
+    more(console, "#delete")
+    confirm(console)
+    at(console, "/p", "project-page")
+    console.go_back()
+    at(console, "monitor", "monitor")
+
+
+def test_the_titles_of_the_history_belong_to_their_pages(console, project, data):
+    shutil.copytree(project, data / "projects/altro")
+    console.reload()
+    at(console, "/p/functions/alfa/code", "work")
+    expect(console).to_have_title("alfa · p – LiteFunc")
+    console.select_option("#project-choice", "altro")
+    at(console, "/altro", "project-page")
+    expect(console).to_have_title("altro – LiteFunc")
+    assert dict(history(console)[0])["/p/functions/alfa/code"] == "alfa · p"
+
+
+@pytest.mark.parametrize("work", ["save", "create"])
+def test_back_before_an_answer_says_what_was_not_done(console, project, make, work):
+    """The dialog about a page that is being left does not appear: what it had to say must not get lost."""
+    console.click("#open-home")
+    at(console, "/", "home-page")
+    console.click("#functions >> text=alfa")
+    at(console, "/p/functions/alfa/code", "work")
+    if work == "save":
+        type_in_editor(console, "da salvare ")
+        draft(project, "handler.py").write_text("altrove\n")
+        held = hold(console, "**/files/handler.py")
+        with console.expect_request("**/files/handler.py"):
+            console.keyboard.press("ControlOrMeta+s")
+        said = "Hai cambiato pagina prima di rispondere a «Quale copia tenere?»: l'operazione si è fermata."
+    else:
+        held = hold(console, "**/projects/p/functions")
+        console.click("#new-function")
+        console.fill("#dialog-content input", "alfa")
+        with console.expect_request("**/projects/p/functions"):
+            confirm(console)
+        said = re.compile("esiste già")
+    console.evaluate("history.back()")
+    expect(console).to_have_url(f"{console.base}/console#/")
+    held[0].continue_()
+    expect(console.locator("#toast")).to_have_text(said)
+    at(console, "/", "home-page")
+    expect(console.locator("#dialog")).to_be_hidden()
+    if work == "save":
+        assert draft(project, "handler.py").read_text() == "altrove\n"
+
+
+def test_an_error_after_the_page_has_opened_leaves_it_there(console, make):
+    make("beta")
+    console.reload()
+    console.click("#functions >> text=beta")
+    at(console, "/p/functions/beta/code", "work")
+    console.route("**/alfa/files/handler.py", lambda route: route.fulfill(status=500, json={"error": {"message": "guasto"}}))
+    console.go_back()
+    expect(console.locator("#toast")).to_have_text("guasto")
+    at(console, "/p/functions/alfa/code", "work")
+    expect(console.locator("#title")).to_have_text("alfa")
+
+
+def test_back_closes_a_menu(console, project):
+    console.click("#open-project")
+    at(console, "/p", "project-page")
+    console.click("#functions >> text=alfa")
+    at(console, "/p/functions/alfa/code", "work")
+    console.click("#more")
+    expect(console.locator("#more-menu")).to_be_visible()
+    console.go_back()
+    at(console, "/p", "project-page")
+    console.go_forward()
+    at(console, "/p/functions/alfa/code", "work")
+    expect(console.locator("#more-menu")).to_be_hidden()
+
+
+def test_a_start_without_the_projects_can_be_used(console):
+    """There is a page, a message says why the menu is empty, and the dialogs open."""
+    console.route("**/api/projects", lambda route: route.abort())
+    console.reload()
+    expect(console.locator("#home-page")).to_be_visible()
+    expect(console.locator("#toast")).to_have_text("Il servizio non risponde")
+    console.click("#new-project")
+    expect(console.locator("#dialog-title")).to_have_text("Nuovo progetto")
+    console.keyboard.press("Escape")
+    console.unroute("**/api/projects")
+    console.click("#home-projects >> text=p")
+    at(console, "/p", "project-page")
+    expect(console.locator("#functions li")).to_have_text(["alfa"])
 
 
 def test_the_dashboard_keeps_its_period(console):
@@ -5492,10 +5627,12 @@ def grant(page, permission, place):
     return page.get_by_role("checkbox", name=f"{permission} su {place}", exact=True)
 
 
-def create_token(page):
-    """The secret of the token that the form describes."""
+def create_token(page, copied=True):
+    """The secret of the token that the form describes. Until it is copied, leaving the page asks first."""
     page.click("#token-form button.primary")
     expect(page.locator("#token-created")).to_be_visible()
+    if copied:
+        page.locator("#token-secret").dispatch_event("copy")
     return page.locator("#token-secret").text_content()
 
 
@@ -5527,6 +5664,7 @@ def test_create_a_token(browser, console, data, project):
     console.click("#create-token")  # another one takes the place of the first secret
     expect(console.locator("#token-secret")).not_to_have_text(secret)
     assert secret not in console.content()
+    console.click("#copy-token")
     open_tokens(console)
     assert "lf_" not in console.content()
     row = console.locator("#token-rows tr").filter(has_text="p/negozio").first
@@ -5667,6 +5805,34 @@ def test_strong_permissions_warn(console):
     create_token(console)  # the boxes that were chosen are not sent
     open_tokens(console)
     expect(console.locator("#token-rows")).to_contain_text("gestione: può fare tutto")
+
+
+@pytest.mark.parametrize("leave", ["back", "menu"])
+def test_a_secret_not_copied_is_not_lost(console, leave):
+    new_token(console, "ci")
+    grant(console, "read", "tutti i progetti").check()
+    secret = create_token(console, copied=False)
+    go = console.go_back if leave == "back" else lambda: console.click("#open-monitor")
+    go()
+    expect(console.locator("#dialog-title")).to_have_text("Hai copiato il segreto?")
+    console.click("#dialog-buttons >> text=Annulla")
+    at(console, "tokens/new", "new-token")
+    expect(console.locator("#token-secret")).to_have_text(secret)
+    go()
+    console.click("#dialog-buttons >> text=Lascia la pagina")
+    at(console, *(("tokens", "tokens") if leave == "back" else ("monitor", "monitor")))
+    assert secret not in console.content()
+
+
+def test_a_copied_secret_does_not_ask(console):
+    console.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    new_token(console, "ci")
+    grant(console, "read", "tutti i progetti").check()
+    create_token(console, copied=False)
+    console.click("#copy-token")
+    expect(console.locator("#toast")).to_have_text("Token copiato")
+    console.click("#open-monitor")
+    at(console, "monitor", "monitor")
 
 
 def test_token_refused_by_the_service(console):

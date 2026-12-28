@@ -2,7 +2,7 @@
  * The pages of the access tokens: the list, and the form that creates one. The secret stays in the page until it is left.
  * This module and console.js import each other: use what is imported only inside functions.
  */
-import { $, action, api, ask, canLeavePage, editForm, el, errorText, icon, queued, setAddress, showPage, t, toast } from "./console.js";
+import { $, action, api, ask, canLeavePage, editForm, el, errorText, icon, openForm, queued, setAddress, showPage, t, toast } from "./console.js";
 
 const ON_PROJECTS = ["call", "read", "deploy", "secrets", "write"];
 const PERMISSIONS = [...ON_PROJECTS, "monitor"]; // "monitor" only on every project
@@ -10,7 +10,14 @@ const ON_DEPLOYMENTS = ["call", "deploy"];
 
 const day = (date) => new Date(date).toLocaleDateString(document.documentElement.lang, { day: "2-digit", month: "2-digit", year: "numeric" });
 
+/** Until the secret of a new token is copied, leaving its page asks first: it cannot be read again. */
+const SECRET = {
+  leave: async () => (await ask(t("new_token.leave_title"), el("p", {}, t("new_token.leave_text")), [["ok", t("new_token.leave"), icon("go")]])) === "ok",
+};
+const secretIsCopied = () => openForm === SECRET && editForm(null);
+
 export function forgetSecret() {
+  secretIsCopied(); // or gone: there is nothing left to ask about
   $("token-created").hidden = true;
   $("token-done").textContent = $("token-secret").textContent = "";
 }
@@ -129,7 +136,7 @@ async function createToken() {
   const type = management ? "management" : "client";
   $("token-error").textContent = "";
   const { name, token } = await api("POST", "/tokens", { name: $("token-name").value, type, permissions, expires: expiry() });
-  editForm(null);
+  editForm(SECRET);
   $("token-created").hidden = false;
   $("token-done").textContent = t("new_token.done", { name });
   $("token-secret").textContent = token;
@@ -171,7 +178,9 @@ export function connectTokens() {
   $("copy-token").hidden = !navigator.clipboard; // only on localhost or https
   $("copy-token").onclick = action(async () => {
     await navigator.clipboard.writeText($("token-secret").textContent);
+    secretIsCopied();
     toast(t("new_token.copied"));
   });
+  $("token-secret").oncopy = secretIsCopied; // by hand
   window.addEventListener("pagehide", forgetSecret); // the Back button can bring the page back as it was
 }
