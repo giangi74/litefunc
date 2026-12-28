@@ -12,7 +12,7 @@ const day = (date) => new Date(date).toLocaleDateString(document.documentElement
 
 /** Until the secret of a new token is copied, leaving its page or making another one asks first: it cannot be read again. */
 const SECRET = {
-  leave: async () => (await ask(t("new_token.uncopied_title"), el("p", {}, t("new_token.uncopied_text")), [["ok", t("new_token.uncopied"), icon("go")]])) === "ok",
+  leave: async () => (await ask(t("new_token.uncopied_title"), el("p", {}, t("new_token.uncopied_text")), [["ok", t("new_token.uncopied"), icon("go"), "loses"]])) === "ok",
 };
 const secretIsCopied = () => openForm === SECRET && editForm(null);
 

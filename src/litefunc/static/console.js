@@ -230,7 +230,7 @@ function inTurn(work, sameFunction = true) {
 }
 const queued = (work, sameFunction) => action((...args) => inTurn(() => work(...args), sameFunction));
 
-/** Shows a dialog with buttons [value, label, icon]. Resolves to the value of the chosen one, or to "" if it is closed. */
+/** Shows a dialog with buttons [value, label, icon]; "loses" after them if the last one, which confirms, makes something be lost. Resolves to the value of the chosen one, or to "" if it is closed. */
 function ask(title, content, buttons) {
   const dialog = $("dialog");
   if (dialog.open) return Promise.resolve("");
@@ -242,7 +242,7 @@ function ask(title, content, buttons) {
   $("dialog-content").replaceChildren(...[content].flat());
   $("dialog-buttons").replaceChildren(
     el("button", { value: "", formnovalidate: "" }, icon("cancel"), t("action.cancel")),
-    ...buttons.map(([value, label, image], i) => el("button", { value, class: i === buttons.length - 1 ? "primary" : "" }, image, label)),
+    ...buttons.map(([value, label, image, look = ""], i) => el("button", { value, class: i === buttons.length - 1 ? `primary ${look}` : "" }, image, label)),
   );
   // Enter in a field must confirm, not press the first button, which is Cancel
   dialog.onkeydown = (e) => {
@@ -1649,7 +1649,7 @@ async function saveTest() {
   if (name.includes("/")) throw new Error(t("test.slash"));
   let fingerprint = fn.tests.find((t) => t.name === name)?.fingerprint ?? null;
   if (fingerprint && name !== fn.test) {
-    if (!(await ask(t("test.replace_title"), el("p", {}, t("test.replace_text", { name })), [["ok", t("test.replace"), icon("save")]]))) return null;
+    if (!(await ask(t("test.replace_title"), el("p", {}, t("test.replace_text", { name })), [["ok", t("test.replace"), icon("save"), "loses"]]))) return null;
   }
   let text = written;
   for (;;) {
