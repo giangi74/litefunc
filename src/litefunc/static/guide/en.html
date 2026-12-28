@@ -97,9 +97,11 @@
 <p>Press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Publish</b>. The console creates a numbered version, which never changes. The changes you make later stay in the draft until you publish again.</p>
 <p>Publishing does not change what callers get: that takes a deployment. At the top of the page of the function you read in which deployments it is in service, and with which version. “0002 available” next to a deployment means that an older version still answers there.</p>
 <p>Next to it you find <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> “Put in shop”, with the name of the deployment: it prepares a version equal to the active one, but with the updated function, and opens the page to activate it. Until you confirm, callers get the same answer as before. If something is missing, the console says what and lets you choose.</p>
+<p>If instead the function is not in any deployment yet, you read “not in service” and next to it you press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> <b>Put in service</b>: choose where, for example “in shop”, or “in a new deployment”. This way too nothing answers until you confirm.</p>
 
 <h2 id="deployments">Put it in a deployment</h2>
 <p>A deployment is a list of exact versions: which functions, which chains and which variables. Its name is the first part of the addresses, and is unique among all the projects; <code>api</code>, <code>console</code> and <code>health</code> are reserved.</p>
+<p>For a single function <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> <b>Put in service</b>, in its page, is enough. To choose everything:</p>
 <ol>
   <li>Next to <b>Deployments</b> press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New deployment</b> and type the name, for example <code>shop</code>: below it you read how the addresses will begin.</li>
   <li>Tick the functions and the chains to include. For each function the version is the latest, unless you choose another one; a function that was never published cannot be included.</li>
@@ -147,7 +149,7 @@ with urllib.request.urlopen(request) as response:
 <ol>
   <li>In the <b>Settings</b> tab, under <b>Who can call it</b>, choose <b>Anyone</b> and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save</b>. <code>public: true</code> appears in <code>function.yaml</code>.</li>
   <li>Press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Publish</b>. Callers still get the same answer as before.</li>
-  <li>Press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> “Put in shop”. If the deployment does not contain the function yet, create instead a <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New version</b> that includes it and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Activate</b>.</li>
+  <li>Press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> “Put in shop” or, if the function is not in any deployment yet, <b>Put in service</b>.</li>
   <li>The page that opens warns you that the address “will answer anyone, without a token”. If this is what you want, confirm with “Activate 0002”.</li>
 </ol>
 <p>From then on it answers the whole Internet, if the server can be reached. The label <b>No token</b> reminds you in the title of the function, in the page of the project and next to the address in the page of the deployment. To go back choose <b>Those with a token</b> and repeat the same steps, or activate the earlier version again.</p>
@@ -244,7 +246,7 @@ PASSWORD="two #words" # [secret] ask Anna for it</code></pre>
   - { function: read-orders, params: { customer: 42 } }
   - { function: send-email }</code></pre>
 <p>A trial uses the drafts of the functions; in the <b>Test</b> tab you can choose a published version for each of them.</p>
-<p>To use it, include it in a deployment together with all its functions: it will use their versions. The deployment keeps a copy of the chain, so later changes do not touch it. To use them, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> “Put in shop” in the page of the chain, or create a new version and choose <b>current in the project</b> next to the chain. The address has the same form as that of a function:</p>
+<p>To use it, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> <b>Put in service</b> in its page. In a deployment a chain needs all its functions, and uses their versions: if some are missing, the console opens the page of the version with the latest already chosen, and says which ones it added. Those never published must be published first. The deployment keeps a copy of the chain, so later changes do not touch it. To use them, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> “Put in shop” in the page of the chain, or create a new version and choose <b>current in the project</b> next to the chain. The address has the same form as that of a function:</p>
 <pre><code>curl -X POST -H "X-LiteFunc-Token: $TOKEN" http://localhost:8080/shop/orders</code></pre>
 <p>A chain too answers only those who have a token with <code>call</code>. To let it answer anyone, write <code>public: true</code> in its file, next to <code>steps</code>:</p>
 <pre><code>public: true

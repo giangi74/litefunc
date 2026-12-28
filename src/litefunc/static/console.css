@@ -141,6 +141,9 @@ button.chip { max-width: 100%; gap: 5px; white-space: normal; overflow-wrap: any
 #service { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .use { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .put-in { padding: 2px 9px; font-size: 13px; color: var(--text); }
+.menu { position: fixed; inset: auto; min-width: 210px; max-width: min(420px, calc(100vw - 12px)); margin: 0; padding: 5px; border: 1px solid var(--button-line); border-radius: 8px; background: var(--bg); color: var(--text); }
+.menu:popover-open { display: grid; }
+.menu button { justify-content: start; padding: 7px 10px; border: 0; background: none; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .bar { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 10px; border-bottom: 1px solid var(--line); flex: none; }
 #files { min-width: 0; }
 #group-choice { max-width: 160px; color: var(--text); }

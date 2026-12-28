@@ -97,9 +97,11 @@
 <p>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Pubblica</b>. La console crea una versione numerata, che non cambia più. Le modifiche che fai dopo restano nella bozza finché non pubblichi di nuovo.</p>
 <p>Pubblicare non cambia ciò che risponde a chi chiama: per quello serve un deployment. In alto, nella pagina della funzione, leggi in quali deployment è in servizio e con quale versione. «disponibile 0002» accanto a un deployment vuol dire che lì risponde ancora una versione più vecchia.</p>
 <p>Lì accanto compare <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> «Metti in negozio», con il nome del deployment: ne prepara una versione uguale a quella attiva, ma con la funzione aggiornata, e apre la pagina per attivarla. Finché non confermi, chi chiama riceve la risposta di prima. Se manca qualcosa, la console dice che cosa e ti fa scegliere.</p>
+<p>Se invece la funzione non è ancora in nessun deployment, leggi «non in servizio» e lì accanto premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> <b>Metti in servizio</b>: scegli in quale, per esempio «in negozio», oppure «in un nuovo deployment». Anche così niente risponde finché non confermi.</p>
 
 <h2 id="deployments">Metterla in un deployment</h2>
 <p>Un deployment è un elenco di versioni precise: quali funzioni, quali catene e quali variabili. Il suo nome è la prima parte degli indirizzi ed è unico fra tutti i progetti; <code>api</code>, <code>console</code> e <code>health</code> sono riservati.</p>
+<p>Per una funzione sola basta <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> <b>Metti in servizio</b>, nella sua pagina. Per scegliere tutto:</p>
 <ol>
   <li>Accanto a <b>Deployment</b> premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuovo deployment</b> e scrivi il nome, per esempio <code>negozio</code>: sotto leggi come inizieranno gli indirizzi.</li>
   <li>Spunta le funzioni e le catene da includere. Per ogni funzione la versione è l'ultima, se non ne scegli un'altra; una funzione mai pubblicata non si può includere.</li>
@@ -147,7 +149,7 @@ with urllib.request.urlopen(request) as response:
 <ol>
   <li>Nella scheda <b>Impostazioni</b>, alla voce <b>Chi può chiamarla</b>, scegli <b>Chiunque</b> e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva</b>. In <code>function.yaml</code> compare <code>public: true</code>.</li>
   <li>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Pubblica</b>. Chi chiama riceve ancora la risposta di prima.</li>
-  <li>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> «Metti in negozio». Se il deployment non contiene ancora la funzione, crea invece una <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova versione</b> che la includa e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Attiva</b>.</li>
+  <li>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> «Metti in negozio» oppure, se la funzione non è ancora in nessun deployment, <b>Metti in servizio</b>.</li>
   <li>La pagina che si apre avvisa che l'indirizzo «risponderà a chiunque, senza token». Se è ciò che vuoi, conferma con «Attiva la 0002».</li>
 </ol>
 <p>Da quel momento risponde a tutta Internet, se il server è raggiungibile. La scritta <b>Senza token</b> lo ricorda nel titolo della funzione, nella pagina del progetto e accanto all'indirizzo nella pagina del deployment. Per tornare indietro scegli <b>Chi ha un token</b> e ripeti gli stessi passi, oppure riattiva la versione di prima.</p>
@@ -244,7 +246,7 @@ PASSWORD="due #parole" # [secret] chiedila ad Anna</code></pre>
   - { function: read-orders, params: { customer: 42 } }
   - { function: send-email }</code></pre>
 <p>La prova usa le bozze delle funzioni; nella scheda <b>Test</b> puoi scegliere, per ognuna, una versione pubblicata.</p>
-<p>Per usarla, includila in un deployment insieme a tutte le sue funzioni: ne userà le versioni. Il deployment conserva una copia della catena, quindi le modifiche che fai dopo non lo toccano. Per usarle, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> «Metti in negozio» nella pagina della catena, oppure crea una nuova versione e accanto alla catena scegli <b>attuale del progetto</b>. L'indirizzo ha la stessa forma di quello di una funzione:</p>
+<p>Per usarla, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> <b>Metti in servizio</b> nella sua pagina. In un deployment una catena ha bisogno di tutte le sue funzioni, e ne usa le versioni: se ne manca qualcuna, la console apre la pagina della versione con l'ultima già scelta, e dice quali ha aggiunto. Quelle mai pubblicate vanno pubblicate prima. Il deployment conserva una copia della catena, quindi le modifiche che fai dopo non lo toccano. Per usarle, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> «Metti in negozio» nella pagina della catena, oppure crea una nuova versione e accanto alla catena scegli <b>attuale del progetto</b>. L'indirizzo ha la stessa forma di quello di una funzione:</p>
 <pre><code>curl -X POST -H "X-LiteFunc-Token: $TOKEN" http://localhost:8080/negozio/ordini</code></pre>
 <p>Anche una catena risponde solo a chi ha un token con <code>call</code>. Per farla rispondere a chiunque scrivi <code>public: true</code> nel suo file, accanto a <code>steps</code>:</p>
 <pre><code>public: true

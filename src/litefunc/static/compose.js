@@ -4,7 +4,7 @@
  */
 import { $, api, canLeavePage, editForm, el, errorText, functionsOrigin, holdFocus, loadSidebar, nameInput, project, queued, showPage, t } from "./console.js";
 import { NOTHING, openActivation } from "./activation.js";
-import { equalVersion, openDeployment } from "./deployments.js";
+import { equalVersion, openDeployment, startingVersion } from "./deployments.js";
 import { showProject } from "./overview.js";
 
 /*
@@ -21,8 +21,7 @@ let composed = null;
 export async function openCompose({ deployment = null, start = null, reason = "", note = "" } = {}) {
   if (!(await canLeavePage())) return;
   const [found, state] = await Promise.all([api("GET", `/projects/${project}/parts`), deployment && api("GET", `/deployments/${deployment}`)]);
-  const readable = state?.versions.filter((v) => !v.error) ?? [];
-  const base = readable.find((v) => v.active) ?? readable[0]; // without an active version, the latest that can be read
+  const base = startingVersion(state?.versions ?? []);
   const first = start ?? base ?? NOTHING;
 
   showPage("compose-page", deployment && `deployments/${deployment}`);

@@ -7,7 +7,7 @@ import {
   nameOf, noResult, openSign, project, queued, readResponse, readServer, readTest, renderCalls, renderResult, renderTabs,
   showPage, t, toast, variablesChip,
 } from "./console.js";
-import { openActivation } from "./activation.js";
+import { NOTHING, openActivation } from "./activation.js";
 import { openCompose } from "./compose.js";
 import { closeGroup } from "./group.js";
 import { pausedIn, pausedNotice, showProject, stoppedNotice } from "./overview.js";
@@ -214,17 +214,36 @@ export function equalVersion(versions, parts) {
   return equal.find((v) => v.active) ?? equal[0];
 }
 
+/** The version from which a new one starts: the active one or, without it, the latest that can be read. */
+export function startingVersion(versions) {
+  const readable = versions.filter((v) => !v.error);
+  return readable.find((v) => v.active) ?? readable[0];
+}
+
 /**
  * Prepares a version of a deployment that differs from the active one in a function or in a chain, and opens the page to activate it.
- * Until then nothing changes for the callers. If there is already one like that, it is used again.
+ * Until then nothing changes for the callers. If there is already one like that, it is used again. The user chooses first, in
+ * the page that composes a version, if the deployment is a new one (`name` is null), if it has no active version, or if some of
+ * the functions of the chain are not there: `used` has all of them, with their versions.
  */
-export async function putIn(name, kind, item, value) {
-  const { versions } = await api("GET", `/deployments/${name}`);
-  const active = versions.find((v) => v.active);
+export async function putIn(name, kind, item, value, used = []) {
+  const { versions } = name ? await api("GET", `/deployments/${name}`) : { versions: [] };
+  const base = startingVersion(versions) ?? NOTHING;
   // it can have changed since the button was shown: never back to an older version
-  if (!active || active.error || (kind === "functions" && Number(active.functions[item]) > Number(value))) return await openDeployment(name);
-  const parts = { functions: active.functions, chains: active.chains, variables: active.variables };
-  parts[kind] = { ...parts[kind], [item]: value };
+  if (kind === "functions" && Number(base.functions[item]) > Number(value)) return await openDeployment(name);
+  const missing = used.filter((f) => !Object.hasOwn(base.functions, f.name));
+  const [added, unpublished] = [missing.filter((f) => f.versions.length), missing.filter((f) => !f.versions.length)];
+  const parts = {
+    functions: { ...base.functions, ...Object.fromEntries(added.map((f) => [f.name, f.versions[0]])) }, chains: { ...base.chains }, variables: base.variables,
+  };
+  parts[kind][item] = value;
+  if (!base.active || missing.length) {
+    const names = (functions) => functions.map((f) => f.name).join(", ");
+    const notes = [
+      added.length && t("compose.added", { names: names(added) }), unpublished.length && t("compose.publish_first", { names: names(unpublished) }),
+    ];
+    return await openCompose({ deployment: name, start: parts, note: notes.filter(Boolean).join(" ") });
+  }
   let made;
   try {
     made = equalVersion(versions, parts) ?? (await api("POST", `/deployments/${name}/versions`, parts));

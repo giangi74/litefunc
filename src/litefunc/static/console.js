@@ -318,6 +318,25 @@ function connectTooltips() {
   document.addEventListener("keydown", hide, true);
 }
 
+/**
+ * The menus are elements with the class `menu` and `popover`, opened by the button that names them in `popovertarget`.
+ * Opening, Esc, a click outside, the focus that comes back and what a screen reader hears are up to the browser.
+ */
+function connectMenus() {
+  const place = (menu) => {
+    const { left, bottom } = document.querySelector(`[popovertarget="${menu.id}"]`).getBoundingClientRect();
+    menu.style.left = `${Math.max(6, Math.min(left, innerWidth - menu.offsetWidth - 6))}px`;
+    menu.style.top = `${bottom + 4}px`;
+    menu.style.maxHeight = `${innerHeight - bottom - 10}px`;
+  };
+  // in the next frame it has a size, and it has not been painted yet
+  document.addEventListener("beforetoggle", ({ target: menu, newState }) => {
+    if (menu.matches(".menu") && newState === "open") requestAnimationFrame(() => place(menu));
+  }, true);
+  // before the work of the item, which then finds the focus on the button
+  document.addEventListener("click", ({ target }) => target.closest(".menu button")?.closest(".menu").hidePopover(), true);
+}
+
 /** Builds accessible tabs: arrows move, only the selected one is reached with Tab. */
 function renderTabs(container, items, selected, choose) {
   const hadFocus = container.contains(document.activeElement);
@@ -590,6 +609,7 @@ function showPage(page, id = null) {
   shownPage = page;
   for (const other of ["home-page", "project-page", "group-page", "deployment-page", "activation-page", "compose-page", "work", "dashboard", "monitor", "tokens", "new-token", "templates", "settings"]) $(other).hidden = other !== page;
   if (page !== "new-token") forgetSecret();
+  document.querySelector(".menu:popover-open")?.hidePopover(); // it is about the page of before
   for (const node of document.querySelectorAll("[data-project]")) node.textContent = project;
   showTitle();
   markCurrent();
@@ -717,7 +737,11 @@ function renderHeader() {
   const chips = serviceChips(deployments, latest);
   const uses = deployments.map((use, i) => el("span", { class: "use" }, chips[i], ...(isBehind(use, latest) ? [putInButton(use.deployment)] : [])));
   const focused = $("service").contains(document.activeElement) && document.activeElement.textContent;
-  redraw($("service"), ...(used ? [deployments.some((use) => !use.problem) ? t("service.label") : t("service.none"), ...uses] : [latest ? t("service.none") : ""]));
+  const missing = !used && (latest || isChain(fn.id)); // nobody can call it yet
+  const names = sidebarButtons().map((b) => b.dataset.id).filter((id) => id.startsWith("deployments/")).map(nameOf);
+  const put = putButton(names.length ? { popovertarget: "service-menu" } : { onclick: putting(null) }, t("service.put"));
+  redraw($("service-menu"), ...(missing ? putItems(names) : []));
+  redraw($("service"), ...(used ? [deployments.some((use) => !use.problem) ? t("service.label") : t("service.none"), ...uses] : [latest ? t("service.none") : "", ...(missing ? [put] : [])]));
   if (focused) [...$("service").querySelectorAll("button")].find((b) => b.textContent === focused)?.focus(); // the button is a new one
   const stopped = deployments.filter((use) => use.paused !== null);
   redraw($("function-paused"), pausedNotice(stopped.map(({ deployment, paused }) => ({ deployment, name: fn.name, since: paused }))));
@@ -726,17 +750,25 @@ function renderHeader() {
 /** True if a deployment uses a version of the function older than the latest, or another text of the chain. */
 const isBehind = ({ version, changed }, latest) => (version ? Number(latest) > Number(version) : changed);
 
-const putInButton = (deployment) =>
-  el("button", { class: "put-in", disabled: busy.has(functionPath()), onclick: action(() => withBusy("put", () => inTurn(() => putOpenIn(deployment)))) },
-    icon("deployments"), t("service.put_in", { name: deployment }));
+const putting = (deployment) => action(() => withBusy("put", () => inTurn(() => putOpenIn(deployment))));
+const putButton = (props, label) => el("button", { class: "put-in", disabled: busy.has(functionPath()), ...props }, icon("deployments"), label);
+const putInButton = (deployment) => putButton({ onclick: putting(deployment) }, t("service.put_in", { name: deployment }));
 
-/** Puts in a deployment the latest version of the open function, or the open chain, saved first. */
+/** The items of the menu that puts what is open in a deployment that does not have it, or in a new one. */
+const putItems = (deployments) => [
+  ...deployments.map((name) => el("button", { onclick: putting(name) }, icon("deployments"), t("service.put_in_named", { name }))),
+  el("button", { onclick: putting(null) }, icon("add"), t("service.put_in_new")),
+];
+
+/** Puts in a deployment, or in a new one if it is null, the latest version of the open function, or the open chain, saved first. */
 async function putOpenIn(deployment) {
+  if ($("work").hidden) return; // the user has moved on
   if (!isChain(fn.id)) return await putIn(deployment, "functions", fn.name, fn.latest);
   if (!(await saveAll())) return;
-  const { chains } = await api("GET", `/projects/${project}/parts`);
+  const { functions, chains } = await api("GET", `/projects/${project}/parts`);
   if (!Object.hasOwn(chains, fn.name)) throw new Error(t("service.chain_unreadable", { name: fn.name })); // or the version would be without it
-  await putIn(deployment, "chains", fn.name, chains[fn.name]);
+  const used = fn.functions.map((f) => f.name);
+  await putIn(deployment, "chains", fn.name, chains[fn.name], functions.filter((f) => used.includes(f.name)));
 }
 
 /** The name of something in the sidebar, which opens its page. */
@@ -2214,6 +2246,7 @@ function connect() {
     page.focus();
   };
   connectTooltips();
+  connectMenus();
   showSidebar(!localStorage.getItem(NARROW_KEY));
   $("toggle-sidebar").onclick = () => showSidebar($("app").classList.contains("narrow-sidebar"));
   for (const group of ["deployments", "functions", "chains", "variables"]) connectGroup(group);
