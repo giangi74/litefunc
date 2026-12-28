@@ -1,7 +1,7 @@
 /** The page with all the projects, and the one of a project: what they contain and what is in service. */
 
 import {
-  $, address, api, callsText, canLeavePage, contentsText, el, errorText, icon, launchIcon, link, openProject, openSign, project, queued, readServer, serviceChips, showPage, t, variablesChip,
+  $, address, api, callsText, canLeavePage, contentsText, el, errorText, icon, launchIcon, link, openProject, openSign, project, queued, readServer, serviceChips, setAddress, showPage, t, variablesChip,
 } from "./console.js";
 import { createdOn } from "./deployments.js";
 import { showSettings } from "./settings.js";
@@ -69,8 +69,8 @@ export async function showHome() {
     if (e.status === 401) throw e; // after the login what is open now comes back
     failure = e;
   }
+  setAddress("/");
   showPage("home-page");
-  history.replaceState(null, "", location.pathname);
   $("home-error").textContent = failure ? errorText(failure) : "";
   $("home-list").hidden = !found.length; // never old data as if they were current
   $("home-start").hidden = Boolean(failure) || found.length > 0;
@@ -104,9 +104,9 @@ export async function showProject() {
     failure = e;
   }
   if (wanted !== project) return;
+  setAddress(`/${project}`);
   showPage("project-page");
   $("project-title").textContent = project;
-  history.replaceState(null, "", `#/${project}`);
   $("overview-error").textContent = failure ? errorText(failure) : "";
   $("start").hidden = $("overview").hidden = true; // never old data as if they were current
   // shortcut: it looks at the drafts, not at what is in service; if they differ, Home and the page of the deployment say it

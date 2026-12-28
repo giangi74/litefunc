@@ -1,7 +1,7 @@
 /** The page to read before activating a version of a deployment: activating changes at once what answers to the callers. */
 
 import {
-  $, action, api, callsText, canLeavePage, contentsText, diffFile, el, formatDate, functionsOrigin, icon, project, queued, showPage, t, toast, variablesChip,
+  $, action, api, callsText, canLeavePage, contentsText, diffFile, el, formatDate, functionsOrigin, icon, project, queued, setAddress, showPage, t, toast, variablesChip,
 } from "./console.js";
 import { createdOn, differences, openDeployment, tryVersion } from "./deployments.js";
 import { cronText } from "./schedule.js";
@@ -10,7 +10,8 @@ export const NOTHING = { functions: {}, chains: {}, variables: null }; // what a
 const logName = ({ kind, name }) => (kind === "chains" ? `chains/${name}` : name);
 const muted = (text) => el("span", { class: "muted" }, text);
 
-export async function openActivation(name, version) {
+/** `created` if it has just been: Back must lead to the deployment, not to the form already sent. */
+export async function openActivation(name, version, created = false) {
   if (!(await canLeavePage())) return;
   const found = await api("GET", `/deployments/${name}`);
   const next = found.versions.find((v) => v.version === version);
@@ -20,8 +21,9 @@ export async function openActivation(name, version) {
   const readable = now && !now.error ? now : null;
   const changes = differences(readable ?? NOTHING, next);
 
+  if (created) setAddress(`/${project}/deployments/${name}`, "/versions", false);
+  setAddress(`/${project}/deployments/${name}/activate/${version}`);
   showPage("activation-page", `deployments/${name}`);
-  history.replaceState(null, "", `#/${project}/deployments/${name}/activate/${version}`);
   $("activation-name").textContent = name;
   $("activation-title").textContent = t("activation.title", { version });
   $("activation-now").replaceChildren(...nowPanel(found, now));

@@ -2,7 +2,7 @@
  * The page that composes a version: of a new deployment or, with its name, of one that exists. It creates it, and never activates it.
  * This module and console.js import each other: use what is imported only inside functions.
  */
-import { $, api, canLeavePage, editForm, el, errorText, functionsOrigin, holdFocus, loadSidebar, nameInput, project, queued, showPage, t } from "./console.js";
+import { $, api, canLeavePage, editForm, el, errorText, functionsOrigin, holdFocus, loadSidebar, nameInput, project, queued, setAddress, showPage, t } from "./console.js";
 import { NOTHING, openActivation } from "./activation.js";
 import { equalVersion, openDeployment, startingVersion } from "./deployments.js";
 import { showProject } from "./overview.js";
@@ -24,8 +24,8 @@ export async function openCompose({ deployment = null, start = null, reason = ""
   const base = startingVersion(state?.versions ?? []);
   const first = start ?? base ?? NOTHING;
 
+  setAddress(deployment ? `/${project}/deployments/${deployment}/new-version` : `/${project}/new-deployment`);
   showPage("compose-page", deployment && `deployments/${deployment}`);
-  history.replaceState(null, "", deployment ? `#/${project}/deployments/${deployment}/new-version` : `#/${project}/new-deployment`);
   $("compose-kind").textContent = t(deployment ? "log.deployment" : "project.title");
   $("compose-title").textContent = deployment ? t("deployment.new_version_title", { name: deployment }) : t("new_deployment.title");
   $("compose-about").textContent = !deployment ? t("new_deployment.text") : base ? t("deployment.starts_from", { version: base.version }) : "";
@@ -130,7 +130,7 @@ async function create() {
   }
   editForm(null);
   await loadSidebar();
-  await openActivation(name, made.version);
+  await openActivation(name, made.version, true);
 }
 
 export function connectCompose() {

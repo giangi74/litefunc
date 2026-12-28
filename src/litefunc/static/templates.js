@@ -2,7 +2,7 @@
  * The page of the templates of functions: the built-in ones and the saved ones, which can be deleted.
  * This module and console.js import each other: use what is imported only inside functions.
  */
-import { $, api, ask, canLeavePage, el, errorText, icon, queued, showPage, t } from "./console.js";
+import { $, api, ask, canLeavePage, el, errorText, icon, queued, setAddress, showPage, t } from "./console.js";
 
 export async function showTemplates() {
   if (!(await canLeavePage())) return;
@@ -14,8 +14,8 @@ export async function showTemplates() {
     if (e.status === 401) throw e; // after the login what is open now comes back
     failure = e;
   }
+  setAddress("templates");
   showPage("templates");
-  history.replaceState(null, "", "#templates");
   const own = found.filter((template) => !template.builtin);
   $("templates-error").textContent = failure ? errorText(failure) : "";
   $("template-list").hidden = Boolean(failure);

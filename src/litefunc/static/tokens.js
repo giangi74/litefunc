@@ -2,7 +2,7 @@
  * The pages of the access tokens: the list, and the form that creates one. The secret stays in the page until it is left.
  * This module and console.js import each other: use what is imported only inside functions.
  */
-import { $, action, api, ask, canLeavePage, editForm, el, errorText, icon, queued, showPage, t, toast } from "./console.js";
+import { $, action, api, ask, canLeavePage, editForm, el, errorText, icon, queued, setAddress, showPage, t, toast } from "./console.js";
 
 const ON_PROJECTS = ["call", "read", "deploy", "secrets", "write"];
 const PERMISSIONS = [...ON_PROJECTS, "monitor"]; // "monitor" only on every project
@@ -27,8 +27,8 @@ export async function showTokens() {
     if (e.status === 401) throw e; // after the login what is open now comes back
     failure = e;
   }
+  setAddress("tokens");
   showPage("tokens");
-  history.replaceState(null, "", "#tokens");
   $("tokens-error").textContent = failure ? errorText(failure) : "";
   $("add-token").disabled = Boolean(failure);
   $("token-list").hidden = !found.length;
@@ -79,8 +79,8 @@ export async function showNewToken() {
   const projects = await api("GET", "/projects");
   // the deployments that are not active too; a project whose deployments cannot be read keeps its own row
   const deployments = await Promise.all(projects.map((name) => api("GET", `/projects/${name}/deployments`).catch(() => [])));
+  setAddress("tokens/new");
   showPage("new-token");
-  history.replaceState(null, "", "#tokens/new");
   forgetSecret();
   $("token-form").reset();
   showDateField();

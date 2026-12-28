@@ -5,7 +5,7 @@
 import {
   $, action, address, api, ask, askToDelete, buildRequest, callsText, canLeavePage, defaultTest, el, errorText, formatDate, functionPath, functionsOrigin, holdFocus, icon, isChain, launchIcon, launchText, link, loadSidebar,
   nameOf, noResult, openSign, project, queued, readResponse, readServer, readTest, renderCalls, renderResult, renderTabs,
-  showPage, t, toast, variablesChip,
+  setAddress, showPage, t, toast, variablesChip,
 } from "./console.js";
 import { NOTHING, openActivation } from "./activation.js";
 import { openCompose } from "./compose.js";
@@ -47,8 +47,8 @@ export async function openDeployment(name, tab = "versions") {
 }
 
 async function showDeploymentTab(tab) {
+  setAddress(`/${project}/deployments/${deployment.name}`, `/${tab}`);
   showPage("deployment-page", `deployments/${deployment.name}`);
-  history.replaceState(null, "", `#/${project}/deployments/${deployment.name}/${tab}`);
   const items = Object.entries(DEPLOYMENT_TABS).map(([key, label]) => ({ key, label: t(label) }));
   renderTabs($("deployment-tabs"), items, tab, queued(showDeploymentTab, false));
   for (const key of Object.keys(DEPLOYMENT_TABS)) $(`deployment-tab-${key}`).hidden = key !== tab;

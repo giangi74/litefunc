@@ -1138,7 +1138,8 @@ def test_dashboard(console, project, make, deploy, calls):
     console.click("#open-dashboard")
     expect(console.locator("#dashboard")).to_be_visible()
     console.reload()
-    expect(console.locator("#total-calls")).to_have_text("3")
+    expect(console.locator("#total-calls")).to_have_text("4")  # with the trials: the address keeps the choices
+    expect(console.locator("#chart .band")).to_have_count(30)
 
 
 @pytest.fixture
@@ -4437,6 +4438,448 @@ def test_slow_home_does_not_replace_what_was_opened(console):
     expect(console).to_have_url(re.compile("#/p/functions/alfa/code$"))
 
 
+# ---------- addresses and Back ----------
+
+
+def at(page, address, shown):
+    """The page that is shown and the address agree."""
+    expect(page.locator("main:visible")).to_have_id(shown)
+    expect(page).to_have_url(f"{page.base}/console#{address}")
+
+
+def history(page):
+    """What the browser lists for Back and Forward: the addresses with their titles, and the place we are at."""
+    found = page.context.new_cdp_session(page).send("Page.getNavigationHistory")
+    return [(entry["url"].partition("#")[2], entry["title"].removesuffix(" – LiteFunc")) for entry in found["entries"]], found["currentIndex"]
+
+
+def write_address(page, address):
+    page.evaluate("address => { location.hash = address }", address)
+
+
+def type_in_editor(page, text):
+    page.click("#editor .view-lines")
+    page.keyboard.insert_text(text)
+
+
+def hold(page, url):
+    """Stops the requests to an address of the service. Returns those that arrived: each one goes on with `continue_`."""
+    waiting = []
+    page.route(url, waiting.append)
+    return waiting
+
+
+def test_back_and_forward(console, shop):
+    console.click("#open-home")
+    at(console, "/", "home-page")
+    console.click("#functions >> text=alfa")
+    section(console, "Log")
+    at(console, "/p/functions/alfa/log", "work")
+    console.click("#deployments >> text=shop")
+    at(console, "/p/deployments/shop/versions", "deployment-page")
+    open_settings(console)
+    pages = [("/", "home-page"), ("/p/functions/alfa/log", "work"), ("/p/deployments/shop/versions", "deployment-page"), ("settings", "settings")]
+    titles = ["Home", "alfa · p", "shop · p", "Impostazioni e manutenzione"]
+    entries, place = history(console)
+    assert entries[-4:] == [(address, title) for (address, _), title in zip(pages, titles, strict=True)] and place == len(entries) - 1  # a tab is not a step
+
+    menu = console.locator("#functions li").first.element_handle()
+    for page in pages[-2::-1]:
+        console.go_back()
+        at(console, *page)
+    for page in pages[1:]:
+        console.go_forward()
+        at(console, *page)
+    assert history(console) == (entries, place)
+    assert menu.evaluate("item => item.isConnected")  # the menu was not made again
+    console.click("#open-settings")  # what is already open is read again, and is not another step
+    expect(console.locator("#unused-state")).not_to_be_empty()
+    assert history(console) == (entries, place)
+
+
+@pytest.mark.parametrize("work", ["settings", "function", "variables", "project"])
+def test_back_with_unsaved_edits(console, shop, data, work):
+    """Cancel stays, as many times as it is chosen, and Discard goes."""
+    (data / "projects/altro/functions").mkdir(parents=True)
+    shutil.copytree(data / "projects/p/functions/beta", data / "projects/altro/functions/sola")
+    console.reload()
+    console.wait_for_selector(".view-line")
+    if work == "settings":
+        console.click("#open-monitor")
+        open_settings(console)
+        console.fill("#server-name", "da salvare")
+        before, here = ("monitor", "monitor"), ("settings", "settings")
+    elif work == "function":
+        console.click("#functions >> text=beta")
+        at(console, "/p/functions/beta/code", "work")
+        console.click("#functions >> text=alfa")
+        at(console, "/p/functions/alfa/code", "work")
+        type_in_editor(console, "da salvare")
+        before, here = ("/p/functions/beta/code", "work"), ("/p/functions/alfa/code", "work")
+    elif work == "variables":
+        console.click("#variables >> text=prova")
+        console.click("#variables >> text=prod")
+        expect(console.locator("#group-title")).to_have_text("prod")
+        console.locator("#group-rows [data-field=name]").first.fill("DA_SALVARE")
+        before, here = ("/p/variables/prova", "group-page"), ("/p/variables/prod", "group-page")
+    else:
+        console.select_option("#project-choice", "altro")
+        console.click("#functions >> text=sola")
+        at(console, "/altro/functions/sola/code", "work")
+        console.select_option("#project-choice", "p")
+        console.click("#functions >> text=alfa")
+        at(console, "/p/functions/alfa/code", "work")
+        type_in_editor(console, "da salvare")
+        console.click("#open-monitor")  # the function stays open behind
+        at(console, "monitor", "monitor")
+        console.go_back()
+        at(console, "/p/functions/alfa/code", "work")
+        expect(console.locator("#dialog")).to_be_hidden()
+        console.go_back()
+        at(console, "/p", "project-page")
+        before, here = ("/altro/functions/sola/code", "work"), ("/p", "project-page")
+
+    for stop in ("Escape", "Annulla"):
+        console.go_back()
+        expect(console.locator("#dialog-title")).to_have_text("Modifiche non salvate")
+        console.keyboard.press("Escape") if stop == "Escape" else console.click(f"#dialog-buttons >> text={stop}")
+        expect(console.locator("#dialog")).to_be_hidden()
+        at(console, *here)
+        expect(console.locator("#project-choice")).to_have_value("p")
+    if work == "settings":
+        expect(console.locator("#server-name")).to_have_value("da salvare")
+    elif work == "function":
+        expect(console.locator("#editor .view-lines")).to_contain_text("da salvare")
+    elif work == "variables":
+        expect(console.locator("#group-rows [data-field=name]").first).to_have_value("DA_SALVARE")
+    console.go_back()
+    console.click("#dialog-buttons >> text=Scarta")
+    at(console, *before)
+    expect(console.locator("#project-choice")).to_have_value("altro" if work == "project" else "p")
+    if work != "settings":
+        title = "#group-title" if work == "variables" else "#title"
+        expect(console.locator(title)).to_have_text({"function": "beta", "variables": "prova", "project": "sola"}[work])
+    assert console.evaluate("() => dispatchEvent(new Event('beforeunload', {cancelable: true}))")  # nothing is left to lose
+
+
+def test_back_saves_what_it_leaves(console, shop, project):
+    console.click("#functions >> text=beta")
+    at(console, "/p/functions/beta/code", "work")
+    console.click("#functions >> text=alfa")
+    at(console, "/p/functions/alfa/code", "work")
+    section(console, "Impostazioni")
+    console.fill("#timeout", "0")
+    section(console, "Test")
+    console.go_back()
+    console.click("#dialog-buttons >> text=Salva")  # it is not valid: the page shows where, and so does the address
+    expect(console.locator("#timeout")).to_be_focused()
+    at(console, "/p/functions/alfa/settings", "work")
+    console.fill("#timeout", "12")
+    console.route("**/alfa/settings", lambda route: route.fulfill(status=503, json={"error": {"message": "più tardi"}}))
+    console.go_back()
+    console.click("#dialog-buttons >> text=Salva")
+    expect(console.locator("#toast")).to_have_text("più tardi")
+    at(console, "/p/functions/alfa/settings", "work")
+    expect(console.locator("#timeout")).to_have_value("12")
+    console.unroute("**/alfa/settings")
+    console.go_back()  # still to where it went before
+    console.click("#dialog-buttons >> text=Salva")
+    at(console, "/p/functions/beta/code", "work")
+    expect(console.locator("#title")).to_have_text("beta")
+    assert "timeout: 12" in draft(project, "function.yaml").read_text()
+
+
+@pytest.mark.parametrize("where", ["here", "elsewhere"])
+def test_back_to_something_deleted(console, project, make, where):
+    make("beta")
+    console.reload()
+    console.click("#open-home")
+    console.click("#functions >> text=beta")
+    at(console, "/p/functions/beta/code", "work")
+    if where == "here":
+        console.click("#delete")
+        confirm(console)
+        at(console, "/p", "project-page")
+    else:
+        console.click("#functions >> text=alfa")
+        at(console, "/p/functions/alfa/code", "work")
+        shutil.rmtree(project / "functions/beta")  # the menu still has it
+    console.click("#open-monitor")
+    at(console, "monitor", "monitor")
+    console.go_back()
+    at(console, *(("/p", "project-page") if where == "here" else ("/p/functions/alfa/code", "work")))
+    console.go_back()
+    if where == "elsewhere":
+        expect(console.locator("#toast")).to_contain_text("beta")
+    at(console, "/p", "project-page")
+    expect(console.locator("#functions li")).to_have_text(["alfa"])
+    addresses = lambda: [address for address, _ in history(console)[0]]  # noqa: E731
+    expect(console.locator("#project-title")).to_have_text("p")
+    assert "/p/functions/beta/code" not in addresses()
+    console.go_back()  # it is not a trap
+    at(console, "/", "home-page")
+
+
+def test_back_closes_a_dialog(console, project, shop):
+    console.click("#open-monitor")
+    at(console, "monitor", "monitor")
+    console.click("#new-function")
+    console.fill("#dialog-content input", "nuova")
+    console.go_back()
+    expect(console.locator("#dialog")).to_be_hidden()
+    at(console, "/p/functions/alfa/code", "work")
+    assert not (project / "functions/nuova").exists()
+
+    console.click("#deployments >> text=shop")
+    console.click("#functions >> text=gamma")
+    at(console, "/p/functions/gamma/code", "work")
+    console.click("#service .put-in")  # a menu, too
+    expect(console.locator("#service-menu")).to_be_visible()
+    console.go_back()
+    at(console, "/p/deployments/shop/versions", "deployment-page")
+    expect(console.locator("#service-menu")).to_be_hidden()
+
+    templates = hold(console, "**/api/templates")
+    with console.expect_request("**/api/templates"):
+        console.click("#new-function")
+    console.go_back()
+    templates[0].continue_()  # the dialog was not open yet: it does not open on the page that is being left
+    at(console, "/p/functions/alfa/code", "work")
+    expect(console.locator("#dialog")).to_be_hidden()
+
+    console.route("**/api/libraries/unused", lambda route: route.fulfill(json={"bytes": 5_000_000}))
+    open_settings(console)
+    console.fill("#server-name", "da salvare")
+    console.click("#clean-libraries")
+    expect(console.locator("#dialog-title")).to_contain_text("librerie")
+    console.go_back()  # another question takes the place of this one
+    expect(console.locator("#dialog-title")).to_have_text("Modifiche non salvate")
+    console.click("#dialog-buttons >> text=Annulla")
+    expect(console.locator("#dialog")).to_be_hidden()
+    at(console, "settings", "settings")
+    console.go_back()
+    console.click("#dialog-buttons >> text=Scarta")
+    at(console, "/p/functions/alfa/code", "work")
+
+
+def test_an_address_written_by_hand(console, shop, data):
+    (data / "projects/altro").mkdir()
+    console.click("#open-monitor")
+    at(console, "monitor", "monitor")
+    for written, address, shown in (
+        ("/p/deployments/shop", "/p/deployments/shop/versions", "deployment-page"),
+        ("/p/functions/alfa", "/p/functions/alfa/code", "work"),
+        ("/p/functions/alfa/versions", "/p/functions/alfa/versions", "work"),
+        ("/p/functions/alfa/nowhere", "/p/functions/alfa/versions", "work"),
+        ("/p/chains/festa/settings", "/p/chains/festa/code", "work"),
+        ("/p/variables/prod", "/p/variables/prod", "group-page"),
+        ("/p/deployments/shop/activate/0002", "/p/deployments/shop/activate/0002", "activation-page"),
+        ("/p/deployments/shop/activate/0001", "/p/deployments/shop/versions", "deployment-page"),  # it is already active
+        ("/p/deployments/shop/new-version", "/p/deployments/shop/new-version", "compose-page"),
+        ("/p/new-deployment", "/p/new-deployment", "compose-page"),
+        ("/p/functions/gone/log", "/p", "project-page"),
+        ("/altro", "/altro", "project-page"),
+        ("/gone/functions/alfa", "/", "home-page"),
+        ("tokens/new", "tokens/new", "new-token"),
+        ("nothing", "/", "home-page"),
+        ("templates", "templates", "templates"),
+        ("", "/", "home-page"),
+    ):
+        write_address(console, written)
+        at(console, address, shown)
+        places, place = history(console)
+        assert place == len(places) - 1
+        console.go_back()  # one step, whatever the address has become
+        at(console, "monitor", "monitor")
+
+
+def test_a_tag_does_not_hide_an_address(console, make):
+    make("beta", yaml="tags: [uno]\n")
+    console.reload()
+    console.click("#functions >> text=beta")
+    at(console, "/p/functions/beta/code", "work")
+    console.click("#tag-filter >> text=uno")
+    expect(console.locator("#functions li")).to_have_text(["beta"])
+    console.go_back()
+    at(console, "/p/functions/alfa/code", "work")
+    expect(console.locator("#functions li")).to_have_count(2)
+
+
+def test_back_after_creating_a_version(console, shop):
+    console.click("#open-monitor")
+    at(console, "monitor", "monitor")
+    console.click("#new-deployment")
+    console.fill("#compose-name", "negozio")
+    include(console, "alfa", "0001")
+    console.click("#compose-create")
+    at(console, "/p/deployments/negozio/activate/0001", "activation-page")
+    console.go_back()  # not to the form, which has already been sent
+    at(console, "/p/deployments/negozio/versions", "deployment-page")
+    console.go_back()
+    at(console, "monitor", "monitor")
+    console.go_forward()
+    at(console, "/p/deployments/negozio/versions", "deployment-page")
+
+    compose(console, "shop")
+    console.uncheck("[data-include='functions/beta']")
+    console.click("#compose-create")
+    at(console, "/p/deployments/shop/activate/0003", "activation-page")
+    console.go_back()
+    at(console, "/p/deployments/shop/versions", "deployment-page")
+
+
+def test_the_dashboard_keeps_its_period(console):
+    console.click("#open-dashboard")
+    at(console, "/p/dashboard", "dashboard")
+    console.select_option("#period", "7")
+    at(console, "/p/dashboard?days=7", "dashboard")
+    console.check("#with-tests")
+    at(console, "/p/dashboard?days=7&tests=1", "dashboard")
+    expect(console.locator("#chart .band")).to_have_count(7)
+
+    def check(days, tests):
+        expect(console.locator("#chart .band")).to_have_count({"1": 24}.get(days, int(days)))
+        expect(console.locator("#period")).to_have_value(days)
+        expect(console.locator("#with-tests")).to_be_checked(checked=tests)
+
+    console.reload()
+    check("7", True)
+    console.click("#open-home")
+    at(console, "/", "home-page")
+    for address, days, tests in (("/p/dashboard?days=30", "30", False), ("/p/dashboard", "1", False)):
+        write_address(console, address)
+        at(console, address, "dashboard")
+        check(days, tests)
+    write_address(console, "/p/dashboard?days=99&tests=no")
+    at(console, "/p/dashboard", "dashboard")
+    check("1", False)
+    for _ in range(3):
+        console.go_back()
+        at(console, console.url.partition("#")[2], "dashboard" if "dashboard" in console.url else "home-page")
+    at(console, "/", "home-page")
+    console.go_back()
+    at(console, "/p/dashboard?days=7&tests=1", "dashboard")
+    check("7", True)
+    console.go_back()  # the choices were not steps
+    at(console, "/p/functions/alfa/code", "work")
+
+
+def test_address_after_the_session_expires(console, make):
+    make("beta")
+    console.reload()
+    console.click("#functions >> text=beta")
+    at(console, "/p/functions/beta/code", "work")
+    console.click("#functions >> text=alfa")
+    at(console, "/p/functions/alfa/code", "work")
+    console.context.clear_cookies()
+    console.go_back()
+    expect(console.locator("#login")).to_be_visible()
+    log_in_again(console)
+    at(console, "/p/functions/beta/code", "work")
+    expect(console.locator("#title")).to_have_text("beta")
+
+    type_in_editor(console, "da salvare")
+    open_settings(console)
+    console.context.clear_cookies()
+    console.click("#open-monitor")
+    expect(console.locator("#login")).to_be_visible()
+    write_address(console, "/p/functions/alfa/log")  # nothing happens until the login
+    expect(console.locator("#login")).to_be_visible()
+    log_in_again(console)
+    console.click("#dialog-buttons >> text=Annulla")
+    at(console, "settings", "settings")
+    console.go_back()
+    console.click("#dialog-buttons >> text=Scarta")
+    at(console, "/p/functions/alfa/log", "work")
+
+    console.click("#open-monitor")
+    at(console, "monitor", "monitor")
+    console.context.clear_cookies()
+    console.click("#open-home")
+    expect(console.locator("#login")).to_be_visible()
+    log_in_again(console)
+    at(console, "monitor", "monitor")  # as it was, the address too
+
+
+def test_back_while_a_page_is_opening(console, shop):
+    for place, page in (("#open-home", "home-page"), ("#open-monitor", "monitor"), ("#open-tokens", "tokens"), ("#open-templates", "templates")):
+        console.click(place)
+        expect(console.locator("main:visible")).to_have_id(page)
+    places = history(console)[0]
+    waiting = hold(console, "**/api/projects/p/overview")
+    with console.expect_request("**/api/projects/p/overview"):
+        console.click("#open-project")
+    console.go_back()  # the last request wins, as with the links of a site
+    waiting[0].continue_()
+    at(console, "tokens", "tokens")
+    assert history(console) == (places, len(places) - 2)
+
+    waiting = hold(console, "**/api/monitor")
+    with console.expect_request("**/api/monitor"):
+        console.go_back()
+    for _ in range(2):  # in a hurry
+        console.go_back()
+    waiting[0].continue_()
+    at(console, "/p/functions/alfa/code", "work")
+    assert history(console) == (places, len(places) - 5)
+
+    console.click("#deployments >> text=shop")
+    at(console, "/p/deployments/shop/versions", "deployment-page")
+    open_settings(console)
+    console.fill("#server-name", "da salvare")
+    console.go_back()
+    expect(console.locator("#dialog")).to_be_visible()
+    console.go_back()  # the question was about the page in the middle: it is asked again
+    expect(console.locator("#dialog")).to_be_visible()
+    console.click("#dialog-buttons >> text=Annulla")
+    at(console, "settings", "settings")
+    expect(console.locator("#server-name")).to_have_value("da salvare")
+    console.go_back()
+    console.click("#dialog-buttons >> text=Scarta")
+    at(console, "/p/functions/alfa/code", "work")
+
+
+@pytest.mark.parametrize("project_of", ["p", "altro"])
+@pytest.mark.parametrize("answer", [None, 500])
+def test_back_to_a_page_that_does_not_open(console, data, project, make, project_of, answer):
+    """Without an answer everything stays as it is. What the service refuses, or is in another project, gives way to its project."""
+    make("beta")
+    shutil.copytree(project, data / "projects/altro")
+    console.reload()
+    console.click("#open-home")
+    at(console, "/", "home-page")
+    if project_of == "altro":
+        console.select_option("#project-choice", "altro")
+        at(console, "/altro", "project-page")
+    console.click("#functions >> text=beta")
+    at(console, f"/{project_of}/functions/beta/code", "work")
+    if project_of == "altro":
+        console.select_option("#project-choice", "p")
+        at(console, "/p", "project-page")
+    console.click("#functions >> text=alfa")
+    at(console, "/p/functions/alfa/code", "work")
+    if project_of == "altro":
+        console.go_back()
+        at(console, "/p", "project-page")
+    url = "**/functions/beta"
+    console.route(url, lambda route: route.fulfill(status=answer, json={"error": {"message": "guasto"}}) if answer else route.abort())
+    console.go_back()
+    expect(console.locator("#toast")).to_have_text("guasto" if answer else "Il servizio non risponde")
+    stays = project_of == "p" and not answer
+    at(console, *(("/p/functions/alfa/code", "work") if stays else (f"/{project_of}", "project-page")))
+    console.unroute(url)
+    console.go_back()
+    if stays:
+        at(console, "/p/functions/beta/code", "work")
+    elif project_of == "p":
+        at(console, "/", "home-page")
+    else:
+        at(console, "/altro", "project-page")
+    console.click("#functions >> text=beta")  # and it works again
+    at(console, f"/{project_of}/functions/beta/code", "work")
+    expect(console.locator("#editor .view-line").first).to_be_visible()
+
+
 # ---------- functions that start by themselves ----------
 
 
@@ -5166,6 +5609,11 @@ def test_enter_with_a_token(outside, data, monkeypatch, capsys):
     outside.reload()
     outside.wait_for_selector(".view-line")
     expect(outside.locator("#login")).to_be_hidden()
+    outside.click("#open-monitor")
+    at(outside, "monitor", "monitor")
+    outside.go_back()
+    at(outside, "/p/functions/alfa/code", "work")
+    assert secret not in str(history(outside))
 
     other = outside.context.new_page()
     other.goto(f"{outside.base}/console")

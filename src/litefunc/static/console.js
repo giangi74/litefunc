@@ -11,7 +11,7 @@ import { connectTokens, forgetSecret, showNewToken, showTokens } from "./tokens.
 export {
   $, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, contentsText, defaultTest, diffFile, editForm, el, errorText, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, holdFocus, icon, isChain, launchIcon, launchText, link, loadSidebar,
   nameInput, nameOf, noResult, offerToSave, openProject, openSign, outside, parsePairs, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
-  showPage, t, toast, variablesChip,
+  setAddress, showPage, t, toast, variablesChip,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -232,7 +232,7 @@ const queued = (work, sameFunction) => action((...args) => inTurn(() => work(...
 /** Shows a dialog with buttons [value, label, icon]. Resolves to the value of the chosen one, or to "" if it is closed. */
 function ask(title, content, buttons) {
   const dialog = $("dialog");
-  if (dialog.open) return Promise.resolve("");
+  if (dialog.open || hasMoved()) return Promise.resolve(""); // about a page that is being left: like Cancel
   $("dialog-title").textContent = title;
   $("dialog-content").replaceChildren(...[content].flat());
   $("dialog-buttons").replaceChildren(
@@ -410,24 +410,77 @@ async function enterWithToken(token) {
 async function start() {
   $("boot").hidden = true;
   $("app").hidden = false;
-  if (fn || openForm) return showTitle(); // the session had expired: unsaved work is still open
-  await inTurn(openAddress, false); // the menu can already be used: what is chosen meanwhile opens after this
+  const kept = Boolean(fn || openForm); // the session had expired: unsaved work is still open
+  if (kept) showTitle();
+  await inTurn(() => followAddress(!kept), false); // the menu can already be used: what is chosen meanwhile opens after this
 }
 
-/** Opens what the address says or, if it says nothing, the page of all the projects. */
-async function openAddress() {
-  const [, wanted, kind, name, wantedTab, version] = /^#\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(location.hash) ?? [];
-  await loadSidebar(wanted, localStorage.getItem(PROJECT_KEY));
-  if (location.hash === "#monitor") return await showMonitor();
-  if (location.hash === "#tokens") return await showTokens();
-  if (location.hash === "#tokens/new") return await showNewToken();
-  if (location.hash === "#templates") return await showTemplates();
-  if (location.hash === "#settings") return await showSettings();
+/* ---------- address ---------- */
+
+let shownAt = { page: null, hash: null }; // the shown page, and its whole address
+let followed = null; // the address that is being opened because the browser is already there
+let arrived = false; // what it says, or what takes its place, is shown
+
+/** True if the browser has gone elsewhere, for example with Back, since the work in progress started: that opens after this. */
+const hasMoved = () => location.hash !== (followed ?? shownAt.hash);
+
+const writeAddress = (step) => history[step ? "pushState" : "replaceState"](null, "", shownAt.hash);
+
+/**
+ * Writes in the address what is shown. Another `page` is a step of the history; another `rest` (a tab, a period) of the
+ * same page takes the place of the last one, and so does another page if `step` is false. While the address itself is being
+ * followed, it never adds steps. To be called before showPage, or the browser gives the new title to the step before.
+ */
+function setAddress(page, rest = "", step = page !== shownAt.page) {
+  const elsewhere = followed !== null || hasMoved(); // followAddress writes it, or is about to open another one
+  shownAt = { page, hash: `#${page}${rest}` };
+  arrived = true;
+  if (!elsewhere) writeAddress(step);
+}
+
+/**
+ * Opens the address where the browser already is: at the start, after Back or Forward, or written by hand. If the page
+ * does not change, because the user stopped or the service does not answer, the address of what is shown comes back.
+ * `anew` also reads the menu again.
+ */
+async function followAddress(anew = false) {
+  if ($("app").hidden || (!anew && location.hash === shownAt.hash)) return; // after the login; or already there
+  followed = location.hash;
+  arrived = false;
+  const before = project;
+  try {
+    await openAddress(followed, anew);
+  } catch (e) {
+    // what the service refuses must not stop Back here every time; and what was open in the project of before is closed
+    if (e.status !== 401 && !arrived && (e.status || project !== before)) await showProject();
+    if (e.status === 404) await loadSidebar(); // it still had what is gone
+    throw e;
+  } finally {
+    const moved = hasMoved();
+    followed = null;
+    if (!shownAt.page) shownAt.hash = location.hash; // nothing is shown yet
+    if (!moved && location.hash !== shownAt.hash && !$("app").hidden) writeAddress(!arrived);
+  }
+}
+
+/** Opens what an address says: the current one, or that of a link. If it says nothing, the page of all the projects. */
+async function openAddress(address = location.hash, anew = false) {
+  const [path, query] = address.split("?");
+  const [, wanted, kind, name, wantedTab, version] = /^#\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(path) ?? [];
+  const id = name && `${kind}/${name}`;
+  const inMenu = () => sidebarButtons().some((b) => b.dataset.id === id) || functions.some((f) => `functions/${f.name}` === id); // the filter can hide it
+  const another = wanted && wanted !== project;
+  if (another && !(await canLeave())) return;
+  if (anew || !project || another || (id && !inMenu())) await loadSidebar(wanted, project ?? localStorage.getItem(PROJECT_KEY));
+  if (path === "#monitor") return await showMonitor();
+  if (path === "#tokens") return await showTokens();
+  if (path === "#tokens/new") return await showNewToken();
+  if (path === "#templates") return await showTemplates();
+  if (path === "#settings") return await showSettings();
   if (!project || wanted !== project) return await showHome();
-  if (kind === "dashboard") return await showDashboard();
+  if (kind === "dashboard") return await showDashboard(new URLSearchParams(query));
   if (kind === "new-deployment") return await openCompose();
-  const id = `${kind}/${name}`;
-  if (!sidebarButtons().some((b) => b.dataset.id === id)) return await showProject();
+  if (!id || !inMenu()) return await showProject();
   await openItem(id, wantedTab, version);
 }
 
@@ -479,14 +532,7 @@ function renderGroupChoice(wanted) {
 }
 
 /** Opens the page of a project, or of something in it. The open project does not change if the user stops. */
-async function openProject(name, id) {
-  if (name !== project) {
-    if (!(await canLeave())) return;
-    await loadSidebar(name);
-    if (name !== project) return await showHome(); // it is gone
-  }
-  await (id ? openItem(id) : showProject());
-}
+const openProject = (name, id) => openAddress(["#", name, id].filter(Boolean).join("/"));
 
 async function changeProject() {
   try {
@@ -676,7 +722,10 @@ async function offerToSave(name, save) {
     ["discard", t("unsaved.discard"), icon("delete")],
     ...(save ? [["save", t("action.save"), icon("save")]] : []),
   ]);
-  return answer === "discard" || (answer === "save" && (await save()));
+  let done = answer === "discard";
+  if (answer === "save") await action(async () => (done = Boolean(await save())))(); // an error stops too
+  if (!done) arrived = false; // what the save has shown is about the page that stays
+  return done;
 }
 
 const canLeaveFunction = async () => !functionHasUnsaved() || (await offerToSave(fn.name, saveEverything));
@@ -700,7 +749,7 @@ function closeFunction() {
 async function openFunction(id, wanted = tab) {
   if (!(await canLeavePage())) return;
   if (id === fn?.id) {
-    await showTab(wanted);
+    await showTab(wanted in tabs() ? wanted : tab);
     return await refreshVersions(); // it was behind another page: what is in service may have changed
   }
   if (!(await canLeaveFunction())) return;
@@ -713,12 +762,13 @@ async function openFunction(id, wanted = tab) {
     chosenTag = null; // the filter was hiding it
     renderFunctions();
   }
+  tab = wanted in tabs() ? wanted : "code";
+  setAddress(`/${project}/${id}`, `/${tab}`);
   showPage("work", id);
   $("title").textContent = fn.name;
   $("work-title").className = `title ${isChain(id) ? "chains" : "functions"}`;
   renderKind();
   for (const control of ["publish", "save-template", "download", "new-file", "delete-file", "test-path-label"]) $(control).hidden = isChain(id);
-  tab = wanted in tabs() ? wanted : "code";
   clearResult();
   renderHeader();
   renderBusy();
@@ -953,9 +1003,9 @@ function tabs() {
 }
 
 async function showTab(key) {
-  showPage("work", fn.id);
   tab = key;
-  history.replaceState(null, "", `#/${project}/${fn.id}/${tab}`);
+  setAddress(`/${project}/${fn.id}`, `/${tab}`);
+  showPage("work", fn.id);
   const unsaved = unsavedTabs();
   renderTabs($("tabs"), Object.entries(tabs()).map(([k, label]) => ({ key: k, label: t(label), unsaved: unsaved[k] })), tab, queued(showTab));
   for (const k of Object.keys(TABS)) $(`tab-${k}`).hidden = k !== tab;
@@ -977,16 +1027,24 @@ function chartEdges(days) {
   return Array.from({ length: 24 }, (_, i) => new Date(hour - (23 - i) * 3_600_000));
 }
 
-async function showDashboard() {
+/** `wanted` has the period and the trials of its address; without it, those chosen in the page. */
+async function showDashboard(wanted = null) {
   if (!(await canLeavePage())) return;
+  if (wanted) {
+    const options = [...$("period").options];
+    (options.find((o) => o.value === wanted.get("days")) ?? options[0]).selected = true;
+    $("with-tests").checked = wanted.get("tests") === "1";
+  }
   const days = Number($("period").value);
   const edges = chartEdges(days);
   const query = new URLSearchParams(edges.map((edge) => ["edge", edge / 1000]));
-  if ($("with-tests").checked) query.set("tests", "1");
+  const tests = $("with-tests").checked;
+  if (tests) query.set("tests", "1");
   const { totals, functions, chains, timeline } = await api("GET", `/projects/${project}/dashboard?${query}`);
 
+  const chosen = [...(days > 1 ? [`days=${days}`] : []), ...(tests ? ["tests=1"] : [])].join("&");
+  setAddress(`/${project}/dashboard`, chosen && `?${chosen}`);
   showPage("dashboard");
-  history.replaceState(null, "", `#/${project}/dashboard`);
   $("total-calls").textContent = formatNumber(totals.calls);
   $("total-errors").textContent = formatErrors(totals);
   $("total-typical").textContent = totals.calls ? formatDuration(totals.typical) : "–";
@@ -1082,8 +1140,8 @@ function formatSize(bytes) {
 async function showMonitor() {
   if (!(await canLeavePage())) return;
   const live = await api("GET", "/monitor");
+  setAddress("monitor");
   showPage("monitor");
-  history.replaceState(null, "", "#monitor");
   renderMonitor(live);
   action(loadDisk)(); // it can take a while: the rest of the page must not wait
 }
@@ -2243,9 +2301,9 @@ function connect() {
   $("save").onclick = save;
   $("run").onclick = action(run);
   $("publish").onclick = action(publish);
-  for (const id of ["open-dashboard", "refresh-dashboard"]) $(id).onclick = queued(showDashboard, false);
+  for (const id of ["open-dashboard", "refresh-dashboard"]) $(id).onclick = queued(() => showDashboard(), false);
   for (const id of ["open-monitor", "refresh-monitor"]) $(id).onclick = queued(showMonitor, false);
-  for (const id of ["period", "with-tests"]) $(id).onchange = queued(showDashboard, false);
+  for (const id of ["period", "with-tests"]) $(id).onchange = queued(() => showDashboard(), false);
   $("project-choice").onchange = queued(changeProject, false);
   for (const id of ["new-project", "first-project", "home-new-project"]) $(id).onclick = queued(newProject, false);
   $("open-home").onclick = queued(showHome, false);
@@ -2320,6 +2378,12 @@ function connect() {
 
   window.addEventListener("focus", queued(syncWithDisk));
   window.addEventListener("focus", queued(() => !$("app").hidden && !$("group-page").hidden && openGroup($("group-title").textContent), false));
+  window.addEventListener("hashchange", () => {
+    const [dialog, follow] = [$("dialog"), queued(() => followAddress(), false)];
+    if (!dialog.open) return follow();
+    dialog.addEventListener("close", follow, { once: true }); // after the answer has reached who was asking
+    dialog.close(); // like Cancel
+  });
   window.addEventListener("beforeunload", (e) => hasUnsaved() && e.preventDefault());
   window.addEventListener(
     "keydown",

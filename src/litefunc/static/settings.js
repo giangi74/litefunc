@@ -2,7 +2,7 @@
  * The page with the options of the whole service, and its maintenance: the schedules, the libraries nobody uses.
  * This module and console.js import each other: use what is imported only inside functions.
  */
-import { $, action, api, ask, canLeavePage, editForm, el, errorText, formatNumber, formatSize, holdFocus, icon, outside, queued, readServer, showPage, t, toast } from "./console.js";
+import { $, action, api, ask, canLeavePage, editForm, el, errorText, formatNumber, formatSize, holdFocus, icon, outside, queued, readServer, setAddress, showPage, t, toast } from "./console.js";
 import { createdOn } from "./deployments.js";
 
 const FIELDS = { name: "name", language: "language", functions_url: "url", concurrent: "concurrent", waiting: "waiting", log_days: "log" };
@@ -17,8 +17,8 @@ export async function showSettings() {
     if (e.status === 401) throw e; // after the login what is open now comes back
     failure = e;
   }
+  setAddress("settings");
   showPage("settings");
-  history.replaceState(null, "", "#settings");
   $("settings-parts").hidden = Boolean(failure);
   $("server-error").textContent = $("password-error").textContent = "";
   $("password-form").reset();
