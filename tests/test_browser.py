@@ -2973,6 +2973,56 @@ def test_redrawing_the_header_keeps_the_focus(console, shop):
     expect(console.locator("#activation-title")).to_contain_text("0003")
 
 
+def test_the_focus_comes_back_after_the_work(console, shop):
+    for button in ("#run", "#publish"):
+        console.focus(button)
+        console.keyboard.press("Enter")
+        expect(console.locator(button)).to_be_enabled()
+        expect(console.locator(button)).to_be_focused()
+    waiting = []
+    console.route("**/functions/alfa/publish", waiting.append)
+    console.focus("#publish")
+    console.keyboard.press("Enter")
+    expect(console.locator("#publish")).to_be_disabled()
+    console.focus("#open-home")
+    waiting[0].continue_()
+    expect(console.locator("#publish")).to_be_enabled()
+    expect(console.locator("#open-home")).to_be_focused()  # the user has moved on
+    console.focus("#publish")
+    console.keyboard.press("Enter")
+    expect(console.locator("#publish")).to_be_disabled()
+    console.click("#open-project")
+    console.click("#overview-functions >> text=beta")
+    expect(console.locator("#title")).to_have_text("beta")
+    waiting[1].continue_()
+    expect(console.locator("#toast")).to_contain_text("creata la versione 0005")
+    expect(console.locator("#publish")).not_to_be_focused()  # there it is the button of beta
+    console.click("#deployments >> text=shop")
+    console.click("#deployment-tabs >> text=Prova")
+    console.focus("#run-deployment")
+    console.keyboard.press("Enter")
+    expect(console.locator("#deployment-outcome")).to_contain_text("OK 200")
+    expect(console.locator("#run-deployment")).to_be_focused()
+
+
+@pytest.mark.parametrize("key", ["Tab", "Shift+Tab"])
+def test_the_menu_never_covers_the_focus(console, make, key):
+    for number in range(40):
+        make(f"funzione-{number:02}", "def handler(event, context): return 1")
+    console.reload()
+    console.wait_for_selector(".view-line")
+    items = console.locator("#functions li [data-id]")
+    expect(items).to_have_count(41)
+    (items.first if key == "Tab" else items.last).focus()
+    covered = """() => { const e = document.activeElement, b = e.getBoundingClientRect();
+        return e.closest('#functions') && [b.top + 2, b.bottom - 2].some((y) => !e.contains(document.elementFromPoint(b.left + b.width / 2, y))) ? e.textContent : '' }"""
+    found = [console.evaluate(covered)]
+    for _ in range(39):
+        console.keyboard.press(key)
+        found.append(console.evaluate(covered))
+    assert [name for name in found if name] == []
+
+
 def test_the_click_that_comes_back_to_the_window(console, shop):
     """The window takes the focus and reads the function again while the button is still pressed."""
     console.locator("#service .put-in").hover()

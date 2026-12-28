@@ -8,7 +8,7 @@ import { connectTemplates, showTemplates } from "./templates.js";
 import { connectTokens, forgetSecret, showNewToken, showTokens } from "./tokens.js";
 
 export {
-  $, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, contentsText, defaultTest, diffFile, editForm, el, errorText, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, icon, isChain, launchIcon, launchText, link, loadSidebar,
+  $, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, contentsText, defaultTest, diffFile, editForm, el, errorText, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, holdFocus, icon, isChain, launchIcon, launchText, link, loadSidebar,
   nameInput, nameOf, noResult, offerToSave, openProject, openSign, outside, parsePairs, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
   showPage, t, toast, variablesChip,
 };
@@ -1521,11 +1521,18 @@ function renderBusy() {
   $("publish").lastElementChild.textContent = work === "publish" ? t("action.publishing") : t("action.publish");
 }
 
+/** A control that is disabled while it works loses the focus. Returns what gives it back, unless the user has moved on. */
+const holdFocus = () => {
+  const { activeElement: focused } = document;
+  return () => document.activeElement === document.body && focused.focus();
+};
+
 /** Runs or publishes the open function, or puts it in a deployment. Meanwhile the user can open another one: messages then name the first. */
 async function withBusy(kind, work) {
   const path = fn && functionPath();
   if (!path || busy.has(path)) return;
   busy.set(path, kind);
+  const giveBack = holdFocus();
   renderBusy();
   try {
     await work(path);
@@ -1535,6 +1542,7 @@ async function withBusy(kind, work) {
   } finally {
     busy.delete(path);
     renderBusy();
+    if (isOpen(path)) giveBack(); // or the same button would now work on another function
   }
 }
 

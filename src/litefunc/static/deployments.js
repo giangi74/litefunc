@@ -3,7 +3,7 @@
  * This module and console.js import each other: use what is imported only inside functions.
  */
 import {
-  $, action, address, api, ask, askToDelete, buildRequest, callsText, canLeavePage, defaultTest, el, errorText, formatDate, functionPath, functionsOrigin, icon, isChain, launchIcon, launchText, link, loadSidebar,
+  $, action, address, api, ask, askToDelete, buildRequest, callsText, canLeavePage, defaultTest, el, errorText, formatDate, functionPath, functionsOrigin, holdFocus, icon, isChain, launchIcon, launchText, link, loadSidebar,
   nameInput, nameOf, noResult, openSign, project, queued, readResponse, readServer, readTest, renderCalls, renderResult, renderTabs,
   showPage, t, toast, variablesChip,
 } from "./console.js";
@@ -377,6 +377,7 @@ async function runDeployment() {
   }
   const request = buildRequest(test, deploymentPath(`/versions/${$("deployment-version").value}/run/${nameOf(id)}`));
   clearTrial();
+  const giveBack = holdFocus();
   owner.running = $("deployment-trial").disabled = true;
   $("deployment-outcome").textContent = t("action.busy");
   $("deployment-outcome").className = "muted";
@@ -395,7 +396,10 @@ async function runDeployment() {
     throw e;
   } finally {
     owner.running = false;
-    if (deployment === owner) $("deployment-trial").disabled = false;
+    if (deployment === owner) {
+      $("deployment-trial").disabled = false;
+      giveBack();
+    }
   }
 }
 

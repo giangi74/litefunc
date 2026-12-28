@@ -86,7 +86,7 @@ textarea { width: 100%; resize: vertical; }
 #variables-shortcut { color: var(--variables); }
 #sidebar > .page[aria-current=true] { background: var(--hover); font-weight: 600; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 4px 6px; font-size: 17px; font-weight: 600; }
-#groups { flex: 1; min-height: 0; overflow: auto; margin: 6px -10px 0; padding: 0 10px; }
+#groups { flex: 1; min-height: 0; overflow: auto; margin: 6px -10px 0; padding: 0 10px; scroll-padding-top: 40px; } /* the height of a header, which stays above the items */
 .group { --group: var(--accent); }
 .group + .group { margin-top: 18px; }
 .group.deployments { --group: var(--deployments); }
