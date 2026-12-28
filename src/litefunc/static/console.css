@@ -413,6 +413,7 @@ tr[aria-current=true] { background: var(--hover); }
 #diff-bar { gap: 14px; min-height: 46px; border-top: 1px solid var(--line); margin-top: -1px; }
 #diff { flex: 1; min-height: 0; overflow: auto; padding: 14px; }
 #diff:focus-visible { outline-offset: -2px; }
+#diff-unsaved { align-items: center; }
 .diff details { border: 1px solid var(--line); border-radius: 6px; }
 .diff details + details { margin-top: 14px; }
 .diff summary { position: sticky; top: -14px; padding: 8px 12px; border-radius: 6px; background: var(--side); cursor: pointer; }

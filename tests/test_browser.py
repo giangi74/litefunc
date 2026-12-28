@@ -1048,10 +1048,11 @@ def test_compare_versions(console, project, make):
     console.reload()
     console.wait_for_selector(".view-line")
     section(console, "Versioni")
-    expect(console.locator("#diff")).to_contain_text("Scegli qui sopra")
+    handler = console.locator("#diff details", has_text="handler.py")
+    expect(handler.locator(".removed .line")).to_have_text("    return '<img src=x onerror=alert(1)>'")  # the latest, at once
+    expect(handler.locator(".added .line")).to_have_text("    return 'bozza'")
 
     console.click("#versions tr:has-text('0001') .square")  # with the draft
-    handler = console.locator("#diff details", has_text="handler.py")
     expect(handler.locator(".removed .line")).to_have_text("    return 'ciao'")
     expect(handler.locator(".added .line")).to_have_text("    return 'bozza'")
 
@@ -1081,6 +1082,64 @@ def test_compare_versions(console, project, make):
 
     console.select_option("#diff-to", "0002")
     expect(console.locator("#diff")).to_have_text("Nessuna differenza tra 0002 e 0002.")
+
+    # what changes the versions or the draft compares again
+    console.select_option("#diff-from", "0001")
+    console.select_option("#diff-to", "draft")
+    expect(handler.locator(".added .line")).to_have_text("    return 'bozza'")
+    console.click("#versions tr:has-text('0001') .load")
+    expect(console.locator("#diff")).to_have_text("Nessuna differenza tra 0001 e bozza.")
+    draft(project, "handler.py").write_text("def handler(event, context):\n    return 'altrove'\n")
+    console.click("#publish")
+    expect(console.locator("#versions tr")).to_have_count(3)
+    expect(handler.locator(".added .line")).to_have_text("    return 'altrove'")
+
+
+@pytest.mark.parametrize("what", ["file", "settings"])
+def test_opening_versions_writes_nothing(console, project, what):
+    publish(project, "alfa"), publish(project, "alfa")
+    console.reload()
+    console.wait_for_selector(".view-line")
+    notice, box = console.locator("#diff-unsaved"), console.locator("#diff")
+
+    def change(text):
+        if what == "file":
+            section(console, "Codice")
+            console.click("#editor .view-lines")
+            console.keyboard.press("ControlOrMeta+a")
+            console.keyboard.insert_text(text)
+        else:
+            section(console, "Impostazioni")
+            console.fill("#timeout", text)
+
+    change("11")
+    console.sent.clear()
+    section(console, "Versioni")
+    expect(notice).to_have_text("Ci sono modifiche non salvate.Salva e confronta")
+    console.click("#versions tr:has-text('0001') .square")
+    expect(console.locator("#diff-from")).to_have_value("0001")
+    expect(notice).to_be_visible()
+    console.select_option("#diff-to", "0002")  # the draft does not matter here
+    expect(box).to_have_text("Nessuna differenza tra 0001 e 0002.")
+    expect(notice).to_have_count(0)
+    console.select_option("#diff-to", "draft")
+    expect(notice).to_be_visible()
+    console.emulate_media(color_scheme="dark")  # draws the comparison again: there is none
+    assert [r.url for r in console.sent if r.method != "GET"] == []
+    assert not any(r.url.endswith("draft") for r in console.sent)
+
+    notice.locator("button").focus()
+    console.keyboard.press("Enter")
+    expect(box.locator(".added .line")).to_contain_text(["11"])
+    expect(notice).to_have_count(0)
+    expect(box).to_be_focused()  # the button is gone
+    assert "11" in draft(project, "handler.py" if what == "file" else "function.yaml").read_text()
+
+    change("12")  # saving in any other way compares too
+    section(console, "Versioni")
+    expect(notice).to_be_visible()
+    console.keyboard.press("ControlOrMeta+s")
+    expect(box.locator(".added .line")).to_contain_text(["12"])
 
 
 def test_version_into_draft_and_draft_set_aside(console, project, make):
@@ -1121,7 +1180,8 @@ def test_version_into_draft_and_draft_set_aside(console, project, make):
     console.click("#stashes >> text=Elimina >> nth=1")
     console.click("#dialog-buttons .primary")
     expect(console.locator("#stashes tr")).to_have_count(1)
-    expect(console.locator("#diff")).to_contain_text("Scegli qui sopra")  # what it was showing is gone
+    expect(console.locator("#diff-from")).to_have_value("0001")  # what it was showing is gone
+    expect(console.locator("#diff details", has_text="handler.py").locator(".removed .line")).to_have_text("    return 'ciao'")
 
 
 # ---------- projects ----------

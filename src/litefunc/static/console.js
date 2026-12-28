@@ -604,7 +604,8 @@ function showTitle() {
 }
 
 const isDirty = (file) => file.model && file.model.getAlternativeVersionId() !== file.savedVersion;
-const functionHasUnsaved = () => Boolean(fn && (changedFields().length || fn.testDirty || [...fn.files.values()].some(isDirty)));
+const draftHasUnsaved = () => changedFields().length > 0 || [...fn.files.values()].some(isDirty);
+const functionHasUnsaved = () => Boolean(fn && (draftHasUnsaved() || fn.testDirty));
 
 let openForm = null;
 /**
@@ -898,7 +899,7 @@ async function showTab(key) {
   $("result").hidden = tab !== "code" && tab !== "test";
   if (tab === "settings") await refreshForm();
   if (tab === "log") await loadCalls();
-  if (tab === "versions") renderVersions();
+  if (tab === "versions") await renderVersions();
 }
 
 /* ---------- dashboard ---------- */
@@ -1244,7 +1245,9 @@ async function applyConflict(path, current, text) {
 /** Saves files and settings. False if something was not saved. */
 async function saveAll() {
   for (const [path, file] of [...fn.files]) if (isDirty(file) && !(await saveFile(path))) return false;
-  return await saveSettings();
+  if (!(await saveSettings())) return false;
+  if (tab === "versions" && $("diff-unsaved")) await action(showDiff)(); // it was waiting for this; if it fails, the rest goes on
+  return true;
 }
 
 /** The open test too, which running and publishing do not need. */
@@ -1947,7 +1950,7 @@ async function refreshVersions() {
   const { latest, versions, stash, deployments } = await api("GET", functionPath());
   Object.assign(fn, { latest, versions, stash, deployments });
   renderHeader();
-  if (tab === "versions") renderVersions();
+  if (tab === "versions") await renderVersions();
 }
 
 /** The buttons of a version, or of a draft kept aside. */
@@ -1958,7 +1961,8 @@ const sideButtons = (side, ...others) =>
     ...others,
   );
 
-function renderVersions() {
+/** The versions and the drafts kept aside, with the comparison of the two sides that are chosen. */
+async function renderVersions() {
   $("versions").replaceChildren(
     ...fn.versions.map(({ version, date }) => el("tr", {}, el("td", {}, version), el("td", {}, formatDate(date)), el("td", {}, sideButtons(version)))),
   );
@@ -1982,6 +1986,7 @@ function renderVersions() {
     $(id).replaceChildren(...sides.map((side) => el("option", { value: side }, sideName(side))));
     $(id).value = sides.includes(chosen) ? chosen : initial;
   }
+  if (sides.length > 1) await showDiff();
 }
 
 const stashName = ({ name, version }) => name || (version ? t("stash.before", { version }) : t("stash.unnamed"));
@@ -2008,16 +2013,14 @@ async function loadDraft(side) {
   const name = fn.stash.some((s) => s.id === side) ? stashName(fn.stash.find((s) => s.id === side)) : side;
   const { changed, stashed } = await api("POST", functionPath("/load"), { side });
   await syncWithDisk();
-  closeDiff(); // it may show the draft of before
-  renderVersions();
   toast(changed ? t(stashed ? "stash.loaded_kept" : "stash.loaded", { name }) : t("stash.already", { name }));
+  await renderVersions();
 }
 
 async function deleteStash(stash) {
   const text = t("stash.delete_text", { name: stashName(stash) });
   if (!(await ask(t("stash.delete_title"), el("p", {}, text), [["ok", t("action.delete"), icon("delete")]]))) return;
   await api("DELETE", functionPath(`/stash/${stash.id}`));
-  if (compared && [compared.before, compared.after].includes(stash.id)) closeDiff();
   await refreshVersions();
 }
 
@@ -2025,17 +2028,30 @@ let compared = null; // the comparison on the page: { before, after, found }
 
 function closeDiff() {
   for (const id of ["diff-from", "diff-to"]) $(id).replaceChildren();
-  compared = null;
-  $("diff-summary").textContent = "";
-  $("diff").replaceChildren(el("p", { class: "muted" }, t("diff.choose")));
+  clearDiff();
 }
 
-/** Compares two versions, or a version and the draft. */
+function clearDiff() {
+  compared = null;
+  $("diff-summary").textContent = "";
+  $("diff").replaceChildren();
+}
+
+/** Compares two versions, or a version and the draft. Never saves by itself: opening a tab must not write anything. */
 async function showDiff(before = $("diff-from").value, after = $("diff-to").value) {
   // before any waiting: the user may choose again in the meantime
   $("diff-from").value = before;
   $("diff-to").value = after;
-  if ([before, after].includes("draft") && !(await saveAll())) return;
+  clearDiff(); // it may show other sides, or the draft of before
+  if ([before, after].includes("draft") && draftHasUnsaved()) {
+    const saveAndCompare = queued(async () => {
+      if ((await saveAll()) && document.activeElement === document.body) $("diff").focus(); // the button is gone
+    });
+    $("diff").replaceChildren(
+      el("div", { id: "diff-unsaved", class: "row" }, el("p", {}, t("diff.unsaved")), el("button", { onclick: saveAndCompare }, icon("save"), t("diff.save"))),
+    );
+    return;
+  }
   compared = { before, after, found: await api("GET", functionPath(`/diff/${before}/${after}`)) };
   await renderDiff();
   $("diff").scrollTop = 0;
