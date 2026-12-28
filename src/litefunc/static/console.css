@@ -177,11 +177,18 @@ a.chip:hover { border-color: var(--kind); background: var(--bg); box-shadow: 0 0
 .state { display: inline-flex; align-items: center; gap: 6px; }
 .state::before { content: ""; flex: none; width: 9px; height: 9px; border: 2px solid var(--muted); border-radius: 50%; }
 .state.on::before { border-color: var(--accent); background: var(--accent); }
-.use { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.uses-button { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; font-size: 13px; color: var(--text); }
+.uses-button::after { content: "›" / ""; width: 8px; font-size: 18px; line-height: 1; text-align: center; rotate: 90deg; }
+.tally { display: inline-flex; align-items: center; gap: 2px; padding: 0 6px; border-radius: 9px; background: color-mix(in srgb, var(--kind) 15%, var(--bg)); color: var(--kind); font-size: 12px; font-weight: 600; line-height: 18px; font-variant-numeric: tabular-nums; }
+.tally.stopped { background: var(--removed); color: var(--error); }
+.tally .icon { width: 13px; height: 13px; stroke-width: 2; }
+.uses { display: grid; grid-template-columns: auto auto; justify-items: start; align-items: center; gap: 7px 22px; padding: 4px 7px; }
+.uses .put-in { justify-self: stretch; }
 .put-in { padding: 2px 9px; font-size: 13px; color: var(--text); }
-.menu { position: fixed; inset: auto; min-width: 210px; max-width: min(420px, calc(100vw - 12px)); margin: 0; padding: 5px; border: 1px solid var(--button-line); border-radius: 8px; background: var(--bg); color: var(--text); }
+.menu { position: fixed; inset: auto; min-width: 210px; max-width: min(560px, calc(100vw - 12px)); margin: 0; padding: 5px; border: 1px solid var(--button-line); border-radius: 8px; background: var(--bg); color: var(--text); }
 .menu:popover-open { display: grid; }
-.menu button { justify-content: start; padding: 7px 10px; border: 0; background: none; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.menu button { justify-content: start; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.menu button:not(.put-in) { padding: 7px 10px; border: 0; background: none; }
 .menu hr { width: 100%; margin: 5px 0; border: 0; border-top: 1px solid var(--line); }
 .bar { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 10px; border-bottom: 1px solid var(--line); flex: none; }
 #files { min-width: 0; }

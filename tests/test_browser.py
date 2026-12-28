@@ -984,7 +984,7 @@ def test_the_state_has_a_sign(console, data, project, write_chain, scheme):
     expect_sign("In servizio:", True)
     shutil.rmtree(project / "functions/alfa/versions/0001")
     console.reload()
-    expect(console.locator("#service")).to_contain_text("negozio non risponde")
+    expect(uses(console)).to_contain_text("negozio non risponde")
     expect_sign("non in servizio", False)
 
 
@@ -3305,12 +3305,15 @@ def test_what_still_answers_anyone_is_visible(chain, project, data):
     chain.reload()
     globe = chain.locator("#service").get_by_role("img", name="Risponde a chiunque, senza token")
     expect(chain.locator("#kind")).to_have_text("Funzione HTTP · Senza token")
-    expect(chain.locator("#service .chip")).to_have_text("negozio 0002")
+    expect(uses(chain).locator(".chip")).to_have_text("negozio 0002")
+    chain.keyboard.press("Escape")
     expect(globe).to_have_count(0)  # the title already says it
     chain.get_by_role("group", name="Chi può chiamarla").get_by_label("Chi ha un token").check()
     save_settings(chain)
     expect(chain.locator("#kind")).to_have_text("Funzione HTTP · Con token")
     expect(globe).to_be_visible()
+    expect(uses(chain).locator(".chip").get_by_role("img", name="Risponde a chiunque, senza token")).to_be_visible()
+    chain.keyboard.press("Escape")
     (project / "chains/festa.yaml").write_text(text)
     chain.click("#open-project")
     for part, name in (("functions", "alfa"), ("chains", "festa")):
@@ -3603,22 +3606,26 @@ def test_function_says_what_is_in_service(console, data, project):
     create_deployment(data, "p", "negozio", {"functions": {"alfa": "0001"}, "chains": {}, "variables": None})
     activate(data, "negozio", "0001")
     console.click("#publish")
-    expect(service.locator(".chip")).to_have_text("negozio 0001")
-    expect(service.get_by_role("link", name="negozio versione 0001 della funzione disponibile 0002")).to_be_visible()
+    expect(service).to_have_text("In servizio:1 deployment 1")
+    expect(uses(console).locator(".chip")).to_have_text("negozio 0001")
+    expect(uses(console).get_by_role("link", name="negozio versione 0001 della funzione disponibile 0002")).to_be_visible()
     console.click("#editor .view-lines")
     console.keyboard.insert_text("mia")
     create_version(data, "negozio", {"functions": {"alfa": "0002"}, "chains": {}, "variables": None})
     activate(data, "negozio", "0002")
-    service.locator(".chip").click()
+    uses(console).locator(".chip").click()
     expect(console.locator("#deployment-title")).to_have_text("negozio")
     console.click("#functions >> text=alfa")
-    expect(service.locator(".chip")).to_have_text("negozio 0002")
+    expect(uses(console).locator(".chip")).to_have_text("negozio 0002")
+    expect(uses(console).locator(".uses")).to_have_text("negozio 0002aggiornato")
+    console.keyboard.press("Escape")
     expect(console.locator("#editor .view-lines")).to_contain_text("mia")
     expect(console.locator("#files .unsaved")).to_have_count(1)
     shutil.rmtree(project / "functions/alfa/versions/0002")
     console.click("#open-monitor")
     console.click("#functions >> text=alfa")
-    expect(service).to_have_text(re.compile("^non in servizio.*negozio non risponde"))
+    expect(service).to_have_text("non in servizio1 deployment 1")
+    expect(uses(console).locator(".uses")).to_have_text("negozio non risponde")
 
 
 def test_chain_says_what_is_in_service(chain, deploy):
@@ -3626,11 +3633,25 @@ def test_chain_says_what_is_in_service(chain, deploy):
     deploy()
     chain.click("#open-monitor")
     chain.click("#chains >> text=festa")
-    expect(chain.locator("#service .chip")).to_have_text("d")
+    expect(uses(chain).locator(".chip")).to_have_text("d")
+    chain.keyboard.press("Escape")
     expect(chain.locator("#latest")).to_have_text("")
     edit_chain(chain, "steps:\n- function: alfa")
     chain.click("#save")
-    expect(chain.locator("#service").get_by_role("link", name="d modificata nel progetto")).to_be_visible()
+    expect(uses(chain).get_by_role("link", name="d modificata nel progetto")).to_be_visible()
+
+
+def uses(page):
+    """The list of the deployments with what is open, opened if it was not."""
+    menu = page.locator("#service-menu")
+    if not menu.is_visible():
+        page.click(".uses-button")
+        expect(menu).to_have_attribute("style", re.compile("top"))  # it is in its place
+    return menu
+
+
+def put_in(page):
+    uses(page).locator(".put-in").click()
 
 
 @pytest.fixture
@@ -3729,17 +3750,19 @@ def test_the_parts_of_a_label_are_readable(console, shop, data, scheme):
         console.goto(f"{console.base}/console{address}")
         console.reload()
         expect(console.locator("main:visible .chip").first).to_be_visible()
-        parts = "main:visible .chip > span:visible, main:visible .access:visible"
+        if "/functions/" in address:
+            uses(console)
+        parts = "main:visible .chip > span:visible, main:visible .access:visible, main:visible .tally:visible"
         for i in range(console.locator(parts).count()):
             where = f"{parts} >> nth={i}"
             part = console.locator(where)
-            chip = "xpath=self::*[contains(@class, 'access')] | parent::*[contains(@class, 'chip')]"
+            chip = "xpath=self::*[contains(@class, 'access') or contains(@class, 'tally')] | parent::*[contains(@class, 'chip')]"
             part.locator(chip).first.evaluate("(e) => { e.id = 'measured' }")
-            under = "body" if "access" in part.get_attribute("class") else "#measured"
+            under = "#measured" if "chip" in part.locator(chip).first.get_attribute("class") else "body"
             assert contrast(console, where, "color", "backgroundColor", under=under) >= 4.5, (address, part.get_attribute("class"))
             part.locator(chip).first.evaluate("(e) => { e.removeAttribute('id') }")
             seen |= set(part.get_attribute("class").split())
-    assert seen >= {"who", "version", "newer", "was", "now", "added", "removed", "stopped", "access"}
+    assert seen >= {"who", "version", "newer", "was", "now", "added", "removed", "stopped", "access", "tally"}
     console.click("#open-project")
     row = console.locator("#overview-functions tr").first
     chip = row.locator("a.chip").last
@@ -4009,22 +4032,22 @@ def test_project_page_never_shows_old_data(console, shop):
 def test_put_a_new_version_in_a_deployment(console, shop, data, calls):
     answer = lambda: calls.get(f"{console.base}/shop/alfa").text()  # noqa: E731
     before = answer()
-    console.click("#service .put-in")
+    put_in(console)
     expect(console.locator("#activation-title")).to_contain_text("0003")
     found = yaml.safe_load((data / "deployments/shop/versions/0003.yaml").read_text())
     assert found["functions"] == {"alfa": "0002", "beta": "0001"} and found["variables"] == "prod" and "gamma" not in found["chains"]["festa"]
     assert answer() == before and active_version(data, "shop") == "0001"
     console.click("#activation-cancel")
     console.click("#functions >> text=alfa")
-    console.click("#service .put-in")  # the same one again: no duplicates
+    put_in(console)  # the same one again: no duplicates
     expect(console.locator("#activation-title")).to_contain_text("0003")
     assert not (data / "deployments/shop/versions/0004.yaml").exists()
 
     with console.expect_response("**/functions/alfa"):  # read before the activation, or the button would rightly go away
         console.click("#functions >> text=alfa")
-    expect(console.locator("#service .put-in")).to_have_text("Metti in shop")
+    expect(console.locator("#service-menu .put-in")).to_have_text("Metti in shop")
     activate(data, "shop", "0002")  # by someone else, while this page is open: it already has alfa 0002
-    console.click("#service .put-in")
+    put_in(console)
     expect(console.locator("#deployment-page")).to_be_visible()
     assert not (data / "deployments/shop/versions/0004.yaml").exists()
 
@@ -4033,7 +4056,7 @@ def test_put_in_never_goes_back(console, shop, data, project):
     """Someone else has published and activated something newer while this page was open."""
     publish(project, "alfa")
     activate(data, "shop", create_version(data, "shop", {"functions": {"alfa": "0003"}, "chains": {}, "variables": None}))
-    console.click("#service .put-in")
+    put_in(console)
     expect(console.locator("#deployment-title")).to_have_text("shop")
     assert not (data / "deployments/shop/versions/0004.yaml").exists()
 
@@ -4041,7 +4064,7 @@ def test_put_in_never_goes_back(console, shop, data, project):
 def test_put_in_starts_from_what_is_active_now(console, shop, data):
     third = create_version(data, "shop", {"functions": {"alfa": "0001", "gamma": "0001"}, "chains": {}, "variables": "prova"})
     activate(data, "shop", third)
-    console.click("#service .put-in")
+    put_in(console)
     expect(console.locator("#activation-title")).to_contain_text("0004")
     found = yaml.safe_load((data / "deployments/shop/versions/0004.yaml").read_text())
     assert found["functions"] == {"alfa": "0002", "gamma": "0001"} and found["variables"] == "prova"
@@ -4049,7 +4072,7 @@ def test_put_in_starts_from_what_is_active_now(console, shop, data):
 
 def test_chain_put_in_asks_for_what_is_missing(console, shop, data, project):
     open_chain(console, "festa")
-    console.click("#service .put-in")  # it uses gamma, which is not in the active version
+    put_in(console)  # it uses gamma, which is not in the active version
     expect(console.locator("#compose-note")).to_have_text("La catena usa anche gamma: è già scelta l'ultima versione.")
     expect(console.locator("[data-function=alfa]")).to_have_value("0001")
     expect(console.locator("[data-chain=festa]")).to_have_value("now")
@@ -4064,7 +4087,58 @@ def test_chain_put_in_asks_for_what_is_missing(console, shop, data, project):
 def test_publishing_says_who_still_has_the_old_version(console, shop):
     console.click("#publish")
     expect(console.locator("#toast")).to_have_text("«alfa»: creata la versione 0003. Chi chiama usa ancora quella di prima.")
-    expect(console.locator("#service .put-in")).to_have_count(1)
+    expect(console.locator("#service-menu .put-in")).to_have_count(1)
+
+
+def test_the_summary_says_what_needs_attention(console, data, project):
+    """Its signs say the same as the list, also to who cannot see them."""
+    draft(project, "function.yaml").write_text("public: true\n")
+    publish(project, "alfa")
+    draft(project, "function.yaml").write_text("")
+    publish(project, "alfa")
+    for name, version, variables in (("aperto", "0001", None), ("buono", "0002", None), ("rotto", "0002", "manca")):
+        create_group(project, "manca") if variables else None
+        create_deployment(data, "p", name, {"functions": {"alfa": version}, "chains": {}, "variables": variables})
+        activate(data, name, "0001")
+    group_file(project, "manca").unlink()
+    console.reload()
+    summary = console.get_by_role("button", name="3 deployment non risponde: 1 Risponde a chiunque, senza token: 1 da aggiornare: 1")
+    expect(summary).to_be_visible()
+    summary.click()
+    expect(console.locator(".uses > *")).to_have_text(["aperto 0001", "Metti in aperto", "buono 0002", "aggiornato", "rotto non risponde", ""])
+    expect(console.get_by_role("group", name="Deployment in servizio")).to_be_visible()
+
+
+def test_the_summary_stays_on_one_line(console, data, project):
+    """Thirty deployments take as much room as one, and the list stays in the window."""
+    publish(project, "alfa")
+    publish(project, "alfa")
+    for i in range(30):
+        create_deployment(data, "p", f"{i:02}-" + "d" * 60, {"functions": {"alfa": "0002" if i < 3 else "0001"}, "chains": {}, "variables": None})
+        activate(data, f"{i:02}-" + "d" * 60, "0001")
+    for width, height in ((800, 600), (1280, 800)):
+        console.set_viewport_size({"width": width, "height": height})
+        console.reload()
+        expect(console.locator(".uses-button")).to_have_text("30 deployment 27")
+        assert console.locator("#service").bounding_box()["height"] < 30
+        menu = uses(console)
+        box = menu.bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= width and box["y"] + box["height"] <= height
+        assert menu.evaluate("m => m.scrollWidth <= m.clientWidth")
+        expect(menu.locator(".chip").first).to_contain_text("03-")
+        expect(menu.locator(".chip").last).to_contain_text("02-")
+
+
+def test_a_double_click_in_the_menu_does_nothing_else(console, shop):
+    """The menu closes at the first click: the second would be for the button under it, which deletes the file."""
+    under = console.locator("#delete-file").bounding_box()
+    button = uses(console).locator(".put-in")
+    box = button.bounding_box()
+    x, y = max(under["x"], box["x"]) + 20, max(under["y"], box["y"]) + 5
+    assert x < min(under["x"] + under["width"], box["x"] + box["width"]) and y < min(under["y"] + under["height"], box["y"] + box["height"])
+    console.mouse.dblclick(x, y)
+    expect(console.locator("#activation-title")).to_contain_text("0003")
+    expect(console.locator("#dialog")).to_be_hidden()
 
 
 def test_put_in_for_each_deployment_that_is_behind(console, shop, data):
@@ -4073,8 +4147,8 @@ def test_put_in_for_each_deployment_that_is_behind(console, shop, data):
         activate(data, name, "0001")
     group_file(data / "projects/p", "prova").unlink()
     console.reload()
-    expect(console.locator("#service .put-in")).to_have_text(["Metti in rotto", "Metti in shop", "Metti in vecchio"])
-    expect(console.locator("#service")).to_contain_text("rotto non risponde")
+    expect(uses(console).locator(".put-in")).to_have_text(["Metti in rotto", "Metti in shop", "Metti in vecchio"])
+    expect(uses(console)).to_contain_text("rotto non risponde")
     console.click("text=Metti in rotto")  # its group is gone: the service refuses the version, and the user chooses another one
     expect(console.locator("#compose-error")).to_contain_text("prova")
     expect(console.locator("#compose-error")).to_be_focused()
@@ -4128,7 +4202,7 @@ def test_put_in_service_without_deployments(console, data, calls):
     expect(console.locator("#deployment-active")).to_have_text("In servizio 0001")
     assert calls.get(f"{console.base}/negozio/alfa").text() == "ciao"
     console.click("#functions >> text=alfa")
-    expect(console.locator("#service")).to_have_text("In servizio:negozio 0001")
+    expect(console.locator("#service")).to_have_text("In servizio:1 deployment")
 
 
 def test_put_in_service_in_one_of_two(console, two, data, calls):
@@ -4304,7 +4378,7 @@ def test_nothing_is_put_in_from_a_page_left_behind(console, shop, data):
     waiting = []
     console.route("**/api/home", waiting.append)
     console.click("#open-home")
-    console.click("#service .put-in")
+    put_in(console)
     waiting[0].continue_()
     expect(console.locator("#home-page")).to_be_visible()
     console.wait_for_timeout(300)
@@ -4317,7 +4391,7 @@ def test_put_in_saves_the_chain_first(console, shop, data, project):
     activate(data, "shop", "0003")
     open_chain(console, "festa")
     edit_chain(console, "steps:\n- function: gamma\n")
-    console.click("#service .put-in")
+    put_in(console)
     expect(console.locator("#activation-title")).to_contain_text("0004")
     saved = (project / "chains/festa.yaml").read_text()
     assert "gamma" in saved and "alfa" not in saved
@@ -4423,7 +4497,11 @@ def test_variables_and_put_in_with_the_keyboard_only(console, shop, data, projec
 
     console.locator("#functions a", has_text="alfa").focus()
     press("Enter")
-    console.locator("#service .put-in").focus()
+    console.locator(".uses-button").focus()
+    press("Enter")
+    expect(console.locator("#service-menu")).to_be_visible()
+    press("Tab", "Tab")
+    expect(console.locator(":focus")).to_have_text("Metti in shop")
     press("Enter")
     expect(console.locator("#activation-title")).to_contain_text("0003")
     assert active_version(data, "shop") == "0001"
@@ -4432,7 +4510,7 @@ def test_variables_and_put_in_with_the_keyboard_only(console, shop, data, projec
 @pytest.mark.parametrize("control, title", [(".put-in", "#activation-title"), (".chip", "#deployment-title")])
 def test_redrawing_the_header_keeps_the_focus(console, shop, control, title):
     """Coming back to the window reads the function again: Enter must still find the button, or the link, that had the focus."""
-    console.locator(f"#service {control}").focus()
+    uses(console).locator(control).focus()
     console.evaluate("() => { document.activeElement.dataset.old = ''; window.dispatchEvent(new Event('focus')); }")
     expect(console.locator("[data-old]")).to_have_count(0)
     console.keyboard.press("Enter")
@@ -4491,7 +4569,7 @@ def test_the_menu_never_covers_the_focus(console, make, key):
 
 def test_the_click_that_comes_back_to_the_window(console, shop):
     """The window takes the focus and reads the function again while the button is still pressed."""
-    console.locator("#service .put-in").hover()
+    uses(console).locator(".put-in").hover()
     console.mouse.down()
     with console.expect_response("**/functions/alfa"):
         console.evaluate("() => window.dispatchEvent(new Event('focus'))")
@@ -4538,10 +4616,10 @@ def test_saving_from_a_field_keeps_the_place(console, prod):
 @pytest.mark.parametrize("broken", [None, b"# perch\xe9\nsteps:\n- function: alfa\n"])
 def test_put_in_never_drops_a_chain(console, shop, data, project, broken):
     console.click("#chains >> text=festa")
-    expect(console.locator("#service .put-in")).to_be_visible()
+    expect(console.locator(".uses-button")).to_be_visible()
     file = project / "chains/festa.yaml"
     file.write_bytes(broken) if broken else file.unlink()
-    console.click("#service .put-in")
+    put_in(console)
     expect(console.locator("#toast")).to_contain_text("«festa»")
     expect(console.locator("#work")).to_be_visible()
     assert not (data / "deployments/shop/versions/0003.yaml").exists()
@@ -4550,7 +4628,8 @@ def test_put_in_never_drops_a_chain(console, shop, data, project, broken):
 def test_put_in_through_the_page_makes_no_duplicates(console, shop, data):
     open_chain(console, "festa")
     for press in (console.dblclick, console.click):
-        press("#service .put-in")
+        uses(console)
+        press("#service-menu .put-in")
         include(console, "gamma", "0001")
         console.click("#compose-create")
         expect(console.locator("#activation-title")).to_contain_text("0003")
@@ -4564,13 +4643,13 @@ def test_put_in_through_the_page_makes_no_duplicates(console, shop, data):
 def test_put_in_waits_for_the_publication(console, shop):
     waiting = []
     console.route("**/functions/alfa/publish", waiting.append)
-    expect(console.locator("#service .put-in")).to_be_enabled()
+    expect(console.locator("#service-menu .put-in")).to_be_enabled()
     with console.expect_request("**/functions/alfa/publish"):
         console.click("#publish")
-    expect(console.locator("#service .put-in")).to_be_disabled()  # it would take the version before the new one
+    expect(console.locator("#service-menu .put-in")).to_be_disabled()  # it would take the version before the new one
     waiting[0].continue_()
-    expect(console.locator("#service").get_by_role("img", name="disponibile 0003")).to_be_visible()
-    expect(console.locator("#service .put-in")).to_be_enabled()
+    expect(uses(console).get_by_role("img", name="disponibile 0003")).to_be_visible()
+    expect(console.locator("#service-menu .put-in")).to_be_enabled()
 
 
 def test_slow_home_does_not_replace_what_was_opened(console):
@@ -5223,7 +5302,8 @@ def test_links_open_in_another_tab(console, shop, calls, how):
     check("#deployments >> text=shop", "/p/deployments/shop/versions", "deployment-page")
     check("#open-monitor", "monitor", "monitor")
     check("#new-deployment", "/p/new-deployment", "compose-page")
-    check("#service .chip", "/p/deployments/shop/versions", "deployment-page")
+    uses(console)
+    check("#service-menu .chip", "/p/deployments/shop/versions", "deployment-page")
     expect(console.locator("#editor .view-lines")).to_contain_text("da salvare")
     console.click("#open-dashboard")
     at(console, "/p/dashboard", "dashboard")
@@ -5254,6 +5334,8 @@ def test_every_place_is_a_link(console, shop, calls):
             if opener:
                 console.click(opener)
             expect(console.locator(page)).to_be_visible()
+            if page == "#work":
+                uses(console)
             expect(console.locator(f"{page} a[href='{place}']:visible").first).to_be_visible()
             found = console.locator(f"{page} a.place:visible").evaluate_all("links => [...new Set(links.map((a) => a.getAttribute('href')))].sort()")
             assert found == sorted(places)
@@ -5321,7 +5403,7 @@ def test_a_link_asks_before_leaving(console, shop):
     expect(beta).to_be_focused()
     expect(console.locator("#editor .view-lines")).to_contain_text("da salvare")
     assert history(console) == places
-    console.click("#service .chip")  # the function stays open behind
+    uses(console).locator(".chip").click()  # the function stays open behind
     at(console, "/p/deployments/shop/versions", "deployment-page")
     console.click("#deployment-service >> text=beta")
     console.click("#dialog-buttons >> text=Scarta")
@@ -5647,7 +5729,7 @@ def test_pause_is_visible_everywhere(report, data):
     for warning in visit(report):
         expect(warning).to_contain_text("Funzioni a orario sospese")
         expect(warning.locator("li")).to_have_text(re.compile(r"report.*shop · dal \d\d/\d\d/\d\d"))
-    expect(report.locator("#service").get_by_role("img", name="sospesa")).to_be_visible()
+    expect(uses(report).get_by_role("img", name="sospesa")).to_be_visible()
     report.click("#open-home")
     report.click("#home-paused >> text=report")
     expect(report.locator("#deployment-title")).to_have_text("shop")

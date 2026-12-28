@@ -360,8 +360,17 @@ function connectMenus() {
   document.addEventListener("beforetoggle", ({ target: menu, newState }) => {
     if (menu.matches(".menu") && newState === "open") requestAnimationFrame(() => place(menu));
   }, true);
+  let chosen = false;
   // before the work of the item, which then finds the focus on the button
-  document.addEventListener("click", ({ target }) => target.closest(".menu button")?.closest(".menu").hidePopover(), true);
+  document.addEventListener("click", (e) => {
+    if (chosen && e.detail > 1) {
+      e.preventDefault(); // the second half of a double click would be for what was under the menu
+      return e.stopPropagation();
+    }
+    const item = e.target.closest(".menu :is(button, a)");
+    chosen = Boolean(item);
+    item?.closest(".menu").hidePopover();
+  }, true);
 }
 
 /**
@@ -864,17 +873,16 @@ function renderHeader() {
   if (isChain(fn.id)) $("latest").textContent = used ? "" : t("header.chain");
   else $("latest").replaceChildren(...(latest ? [t("header.latest"), " ", versionChip("functions", latest)] : [t("header.never")]));
   $("latest").className = used || latest ? "" : "state"; // then only this text says it
-  const chips = serviceChips(deployments, latest, isPublic());
-  const uses = deployments.map((use, i) => el("span", { class: "use" }, chips[i], ...(isBehind(use, latest) ? [putInButton(use.deployment)] : [])));
-  const focused = $("service").contains(document.activeElement) && document.activeElement.textContent;
+  const focused = $("status").contains(document.activeElement) && document.activeElement.textContent;
   const missing = !used && (latest || isChain(fn.id)); // nobody can call it yet
   const names = sidebarItems().map((item) => item.dataset.id).filter((id) => id.startsWith("deployments/")).map(nameOf);
   const put = putButton(names.length ? { popovertarget: "service-menu" } : { onclick: putting(null) }, t("service.put"));
-  redraw($("service-menu"), ...(missing ? putItems(names) : []));
+  $("service-menu").setAttribute("aria-label", t(used ? "home.deployments" : "service.put"));
+  redraw($("service-menu"), ...(missing ? putItems(names) : used ? [usesList(deployments, latest)] : []));
   const answers = deployments.some((use) => !use.problem);
   const state = el("span", { class: answers ? "state on" : "state" }, answers ? t("service.label") : t("service.none"));
-  redraw($("service"), ...(used || latest ? [state] : []), ...uses, ...(missing ? [put] : []));
-  if (focused) [...$("service").querySelectorAll("a, button")].find((b) => b.textContent === focused)?.focus(); // the button is a new one
+  redraw($("service"), ...(used || latest ? [state] : []), ...(used ? [usesButton(deployments, latest)] : []), ...(missing ? [put] : []));
+  if (focused) [...$("status").querySelectorAll("a, button")].find((b) => b.textContent === focused)?.focus(); // the button is a new one
   const stopped = deployments.filter((use) => use.paused !== null);
   redraw($("function-paused"), pausedNotice(stopped.map(({ deployment, paused }) => ({ deployment, name: fn.name, since: paused }))));
 }
@@ -885,6 +893,34 @@ const isBehind = ({ version, changed }, latest) => (version ? Number(latest) > N
 const putting = (deployment) => action(() => withBusy("put", () => inTurn(() => putOpenIn(deployment))));
 const putButton = (props, label) => el("button", { class: "put-in", disabled: busy.has(functionPath()), ...props }, icon("deployments"), label);
 const putInButton = (deployment) => putButton({ onclick: putting(deployment) }, t("service.put_in", { name: deployment }));
+
+/** Whether a deployment answers anyone, while according to the project what is open asks for a token. */
+const isStillOpen = (use) => use.public && !use.problem && !isPublic();
+
+/** In how many deployments what is open is, and how many need attention. It is one line however many they are: it opens the list. */
+function usesButton(uses, latest) {
+  const tally = (look, image, hint, matches) => {
+    const count = uses.filter(matches).length;
+    return count > 0 && part(`tally ${look}`, [icon(image), formatNumber(count)], `${hint}: ${formatNumber(count)}`);
+  };
+  const tallies = [
+    tally("stopped", "warning", t("service.stopped"), (use) => use.problem),
+    tally("variables", "public", t("public.hint"), isStillOpen),
+    tally(isChain(fn.id) ? "chains" : "functions", "newer", t("service.behind"), (use) => isBehind(use, latest)),
+  ];
+  return el("button", { class: "uses-button", popovertarget: "service-menu" }, countText("deployments", uses.length), ...tallies.filter(Boolean).flatMap((node) => [" ", node]));
+}
+
+/** Each deployment with what is open, first those that have an older version, with the button that updates them. */
+function usesList(uses, latest) {
+  const behind = (use) => isBehind(use, latest);
+  const sorted = [...uses.filter(behind), ...uses.filter((use) => !behind(use))];
+  const chips = serviceChips(sorted, latest, isPublic());
+  return el("div", { class: "uses" }, ...sorted.flatMap((use, i) => [
+    chips[i],
+    behind(use) ? putInButton(use.deployment) : el("span", { class: "muted" }, use.problem ? "" : t("service.current")),
+  ]));
+}
 
 /** The items of the menu that puts what is open in a deployment that does not have it, or in a new one. */
 const putItems = (deployments) => [
@@ -908,6 +944,7 @@ const itemChip = (id, parts, image) => chip(id.split("/")[0], nameOf(id), parts,
 const variablesChip = (name) => itemChip(`variables/${name}`, [], sign(icon("variables"), t("sidebar.variables")));
 
 const COUNTS = {
+  deployments: ["count.deployment", "count.deployments"],
   functions: ["count.function", "count.functions"],
   chains: ["count.chain", "count.chains"],
   calls: ["count.call", "count.calls"],
