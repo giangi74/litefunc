@@ -1,7 +1,9 @@
 import json
 import textwrap
+import threading
 import zipfile
 from functools import cached_property
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from starlette.testclient import TestClient
@@ -126,25 +128,61 @@ def deploy(make, data, project):
     return _deploy
 
 
+class Outside:
+    """What is outside the function: it gets there through the network, which the sandbox leaves open."""
+
+    def __init__(self, port):
+        self.url = f"http://127.0.0.1:{port}/"
+        self.messages: list[str] = []  # what the functions said, in the order of arrival
+        self.open = threading.Event()  # while it is not set, whoever asks waits
+        self.open.set()
+
+    def ask(self, expression: str) -> str:
+        """The Python expression with which a function says str(expression). Its value is how many times that was said."""
+        return f"int(__import__('urllib.request').request.urlopen({self.url!r}, str({expression}).encode()).read())"
+
+
 @pytest.fixture
-def flaky(tmp_path):
-    """The code of a function that counts its runs in a file and fails the first `times`."""
-    count = tmp_path / "count"
+def outside():
+    lock = threading.Lock()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            said = self.rfile.read(int(self.headers["Content-Length"])).decode()
+            with lock:
+                outside.messages.append(said)
+                times = outside.messages.count(said)
+            outside.open.wait()
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(str(times).encode())
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:  # its threads are daemons
+        outside = Outside(server.server_port)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        yield outside
+        outside.open.set()
+        server.shutdown()
+
+
+@pytest.fixture
+def flaky(outside):
+    """The code of a function that counts its runs, told outside, and fails the first `times`."""
 
     def code(times, failure="raise RuntimeError('no')"):
         return f"""
-from pathlib import Path
 from litefunc import InvalidData, Response
 def handler(event, context):
-    count = Path({str(count)!r})
-    n = len(count.read_text()) + 1 if count.exists() else 1
-    count.write_text('x' * n)
+    n = {outside.ask("'run'")}
     if n <= {times}:
         {failure}
     return n
 """
 
-    code.count = lambda: len(count.read_text()) if count.exists() else 0
+    code.count = lambda: outside.messages.count("run")
     return code
 
 

@@ -362,14 +362,13 @@ def template(data, project, name, variables=""):
 
 
 FAKE_SMTP = """
-from pathlib import Path
 class SMTP:
     def __init__(self, host, port, timeout): self.lines = [f"{type(self).__name__} {host} {port}"]
     def __enter__(self): return self
     def __exit__(self, *args): pass
     def starttls(self, context): self.lines.append("tls")
     def login(self, user, password): self.lines.append(f"login {user} {password}")
-    def send_message(self, message): Path(OUT).write_text("\\n".join([*self.lines, str(message)]))
+    def send_message(self, message): say("\\n".join([*self.lines, str(message)]))
 class SMTP_SSL(SMTP):
     def __init__(self, host, port, timeout, context): super().__init__(host, port, timeout)
 class SMTPException(OSError): pass
@@ -377,10 +376,9 @@ class SMTPException(OSError): pass
 
 
 @pytest.mark.parametrize("port, start", [("", "SMTP smtp.test 587\ntls\nlogin me pw"), ("SMTP_PORT=465\n", "SMTP_SSL smtp.test 465\nlogin me pw")])
-def test_email_template(client, data, project, deploy, tmp_path, port, start):
+def test_email_template(client, data, project, deploy, outside, port, start):
     draft = template(data, project, "email", f"SMTP_HOST=smtp.test\n{port}SMTP_USER=me\nSMTP_PASSWORD=pw\nMAIL_FROM=me@a.test\n")
-    out = tmp_path / "sent"
-    (draft / "smtplib.py").write_text(f"OUT = {str(out)!r}\n{FAKE_SMTP}")
+    (draft / "smtplib.py").write_text(f"{FAKE_SMTP}def say(text): {outside.ask('text')}\n")
     publish(project, "email")
     deploy()
     mail = {"to": "anna@b.test", "subject": "Ciao", "text": "Testo"}
@@ -388,9 +386,9 @@ def test_email_template(client, data, project, deploy, tmp_path, port, start):
     for wrong in (*breaks, {"to": ""}, {"to": "anna"}):
         error(client.post("/d/email", json=mail | wrong), 422)
     error(client.post("/d/email", content=json.dumps(mail | {"subject": "\ud800"})), 422)  # not a character of UTF-8
-    assert not out.exists()
+    assert outside.messages == []
     assert client.post("/d/email", json=mail).json() == {"sent": "anna@b.test"}
-    sent = out.read_text()
+    [sent] = outside.messages
     assert sent.startswith(start) and "To: anna@b.test" in sent and "From: me@a.test" in sent and "Testo" in sent
 
 
@@ -452,36 +450,33 @@ def test_form_template(client, data, project, deploy):
     error(client.post("/d/form", data={"name": "Anna", "message": ""}), 422)
 
 
-def test_every_attempt_gets_the_original_request(client, deploy, tmp_path):
-    seen = tmp_path / "seen"
+def test_every_attempt_gets_the_original_request(client, deploy, outside):
+    said = 'open(f.path).read() + event.params["a"] + str(len(event.body)) + str("left" in os.listdir(tempfile.gettempdir()))'
     deploy("f", f"""
 import os, tempfile
 def handler(event, context):
     f = event.files["doc"]
-    with open({str(seen)!r}, "a") as log:
-        log.write(open(f.path).read() + event.params["a"] + str(len(event.body)) + str(os.listdir(tempfile.gettempdir())) + ";")
+    {outside.ask(said)}
     open(os.path.join(tempfile.gettempdir(), "left"), "w").close()
     os.remove(f.path)
     1 / 0
 """, RETRY)  # fmt: skip
     r = client.post("/d/f", data={"a": "1"}, files={"doc": ("x", b"content")})
     assert "ZeroDivisionError" in error(r, 500)["message"]
-    first, *others = seen.read_text().split(";")[:-1]
-    assert first.startswith("content1") and first.endswith("[]") and others == [first, first]
+    first, *others = outside.messages
+    assert first.startswith("content1") and first.endswith("False") and others == [first, first]
     assert list(client.exchanges.iterdir()) == []
 
 
-def test_attempts_share_the_call(client, deploy, tmp_path):
-    seen = tmp_path / "seen"
+def test_attempts_share_the_call(client, deploy, outside):
     deploy("f", f"""
 def handler(event, context):
-    with open({str(seen)!r}, "a") as f:
-        print(context.attempt, context.call, file=f)
+    {outside.ask("f'{context.attempt} {context.call}'")}
     if context.attempt < 3:
         1 / 0
 """, RETRY)  # fmt: skip
     call = client.get("/d/f").headers["x-call-id"]
-    assert seen.read_text() == f"1 {call}\n2 {call}\n3 {call}\n"
+    assert outside.messages == [f"1 {call}", f"2 {call}", f"3 {call}"]
 
 
 def test_scheduled_function_has_no_address(client, deploy, write_chain, data):

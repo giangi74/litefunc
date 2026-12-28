@@ -222,14 +222,11 @@ def test_disks(client, data, environments, monkeypatch):
     assert [d["name"] for d in metrics_of(client.app, data)["disks"]] == ["data", "libraries"]
 
 
-def test_queue(data, environments, make, deploy, tmp_path, monkeypatch):
-    go = tmp_path / "go"
+def test_queue(data, environments, make, deploy, outside, monkeypatch):
+    outside.open.clear()
     deploy("f", f"""
-import time
-from pathlib import Path
 def handler(event, context):
-    while not Path({str(go)!r}).exists():
-        time.sleep(0.01)
+    {outside.ask("'waiting'")}
     return 1
 """)
     app = create_app(data, environments, concurrent=1, waiting=1)
@@ -242,7 +239,7 @@ def handler(event, context):
             time.sleep(0.02)
         assert client.get("/d/f").status_code == 503
         assert metrics_of(app, data)["queue"] == {"running": 1, "waiting": 1, "refused": 1}
-        go.touch()
+        outside.open.set()
         assert {first.result().status_code, second.result().status_code} == {200}
         assert metrics_of(app, data)["queue"] == {"running": 0, "waiting": 0, "refused": 1}
         later = time.time() + metrics.WINDOW + 1

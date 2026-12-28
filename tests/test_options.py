@@ -81,10 +81,10 @@ def test_what_cannot_be_written_does_not_apply(data, environments, monkeypatch):
     assert engine.options == Options() and engine.slots == 24
 
 
-def test_new_limits_apply_at_once(data, environments, deploy, tmp_path):
+def test_new_limits_apply_at_once(data, environments, deploy, outside):
     """With 1 and 0 the second call has no place; with 1 and 1 it waits; the third one has no place again."""
-    go = tmp_path / "go"
-    deploy("f", f"import pathlib, time\ndef handler(event, context):\n    while not pathlib.Path({str(go)!r}).exists(): time.sleep(0.01)")
+    outside.open.clear()
+    deploy("f", f"def handler(event, context):\n    {outside.ask("'waiting'")}")
     app = create_app(data, environments)
     engine = app.routes[-1].endpoint
 
@@ -111,7 +111,7 @@ def test_new_limits_apply_at_once(data, environments, deploy, tmp_path):
             engine.set_options(Options())
             while engine.executor.running < 2:
                 await asyncio.sleep(0.01)
-            go.touch()
+            outside.open.set()
             assert [(await task).status_code for task in tasks] == [204, 204]
             assert engine.slots == 24
 
