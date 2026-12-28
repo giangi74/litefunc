@@ -1178,6 +1178,25 @@ def contrast(page, selector, front, back, under=None):
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_what_deletes_is_red(console, project, scheme):
+    """The button that confirms: red if something is lost, as with the others if something is created."""
+    console.emulate_media(color_scheme=scheme)
+    red, green = ("rgb(179, 38, 30)", "rgb(11, 110, 95)") if scheme == "light" else ("rgb(255, 138, 128)", "rgb(76, 195, 174)")
+    confirms = "#dialog-buttons .primary"
+    for button, color in [("#delete", red), ("#new-function", green)]:
+        console.click(button)
+        expect(console.locator(confirms)).to_have_css("background-color", color)
+        assert contrast(console, confirms, "color", "backgroundColor") >= 4.5
+        expect(console.locator("#dialog-buttons button").first).to_have_text("Annulla")
+        console.keyboard.press("Escape")
+        expect(console.locator("#dialog")).to_be_hidden()
+    new_token(console, "ci")
+    console.click("#open-home")
+    expect(console.locator(confirms)).to_have_text("Scarta")
+    expect(console.locator(confirms)).to_have_css("background-color", red)
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_fields_and_counts_have_enough_contrast(console, project, make, scheme):
     make("alfa", yaml="tags: [email]\n")
     console.emulate_media(color_scheme=scheme)

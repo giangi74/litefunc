@@ -34,8 +34,9 @@ button {
 }
 button:hover:not(:disabled) { background: var(--hover); }
 button:disabled { opacity: .55; cursor: default; }
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
-button.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+button.primary { --fill: var(--accent); background: var(--fill); border-color: var(--fill); color: var(--on-accent); font-weight: 600; }
+button.primary:hover:not(:disabled) { background: var(--fill); filter: brightness(1.08); }
+#dialog-buttons .primary:has(use[href$="#delete"]) { --fill: var(--error); color: light-dark(#ffffff, #2b0f0d); } /* it confirms that something is lost */
 /* only the icons in the menu and the names to choose: elsewhere a button must look like one */
 button.quiet { border-color: transparent; background: none; }
 button:has(> .icon) { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
