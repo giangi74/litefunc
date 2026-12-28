@@ -1,4 +1,5 @@
 import json
+import os
 import textwrap
 import threading
 import zipfile
@@ -11,6 +12,7 @@ from starlette.testclient import TestClient
 from litefunc.deployments import activate, create_deployment, create_version
 from litefunc.functions import publish
 from litefunc.i18n import DEFAULT, language
+from litefunc.sandbox import isolation
 from litefunc.tokens import TOKEN_HEADER, Tokens
 
 
@@ -43,6 +45,14 @@ def default_language(monkeypatch):
     for name in ("LC_ALL", "LC_MESSAGES", "LANG"):
         monkeypatch.delenv(name, raising=False)
     language.set(DEFAULT)
+
+
+@pytest.fixture
+def sandboxed():
+    """For the tests that need the sandbox: it is in the image, where it must work."""
+    if not os.environ.get("LITEFUNC_FILTERS"):
+        pytest.skip("the sandbox is in the image")
+    assert isolation().active, isolation()
 
 
 @pytest.fixture
