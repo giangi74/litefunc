@@ -9,7 +9,9 @@
   <symbol id="settings" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></symbol>
   <symbol id="deployments" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5zM3 12.500l9 5 9-5M3 17l9 5 9-5"/></symbol>
   <symbol id="functions" viewBox="0 0 24 24"><path d="M6 4h3l9 16M11.500 9.500L6 20"/></symbol>
-  <symbol id="http" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 2.700 4 5.700 4 9s-1 6.300-4 9c-3-2.700-4-5.700-4-9s1-6.300 4-9z"/></symbol>
+  <symbol id="http" viewBox="0 0 24 24"><path d="M3 12h10M9 8l4 4-4 4M13 4h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5"/></symbol>
+  <symbol id="public" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 2.700 4 5.700 4 9s-1 6.300-4 9c-3-2.700-4-5.700-4-9s1-6.300 4-9z"/></symbol>
+  <symbol id="newer" viewBox="0 0 24 24"><path d="M12 20V4.500M5 11.500l7-7 7 7"/></symbol>
   <symbol id="schedule" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/></symbol>
   <symbol id="warning" viewBox="0 0 24 24"><path d="M12 3l10 18H2zM12 10v5M12 18v.010"/></symbol>
   <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>

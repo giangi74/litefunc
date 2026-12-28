@@ -9,9 +9,9 @@ import { showTemplates } from "./templates.js";
 import { connectTokens, forgetSecret, showNewToken, showTokens } from "./tokens.js";
 
 export {
-  $, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, contentsText, defaultTest, diffFile, editForm, el, errorText, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, holdFocus, icon, isChain, launchIcon, launchText, leaveFor, link, loadSidebar,
-  nameInput, nameOf, noResult, offerToSave, openForm, openSign, outside, parsePairs, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
-  setAddress, showPage, t, toast, variablesChip,
+  $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, contentsText, defaultTest, diffFile, dotted, editForm, el, errorText, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, holdFocus, icon, isChain, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
+  nameInput, nameOf, newerPart, noResult, offerToSave, openForm, outside, parsePairs, part, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
+  setAddress, showPage, stoppedPart, t, toast, variablesChip, versionChip,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -111,8 +111,31 @@ function icon(name) {
 const sign = (image, text) => el("span", { class: "sign", role: "img", title: text, "aria-label": text }, image);
 /** How a function starts: by itself, or called through HTTP. */
 const launchIcon = (scheduled) => (scheduled ? sign(icon("schedule"), t("kind.schedule")) : sign(icon("http"), t("kind.http")));
-/** Says that a function or a chain answers without a token. */
-const openSign = () => el("span", { class: "tag open", title: t("public.hint") }, t("public.label"));
+/** Who can call a function or a chain: anyone, or only who has a token. With `named` it is also written. */
+function accessSign(open, named = false) {
+  const [image, label, hint] = open ? [icon("public"), t("public.label"), t("public.hint")] : [icon("token"), t("protected.label"), t("protected.hint")];
+  return el("span", { class: open ? "access public" : "access", title: hint, ...(!named && { role: "img", "aria-label": hint }) }, image, named ? label : "");
+}
+
+/* A name and what goes with it are in one label, with the colour of what they are about. */
+
+/** What comes after the name in a label. If it is not clear by itself `hint` says it, also to who cannot see it. */
+const part = (look, content, hint) => el("span", { class: look, ...(hint && { role: "img", title: hint, "aria-label": hint }) }, ...[content].flat());
+
+/** The label of a deployment, a function, a chain or a group of variables. With `href` it opens its page. */
+const chip = (kind, name, parts = [], { href, image = icon(kind) } = {}) =>
+  el(href ? "a" : "span", { class: `${href ? "place " : ""}chip ${kind}`, href }, el("span", { class: "who" }, image, name), ...parts.filter(Boolean).flatMap((p) => [" ", p]));
+
+/** The number of a version without a name, where it is clear which one it is. */
+const versionChip = (kind, version) => el("span", { class: `chip ${kind}` }, part("version", [icon(kind), version]));
+
+/** The project has something newer than what is in service: a version of a function or, without `version`, another text of a chain. */
+const newerPart = (version, shown = false) =>
+  part(`newer ${version ? "functions" : "chains"}`, [icon("newer"), shown && version ? version : ""], version ? t("deployment.available", { version }) : t("deployment.modified"));
+const stoppedPart = () => part("stopped", [icon("warning"), t("service.stopped")]);
+
+/** What is there, with a dot between one and the other. */
+const dotted = (...items) => items.filter(Boolean).flatMap((item, i) => (i ? [" · ", item] : [item]));
 
 class ApiError extends Error {
   constructor(status, error) {
@@ -337,8 +360,17 @@ function connectMenus() {
   document.addEventListener("beforetoggle", ({ target: menu, newState }) => {
     if (menu.matches(".menu") && newState === "open") requestAnimationFrame(() => place(menu));
   }, true);
+  let chosen = false;
   // before the work of the item, which then finds the focus on the button
-  document.addEventListener("click", ({ target }) => target.closest(".menu button")?.closest(".menu").hidePopover(), true);
+  document.addEventListener("click", (e) => {
+    if (chosen && e.detail > 1) {
+      e.preventDefault(); // the second half of a double click would be for what was under the menu
+      return e.stopPropagation();
+    }
+    const item = e.target.closest(".menu :is(button, a)");
+    chosen = Boolean(item);
+    item?.closest(".menu").hidePopover();
+  }, true);
 }
 
 /**
@@ -826,10 +858,12 @@ async function openFunction(id, wanted = tab) {
   await showTab(tab);
 }
 
+const kindOf = () => (isChain(fn.id) ? "chains" : fn.settings.values.schedule ? "schedule" : "http");
+const isPublic = () => (isChain(fn.id) ? fn.public : kindOf() === "http" && fn.settings.values.public); // a schedule has no address
+
 function renderKind() {
-  const kind = isChain(fn.id) ? "chains" : fn.settings.values.schedule ? "schedule" : "http";
-  const open = kind === "chains" ? fn.public : kind === "http" && fn.settings.values.public; // a schedule has no address
-  $("kind").replaceChildren(t({ chains: "dashboard.chain", schedule: "kind.schedule", http: "kind.http" }[kind]), ...(open ? [" · ", openSign()] : []));
+  const kind = kindOf();
+  $("kind").replaceChildren(...dotted(t({ chains: "dashboard.chain", schedule: "kind.schedule", http: "kind.http" }[kind]), kind !== "schedule" && accessSign(isPublic(), true)));
   $("badge").setAttribute("href", `/console/icons.svg#${kind}`);
 }
 
@@ -837,19 +871,18 @@ function renderHeader() {
   const { latest, deployments } = fn;
   const used = deployments.length > 0;
   if (isChain(fn.id)) $("latest").textContent = used ? "" : t("header.chain");
-  else $("latest").textContent = latest ? t("header.latest", { version: latest }) : t("header.never");
+  else $("latest").replaceChildren(...(latest ? [t("header.latest"), " ", versionChip("functions", latest)] : [t("header.never")]));
   $("latest").className = used || latest ? "" : "state"; // then only this text says it
-  const chips = serviceChips(deployments, latest);
-  const uses = deployments.map((use, i) => el("span", { class: "use" }, chips[i], ...(isBehind(use, latest) ? [putInButton(use.deployment)] : [])));
-  const focused = $("service").contains(document.activeElement) && document.activeElement.textContent;
+  const focused = $("status").contains(document.activeElement) && document.activeElement.textContent;
   const missing = !used && (latest || isChain(fn.id)); // nobody can call it yet
   const names = sidebarItems().map((item) => item.dataset.id).filter((id) => id.startsWith("deployments/")).map(nameOf);
   const put = putButton(names.length ? { popovertarget: "service-menu" } : { onclick: putting(null) }, t("service.put"));
-  redraw($("service-menu"), ...(missing ? putItems(names) : []));
+  $("service-menu").setAttribute("aria-label", t(used ? "home.deployments" : "service.put"));
+  redraw($("service-menu"), ...(missing ? putItems(names) : used ? [usesList(deployments, latest)] : []));
   const answers = deployments.some((use) => !use.problem);
   const state = el("span", { class: answers ? "state on" : "state" }, answers ? t("service.label") : t("service.none"));
-  redraw($("service"), ...(used || latest ? [state] : []), ...uses, ...(missing ? [put] : []));
-  if (focused) [...$("service").querySelectorAll("a, button")].find((b) => b.textContent === focused)?.focus(); // the button is a new one
+  redraw($("service"), ...(used || latest ? [state] : []), ...(used ? [usesButton(deployments, latest)] : []), ...(missing ? [put] : []));
+  if (focused) [...$("status").querySelectorAll("a, button")].find((b) => b.textContent === focused)?.focus(); // the button is a new one
   const stopped = deployments.filter((use) => use.paused !== null);
   redraw($("function-paused"), pausedNotice(stopped.map(({ deployment, paused }) => ({ deployment, name: fn.name, since: paused }))));
 }
@@ -860,6 +893,34 @@ const isBehind = ({ version, changed }, latest) => (version ? Number(latest) > N
 const putting = (deployment) => action(() => withBusy("put", () => inTurn(() => putOpenIn(deployment))));
 const putButton = (props, label) => el("button", { class: "put-in", disabled: busy.has(functionPath()), ...props }, icon("deployments"), label);
 const putInButton = (deployment) => putButton({ onclick: putting(deployment) }, t("service.put_in", { name: deployment }));
+
+/** Whether a deployment answers anyone, while according to the project what is open asks for a token. */
+const isStillOpen = (use) => use.public && !use.problem && !isPublic();
+
+/** In how many deployments what is open is, and how many need attention. It is one line however many they are: it opens the list. */
+function usesButton(uses, latest) {
+  const tally = (look, image, hint, matches) => {
+    const count = uses.filter(matches).length;
+    return count > 0 && part(`tally ${look}`, [icon(image), formatNumber(count)], `${hint}: ${formatNumber(count)}`);
+  };
+  const tallies = [
+    tally("stopped", "warning", t("service.stopped"), (use) => use.problem),
+    tally("variables", "public", t("public.hint"), isStillOpen),
+    tally(isChain(fn.id) ? "chains" : "functions", "newer", t("service.behind"), (use) => isBehind(use, latest)),
+  ];
+  return el("button", { class: "uses-button", popovertarget: "service-menu" }, countText("deployments", uses.length), ...tallies.filter(Boolean).flatMap((node) => [" ", node]));
+}
+
+/** Each deployment with what is open, first those that have an older version, with the button that updates them. */
+function usesList(uses, latest) {
+  const behind = (use) => isBehind(use, latest);
+  const sorted = [...uses.filter(behind), ...uses.filter((use) => !behind(use))];
+  const chips = serviceChips(sorted, latest, isPublic());
+  return el("div", { class: "uses" }, ...sorted.flatMap((use, i) => [
+    chips[i],
+    behind(use) ? putInButton(use.deployment) : el("span", { class: "muted" }, use.problem ? "" : t("service.current")),
+  ]));
+}
 
 /** The items of the menu that puts what is open in a deployment that does not have it, or in a new one. */
 const putItems = (deployments) => [
@@ -878,12 +939,12 @@ async function putOpenIn(deployment) {
   await putIn(deployment, "chains", fn.name, chains[fn.name], functions.filter((f) => used.includes(f.name)));
 }
 
-/** The name of something in the sidebar, which opens its page. */
-const link = (id, tab) => el("a", { class: "place quiet link", href: ["#", project, id, tab].filter(Boolean).join("/") }, nameOf(id));
-
-const variablesChip = (name) => el("a", { class: "place chip variables", href: `#/${project}/variables/${name}` }, icon("variables"), name);
+/** The label of something in the sidebar, which opens its page. */
+const itemChip = (id, parts, image) => chip(id.split("/")[0], nameOf(id), parts, { href: `#/${project}/${id}`, image });
+const variablesChip = (name) => itemChip(`variables/${name}`, [], sign(icon("variables"), t("sidebar.variables")));
 
 const COUNTS = {
+  deployments: ["count.deployment", "count.deployments"],
   functions: ["count.function", "count.functions"],
   chains: ["count.chain", "count.chains"],
   calls: ["count.call", "count.calls"],
@@ -903,19 +964,20 @@ function address(path) {
   return el("span", { class: "address" }, el("span", {}, el("span", { class: "host" }, functionsOrigin()), path), ...(navigator.clipboard ? [button] : []));
 }
 
-/** A link for each deployment that has something in service, as the service lists them. `latest` is the newest version of a function. */
-function serviceChips(uses, latest = null) {
+/** A link for each deployment that has something in service, as the service lists them. `latest` is the newest version of a function.
+ * `open` says whether anyone can call it according to the project: if not, a deployment that still answers anyone has the globe. */
+function serviceChips(uses, latest = null, open = true) {
   return uses.map((use) => {
-    const { deployment, version, changed, problem, paused } = use;
-    const notes = problem
-      ? [deployment, t("service.stopped")]
+    const { deployment, version, problem, paused } = use;
+    const parts = problem
+      ? [stoppedPart()]
       : [
-          version ? `${deployment} ${version}` : deployment,
-          version && isBehind(use, latest) && t("deployment.available", { version: latest }),
-          changed && t("deployment.modified"),
-          paused !== null && t("paused.short"),
+          version && part("version functions", [icon("functions"), version], t("service.function_version", { version })),
+          isBehind(use, latest) && newerPart(version && latest),
+          paused !== null && part("paused", icon("pause"), t("paused.short")),
+          use.public && !open && part("open variables", icon("public"), t("public.hint")),
         ];
-    return el("a", { class: "place chip deployments", href: `#/${project}/deployments/${deployment}` }, icon("deployments"), notes.filter(Boolean).join(" · "));
+    return itemChip(`deployments/${deployment}`, parts);
   });
 }
 
@@ -2026,6 +2088,7 @@ async function refreshForm() {
     renderFunctions();
   }
   renderKind();
+  renderHeader();
   const requirements = fn.files.has("requirements.txt") ? await loadFile("requirements.txt") : null;
   const text = requirements?.model?.getValue(monaco.editor.EndOfLinePreference.LF) ?? "";
   if ($("requirements").value !== text) $("requirements").value = text;
@@ -2115,9 +2178,6 @@ async function saveSettings(repair = false) {
 
 /* ---------- log ---------- */
 
-const usedDeployment = ({ test, deployment, deployment_version: version }) =>
-  [test && t("log.trial"), deployment && `${deployment} ${version}`].filter(Boolean).join(" · ");
-
 /** What started a call, if it was a schedule, and which attempt it is after the first. */
 const launchText = ({ schedule, attempt }) =>
   [schedule && t("log.schedule", { number: schedule }), attempt > 1 && t("log.attempt", { number: attempt })].filter(Boolean).join(" · ");
@@ -2128,14 +2188,18 @@ async function loadCalls() {
   const calls = await api("GET", functionPath(errors ? "/calls?errors=1" : "/calls"));
   if (owner !== fn) return;
   $("log-caption").textContent = errors ? t("log.caption_errors") : t("log.caption");
-  renderCalls(calls, errors, $("calls"), $("call-log"), (call) => [[usedDeployment(call), launchText(call)].filter(Boolean).join(" · "), call.version.replaceAll("draft", t("log.draft"))]);
+  renderCalls(calls, errors, $("calls"), $("call-log"), (call) => {
+    const { test, deployment, deployment_version: version } = call;
+    const used = isChain(owner.id) || call.version === "draft" ? call.version.replaceAll("draft", t("log.draft")) : versionChip("functions", call.version);
+    return [dotted(test && t("log.trial"), deployment && chip("deployments", deployment, [part("version", version)]), launchText(call)), used];
+  });
 }
 
 /**
- * Fills a table of calls, which are only the errors if `errors` says so. `who` gives the texts of the second and third
- * column. A click on a call shows its whole number and its log.
+ * Fills a table of calls, which are only the errors if `errors` says so. `who` gives the contents of the second and third
+ * column, and `head` is the name of the third. A click on a call shows its whole number and its log.
  */
-function renderCalls(calls, errors, table, text, who) {
+function renderCalls(calls, errors, table, text, who, head = t("log.version")) {
   text.textContent = t("log.choose");
   table.replaceChildren(
     ...calls.map((call) => {
@@ -2147,8 +2211,8 @@ function renderCalls(calls, errors, table, text, who) {
       const [from, version] = who(call);
       const row = el("tr", {},
         el("td", {}, el("button", { onclick: show }, formatDate(call.start)), el("code", { class: "muted" }, call.id)),
-        el("td", {}, from),
-        el("td", { "data-head": t("log.version") }, version),
+        el("td", {}, ...from),
+        el("td", { "data-head": head }, version),
         el("td", { "data-head": t("log.status"), class: call.status >= 400 ? "error" : "" }, String(call.status)),
         el("td", { "data-head": t("log.duration") }, `${call.duration_ms} ms`),
         el("td", { "data-head": t("monitor.cpu") }, call.cpu_ms === null ? "–" : `${call.cpu_ms} ms`),
@@ -2184,7 +2248,7 @@ const sideButtons = (side, ...others) =>
 /** The versions and the drafts kept aside, with the comparison of the two sides that are chosen. */
 async function renderVersions() {
   $("versions").replaceChildren(
-    ...fn.versions.map(({ version, date }) => el("tr", {}, el("td", {}, version), el("td", {}, formatDate(date)), el("td", {}, sideButtons(version)))),
+    ...fn.versions.map(({ version, date }) => el("tr", {}, el("td", {}, versionChip("functions", version)), el("td", {}, formatDate(date)), el("td", {}, sideButtons(version)))),
   );
   if (!fn.versions.length) $("versions").replaceChildren(el("tr", {}, el("td", { colSpan: 3, class: "muted" }, t("versions.never"))));
 

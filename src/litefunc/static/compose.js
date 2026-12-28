@@ -2,7 +2,7 @@
  * The page that composes a version: of a new deployment or, with its name, of one that exists. It creates it, and never activates it.
  * This module and console.js import each other: use what is imported only inside functions.
  */
-import { $, api, canLeavePage, editForm, el, errorText, functionsOrigin, holdFocus, loadSidebar, nameInput, project, queued, setAddress, showPage, t } from "./console.js";
+import { $, api, canLeavePage, editForm, el, errorText, functionsOrigin, holdFocus, loadSidebar, nameInput, newerPart, project, queued, setAddress, showPage, t } from "./console.js";
 import { NOTHING, openActivation } from "./activation.js";
 import { equalVersion, openDeployment, startingVersion } from "./deployments.js";
 import { showProject } from "./overview.js";
@@ -72,7 +72,7 @@ function functionRow(name, versions, chosen) {
   const note = () => {
     if (!select) return t("deployment.unpublished");
     if (!versions.includes(select.value)) return t("deployment.gone");
-    return select.value === versions[0] ? "" : t("deployment.available", { version: versions[0] });
+    return select.value === versions[0] ? "" : el("span", { class: "chip functions" }, newerPart(versions[0], true));
   };
   return row("functions", name, chosen !== undefined, select, note, () => select.value);
 }
@@ -93,7 +93,7 @@ function row(kind, name, checked, select, note, value) {
   const about = el("span", { class: "muted" });
   const update = () => {
     if (select) select.disabled = !box.checked;
-    about.textContent = note();
+    about.replaceChildren(note());
   };
   select?.setAttribute("aria-label", `${t("versions.version")} ${name}`);
   update();

@@ -12,6 +12,7 @@ from litefunc.deployments import (
     Release,
     active_release,
     active_version,
+    answers_anyone,
     deployment_names,
     deployments_by_project,
     describe,
@@ -68,9 +69,9 @@ def overview(data: Path, project: Path, call_log: CallLog) -> dict:
     used = {version.get("variables") for name in names for version in describe(data, name)["versions"]}
     return {
         "deployments": [_deployment(name, active.get(name)) | counted[name] for name in names],
-        "functions": [f | {"deployments": _uses(services, "functions", f["name"])} for f in list_functions(project)],
-        "chains": [_chain(project, c["name"], services) for c in list_chains(project)],
-        "variables": [_group(project, name, services) | {"used": name in used} for name in list_groups(project)],
+        "functions": [f | {"deployments": _uses(data, services, "functions", f["name"])} for f in list_functions(project)],
+        "chains": [_chain(data, project, c["name"], services) for c in list_chains(project)],
+        "variables": [_group(data, project, name, services) | {"used": name in used} for name in list_groups(project)],
     }
 
 
@@ -91,7 +92,7 @@ def starting_by_themselves(data: Path) -> dict[str, int]:
 
 def where_in_service(data: Path, project: str, kind: str, name: str, text: str | None = None) -> list[dict]:
     """Where a function or a chain is in service. `kind` is "functions" or "chains", `text` the one of the chain in the project."""
-    return _uses(in_service(data, project), kind, name, text)
+    return _uses(data, in_service(data, project), kind, name, text)
 
 
 def tests_using(project: Path, group: str) -> list[dict]:
@@ -200,7 +201,7 @@ def _problem(service: dict) -> str | None:
     return found["variables"] or "; ".join(f"{name}: {reason}" for name, reason in found["names"].items()) or None
 
 
-def _chain(project: Path, name: str, services: list[dict]) -> dict:
+def _chain(data: Path, project: Path, name: str, services: list[dict]) -> dict:
     text = steps = error = None
     public = False
     try:
@@ -209,19 +210,19 @@ def _chain(project: Path, name: str, services: list[dict]) -> dict:
         public = is_public(text)
     except (EngineError, ValueError) as e:
         error = str(e)
-    return {"name": name, "steps": steps, "error": error, "public": public, "deployments": _uses(services, "chains", name, text)}
+    return {"name": name, "steps": steps, "error": error, "public": public, "deployments": _uses(data, services, "chains", name, text)}
 
 
-def _group(project: Path, name: str, services: list[dict]) -> dict:
+def _group(data: Path, project: Path, name: str, services: list[dict]) -> dict:
     count = error = None
     try:
         count = len(read_group(project, name))
     except EngineError as e:
         error = str(e)
-    return {"name": name, "count": count, "error": error, "deployments": _uses(services, "variables", name)}
+    return {"name": name, "count": count, "error": error, "deployments": _uses(data, services, "variables", name)}
 
 
-def _uses(services: list[dict], kind: str, name: str, text: str | None = None) -> list[dict]:
+def _uses(data: Path, services: list[dict], kind: str, name: str, text: str | None = None) -> list[dict]:
     """The deployments whose active version includes something, with the version of a function."""
     found = []
     for service in services:
@@ -235,6 +236,7 @@ def _uses(services: list[dict], kind: str, name: str, text: str | None = None) -
             "changed": kind == "chains" and release.chains[name] != text,
             "problem": stopped["variables"] or (stopped["names"].get(name) if kind != "variables" else None),
             "paused": service["paused"].get(name) if kind == "functions" else None,
+            "public": kind != "variables" and answers_anyone(data, release, name),
         })  # fmt: skip
     return found
 

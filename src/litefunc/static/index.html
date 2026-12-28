@@ -170,11 +170,11 @@
         <div id="overview" class="parts" hidden>
           <section class="part deployments">
             <h3><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg><span data-text="sidebar.deployments"></span> <span id="overview-deployments-count" class="count"></span></h3>
-            <table><thead><tr><th data-text="name.label"></th><th data-text="overview.active"></th><th data-text="deployment.contents"></th><th data-text="sidebar.variables"></th><th data-text="overview.day"></th><th data-text="overview.address"></th></tr></thead><tbody id="overview-deployments"></tbody></table>
+            <table><thead><tr><th data-text="name.label"></th><th data-text="deployment.contents"></th><th data-text="sidebar.variables"></th><th data-text="overview.day"></th><th data-text="overview.address"></th></tr></thead><tbody id="overview-deployments"></tbody></table>
           </section>
           <section class="part functions">
             <h3><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg><span data-text="sidebar.functions"></span> <span id="overview-functions-count" class="count"></span></h3>
-            <table><thead><tr><th data-text="name.label"></th><th data-text="overview.latest"></th><th data-text="overview.in_service"></th></tr></thead><tbody id="overview-functions"></tbody></table>
+            <table><thead><tr><th data-text="name.label"></th><th data-text="overview.in_service"></th></tr></thead><tbody id="overview-functions"></tbody></table>
           </section>
           <section class="part chains">
             <h3><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#chains"/></svg><span data-text="sidebar.chains"></span> <span id="overview-chains-count" class="count"></span></h3>
@@ -278,7 +278,7 @@
         <div class="split calls">
           <div class="scroll"><table>
             <thead><tr>
-              <th data-text="log.when"></th><th data-text="deployment.target"></th><th data-text="log.version"></th><th data-text="log.status"></th>
+              <th data-text="log.when"></th><th data-text="deployment.target"></th><th data-text="log.deployment"></th><th data-text="log.status"></th>
               <th data-text="log.duration"></th><th data-text="monitor.cpu"></th><th data-text="monitor.memory"></th>
               <th data-text="log.error"></th>
             </tr></thead>
@@ -623,7 +623,7 @@
       <div id="function-paused" class="paused"></div>
       <div class="tabs">
         <div id="tabs" role="tablist" data-label="tab.label"></div>
-        <div id="status" class="status"><span id="latest"></span><span id="service"></span><div id="service-menu" class="menu" popover role="group" data-label="service.put"></div></div>
+        <div id="status" class="status"><span id="latest"></span><span id="service"></span><div id="service-menu" class="menu" popover role="group"></div></div>
       </div>
 
       <section id="tab-code" role="tabpanel" data-label="tab.code">
