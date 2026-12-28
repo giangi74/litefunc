@@ -38,7 +38,10 @@ button, a:where(.place) {
 :is(button:disabled, a:where(.place)[aria-disabled=true]) { opacity: .55; cursor: default; }
 button.primary { --fill: var(--accent); background: var(--fill); border-color: var(--fill); color: var(--on-accent); font-weight: 600; }
 button.primary:hover:not(:disabled) { background: var(--fill); filter: brightness(1.08); }
-#dialog-buttons .primary:has(use[href$="#delete"]) { --fill: var(--error); color: light-dark(#ffffff, #2b0f0d); } /* it confirms that something is lost */
+/* what deletes is written in red wherever it is; it is filled with red only when it confirms that something is lost */
+button:not(.primary):has(use[href$="#delete"]) { color: var(--error); border-color: currentColor; }
+button:not(.primary):has(use[href$="#delete"]):hover:not(:disabled) { background: var(--removed); }
+#dialog-buttons .primary:is(.loses, :has(use[href$="#delete"])) { --fill: var(--error); color: light-dark(#ffffff, #2b0f0d); }
 /* only the icons in the menu and the names to choose: elsewhere a button must look like one */
 :is(button, a:where(.place)).quiet { border-color: transparent; background: none; }
 :is(button, a:where(.place)):has(> .icon) { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }

@@ -621,6 +621,7 @@ def test_cancel_while_saving_a_test_keeps_it(console, project, make):
     console.click("#functions >> text=beta")
     console.click("#dialog-buttons >> text=Salva")
     expect(console.locator("#dialog-title")).to_have_text("Sostituire il test?")
+    expect(console.locator("#dialog-buttons .primary")).to_have_css("background-color", "rgb(179, 38, 30)")  # something is lost
     console.click("#dialog-buttons >> text=Annulla")
     time.sleep(0.3)
     expect(console.locator("#title")).to_have_text("alfa")
@@ -1459,6 +1460,31 @@ def test_what_deletes_is_red(console, project, scheme):
     console.click("#open-home")
     expect(console.locator(confirms)).to_have_text("Scarta")
     expect(console.locator(confirms)).to_have_css("background-color", red)
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_what_opens_a_deletion_is_red_too(console, shop, scheme):
+    """Written in red wherever it is; filled with red only when it confirms."""
+    console.emulate_media(color_scheme=scheme)
+    red = "rgb(179, 38, 30)" if scheme == "light" else "rgb(255, 138, 128)"
+    new_token(console, "ci")
+    grant(console, "read", "tutti i progetti").check()
+    create_token(console)
+    pages = {
+        "/p": ["Elimina progetto"], "/p/deployments/shop/versions": ["Elimina", "Elimina"], "/p/variables/prod": ["Elimina", "", ""],
+        "/p/functions/alfa/code": ["Elimina file"], "tokens": ["Revoca"],
+    }
+    for address, names in pages.items():
+        console.evaluate("a => { location.hash = a }", address)
+        buttons = console.locator("button:visible:has(use[href$='#delete'])")
+        expect(buttons).to_have_text(names)
+        for i in range(len(names)):
+            button = f"button:visible:has(use[href$='#delete']) >> nth={i}"
+            expect(console.locator(button)).to_have_css("color", red)
+            expect(console.locator(button)).to_have_css("border-top-color", red)
+            if console.locator(button).is_enabled():
+                console.hover(button)
+            assert contrast(console, button, "color", "backgroundColor", under="body") >= 4.5, (address, i)
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
@@ -5873,6 +5899,7 @@ def test_a_secret_not_copied_is_not_lost(console, leave):
     go = console.go_back if leave == "back" else lambda: console.click("#open-monitor")
     go()
     expect(console.locator("#dialog-title")).to_have_text("Hai copiato il segreto?")
+    expect(console.locator("#dialog-buttons .primary")).to_have_css("background-color", "rgb(179, 38, 30)")  # something is lost
     console.click("#dialog-buttons >> text=Annulla")
     at(console, "tokens/new", "new-token")
     expect(console.locator("#token-secret")).to_have_text(secret)
