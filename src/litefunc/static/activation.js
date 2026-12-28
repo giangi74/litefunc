@@ -50,7 +50,10 @@ export async function openActivation(name, version, created = false) {
   $("activation-same").textContent = !items.length ? t("activation.nothing", { version: now?.version }) : same.length ? t("activation.same", { names: same.join(", ") }) : "";
 
   $("activation-back").textContent = found.active ? t("activation.back", { version: found.active }) : "";
-  $("activation-cancel").onclick = queued(() => openDeployment(name), false);
+  $("activation-cancel").onclick = queued(async () => {
+    await leaveFor(placeOf(name));
+    await openDeployment(name);
+  }, false);
   $("activation-try").lastElementChild.textContent = t("activation.try", { version });
   $("activation-try").onclick = queued(async () => {
     await openDeployment(name, "trial");

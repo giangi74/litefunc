@@ -1660,6 +1660,19 @@ def test_after_publishing_the_new_version_is_compared(console, project):
     expect(left).to_have_value("0001")
 
 
+def test_bringing_a_version_into_the_draft_compares_once(console, project):
+    publish(project, "alfa")
+    draft(project, "handler.py").write_text("def handler(event, context): return 'due'\n")
+    console.reload()
+    section(console, "Versioni")
+    expect(console.locator("#diff")).to_contain_text("due")
+    console.sent.clear()
+    console.click("#versions .load")
+    expect(console.locator("#diff")).to_contain_text("Nessuna differenza")
+    expect(console.locator("#stashes tr")).to_have_count(1)
+    assert len([request for request in console.sent if "/diff/" in request.url]) == 1
+
+
 def test_versions_published_elsewhere_arrive_in_the_list(console, project):
     publish(project, "alfa")
     console.reload()
@@ -4767,6 +4780,51 @@ def test_back_after_activating(console, shop, data):
     assert active_version(data, "shop") == "0001"
 
 
+def test_activating_when_the_browser_forgot_the_step_before(console, shop, data):
+    """It keeps only the latest steps: going back does nothing then, and the console must not wait for it."""
+    console.click("#deployments >> text=shop")
+    console.click("#deployment-versions >> text=Attiva")
+    at(console, "/p/deployments/shop/activate/0002", "activation-page")
+    console.evaluate("history.back = () => {}")
+    console.click("#activation-confirm")
+    expect(console.locator("#toast")).to_contain_text("0002")
+    at(console, "/p/deployments/shop/versions", "deployment-page")
+    console.click("#open-monitor")
+    at(console, "monitor", "monitor")
+
+
+def test_back_while_activating(console, shop, data):
+    """The version is activated, and the page is the one that the user has gone back to."""
+    console.click("#deployments >> text=shop")
+    at(console, "/p/deployments/shop/versions", "deployment-page")
+    console.click("#functions >> text=alfa")  # the step before this one is the deployment too
+    at(console, "/p/functions/alfa/code", "work")
+    console.click("#deployments >> text=shop")
+    console.click("#deployment-versions >> text=Attiva")
+    at(console, "/p/deployments/shop/activate/0002", "activation-page")
+    held = hold(console, "**/deployments/shop/activate")
+    with console.expect_request("**/deployments/shop/activate"):
+        console.click("#activation-confirm")
+    console.evaluate("history.go(-2)")
+    expect(console).to_have_url(f"{console.base}/console#/p/functions/alfa/code")
+    held[0].continue_()
+    expect(console.locator("#toast")).to_contain_text("0002")
+    at(console, "/p/functions/alfa/code", "work")
+    assert active_version(data, "shop") == "0002"
+
+
+def test_back_after_not_activating(console, shop):
+    console.click("#open-monitor")
+    at(console, "monitor", "monitor")
+    console.click("#deployments >> text=shop")
+    console.click("#deployment-versions >> text=Attiva")
+    at(console, "/p/deployments/shop/activate/0002", "activation-page")
+    console.click("#activation-cancel")
+    at(console, "/p/deployments/shop/versions", "deployment-page")
+    console.go_back()
+    at(console, "monitor", "monitor")
+
+
 def test_back_after_deleting_what_was_opened_from_the_project(console, make):
     make("beta")
     console.reload()
@@ -5819,9 +5877,25 @@ def test_a_secret_not_copied_is_not_lost(console, leave):
     at(console, "tokens/new", "new-token")
     expect(console.locator("#token-secret")).to_have_text(secret)
     go()
-    console.click("#dialog-buttons >> text=Lascia la pagina")
+    console.click("#dialog-buttons >> text=Prosegui")
     at(console, *(("tokens", "tokens") if leave == "back" else ("monitor", "monitor")))
     assert secret not in console.content()
+
+
+def test_another_token_does_not_replace_a_secret_not_copied(console):
+    new_token(console, "ci")
+    grant(console, "read", "tutti i progetti").check()
+    secret = create_token(console, copied=False)
+    console.fill("#token-name", "altro")  # what is written meanwhile does not hide the question about the secret
+    console.click("#create-token")
+    expect(console.locator("#dialog-title")).to_have_text("Hai copiato il segreto?")
+    console.click("#dialog-buttons >> text=Annulla")
+    expect(console.locator("#token-secret")).to_have_text(secret)
+    expect(console.locator("#copy-token")).to_be_focused()
+    console.click("#create-token")
+    console.click("#dialog-buttons >> text=Prosegui")
+    expect(console.locator("#token-done")).to_contain_text("«altro»")
+    expect(console.locator("#token-secret")).not_to_have_text(secret)
 
 
 def test_a_copied_secret_does_not_ask(console):

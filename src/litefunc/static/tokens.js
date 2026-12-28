@@ -10,9 +10,9 @@ const ON_DEPLOYMENTS = ["call", "deploy"];
 
 const day = (date) => new Date(date).toLocaleDateString(document.documentElement.lang, { day: "2-digit", month: "2-digit", year: "numeric" });
 
-/** Until the secret of a new token is copied, leaving its page asks first: it cannot be read again. */
+/** Until the secret of a new token is copied, leaving its page or making another one asks first: it cannot be read again. */
 const SECRET = {
-  leave: async () => (await ask(t("new_token.leave_title"), el("p", {}, t("new_token.leave_text")), [["ok", t("new_token.leave"), icon("go")]])) === "ok",
+  leave: async () => (await ask(t("new_token.uncopied_title"), el("p", {}, t("new_token.uncopied_text")), [["ok", t("new_token.uncopied"), icon("go")]])) === "ok",
 };
 const secretIsCopied = () => openForm === SECRET && editForm(null);
 
@@ -156,10 +156,14 @@ export function connectTokens() {
     $("token-form").reset();
     showDateField();
   };
-  $("token-form").oninput = () => editForm({ name: t("tokens.new"), discard });
+  $("token-form").oninput = () => openForm === SECRET || editForm({ name: t("tokens.new"), discard });
   const create = $("create-token");
   const submit = queued(async () => {
     try {
+      if (openForm === SECRET && !(await SECRET.leave())) {
+        create.disabled = false;
+        return showSecret();
+      }
       await createToken();
       create.disabled = false;
       showSecret();

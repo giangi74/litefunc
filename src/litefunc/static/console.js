@@ -467,6 +467,7 @@ async function leaveFor(page) {
   if (history.state?.before === page) {
     await new Promise((resolve) => {
       window.addEventListener("popstate", resolve, { once: true });
+      setTimeout(resolve, 1000); // the browser may have forgotten that step: it keeps only the latest ones
       history.back();
     });
     shownAt.hash = location.hash;
@@ -1465,7 +1466,7 @@ async function deleteFile() {
   if (path === "function.yaml") await refreshSettings();
 }
 
-/** Looks for changes made with other editors: refreshes untouched files, asks about the others. */
+/** Looks for changes made with other editors: refreshes untouched files, asks about the others. True if the list of the versions has changed. */
 async function syncWithDisk() {
   if (!fn || $("app").hidden) return;
   const detail = await api("GET", functionPath());
@@ -1495,7 +1496,7 @@ async function syncWithDisk() {
   }
   await refreshForm();
   await openFile(fn.files.has(fn.path) ? fn.path : [...fn.files.keys()][0]);
-  if (tab === "versions" && newer) await renderVersions();
+  return newer;
 }
 
 const syntaxTimers = new WeakMap();
@@ -2430,7 +2431,7 @@ function connect() {
   });
   for (const event of ["input", "change", "click"]) $("work").addEventListener(event, markUnsaved); // after the handler of the control
 
-  window.addEventListener("focus", queued(syncWithDisk));
+  window.addEventListener("focus", queued(async () => (await syncWithDisk()) && tab === "versions" && (await renderVersions())));
   window.addEventListener("focus", queued(() => !$("app").hidden && !$("group-page").hidden && openGroup($("group-title").textContent), false));
   // between the two events the browser takes the focus away if the address is also an id, as for the pages of the server
   window.addEventListener("popstate", () => window.addEventListener("hashchange", holdFocus(), { once: true }));
