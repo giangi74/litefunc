@@ -106,3 +106,40 @@ def test_calls_that_arrive_meanwhile_are_not_lost(log):
         writer.join()
     assert set(added) <= set(ids(log)) and log.refused_at == 0
     assert log.db.together == 0
+
+
+def test_errors_are_found_without_reading_the_others(tmp_path):
+    """The reading stops the service: with a million calls and few errors it must not go through all of them."""
+    log = CallLog(tmp_path / "calls.db")
+    asked = []
+    log.db.set_trace_callback(asked.append)
+    log.recent("alfa", project="p", errors=True)
+    log.db.set_trace_callback(None)
+    plan = [row["detail"] for row in log.db.execute(f"EXPLAIN QUERY PLAN {asked[0]}")]
+    assert plan == ["SCAN calls USING INDEX calls_errors"]
+
+
+def test_recent_errors(tmp_path):
+    """Looks for them in the whole log, not among the latest calls."""
+    log = CallLog(tmp_path / "calls.db")
+    now = time.time()
+
+    def add(id, status, ago, name="f", **extra):
+        extra = {"project": "p", "deployment": "live", "deployment_version": "0001"} | extra
+        log.add(id, name, "0001", now - ago, Outcome(status, None, {}, b"", None, "", 1), **extra)
+
+    add("old", 400, 5000)
+    for i in range(150):
+        add(f"fine-{i}", 399 if i % 2 else 200, 1000 + i)
+    add("trial", 500, 900, test=True)
+    add("chain", 502, 800, "chains/f")
+    add("elsewhere", 500, 700, project="q")
+
+    def found(**where):
+        return [call["id"] for call in log.recent(errors=True, **where)]
+
+    assert found(function="f", project="p") == ["trial", "old"]
+    assert found(function="chains/f", project="p") == ["chain"]
+    assert found(project="p", deployment="live") == ["chain", "old"]
+    assert found(limit=1) == ["elsewhere"] and found(function="g") == []
+    assert len(log.recent("f", project="p")) == 100 and "old" not in [call["id"] for call in log.recent("f", project="p")]

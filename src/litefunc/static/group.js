@@ -2,7 +2,7 @@
  * The page of a group of variables.
  * This module and console.js import each other: use what is imported only inside functions.
  */
-import { $, api, ask, el, icon, link, loadSidebar, nameInput, nameOf, offerToSave, project, queued, redraw, renderTabs, resolveConflict, showPage, t, toast } from "./console.js";
+import { $, api, ask, askAndSend, canLeavePage, el, icon, leaveFor, link, loadSidebar, nameInput, nameOf, offerToSave, project, queued, redraw, renderTabs, resolveConflict, setAddress, showPage, t, toast } from "./console.js";
 import { showProject } from "./overview.js";
 import { edgeSpaces, hasSecrets, isBlank, readText, rowErrors, writeText } from "./variables.js";
 
@@ -175,6 +175,7 @@ function check(accepted) {
 
 /** Opens a group, or reads it again if it is the open one: its edits stay. */
 export async function openGroup(name) {
+  if (!(await canLeavePage())) return;
   if (name !== group?.name && !(await canLeaveGroup())) return;
   const found = await api("GET", groupPath(name));
   if (name !== group?.name) {
@@ -194,8 +195,8 @@ export async function openGroup(name) {
 }
 
 function showGroup() {
+  setAddress(`/${project}/variables/${group.name}`);
   showPage("group-page", `variables/${group.name}`);
-  history.replaceState(null, "", `#/${project}/variables/${group.name}`);
 }
 
 /** Before changing what active deployments use. Only names, never values. */
@@ -262,8 +263,8 @@ function showSaved() {
 async function newGroup() {
   const name = nameInput();
   const content = [el("p", {}, t("new_group.text")), el("label", {}, t("name.label"), name)];
-  if (!(await ask(t("new_group.title"), content, [["ok", t("action.create"), icon("add")]]))) return;
-  await api("POST", `/projects/${project}/variables`, { name: name.value });
+  const send = () => api("POST", `/projects/${project}/variables`, { name: name.value });
+  if (!(await askAndSend(t("new_group.title"), content, [t("action.create"), icon("add")], name, send))) return;
   await loadSidebar();
   await openGroup(name.value);
   $("group-rows").querySelector("input")?.focus();
@@ -277,6 +278,7 @@ async function deleteGroup() {
   await api("DELETE", groupPath());
   group = null;
   await loadSidebar();
+  await leaveFor(`/${project}`);
   await showProject();
 }
 

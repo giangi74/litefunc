@@ -2,9 +2,10 @@
  * The page of the templates of functions: the built-in ones and the saved ones, which can be deleted.
  * This module and console.js import each other: use what is imported only inside functions.
  */
-import { $, api, ask, el, errorText, icon, queued, showPage, t } from "./console.js";
+import { $, api, ask, canLeavePage, el, errorText, icon, queued, setAddress, showPage, t } from "./console.js";
 
 export async function showTemplates() {
+  if (!(await canLeavePage())) return;
   let found = [];
   let failure;
   try {
@@ -13,8 +14,8 @@ export async function showTemplates() {
     if (e.status === 401) throw e; // after the login what is open now comes back
     failure = e;
   }
+  setAddress("templates");
   showPage("templates");
-  history.replaceState(null, "", "#templates");
   const own = found.filter((template) => !template.builtin);
   $("templates-error").textContent = failure ? errorText(failure) : "";
   $("template-list").hidden = Boolean(failure);
@@ -39,10 +40,6 @@ async function deleteTemplate(name, index) {
   } finally {
     await showTemplates(); // also when it was already deleted elsewhere
     const left = $("template-rows-own").querySelectorAll("button");
-    (left[Math.min(index, left.length - 1)] ?? $("open-templates")).focus();
+    (left[Math.min(index, left.length - 1)] ?? [$("open-templates"), $("server-toggle")].find((button) => button.checkVisibility())).focus();
   }
-}
-
-export function connectTemplates() {
-  $("open-templates").onclick = queued(showTemplates, false);
 }

@@ -2,7 +2,7 @@
  * The pages of the access tokens: the list, and the form that creates one. The secret stays in the page until it is left.
  * This module and console.js import each other: use what is imported only inside functions.
  */
-import { $, action, api, ask, el, errorText, icon, queued, showPage, t, toast } from "./console.js";
+import { $, action, api, ask, canLeavePage, editForm, el, errorText, icon, openForm, queued, setAddress, showPage, t, toast } from "./console.js";
 
 const ON_PROJECTS = ["call", "read", "deploy", "secrets", "write"];
 const PERMISSIONS = [...ON_PROJECTS, "monitor"]; // "monitor" only on every project
@@ -10,7 +10,14 @@ const ON_DEPLOYMENTS = ["call", "deploy"];
 
 const day = (date) => new Date(date).toLocaleDateString(document.documentElement.lang, { day: "2-digit", month: "2-digit", year: "numeric" });
 
+/** Until the secret of a new token is copied, leaving its page or making another one asks first: it cannot be read again. */
+const SECRET = {
+  leave: async () => (await ask(t("new_token.uncopied_title"), el("p", {}, t("new_token.uncopied_text")), [["ok", t("new_token.uncopied"), icon("go")]])) === "ok",
+};
+const secretIsCopied = () => openForm === SECRET && editForm(null);
+
 export function forgetSecret() {
+  secretIsCopied(); // or gone: there is nothing left to ask about
   $("token-created").hidden = true;
   $("token-done").textContent = $("token-secret").textContent = "";
 }
@@ -18,6 +25,7 @@ export function forgetSecret() {
 /* ---------- list ---------- */
 
 export async function showTokens() {
+  if (!(await canLeavePage())) return;
   let found = [];
   let failure;
   try {
@@ -26,8 +34,8 @@ export async function showTokens() {
     if (e.status === 401) throw e; // after the login what is open now comes back
     failure = e;
   }
+  setAddress("tokens");
   showPage("tokens");
-  history.replaceState(null, "", "#tokens");
   $("tokens-error").textContent = failure ? errorText(failure) : "";
   $("add-token").disabled = Boolean(failure);
   $("token-list").hidden = !found.length;
@@ -74,11 +82,12 @@ async function revokeToken({ id, name }, index) {
 /* ---------- new token ---------- */
 
 export async function showNewToken() {
+  if (!(await canLeavePage())) return;
   const projects = await api("GET", "/projects");
   // the deployments that are not active too; a project whose deployments cannot be read keeps its own row
   const deployments = await Promise.all(projects.map((name) => api("GET", `/projects/${name}/deployments`).catch(() => [])));
+  setAddress("tokens/new");
   showPage("new-token");
-  history.replaceState(null, "", "#tokens/new");
   forgetSecret();
   $("token-form").reset();
   showDateField();
@@ -127,6 +136,7 @@ async function createToken() {
   const type = management ? "management" : "client";
   $("token-error").textContent = "";
   const { name, token } = await api("POST", "/tokens", { name: $("token-name").value, type, permissions, expires: expiry() });
+  editForm(SECRET);
   $("token-created").hidden = false;
   $("token-done").textContent = t("new_token.done", { name });
   $("token-secret").textContent = token;
@@ -140,12 +150,20 @@ function showSecret() {
 }
 
 export function connectTokens() {
-  $("open-tokens").onclick = queued(showTokens, false);
   $("add-token").onclick = queued(showNewToken, false);
   $("token-expiry").onchange = showDateField;
+  const discard = () => {
+    $("token-form").reset();
+    showDateField();
+  };
+  $("token-form").oninput = () => openForm === SECRET || editForm({ name: t("tokens.new"), discard });
   const create = $("create-token");
   const submit = queued(async () => {
     try {
+      if (openForm === SECRET && !(await SECRET.leave())) {
+        create.disabled = false;
+        return showSecret();
+      }
       await createToken();
       create.disabled = false;
       showSecret();
@@ -164,7 +182,9 @@ export function connectTokens() {
   $("copy-token").hidden = !navigator.clipboard; // only on localhost or https
   $("copy-token").onclick = action(async () => {
     await navigator.clipboard.writeText($("token-secret").textContent);
+    secretIsCopied();
     toast(t("new_token.copied"));
   });
+  $("token-secret").oncopy = secretIsCopied; // by hand
   window.addEventListener("pagehide", forgetSecret); // the Back button can bring the page back as it was
 }

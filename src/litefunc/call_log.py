@@ -63,6 +63,7 @@ class CallLog:
                 self.db.execute(f"ALTER TABLE calls ADD COLUMN {column} {kind}")
         self.db.executescript("""
             CREATE INDEX IF NOT EXISTS calls_ended ON calls (ended);
+            CREATE INDEX IF NOT EXISTS calls_errors ON calls (start) WHERE status >= 400;
             CREATE INDEX IF NOT EXISTS calls_schedule ON calls (project, deployment, function, schedule, start) WHERE schedule IS NOT NULL;
         """)
 
@@ -145,11 +146,15 @@ class CallLog:
         return rows
 
     def recent(
-        self, function: str | None = None, limit: int = 100, *, project: str | None = None, deployment: str | None = None
+        self, function: str | None = None, limit: int = 100, *, project: str | None = None, deployment: str | None = None, errors: bool = False
     ) -> list[dict]:
-        """Latest calls first, without their log. With a deployment, only the real calls and not the trials."""
+        """
+        Latest calls first, without their log. With a deployment, only the real calls and not the trials. With `errors`,
+        only the outcomes from 400 on: they may be few and old, and have their own index.
+        """
+        failed = "status >= 400 AND" if errors else ""  # as in the index, or SQLite does not use it
         rows = self.db.execute(
-            f"SELECT {SUMMARY} FROM calls WHERE (:function IS NULL OR function = :function)"
+            f"SELECT {SUMMARY} FROM calls WHERE {failed} (:function IS NULL OR function = :function)"
             " AND (:project IS NULL OR project = :project)"
             " AND (:deployment IS NULL OR (deployment = :deployment AND NOT test)) ORDER BY start DESC LIMIT :limit",
             {"function": function, "project": project, "deployment": deployment, "limit": limit},

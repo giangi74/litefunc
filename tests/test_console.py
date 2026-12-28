@@ -335,6 +335,25 @@ def test_calls(client, make):
     error(client.get("/api/calls/missing"), 404)
 
 
+def test_calls_with_errors_only(client, deploy, write_chain, data):
+    write_chain("c", "f")
+    deploy("f")
+    (data / "projects/q").mkdir()
+    log = CallLog(data / "calls.db")
+    for i in range(110):
+        for name in ("f", "chains/c"):
+            outcome = Outcome(200 if i else 500, None, {}, b"", None, "", 1)
+            log.add(f"{name}-{i}", name, "0001", time.time() - 200 + i, outcome, project="p", deployment="d", deployment_version="0001")
+    reader = {TOKEN_HEADER: Tokens(data).create("reader", "client", {"p": ["read"]}, None)[1]}
+    stranger = {TOKEN_HEADER: Tokens(data).create("stranger", "client", {"q": ["read"]}, None)[1]}
+    for url, failed in {f"{P}/functions/f/calls": ["f-0"], f"{P}/chains/c/calls": ["chains/c-0"], "/api/deployments/d/calls": ["chains/c-0", "f-0"]}.items():
+        latest = client.get(url).json()
+        assert len(latest) == 100 and {call["status"] for call in latest} == {200}
+        found = client.get(f"{url}?errors=1", headers=reader).json()
+        assert sorted(call["id"] for call in found) == failed and found[0].keys() == latest[0].keys()
+        error(client.get(f"{url}?errors=1", headers=stranger), 403)
+
+
 @pytest.mark.parametrize("body", [b"{", b"[]", b"{}", b'{"name": 1, "template": "json"}', b"\xff"])
 def test_malformed_requests(client, body):
     error(client.post("/api/projects/p/functions", content=body), 400)

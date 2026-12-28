@@ -1,16 +1,17 @@
 import { openActivation } from "./activation.js";
+import { connectCompose, openCompose } from "./compose.js";
 import { closePages, connectPages, openDeployment, putIn } from "./deployments.js";
 import { canLeaveGroup, connectGroupPage, groupHasUnsaved, openGroup } from "./group.js";
 import { pausedNotice, showHome, showProject } from "./overview.js";
 import { connectSettings, showSettings } from "./settings.js";
 import { connectSchedule, readRetry, readSchedule, showRetry, showSchedule } from "./schedule.js";
-import { connectTemplates, showTemplates } from "./templates.js";
+import { showTemplates } from "./templates.js";
 import { connectTokens, forgetSecret, showNewToken, showTokens } from "./tokens.js";
 
 export {
-  $, action, address, api, ask, buildRequest, callsText, contentsText, defaultTest, diffFile, el, errorText, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, icon, isChain, launchIcon, launchText, link, loadSidebar,
-  nameInput, nameOf, noResult, offerToSave, openProject, openSign, outside, parsePairs, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
-  showPage, t, toast, variablesChip,
+  $, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, contentsText, defaultTest, diffFile, editForm, el, errorText, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, holdFocus, icon, isChain, launchIcon, launchText, leaveFor, link, loadSidebar,
+  nameInput, nameOf, noResult, offerToSave, openForm, openSign, outside, parsePairs, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
+  setAddress, showPage, t, toast, variablesChip,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -64,11 +65,10 @@ async function loadLanguage() {
 
 /** The page starts again, because the editor cannot change language while it is open. */
 async function changeLanguage(select) {
-  if (hasUnsaved() && !(await ask(t("language.change_title"), el("p", {}, t("unsaved.lost")), [["ok", t("language.change"), icon("confirm")]]))) {
-    select.value = language;
-    return;
-  }
-  localStorage.setItem(LANGUAGE_KEY, select.value);
+  const wanted = select.value;
+  select.value = language; // the user can stop, and saving can fail
+  if (!(await canLeave())) return;
+  localStorage.setItem(LANGUAGE_KEY, wanted);
   forgetUnsaved();
   location.reload();
 }
@@ -156,9 +156,10 @@ function loggedOut(sent) {
 function readStatus(status) {
   $("version").textContent = `v${status.version}`;
   functionsUrl = status.functions_url;
+  const renamed = serverName !== status.name;
   serverName = status.name;
   $("brand-name").textContent = $("login-name").textContent = serverName;
-  showTitle();
+  if (renamed) showTitle(); // not always: while a page is opening, the title would go to the step of the history before it
   return status;
 }
 
@@ -224,7 +225,7 @@ let turn = Promise.resolve();
 function inTurn(work, sameFunction = true) {
   const owner = fn;
   const result = turn.then(() => (sameFunction && owner !== fn ? undefined : work()));
-  turn = result.catch(() => {});
+  turn = result.finally(markUnsaved).catch(() => {});
   return result;
 }
 const queued = (work, sameFunction) => action((...args) => inTurn(() => work(...args), sameFunction));
@@ -233,6 +234,10 @@ const queued = (work, sameFunction) => action((...args) => inTurn(() => work(...
 function ask(title, content, buttons) {
   const dialog = $("dialog");
   if (dialog.open) return Promise.resolve("");
+  if (hasMoved()) {
+    toast(t("dialog.left", { title })); // about a page that is being left: like Cancel
+    return Promise.resolve("");
+  }
   $("dialog-title").textContent = title;
   $("dialog-content").replaceChildren(...[content].flat());
   $("dialog-buttons").replaceChildren(
@@ -250,6 +255,48 @@ function ask(title, content, buttons) {
   dialog.showModal();
   return new Promise((resolve) => dialog.addEventListener("close", () => resolve(dialog.returnValue), { once: true }));
 }
+
+/**
+ * Asks, then sends the answer. If that fails the dialog opens again: the choices stay, and the reason is next to `field`
+ * until it is changed. `button` is [label, icon]. False if the user stopped.
+ */
+async function askAndSend(title, content, button, field, send) {
+  const problem = el("p", { id: "dialog-error", class: "error", role: "alert" });
+  const clear = () => {
+    problem.remove();
+    for (const name of ["aria-invalid", "aria-describedby"]) field.removeAttribute(name);
+  };
+  field.addEventListener("input", clear);
+  for (;;) {
+    const answer = ask(title, content, [["ok", ...button]]);
+    if (problem.textContent) {
+      // only now that the dialog is open, so that it is announced
+      field.closest("label").after(problem);
+      field.setAttribute("aria-invalid", "true");
+      field.setAttribute("aria-describedby", problem.id);
+      field.focus();
+    }
+    if (!(await answer)) return false;
+    clear();
+    try {
+      await send();
+      return true;
+    } catch (e) {
+      if (e.status === 401 || hasMoved()) throw e; // the dialog would not open again
+      problem.textContent = errorText(e);
+    }
+  }
+}
+
+/** Asks to write the name again before deleting something for good. False if the user stopped. */
+const askToDelete = (title, text, name, send) => {
+  const field = el("input", { autocomplete: "off", spellcheck: "false" });
+  const label = el("label", {}, el("span", {}, `${t("delete.write_name")} `, el("strong", {}, name)), field);
+  return askAndSend(title, [el("p", {}, text), label], [t("action.delete"), icon("delete")], field, async () => {
+    if (field.value !== name) throw new Error(t("delete.wrong_name", { name }));
+    await send();
+  });
+};
 
 /** Shows the name of the icons, and the keys of the commands that have them, on hover and on keyboard focus. */
 function connectTooltips() {
@@ -273,6 +320,37 @@ function connectTooltips() {
   document.addEventListener("focusin", show);
   for (const event of ["focusout", "pointerdown", "scroll"]) document.addEventListener(event, hide, true);
   document.addEventListener("keydown", hide, true);
+}
+
+/**
+ * The menus are elements with the class `menu` and `popover`, opened by the button that names them in `popovertarget`.
+ * Opening, Esc, a click outside, the focus that comes back and what a screen reader hears are up to the browser.
+ */
+function connectMenus() {
+  const place = (menu) => {
+    const { left, bottom } = document.querySelector(`[popovertarget="${menu.id}"]`).getBoundingClientRect();
+    menu.style.left = `${Math.max(6, Math.min(left, innerWidth - menu.offsetWidth - 6))}px`;
+    menu.style.top = `${bottom + 4}px`;
+    menu.style.maxHeight = `${innerHeight - bottom - 10}px`;
+  };
+  // in the next frame it has a size, and it has not been painted yet
+  document.addEventListener("beforetoggle", ({ target: menu, newState }) => {
+    if (menu.matches(".menu") && newState === "open") requestAnimationFrame(() => place(menu));
+  }, true);
+  // before the work of the item, which then finds the focus on the button
+  document.addEventListener("click", ({ target }) => target.closest(".menu button")?.closest(".menu").hidePopover(), true);
+}
+
+/**
+ * The links to the pages of the console are `a` with the class `place`. A simple click opens them here, also when the page is
+ * already open; with a key, for example for another tab, it is for the browser. No other link is touched.
+ */
+function connectPlaces() {
+  document.addEventListener("click", (e) => {
+    const place = e.target.closest("a.place[href]");
+    if (!place || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    queued(() => openAddress(place.hash), false)(e); // read when its turn comes: the project or the choices can be others
+  });
 }
 
 /** Builds accessible tabs: arrows move, only the selected one is reached with Tab. */
@@ -308,7 +386,7 @@ function renderTabs(container, items, selected, choose) {
 
 async function showLogin(configured) {
   document.title = brand();
-  $("app").hidden = true;
+  $("boot").hidden = $("app").hidden = true;
   forgetSecret(); // whoever logs in next must not find it
   $("login").hidden = false;
   if (outside) $("password-label").textContent = t("login.token");
@@ -316,12 +394,18 @@ async function showLogin(configured) {
   $("password").autocomplete = outside ? "off" : configured ? "current-password" : "new-password";
   $("login-form").onsubmit = async (event) => {
     event.preventDefault();
+    const button = $("login-form").querySelector("button");
+    button.disabled = true;
+    button.lastElementChild.textContent = t("login.entering");
     try {
       if (outside) await enterWithToken($("password").value.trim());
       else await api("POST", configured ? "/login" : "/password", { password: $("password").value });
     } catch (e) {
       $("login-error").textContent = errorText(e);
-      return;
+      return $("password").focus();
+    } finally {
+      button.disabled = false;
+      button.lastElementChild.textContent = t("login.enter");
     }
     $("password").value = $("login-error").textContent = "";
     $("login").hidden = true;
@@ -341,24 +425,99 @@ async function enterWithToken(token) {
 }
 
 async function start() {
+  $("boot").hidden = true;
   $("app").hidden = false;
-  if (fn) return showTitle(); // the session had expired: unsaved work is still open
-  await inTurn(openAddress, false); // the menu can already be used: what is chosen meanwhile opens after this
+  const kept = Boolean(fn || openForm); // the session had expired: unsaved work is still open
+  if (kept) showTitle();
+  await inTurn(() => followAddress(!kept), false); // the menu can already be used: what is chosen meanwhile opens after this
 }
 
-/** Opens what the address says or, if it says nothing, the page of all the projects. */
-async function openAddress() {
-  const [, wanted, kind, name, wantedTab, version] = /^#\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(location.hash) ?? [];
-  await loadSidebar(wanted, localStorage.getItem(PROJECT_KEY));
-  if (location.hash === "#monitor") return await showMonitor();
-  if (location.hash === "#tokens") return await showTokens();
-  if (location.hash === "#tokens/new") return await showNewToken();
-  if (location.hash === "#templates") return await showTemplates();
-  if (location.hash === "#settings") return await showSettings();
+/* ---------- address ---------- */
+
+let shownAt = { page: null, hash: null }; // the shown page, and its whole address
+let followed = null; // the address that is being opened because the browser is already there
+let arrived = false; // what it says, or what takes its place, is shown
+
+/** True if the browser has gone elsewhere, for example with Back, since the work in progress started: that opens after this. */
+const hasMoved = () => location.hash !== (followed ?? shownAt.hash);
+
+/** Each step of the history remembers the page `before` it, if it is known. */
+const writeAddress = (step, before = null) =>
+  step ? history.pushState({ before }, "", shownAt.hash) : history.replaceState(history.state, "", shownAt.hash);
+
+/**
+ * Writes in the address what is shown. Another `page` is a step of the history; another `rest` (a tab, a period) of the
+ * same page takes the place of the last one, and so does another page if `step` is false. While the address itself is being
+ * followed, it never adds steps. To be called before showPage, or the browser gives the new title to the step before.
+ */
+function setAddress(page, rest = "", step = page !== shownAt.page) {
+  const elsewhere = followed !== null || hasMoved(); // followAddress writes it, or is about to open another one
+  const before = shownAt.page;
+  shownAt = { page, hash: `#${page}${rest}` };
+  arrived = true;
+  if (!elsewhere) writeAddress(step, before);
+}
+
+/**
+ * To be called just before opening `page`, when what is shown is gone, or done: Back must not stop there. The new page
+ * takes its place or, if it is already the step before, the browser goes back to it.
+ */
+async function leaveFor(page) {
+  if (followed !== null || hasMoved()) return;
+  if (history.state?.before === page) {
+    await new Promise((resolve) => {
+      window.addEventListener("popstate", resolve, { once: true });
+      setTimeout(resolve, 1000); // the browser may have forgotten that step: it keeps only the latest ones
+      history.back();
+    });
+    shownAt.hash = location.hash;
+  }
+  shownAt.page = page;
+}
+
+/**
+ * Opens the address where the browser already is: at the start, after Back or Forward, or written by hand. If the page
+ * does not change, because the user stopped or the service does not answer, the address of what is shown comes back.
+ * `anew` also reads the menu again.
+ */
+async function followAddress(anew = false) {
+  if ($("app").hidden || (!anew && location.hash === shownAt.hash)) return; // after the login; or already there
+  followed = location.hash;
+  arrived = false;
+  const before = project;
+  try {
+    await openAddress(followed, anew);
+  } catch (e) {
+    // what the service refuses must not stop Back here every time; what was open in the project of before is closed; and at
+    // the start there is nothing to stay on
+    if (e.status !== 401 && !arrived && (e.status || project !== before || !shownAt.page)) await showProject();
+    if (e.status === 404) await loadSidebar(); // it still had what is gone
+    throw e;
+  } finally {
+    const moved = hasMoved();
+    followed = null;
+    if (!moved && location.hash !== shownAt.hash && !$("app").hidden) writeAddress(!arrived);
+  }
+}
+
+/** Opens what an address says: the current one, or that of a link. If it says nothing, the page of all the projects. */
+async function openAddress(address = location.hash, anew = false) {
+  const [path, query] = address.split("?");
+  const [, wanted, kind, name, wantedTab, version] = /^#\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(path) ?? [];
+  const id = name && `${kind}/${name}`;
+  const inMenu = () => sidebarItems().some((item) => item.dataset.id === id) || functions.some((f) => `functions/${f.name}` === id); // the filter can hide it
+  const another = wanted && wanted !== project;
+  if (another && !(await canLeave())) return;
+  if (anew || !project || another || (id && !inMenu())) await loadSidebar(wanted, project ?? localStorage.getItem(PROJECT_KEY));
+  if (path === "#monitor") return await showMonitor();
+  if (path === "#tokens") return await showTokens();
+  if (path === "#tokens/new") return await showNewToken();
+  if (path === "#templates") return await showTemplates();
+  if (path === "#settings") return await showSettings();
   if (!project || wanted !== project) return await showHome();
-  if (kind === "dashboard") return await showDashboard();
-  const id = `${kind}/${name}`;
-  if (!sidebarButtons().some((b) => b.dataset.id === id)) return await showProject();
+  if (kind === "dashboard") return await showDashboard(new URLSearchParams(query));
+  if (kind === "new-deployment") return await openCompose();
+  if (!id || !inMenu()) return await showProject();
   await openItem(id, wantedTab, version);
 }
 
@@ -379,7 +538,8 @@ async function loadSidebar(...wanted) {
   if (project) localStorage.setItem(PROJECT_KEY, project);
   $("project-choice").replaceChildren(...projects.map((name) => el("option", {}, name)));
   $("project-choice").value = project ?? "";
-  for (const id of ["project-choice", "open-project", "open-dashboard", "upload", "new-function", "new-chain", "new-group", "new-deployment"]) $(id).disabled = !project;
+  for (const id of ["project-choice", "upload", "new-function", "new-chain", "new-group"]) $(id).disabled = !project;
+  renderProjectPlaces();
 
   functions = found;
   groups = foundGroups;
@@ -397,6 +557,15 @@ async function loadSidebar(...wanted) {
   renderFunctions();
 }
 
+/** The links of the menu about the open project. Without one they lead nowhere. */
+function renderProjectPlaces() {
+  for (const [id, rest] of [["open-project", ""], ["open-dashboard", `/dashboard${chosenStats()}`], ["new-deployment", "/new-deployment"]]) {
+    if (project) $(id).href = `#/${project}${rest}`;
+    else $(id).removeAttribute("href");
+    $(id).setAttribute("aria-disabled", String(!project));
+  }
+}
+
 const groupKey = () => `litefunc-group-${project}`; // the variables chosen by hand for the trials
 
 /** The variables for the trials: the wanted group or, without one, the last chosen by hand. */
@@ -409,20 +578,10 @@ function renderGroupChoice(wanted) {
   $("group-choice").value = chosen;
 }
 
-/** Opens the page of a project, or of something in it. The open project does not change if the user stops. */
-async function openProject(name, id) {
-  if (name !== project) {
-    if (!(await canLeave())) return;
-    await loadSidebar(name);
-    if (name !== project) return await showHome(); // it is gone
-  }
-  await (id ? openItem(id) : showProject());
-}
-
 async function changeProject() {
   try {
-    await openProject($("project-choice").value);
-  } finally {
+    await openAddress(`#/${$("project-choice").value}`);
+  } finally { // the open project does not change if the user stops
     $("project-choice").value = project ?? "";
   }
 }
@@ -431,23 +590,29 @@ async function newProject() {
   if (!(await canLeave())) return;
   const name = nameInput();
   const content = [el("p", {}, t("project.text")), el("label", {}, t("name.label"), name)];
-  if (!(await ask(t("new_project.title"), content, [["ok", t("action.create"), icon("add")]]))) return;
-  await api("POST", "/projects", { name: name.value });
+  const send = () => api("POST", "/projects", { name: name.value });
+  if (!(await askAndSend(t("new_project.title"), content, [t("action.create"), icon("add")], name, send))) return;
   await loadSidebar(name.value);
   await showProject();
 }
 
 async function deleteProject() {
-  const buttons = [["ok", t("action.delete"), icon("delete")]];
-  if (!(await ask(t("project.delete_title", { name: project }), el("p", {}, t("project.delete_text")), buttons))) return;
-  await api("DELETE", `/projects/${project}`);
+  if ($("project-page").hidden) return; // Enter pressed twice in the dialog also presses the button again: the project is gone
+  const path = `/projects/${project}`;
+  const deployments = (await api("GET", `${path}/deployments`)).map((d) => d.name).join(", ");
+  if (deployments) {
+    await ask(t("project.not_deletable", { name: project }), el("p", {}, t("project.delete_first", { deployments })), []);
+    return;
+  }
+  if (!(await askToDelete(t("project.delete_title", { name: project }), t("project.delete_text"), project, () => api("DELETE", path)))) return;
   await loadSidebar();
+  await leaveFor("/");
   await showHome();
 }
 
 /* ---------- functions ---------- */
 
-const sidebarButtons = () => [...$("sidebar").querySelectorAll("li button")];
+const sidebarItems = () => [...$("sidebar").querySelectorAll("[data-id]")];
 let functions = []; // all of them, as last read from the service
 let groups = []; // of variables, likewise
 let chosenTag = null;
@@ -455,12 +620,13 @@ let chosenTag = null;
 function openItem(id, tab, version) {
   const [kind, name] = id.split("/");
   if (kind === "deployments" && tab === "activate" && version) return openActivation(name, version);
+  if (kind === "deployments" && tab === "new-version") return openCompose({ deployment: name });
   if (kind === "deployments") return openDeployment(name, tab);
   return kind === "variables" ? openGroup(name) : openFunction(id, tab);
 }
 
 const sidebarItem = (id, before = "", after = "") =>
-  el("li", {}, el("button", { "data-id": id, title: nameOf(id), onclick: queued(() => openItem(id), false) }, before, el("span", { class: "text" }, nameOf(id)), after));
+  el("li", {}, el("a", { class: "place", href: `#/${project}/${id}`, "data-id": id, title: nameOf(id) }, before, el("span", { class: "text" }, nameOf(id)), after));
 
 /** The list of the functions, with the tags in use above it. */
 function renderFunctions() {
@@ -493,21 +659,27 @@ function showSidebar(open) {
   else localStorage.setItem(NARROW_KEY, "1");
 }
 
+const closedKey = (group) => `litefunc-closed-${group}`;
+
+/** Shows a section of the sidebar as the browser remembers it or, while it holds the shown page, open. */
+function showGroup(group, holdsPage = false) {
+  const open = holdsPage || !localStorage.getItem(closedKey(group));
+  if (!open && $(`${group}-body`).contains(document.activeElement)) $(`${group}-toggle`).focus(); // what had the focus is hidden
+  $(`${group}-toggle`).setAttribute("aria-expanded", String(open));
+  $(`${group}-body`).hidden = !open;
+}
+
 /** The sections of the sidebar open and close; the browser remembers it. */
 function connectGroup(group) {
-  const key = `litefunc-closed-${group}`;
   const toggle = $(`${group}-toggle`);
-  const show = (open) => {
-    toggle.setAttribute("aria-expanded", String(open));
-    $(`${group}-body`).hidden = !open;
-  };
   const choose = (open) => {
-    show(open);
-    if (open) localStorage.removeItem(key);
-    else localStorage.setItem(key, "1");
+    if (open) localStorage.removeItem(closedKey(group));
+    else localStorage.setItem(closedKey(group), "1");
+    showGroup(group);
   };
-  show(!localStorage.getItem(key));
+  showGroup(group);
   toggle.onclick = () => choose(toggle.getAttribute("aria-expanded") !== "true");
+  if (group === "server") return; // the reduced sidebar shows its pages, without a shortcut
   $(`${group}-shortcut`).onclick = () => {
     showSidebar(true);
     choose(true);
@@ -521,17 +693,22 @@ function markCurrent() {
     $(`open-${button}`).setAttribute("aria-current", String(!$(page).hidden));
   }
   $("open-tokens").setAttribute("aria-current", String(!$("tokens").hidden || !$("new-token").hidden));
-  for (const button of sidebarButtons()) button.setAttribute("aria-current", String(button.dataset.id === shown));
+  for (const item of sidebarItems()) item.setAttribute("aria-current", String(item.dataset.id === shown));
 }
 
 let shown = null; // the item of the sidebar that the page belongs to
 let shownPage = null;
 /** Shows one of the pages. The open function and group stay open behind the others, with their unsaved edits. */
 function showPage(page, id = null) {
+  if (page !== shownPage) {
+    openForm = null; // something written in the other page while this one was being read
+    showGroup("server", ["monitor", "tokens", "new-token", "templates", "settings"].includes(page));
+  }
   shown = id;
   shownPage = page;
-  for (const other of ["home-page", "project-page", "group-page", "deployment-page", "activation-page", "work", "dashboard", "monitor", "tokens", "new-token", "templates", "settings"]) $(other).hidden = other !== page;
+  for (const other of ["home-page", "project-page", "group-page", "deployment-page", "activation-page", "compose-page", "work", "dashboard", "monitor", "tokens", "new-token", "templates", "settings"]) $(other).hidden = other !== page;
   if (page !== "new-token") forgetSecret();
+  document.querySelector(".menu:popover-open")?.hidePopover(); // it is about the page of before
   for (const node of document.querySelectorAll("[data-project]")) node.textContent = project;
   showTitle();
   markCurrent();
@@ -542,34 +719,72 @@ const brand = () => [serverName, "LiteFunc"].filter(Boolean).join(" · ");
 
 /** The title of the tab of the browser. */
 function showTitle() {
-  const pages = { "home-page": t("home.title"), dashboard: t("dashboard.title"), monitor: t("monitor.title"), tokens: t("tokens.title"), "new-token": t("tokens.new"), templates: t("templates.title"), settings: t("server.title") };
+  const pages = { "home-page": t("home.title"), "compose-page": t("new_deployment.title"), dashboard: t("dashboard.title"), monitor: t("monitor.title"), tokens: t("tokens.title"), "new-token": t("tokens.new"), templates: t("templates.title"), settings: t("server.title") };
   const ofAll = ["home-page", "monitor", "tokens", "new-token", "templates", "settings"].includes(shownPage); // about every project, not only the open one
   const names = [shown ? nameOf(shown) : pages[shownPage], !ofAll && project].filter(Boolean);
   document.title = names.length ? `${names.join(" · ")} – ${brand()}` : brand();
 }
 
 const isDirty = (file) => file.model && file.model.getAlternativeVersionId() !== file.savedVersion;
-const functionHasUnsaved = () => Boolean(fn && (changedFields().length || fn.testDirty || [...fn.files.values()].some(isDirty)));
+/** The tabs of the open function with something to save. The libraries are in two: their field edits the file. */
+const unsavedTabs = () => ({
+  code: [...fn.files.values()].some(isDirty),
+  test: fn.testDirty,
+  settings: changedFields().length > 0 || isDirty(fn.files.get("requirements.txt") ?? {}),
+});
+const draftHasUnsaved = () => unsavedTabs().code || unsavedTabs().settings;
+const functionHasUnsaved = () => Boolean(fn) && Object.values(unsavedTabs()).some(Boolean);
 
-const hasUnsaved = () => functionHasUnsaved() || groupHasUnsaved();
+/** Marks the tabs with something to save, and the button that saves it. They are not made again: a button replaced while it is pressed loses the click. */
+function markUnsaved() {
+  if (!fn) return;
+  const unsaved = unsavedTabs();
+  Object.keys(tabs()).forEach((key, i) => $("tabs").children[i]?.classList.toggle("unsaved", Boolean(unsaved[key])));
+  const any = functionHasUnsaved();
+  $("save").classList.toggle("unsaved", any);
+  if (any) $("save").setAttribute("aria-label", t("unsaved.save"));
+  else $("save").removeAttribute("aria-label");
+}
+
+let openForm = null;
+/**
+ * The form of the shown page whose edits would be lost by leaving it: { name, save, discard }, or null. Functions and
+ * groups do not need it, they stay open behind the other pages. Without `save` the edits can only be discarded; `discard`
+ * puts the form back as it was, because the page may stay: the user can still stop at the next question. With `leave` it
+ * is the form that asks, and says whether the page can be left.
+ */
+const editForm = (form) => (openForm = form);
+
+const hasUnsaved = () => functionHasUnsaved() || groupHasUnsaved() || Boolean(openForm);
 
 /** The user has chosen to lose the edits: the page can be left. */
 function forgetUnsaved() {
-  fn = null;
+  fn = openForm = null;
   closePages();
 }
 
-/** Before leaving something with unsaved edits: they can be saved or discarded. False if the user stopped. */
+/** Before leaving something with unsaved edits: they can be discarded or, with `save`, saved. False if the user stopped. */
 async function offerToSave(name, save) {
   const answer = await ask(t("unsaved.title"), t("unsaved.text", { name }), [
     ["discard", t("unsaved.discard"), icon("delete")],
-    ["save", t("action.save"), icon("save")],
+    ...(save ? [["save", t("action.save"), icon("save")]] : []),
   ]);
-  return answer === "discard" || (answer === "save" && (await save()));
+  let done = answer === "discard";
+  if (answer === "save") await action(async () => (done = Boolean(await save())))(); // an error stops too
+  if (!done) arrived = false; // what the save has shown is about the page that stays
+  return done;
 }
 
 const canLeaveFunction = async () => !functionHasUnsaved() || (await offerToSave(fn.name, saveEverything));
-const canLeave = async () => (await canLeaveFunction()) && (await canLeaveGroup());
+const canLeave = async () => (await canLeavePage()) && (await canLeaveFunction()) && (await canLeaveGroup());
+
+/** Before showing another page, or this one again. False if the user stopped. */
+async function canLeavePage() {
+  if (openForm && !(await (openForm.leave ? openForm.leave() : offerToSave(openForm.name, openForm.save)))) return false;
+  openForm?.discard?.(); // if it was saved, it is no longer an edited form
+  openForm = null;
+  return true;
+}
 
 function closeFunction() {
   for (const file of fn?.files.values() ?? []) file.model?.dispose();
@@ -579,26 +794,28 @@ function closeFunction() {
 }
 
 async function openFunction(id, wanted = tab) {
+  if (!(await canLeavePage())) return;
   if (id === fn?.id) {
-    await showTab(wanted);
+    await showTab(wanted in tabs() ? wanted : tab);
     return await refreshVersions(); // it was behind another page: what is in service may have changed
   }
   if (!(await canLeaveFunction())) return;
   const detail = await api("GET", functionPath("", id));
   closeFunction();
-  fn = { ...detail, id, files: new Map(), path: null, form: {}, testDirty: false, test: "", testFiles: [], chosen: {} };
+  fn = { ...detail, id, files: new Map(), path: null, form: {}, refused: "", testDirty: false, test: "", testFiles: [], chosen: {} };
   for (const file of detail.files) fn.files.set(file.path, { ...file });
 
-  if (!sidebarButtons().some((b) => b.dataset.id === id)) {
+  if (!sidebarItems().some((item) => item.dataset.id === id)) {
     chosenTag = null; // the filter was hiding it
     renderFunctions();
   }
+  tab = wanted in tabs() ? wanted : "code";
+  setAddress(`/${project}/${id}`, `/${tab}`);
   showPage("work", id);
   $("title").textContent = fn.name;
   $("work-title").className = `title ${isChain(id) ? "chains" : "functions"}`;
   renderKind();
   for (const control of ["publish", "save-template", "download", "new-file", "delete-file", "test-path-label"]) $(control).hidden = isChain(id);
-  tab = wanted in tabs() ? wanted : "code";
   clearResult();
   renderHeader();
   renderBusy();
@@ -621,11 +838,18 @@ function renderHeader() {
   const used = deployments.length > 0;
   if (isChain(fn.id)) $("latest").textContent = used ? "" : t("header.chain");
   else $("latest").textContent = latest ? t("header.latest", { version: latest }) : t("header.never");
+  $("latest").className = used || latest ? "" : "state"; // then only this text says it
   const chips = serviceChips(deployments, latest);
   const uses = deployments.map((use, i) => el("span", { class: "use" }, chips[i], ...(isBehind(use, latest) ? [putInButton(use.deployment)] : [])));
   const focused = $("service").contains(document.activeElement) && document.activeElement.textContent;
-  redraw($("service"), ...(used ? [deployments.some((use) => !use.problem) ? t("service.label") : t("service.none"), ...uses] : [latest ? t("service.none") : ""]));
-  if (focused) [...$("service").querySelectorAll("button")].find((b) => b.textContent === focused)?.focus(); // the button is a new one
+  const missing = !used && (latest || isChain(fn.id)); // nobody can call it yet
+  const names = sidebarItems().map((item) => item.dataset.id).filter((id) => id.startsWith("deployments/")).map(nameOf);
+  const put = putButton(names.length ? { popovertarget: "service-menu" } : { onclick: putting(null) }, t("service.put"));
+  redraw($("service-menu"), ...(missing ? putItems(names) : []));
+  const answers = deployments.some((use) => !use.problem);
+  const state = el("span", { class: answers ? "state on" : "state" }, answers ? t("service.label") : t("service.none"));
+  redraw($("service"), ...(used || latest ? [state] : []), ...uses, ...(missing ? [put] : []));
+  if (focused) [...$("service").querySelectorAll("a, button")].find((b) => b.textContent === focused)?.focus(); // the button is a new one
   const stopped = deployments.filter((use) => use.paused !== null);
   redraw($("function-paused"), pausedNotice(stopped.map(({ deployment, paused }) => ({ deployment, name: fn.name, since: paused }))));
 }
@@ -633,23 +857,31 @@ function renderHeader() {
 /** True if a deployment uses a version of the function older than the latest, or another text of the chain. */
 const isBehind = ({ version, changed }, latest) => (version ? Number(latest) > Number(version) : changed);
 
-const putInButton = (deployment) =>
-  el("button", { class: "put-in", disabled: busy.has(functionPath()), onclick: action(() => withBusy("put", () => inTurn(() => putOpenIn(deployment)))) },
-    icon("deployments"), t("service.put_in", { name: deployment }));
+const putting = (deployment) => action(() => withBusy("put", () => inTurn(() => putOpenIn(deployment))));
+const putButton = (props, label) => el("button", { class: "put-in", disabled: busy.has(functionPath()), ...props }, icon("deployments"), label);
+const putInButton = (deployment) => putButton({ onclick: putting(deployment) }, t("service.put_in", { name: deployment }));
 
-/** Puts in a deployment the latest version of the open function, or the open chain, saved first. */
+/** The items of the menu that puts what is open in a deployment that does not have it, or in a new one. */
+const putItems = (deployments) => [
+  ...deployments.map((name) => el("button", { onclick: putting(name) }, icon("deployments"), t("service.put_in_named", { name }))),
+  el("button", { onclick: putting(null) }, icon("add"), t("service.put_in_new")),
+];
+
+/** Puts in a deployment, or in a new one if it is null, the latest version of the open function, or the open chain, saved first. */
 async function putOpenIn(deployment) {
+  if ($("work").hidden) return; // the user has moved on
   if (!isChain(fn.id)) return await putIn(deployment, "functions", fn.name, fn.latest);
   if (!(await saveAll())) return;
-  const { chains } = await api("GET", `/projects/${project}/parts`);
+  const { functions, chains } = await api("GET", `/projects/${project}/parts`);
   if (!Object.hasOwn(chains, fn.name)) throw new Error(t("service.chain_unreadable", { name: fn.name })); // or the version would be without it
-  await putIn(deployment, "chains", fn.name, chains[fn.name]);
+  const used = fn.functions.map((f) => f.name);
+  await putIn(deployment, "chains", fn.name, chains[fn.name], functions.filter((f) => used.includes(f.name)));
 }
 
 /** The name of something in the sidebar, which opens its page. */
-const link = (id, tab) => el("button", { class: "quiet link", onclick: queued(() => openItem(id, tab), false) }, nameOf(id));
+const link = (id, tab) => el("a", { class: "place quiet link", href: ["#", project, id, tab].filter(Boolean).join("/") }, nameOf(id));
 
-const variablesChip = (name) => el("button", { class: "chip variables", onclick: queued(() => openItem(`variables/${name}`), false) }, icon("variables"), name);
+const variablesChip = (name) => el("a", { class: "place chip variables", href: `#/${project}/variables/${name}` }, icon("variables"), name);
 
 const COUNTS = {
   functions: ["count.function", "count.functions"],
@@ -671,7 +903,7 @@ function address(path) {
   return el("span", { class: "address" }, el("span", {}, el("span", { class: "host" }, functionsOrigin()), path), ...(navigator.clipboard ? [button] : []));
 }
 
-/** A button for each deployment that has something in service, as the service lists them. `latest` is the newest version of a function. */
+/** A link for each deployment that has something in service, as the service lists them. `latest` is the newest version of a function. */
 function serviceChips(uses, latest = null) {
   return uses.map((use) => {
     const { deployment, version, changed, problem, paused } = use;
@@ -683,12 +915,11 @@ function serviceChips(uses, latest = null) {
           changed && t("deployment.modified"),
           paused !== null && t("paused.short"),
         ];
-    const open = queued(() => openItem(`deployments/${deployment}`), false);
-    return el("button", { class: "chip deployments", onclick: open }, icon("deployments"), notes.filter(Boolean).join(" · "));
+    return el("a", { class: "place chip deployments", href: `#/${project}/deployments/${deployment}` }, icon("deployments"), notes.filter(Boolean).join(" · "));
   });
 }
 
-const nameInput = () => el("input", { required: true, pattern: NAME, autocomplete: "off", title: t("name.hint") });
+const nameInput = () => el("input", { required: true, pattern: NAME, autocomplete: "off", spellcheck: "false", title: t("name.hint") });
 
 async function newFunction() {
   const found = await api("GET", "/templates");
@@ -703,8 +934,8 @@ async function newFunction() {
   template.onchange = describe;
   describe();
   const content = [el("label", {}, t("name.label"), name), el("label", {}, t("new_function.template"), template), about];
-  if (!(await ask(t("new_function.title"), content, [["ok", t("action.create"), icon("add")]]))) return;
-  await api("POST", `/projects/${project}/functions`, { name: name.value, template: template.value });
+  const send = () => api("POST", `/projects/${project}/functions`, { name: name.value, template: template.value });
+  if (!(await askAndSend(t("new_function.title"), content, [t("action.create"), icon("add")], name, send))) return;
   await loadSidebar();
   tab = "code";
   await openFunction(`functions/${name.value}`);
@@ -766,8 +997,8 @@ async function downloadFunction() {
 
 async function newChain() {
   const name = nameInput();
-  if (!(await ask(t("new_chain.title"), el("label", {}, t("name.label"), name), [["ok", t("action.create"), icon("add")]]))) return;
-  await api("POST", `/projects/${project}/chains`, { name: name.value });
+  const send = () => api("POST", `/projects/${project}/chains`, { name: name.value });
+  if (!(await askAndSend(t("new_chain.title"), el("label", {}, t("name.label"), name), [t("action.create"), icon("add")], name, send))) return;
   await loadSidebar();
   tab = "code";
   await openFunction(`chains/${name.value}`);
@@ -778,8 +1009,8 @@ async function duplicate() {
   const name = nameInput();
   const text = t(isChain(fn.id) ? "duplicate.chain" : "duplicate.function");
   const content = [el("p", {}, text), el("label", {}, t("name.label"), name)];
-  if (!(await ask(t("duplicate.title", { name: fn.name }), content, [["ok", t("action.duplicate"), icon("duplicate")]]))) return;
-  await api("POST", functionPath("/duplicate"), { name: name.value });
+  const send = () => api("POST", functionPath("/duplicate"), { name: name.value });
+  if (!(await askAndSend(t("duplicate.title", { name: fn.name }), content, [t("action.duplicate"), icon("duplicate")], name, send))) return;
   await loadSidebar();
   await openFunction(`${fn.id.split("/")[0]}/${name.value}`);
 }
@@ -790,8 +1021,8 @@ async function saveAsTemplate() {
   name.value = fn.name;
   const description = el("input", { maxlength: "120", autocomplete: "off" });
   const content = [el("p", {}, t("save_template.text")), el("label", {}, t("name.label"), name), el("label", {}, t("templates.description"), description)];
-  if (!(await ask(t("save_template.title"), content, [["ok", t("action.save"), icon("save")]]))) return;
-  await api("POST", "/templates", { name: name.value, description: description.value, project, function: fn.name });
+  const send = () => api("POST", "/templates", { name: name.value, description: description.value, project, function: fn.name });
+  if (!(await askAndSend(t("save_template.title"), content, [t("action.save"), icon("save")], name, send))) return;
   toast(t("save_template.done", { name: name.value }));
 }
 
@@ -806,6 +1037,7 @@ async function deleteOpen() {
   await api("DELETE", functionPath());
   closeFunction();
   await loadSidebar();
+  await leaveFor(`/${project}`);
   await showProject();
 }
 
@@ -818,15 +1050,16 @@ function tabs() {
 }
 
 async function showTab(key) {
-  showPage("work", fn.id);
   tab = key;
-  history.replaceState(null, "", `#/${project}/${fn.id}/${tab}`);
-  renderTabs($("tabs"), Object.entries(tabs()).map(([k, label]) => ({ key: k, label: t(label) })), tab, queued(showTab));
+  setAddress(`/${project}/${fn.id}`, `/${tab}`);
+  showPage("work", fn.id);
+  const unsaved = unsavedTabs();
+  renderTabs($("tabs"), Object.entries(tabs()).map(([k, label]) => ({ key: k, label: t(label), unsaved: unsaved[k] })), tab, queued(showTab));
   for (const k of Object.keys(TABS)) $(`tab-${k}`).hidden = k !== tab;
   $("result").hidden = tab !== "code" && tab !== "test";
   if (tab === "settings") await refreshForm();
   if (tab === "log") await loadCalls();
-  if (tab === "versions") renderVersions();
+  if (tab === "versions") await renderVersions();
 }
 
 /* ---------- dashboard ---------- */
@@ -841,15 +1074,31 @@ function chartEdges(days) {
   return Array.from({ length: 24 }, (_, i) => new Date(hour - (23 - i) * 3_600_000));
 }
 
-async function showDashboard() {
+/** The period and the trials chosen in the page, as its address has them. */
+function chosenStats() {
+  const days = Number($("period").value);
+  const chosen = [...(days > 1 ? [`days=${days}`] : []), ...($("with-tests").checked ? ["tests=1"] : [])].join("&");
+  return chosen && `?${chosen}`;
+}
+
+/** `wanted` has the period and the trials of its address; without it, those chosen in the page. */
+async function showDashboard(wanted = null) {
+  if (!(await canLeavePage())) return;
+  if (wanted) {
+    const options = [...$("period").options];
+    (options.find((o) => o.value === wanted.get("days")) ?? options[0]).selected = true;
+    $("with-tests").checked = wanted.get("tests") === "1";
+  }
+  const chosen = chosenStats();
+  renderProjectPlaces();
   const days = Number($("period").value);
   const edges = chartEdges(days);
   const query = new URLSearchParams(edges.map((edge) => ["edge", edge / 1000]));
   if ($("with-tests").checked) query.set("tests", "1");
   const { totals, functions, chains, timeline } = await api("GET", `/projects/${project}/dashboard?${query}`);
 
+  setAddress(`/${project}/dashboard`, chosen);
   showPage("dashboard");
-  history.replaceState(null, "", `#/${project}/dashboard`);
   $("total-calls").textContent = formatNumber(totals.calls);
   $("total-errors").textContent = formatErrors(totals);
   $("total-typical").textContent = totals.calls ? formatDuration(totals.typical) : "–";
@@ -866,13 +1115,12 @@ const formatErrors = ({ calls, errors }) =>
 
 function statsRow(stats) {
   const id = isChain(stats.name) ? stats.name : `functions/${stats.name}`;
-  const open = queued(() => {
-    // a chain can be only in the deployment, no longer in the project
-    const gone = isChain(id) && !sidebarButtons().some((b) => b.dataset.id === id);
-    return gone && stats.deployment ? openDeployment(stats.deployment, "log") : openFunction(id, "log");
-  }, false);
-  return el("tr", { onclick: open }, // the click on the button arrives here too
-    el("td", {}, el("button", { class: "quiet", title: t("dashboard.open_log") }, nameOf(stats.name))),
+  // a chain can be only in the deployment, no longer in the project
+  const gone = isChain(id) && !sidebarItems().some((item) => item.dataset.id === id);
+  const href = `#/${project}/${gone && stats.deployment ? `deployments/${stats.deployment}` : id}/log`;
+  const name = el("a", { class: "place quiet", href, title: t("dashboard.open_log") }, nameOf(stats.name));
+  return el("tr", { onclick: ({ target }) => target.closest("a") || name.click() }, // the click on the name arrives here too
+    el("td", {}, name),
     el("td", { class: "name" }, stats.deployment ?? t("log.trial")),
     el("td", {}, formatNumber(stats.calls)),
     el("td", { class: stats.errors ? "error" : "" }, formatErrors(stats)),
@@ -943,9 +1191,10 @@ function formatSize(bytes) {
 }
 
 async function showMonitor() {
+  if (!(await canLeavePage())) return;
   const live = await api("GET", "/monitor");
+  setAddress("monitor");
   showPage("monitor");
-  history.replaceState(null, "", "#monitor");
   renderMonitor(live);
   action(loadDisk)(); // it can take a while: the rest of the page must not wait
 }
@@ -1048,6 +1297,7 @@ function renderFiles() {
   const items = [...fn.files.entries()].sort(([a], [b]) => (a < b ? -1 : 1));
   renderTabs($("files"), items.map(([path, file]) => ({ key: path, label: path, unsaved: isDirty(file) })), fn.path, queued(openFile));
   $("delete-file").disabled = !fn.path;
+  markUnsaved();
 }
 
 /** Replaces the text of an open file, keeping the undo history. */
@@ -1167,21 +1417,38 @@ async function applyConflict(path, current, text) {
   return true;
 }
 
-/** Saves files and settings. False if something was not saved. */
-async function saveAll() {
+/** False if the user stopped at a conflict. */
+async function saveFiles() {
   for (const [path, file] of [...fn.files]) if (isDirty(file) && !(await saveFile(path))) return false;
-  return await saveSettings();
+  return true;
 }
 
-/** The open test too, which running and publishing do not need. */
-const saveEverything = async () => (await saveAll()) && (!fn.testDirty || (await saveTest()));
+/** Saves files and settings, which is all that running and publishing need. False if something was not saved. */
+async function saveAll() {
+  if (!(await saveFiles()) || !(await saveSettings())) return false;
+  if (tab === "versions" && $("diff-unsaved")) await action(showDiff)(); // it was waiting for this; if it fails, the rest goes on
+  return true;
+}
+
+/**
+ * Saves the open test too, if it was edited, and before the settings: when these are refused it is already saved.
+ * Returns { test }, the name of the test or "" without one, or false if something was not saved.
+ */
+async function saveEverything() {
+  if (!(await saveFiles())) return false;
+  const test = fn.testDirty ? await saveTest() : "";
+  return test !== null && (await saveAll()) && { test };
+}
 
 async function newFile() {
-  const name = el("input", { required: true, autocomplete: "off", placeholder: t("files.example") });
-  if (!(await ask(t("files.new"), el("label", {}, t("files.name"), name), [["ok", t("action.create"), icon("add")]]))) return;
-  const path = name.value.trim();
-  if (fn.files.has(path)) return openFile(path);
-  const saved = await api("PUT", functionPath(`/files/${encodePath(path)}`), { text: "", fingerprint: null });
+  const name = el("input", { required: true, autocomplete: "off", spellcheck: "false", placeholder: t("files.example") });
+  let path, saved;
+  const send = async () => {
+    path = name.value.trim();
+    if (!fn.files.has(path)) saved = await api("PUT", functionPath(`/files/${encodePath(path)}`), { text: "", fingerprint: null });
+  };
+  if (!(await askAndSend(t("files.new"), el("label", {}, t("files.name"), name), [t("action.create"), icon("add")], name, send))) return;
+  if (!saved) return openFile(path);
   const file = { path };
   fn.files.set(path, file);
   setContent(file, saved);
@@ -1199,10 +1466,11 @@ async function deleteFile() {
   if (path === "function.yaml") await refreshSettings();
 }
 
-/** Looks for changes made with other editors: refreshes untouched files, asks about the others. */
+/** Looks for changes made with other editors: refreshes untouched files, asks about the others. True if the list of the versions has changed. */
 async function syncWithDisk() {
   if (!fn || $("app").hidden) return;
   const detail = await api("GET", functionPath());
+  const newer = versionsChanged(detail);
   const onDisk = new Map(detail.files.map((f) => [f.path, f]));
   Object.assign(fn, {
     latest: detail.latest, versions: detail.versions, stash: detail.stash, settings: detail.settings, functions: detail.functions, deployments: detail.deployments, public: detail.public,
@@ -1228,6 +1496,7 @@ async function syncWithDisk() {
   }
   await refreshForm();
   await openFile(fn.files.has(fn.path) ? fn.path : [...fn.files.keys()][0]);
+  return newer;
 }
 
 const syntaxTimers = new WeakMap();
@@ -1309,11 +1578,7 @@ function chooseTest(name) {
   }
   fn.test = saved ? name : "";
   fn.testDirty = false;
-  $("test-choice").replaceChildren(
-    ...fn.tests.map((t) => el("option", { value: t.name }, t.name)),
-    el("option", { value: "" }, fn.tests.length ? t("test.new") : t("test.unnamed")),
-  );
-  $("test-choice").value = fn.test;
+  renderTestChoice();
   $("test-name").value = fn.test;
   const methods = [...new Set([...(isChain(fn.id) ? ["POST"] : METHODS), test.method])];
   $("test-method").replaceChildren(...methods.map((m) => el("option", {}, m)));
@@ -1325,8 +1590,16 @@ function chooseTest(name) {
   $("test-body").value = test.type === FORM ? formatPairs(test.fields) : test.body;
   fn.testFiles = test.files;
   renderGroupChoice(test.variables);
-  $("delete-test").disabled = !saved;
   renderTestBody();
+}
+
+function renderTestChoice() {
+  $("test-choice").replaceChildren(
+    ...fn.tests.map((t) => el("option", { value: t.name }, t.name)),
+    el("option", { value: "" }, fn.tests.length ? t("test.new") : t("test.unnamed")),
+  );
+  $("test-choice").value = fn.test;
+  $("delete-test").disabled = !fn.test;
 }
 
 function renderTestBody() {
@@ -1369,15 +1642,16 @@ async function addTestFile() {
   renderTestBody();
 }
 
-/** Saves the open test. False if the user stopped. */
+/** Saves the open test. Returns its name, or "" if the user accepted that it had been deleted, or null if the user stopped. */
 async function saveTest() {
-  const name = $("test-name").value.trim() || t("test.default_name");
+  const read = () => [$("test-name").value.trim() || t("test.default_name"), JSON.stringify(currentTest(), null, 2)];
+  const [name, written] = read();
   if (name.includes("/")) throw new Error(t("test.slash"));
   let fingerprint = fn.tests.find((t) => t.name === name)?.fingerprint ?? null;
   if (fingerprint && name !== fn.test) {
-    if (!(await ask(t("test.replace_title"), el("p", {}, t("test.replace_text", { name })), [["ok", t("test.replace"), icon("save")]]))) return false;
+    if (!(await ask(t("test.replace_title"), el("p", {}, t("test.replace_text", { name })), [["ok", t("test.replace"), icon("save")]]))) return null;
   }
-  let text = JSON.stringify(currentTest(), null, 2);
+  let text = written;
   for (;;) {
     try {
       const saved = await api("PUT", functionPath(`/tests/${encodeURIComponent(name)}`), { text, fingerprint });
@@ -1386,13 +1660,25 @@ async function saveTest() {
     } catch (e) {
       if (e.status !== 409) throw e;
       const choice = await resolveConflict(`${name}.json`, e.current, text);
-      if (!choice || choice.text === null) return false;
+      if (!choice) return null;
+      if (choice.text === null) {
+        fn.tests = fn.tests.filter((t) => t.name !== name);
+        chooseTest(fn.tests[0]?.name ?? "");
+        return "";
+      }
       ({ text, fingerprint } = choice);
     }
   }
-  chooseTest(name);
-  toast(t("test.saved", { name }));
-  return true;
+  if (text !== written) chooseTest(name); // the copy on disk
+  else {
+    // the form is not filled again: with Ctrl+S one can save while writing in it, and go on
+    const [nameNow, now] = read();
+    fn.test = name;
+    fn.testDirty = nameNow !== name || now !== written;
+    $("test-name").value ||= name;
+    renderTestChoice();
+  }
+  return name;
 }
 
 async function deleteTest() {
@@ -1448,11 +1734,18 @@ function renderBusy() {
   $("publish").lastElementChild.textContent = work === "publish" ? t("action.publishing") : t("action.publish");
 }
 
+/** A control that is disabled while it works loses the focus. Returns what gives it back, unless the user has moved on. */
+const holdFocus = () => {
+  const { activeElement: focused } = document;
+  return () => document.activeElement === document.body && focused.focus();
+};
+
 /** Runs or publishes the open function, or puts it in a deployment. Meanwhile the user can open another one: messages then name the first. */
 async function withBusy(kind, work) {
   const path = fn && functionPath();
   if (!path || busy.has(path)) return;
   busy.set(path, kind);
+  const giveBack = holdFocus();
   renderBusy();
   try {
     await work(path);
@@ -1462,6 +1755,7 @@ async function withBusy(kind, work) {
   } finally {
     busy.delete(path);
     renderBusy();
+    if (isOpen(path)) giveBack(); // or the same button would now work on another function
   }
 }
 
@@ -1637,7 +1931,11 @@ const publish = () =>
       if (isOpen(path) && e.status !== 401) {
         await inTurn(async () => {
           clearResult();
-          if (tab !== "code" && tab !== "test") await showTab("code"); // the others do not show the result
+          if (tab !== "code" && tab !== "test") {
+            // the others do not show the result; but another page, where something may be being written, stays
+            if ($("work").hidden) tab = "code";
+            else await showTab("code");
+          }
           showFailure(e);
         });
       }
@@ -1708,6 +2006,16 @@ function showField(key, value) {
   );
 }
 
+/** Above the form: why the file cannot be read, and why the service refused the last settings. */
+function showRefusal(reason = fn.refused) {
+  fn.refused = reason;
+  const { error } = fn.settings;
+  $("settings-error").textContent = [error && t("form.rewrite", { error }), reason].filter(Boolean).join("\n");
+  const rewrite = $("rewrite-settings");
+  if (!error && document.activeElement === rewrite) $("timeout").focus(); // the button goes away
+  rewrite.hidden = !error;
+}
+
 /** Shows what is on disk, except in the fields changed by the user. */
 async function refreshForm() {
   if (isChain(fn.id)) return;
@@ -1723,8 +2031,7 @@ async function refreshForm() {
   if ($("requirements").value !== text) $("requirements").value = text;
   $("requirements").disabled = Boolean(requirements && !requirements.model);
 
-  const { error } = fn.settings;
-  $("settings-error").textContent = error ? t("form.rewrite", { error }) : "";
+  showRefusal();
   const now = formValues();
   const changed = changedFields();
   for (const [key, value] of Object.entries(diskValues())) if (!changed.includes(key) || now[key] === value) showField(key, value);
@@ -1763,7 +2070,10 @@ async function settle() {
 /** Saves the fields changed by the user. `repair` rewrites an unreadable function.yaml. False if the user stopped. */
 async function saveSettings(repair = false) {
   repair &&= Boolean(fn.settings.error);
-  if (!repair && !changedFields().length) return true;
+  if (!repair && !changedFields().length) {
+    if (fn.refused) showRefusal(""); // what was refused is no longer in the form
+    return true;
+  }
   if (!$("settings-form").checkValidity()) {
     await showTab("settings"); // the explanation shows only on a visible field
     $("settings-form").reportValidity();
@@ -1787,7 +2097,10 @@ async function saveSettings(repair = false) {
       current = await api("PUT", functionPath("/settings"), { values, fingerprint });
       for (const key of keys) fn.form[key] = now[key];
     } catch (e) {
-      if (e.status !== 409) throw e;
+      if (e.status !== 409) {
+        if (e.status !== 401) showRefusal(errorText(e));
+        throw e;
+      }
       conflict = true;
       ({ current } = e);
     }
@@ -1796,6 +2109,7 @@ async function saveSettings(repair = false) {
     if (conflict && repair) throw new Error(t("form.changed"));
     repair = false;
   }
+  showRefusal("");
   return true;
 }
 
@@ -1810,20 +2124,25 @@ const launchText = ({ schedule, attempt }) =>
 
 async function loadCalls() {
   const owner = fn;
-  const calls = await api("GET", functionPath("/calls"));
+  const errors = $("only-errors").checked;
+  const calls = await api("GET", functionPath(errors ? "/calls?errors=1" : "/calls"));
   if (owner !== fn) return;
-  renderCalls(calls, $("calls"), $("call-log"), (call) => [[usedDeployment(call), launchText(call)].filter(Boolean).join(" · "), call.version.replaceAll("draft", t("log.draft"))]);
+  $("log-caption").textContent = errors ? t("log.caption_errors") : t("log.caption");
+  renderCalls(calls, errors, $("calls"), $("call-log"), (call) => [[usedDeployment(call), launchText(call)].filter(Boolean).join(" · "), call.version.replaceAll("draft", t("log.draft"))]);
 }
 
-/** Fills a table of calls. `who` gives the texts of the second and third column. A click on a call shows its log. */
-function renderCalls(calls, table, text, who) {
+/**
+ * Fills a table of calls, which are only the errors if `errors` says so. `who` gives the texts of the second and third
+ * column. A click on a call shows its whole number and its log.
+ */
+function renderCalls(calls, errors, table, text, who) {
   text.textContent = t("log.choose");
   table.replaceChildren(
     ...calls.map((call) => {
       const show = action(async () => {
         const { log } = await api("GET", `/calls/${call.id}`);
         for (const other of table.children) other.setAttribute("aria-current", String(other === row));
-        text.textContent = log || t("result.no_messages");
+        text.replaceChildren(el("span", { class: "muted" }, t("log.number", { id: call.id })), `\n\n${log || t("result.no_messages")}`);
       });
       const [from, version] = who(call);
       const row = el("tr", {},
@@ -1839,16 +2158,19 @@ function renderCalls(calls, table, text, who) {
       return row;
     }),
   );
-  if (!calls.length) table.replaceChildren(el("tr", {}, el("td", { colSpan: 8, class: "muted" }, t("log.empty"))));
+  if (!calls.length) table.replaceChildren(el("tr", {}, el("td", { colSpan: 8, class: "muted" }, errors ? t("log.no_errors") : t("log.empty"))));
 }
 
 /* ---------- versions ---------- */
 
+const versionsChanged = ({ versions, stash }) => JSON.stringify([versions, stash]) !== JSON.stringify([fn.versions, fn.stash]);
+
 async function refreshVersions() {
   const { latest, versions, stash, deployments } = await api("GET", functionPath());
+  const changed = versionsChanged({ versions, stash });
   Object.assign(fn, { latest, versions, stash, deployments });
   renderHeader();
-  if (tab === "versions") renderVersions();
+  if (tab === "versions" && changed) await renderVersions(); // comparing big files can take seconds
 }
 
 /** The buttons of a version, or of a draft kept aside. */
@@ -1859,7 +2181,8 @@ const sideButtons = (side, ...others) =>
     ...others,
   );
 
-function renderVersions() {
+/** The versions and the drafts kept aside, with the comparison of the two sides that are chosen. */
+async function renderVersions() {
   $("versions").replaceChildren(
     ...fn.versions.map(({ version, date }) => el("tr", {}, el("td", {}, version), el("td", {}, formatDate(date)), el("td", {}, sideButtons(version)))),
   );
@@ -1879,10 +2202,12 @@ function renderVersions() {
   const sides = ["draft", ...fn.versions.map((v) => v.version), ...fn.stash.map((s) => s.id)];
   $("diff-bar").hidden = $("diff").hidden = sides.length < 2;
   for (const [id, initial] of [["diff-from", sides[1]], ["diff-to", "draft"]]) {
-    const chosen = $(id).value;
+    const { value: chosen, dataset } = $(id);
     $(id).replaceChildren(...sides.map((side) => el("option", { value: side }, sideName(side))));
-    $(id).value = sides.includes(chosen) ? chosen : initial;
+    $(id).value = sides.includes(chosen) && chosen !== dataset.initial ? chosen : initial; // the latest version may be a new one
+    dataset.initial = initial;
   }
+  if (sides.length > 1) await showDiff();
 }
 
 const stashName = ({ name, version }) => name || (version ? t("stash.before", { version }) : t("stash.unnamed"));
@@ -1909,16 +2234,14 @@ async function loadDraft(side) {
   const name = fn.stash.some((s) => s.id === side) ? stashName(fn.stash.find((s) => s.id === side)) : side;
   const { changed, stashed } = await api("POST", functionPath("/load"), { side });
   await syncWithDisk();
-  closeDiff(); // it may show the draft of before
-  renderVersions();
   toast(changed ? t(stashed ? "stash.loaded_kept" : "stash.loaded", { name }) : t("stash.already", { name }));
+  await renderVersions();
 }
 
 async function deleteStash(stash) {
   const text = t("stash.delete_text", { name: stashName(stash) });
   if (!(await ask(t("stash.delete_title"), el("p", {}, text), [["ok", t("action.delete"), icon("delete")]]))) return;
   await api("DELETE", functionPath(`/stash/${stash.id}`));
-  if (compared && [compared.before, compared.after].includes(stash.id)) closeDiff();
   await refreshVersions();
 }
 
@@ -1926,17 +2249,30 @@ let compared = null; // the comparison on the page: { before, after, found }
 
 function closeDiff() {
   for (const id of ["diff-from", "diff-to"]) $(id).replaceChildren();
-  compared = null;
-  $("diff-summary").textContent = "";
-  $("diff").replaceChildren(el("p", { class: "muted" }, t("diff.choose")));
+  clearDiff();
 }
 
-/** Compares two versions, or a version and the draft. */
+function clearDiff() {
+  compared = null;
+  $("diff-summary").textContent = "";
+  $("diff").replaceChildren();
+}
+
+/** Compares two versions, or a version and the draft. Never saves by itself: opening a tab must not write anything. */
 async function showDiff(before = $("diff-from").value, after = $("diff-to").value) {
   // before any waiting: the user may choose again in the meantime
   $("diff-from").value = before;
   $("diff-to").value = after;
-  if ([before, after].includes("draft") && !(await saveAll())) return;
+  clearDiff(); // it may show other sides, or the draft of before
+  if ([before, after].includes("draft") && draftHasUnsaved()) {
+    const saveAndCompare = queued(async () => {
+      if ((await saveAll()) && document.activeElement === document.body) $("diff").focus(); // the button is gone
+    });
+    $("diff").replaceChildren(
+      el("div", { id: "diff-unsaved", class: "row" }, el("p", {}, t("diff.unsaved")), el("button", { onclick: saveAndCompare }, icon("save"), t("diff.save"))),
+    );
+    return;
+  }
   compared = { before, after, found: await api("GET", functionPath(`/diff/${before}/${after}`)) };
   await renderDiff();
   $("diff").scrollTop = 0;
@@ -1991,8 +2327,11 @@ async function diffFile({ path, state, before, after, hunks }) {
 
 /* ---------- startup ---------- */
 
+/** Why the console does not open, in words for the user. */
+class BootError extends Error {}
+
 const loadScript = (src) =>
-  new Promise((resolve, reject) => document.head.append(el("script", { src, onload: resolve, onerror: () => reject(new Error(t("editor.missing"))) })));
+  new Promise((resolve, reject) => document.head.append(el("script", { src, onload: resolve, onerror: () => reject(new BootError(t("editor.missing"))) })));
 
 async function loadMonaco() {
   const base = "/console/monaco/min/vs";
@@ -2001,31 +2340,42 @@ async function loadMonaco() {
   await loadScript(`${base}/loader.js`);
   window.require.config({ paths: { vs: base } });
   return await new Promise((resolve, reject) =>
-    window.require(["vs/editor/editor.main"], (loaded) => resolve(loaded?.editor ? loaded : window.monaco), reject),
+    window.require(["vs/editor/editor.main"], (loaded) => resolve(loaded?.editor ? loaded : window.monaco), (cause) => reject(new BootError(t("editor.failed"), { cause }))),
   );
 }
 
 const save = action(async () => {
   if (!fn || busy.has(functionPath())) return;
-  if (await inTurn(saveAll)) toast(isChain(fn.id) ? t("files.chain_saved") : t("files.saved"));
+  toast(""); // the message of the time before must not pass for the one of this time
+  const saved = await inTurn(saveEverything);
+  if (!saved) return;
+  const { test: name } = saved;
+  if (isChain(fn.id)) toast(name ? t("files.chain_saved_with_test", { name }) : t("files.chain_saved"));
+  else toast(name ? t("files.saved_with_test", { name }) : t("files.saved"));
 });
 
 function connect() {
   $("save").onclick = save;
   $("run").onclick = action(run);
   $("publish").onclick = action(publish);
-  for (const id of ["open-dashboard", "refresh-dashboard"]) $(id).onclick = queued(showDashboard, false);
-  for (const id of ["open-monitor", "refresh-monitor"]) $(id).onclick = queued(showMonitor, false);
-  for (const id of ["period", "with-tests"]) $(id).onchange = queued(showDashboard, false);
+  $("refresh-dashboard").onclick = queued(() => showDashboard(), false);
+  $("refresh-monitor").onclick = queued(showMonitor, false);
+  for (const id of ["period", "with-tests"]) $(id).onchange = queued(() => showDashboard(), false);
   $("project-choice").onchange = queued(changeProject, false);
   for (const id of ["new-project", "first-project", "home-new-project"]) $(id).onclick = queued(newProject, false);
-  $("open-home").onclick = queued(showHome, false);
-  $("open-project").onclick = queued(showProject, false);
   $("delete-project").onclick = queued(deleteProject, false);
+  $("skip").onclick = () => {
+    const page = $(shownPage);
+    if (!page) return; // still opening the first one
+    page.tabIndex = -1;
+    page.focus();
+  };
   connectTooltips();
+  connectMenus();
+  connectPlaces();
   showSidebar(!localStorage.getItem(NARROW_KEY));
   $("toggle-sidebar").onclick = () => showSidebar($("app").classList.contains("narrow-sidebar"));
-  for (const group of ["deployments", "functions", "chains", "variables"]) connectGroup(group);
+  for (const group of ["deployments", "functions", "chains", "variables", "server"]) connectGroup(group);
   for (const id of ["new-function", "start-function"]) $(id).onclick = queued(newFunction);
   for (const id of ["upload", "start-upload"]) $(id).onclick = queued(uploadPackage);
   $("download").onclick = queued(downloadFunction);
@@ -2034,10 +2384,10 @@ function connect() {
   $("delete").onclick = queued(deleteOpen);
   $("new-chain").onclick = queued(newChain);
   connectPages();
+  connectCompose();
   connectGroupPage();
   connectSchedule();
   connectTokens();
-  connectTemplates();
   connectSettings();
   $("group-choice").onchange = () => {
     localStorage.setItem(groupKey(), $("group-choice").value);
@@ -2045,16 +2395,15 @@ function connect() {
   };
   $("new-file").onclick = queued(newFile);
   $("delete-file").onclick = queued(deleteFile);
-  $("refresh-log").onclick = queued(loadCalls);
+  $("refresh-log").onclick = $("only-errors").onchange = queued(loadCalls);
   $("logout").onclick = queued(async () => {
-    if (hasUnsaved() && !(await ask(t("logout.title"), el("p", {}, t("unsaved.lost")), [["ok", t("logout.button"), icon("logout")]]))) return;
+    if (!(await canLeave())) return;
     if (outside) sessionStorage.removeItem(TOKEN_KEY); // it stays valid: it is only forgotten here
     else await api("POST", "/logout");
     forgetUnsaved();
     location.reload();
   });
 
-  $("test-form").onsubmit = queued(saveTest);
   $("delete-test").onclick = queued(deleteTest);
   $("test-form").oninput = (e) => {
     if (!e.target.closest("#test-file, #test-file-field, #chain-versions")) fn.testDirty = true; // the others are not part of the test
@@ -2063,7 +2412,7 @@ function connect() {
   $("test-file").onchange = queued(addTestFile);
   $("test-choice").onchange = queued(async () => {
     const name = $("test-choice").value;
-    if (fn.testDirty && !(await ask(t("test.change_title"), el("p", {}, t("test.change_text")), [["ok", t("test.change"), icon("confirm")]]))) {
+    if (fn.testDirty && !(await offerToSave($("test-name").value || t("test.unnamed"), async () => (await saveTest()) !== null))) {
       $("test-choice").value = fn.test;
       return;
     }
@@ -2075,14 +2424,23 @@ function connect() {
   for (const id of ["diff-from", "diff-to"]) $(id).onchange = queued(() => showDiff());
 
   $("requirements").oninput = editRequirements;
-  $("settings-form").onsubmit = queued(async () => {
-    const repair = Boolean(fn.settings.error); // the form was showing the warning
+  $("settings-form").oninput = () => showRefusal("");
+  $("rewrite-settings").onclick = queued(async () => {
     for (const path of ["function.yaml", "requirements.txt"]) if (fn.files.has(path) && !(await saveFile(path))) return;
-    if (await saveSettings(repair)) toast(t("form.saved"));
+    if (await saveSettings(true)) toast(t("form.saved"));
   });
+  for (const event of ["input", "change", "click"]) $("work").addEventListener(event, markUnsaved); // after the handler of the control
 
-  window.addEventListener("focus", queued(syncWithDisk));
+  window.addEventListener("focus", queued(async () => (await syncWithDisk()) && tab === "versions" && (await renderVersions())));
   window.addEventListener("focus", queued(() => !$("app").hidden && !$("group-page").hidden && openGroup($("group-title").textContent), false));
+  // between the two events the browser takes the focus away if the address is also an id, as for the pages of the server
+  window.addEventListener("popstate", () => window.addEventListener("hashchange", holdFocus(), { once: true }));
+  window.addEventListener("hashchange", () => {
+    const [dialog, follow] = [$("dialog"), queued(() => followAddress(), false)];
+    if (!dialog.open) return follow();
+    dialog.addEventListener("close", follow, { once: true }); // after the answer has reached who was asking
+    dialog.close(); // like Cancel
+  });
   window.addEventListener("beforeunload", (e) => hasUnsaved() && e.preventDefault());
   window.addEventListener(
     "keydown",
@@ -2094,6 +2452,7 @@ function connect() {
       if (!command) return;
       e.preventDefault();
       e.stopPropagation();
+      document.querySelector(".menu:popover-open")?.hidePopover(); // an item disabled meanwhile would lose the focus
       command();
     },
     true, // before the editor, which also uses Ctrl+Enter
@@ -2103,12 +2462,7 @@ function connect() {
 async function boot() {
   const dark = matchMedia("(prefers-color-scheme: dark)");
   await loadLanguage();
-  try {
-    monaco = await loadMonaco();
-  } catch (e) {
-    console.error(e);
-    return toast(e.message ?? t("editor.failed"));
-  }
+  monaco = await loadMonaco();
   const setTheme = () => monaco.editor.setTheme(dark.matches ? "vs-dark" : "vs");
   dark.addEventListener("change", setTheme);
   dark.addEventListener("change", queued(renderDiff)); // its colours are those of the theme it was made with
@@ -2126,8 +2480,17 @@ async function boot() {
     return;
   }
   readStatus(status);
-  if (status.logged_in) await start();
+  if (status.logged_in) await action(start)(); // the console is open: from here on the errors are messages
   else await showLogin(status.configured);
 }
 
-action(boot)();
+boot().catch((e) => {
+  if ($("boot").hidden) return; // the login is on the page, because the token is not valid any more
+  console.error(e);
+  // a proxy answers without a message, and the texts may not have arrived: then what the page has says enough
+  if (e instanceof BootError || (e instanceof ApiError && e.message !== "error.status")) $("boot-error").textContent = e.message;
+  $("boot-text").hidden = true;
+  $("boot-error").hidden = $("boot-retry").hidden = false;
+  $("boot-retry").onclick = () => location.reload();
+  $("boot-retry").focus();
+});
