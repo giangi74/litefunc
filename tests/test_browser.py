@@ -1,5 +1,6 @@
 """The console page in a real browser: needs Google Chrome and the Monaco editor (see README)."""
 
+import html
 import json
 import random
 import re
@@ -27,7 +28,7 @@ from litefunc.i18n import t
 from litefunc.projects import create_group, group_file
 from litefunc.schedules import Retry, Time, next_run
 from litefunc.server import create_app
-from litefunc.tokens import TOKEN_HEADER, Tokens
+from litefunc.tokens import PERMISSIONS, TOKEN_HEADER, Tokens
 
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
@@ -3741,6 +3742,28 @@ def test_the_table_of_permissions_fits(service, data, locale, scheme):
         return table.getBoundingClientRect().right <= edge && document.documentElement.scrollWidth <= innerWidth
             && cells.every(row => row.every((cell, i) => i === 0 || cell.left >= row[i - 1].right - 1));
     }""")
+
+
+@pytest.mark.parametrize("locale", ["it-IT", "en-US"])
+def test_every_permission_is_explained(service, locale):
+    """With the words of the guide, and a screen reader finds them from the table."""
+    page = service(locale=locale)
+    page.set_viewport_size({"width": 800, "height": 900})
+    log_in(page)
+    page.click("#open-tokens")
+    page.click("#add-token")
+    expect(page.locator("#token-grants tbody tr").first).to_be_visible()
+    meaning = page.locator("#token-grants + dl")
+    assert meaning.get_attribute("id") == page.get_attribute("#token-grants", "aria-describedby")
+    names = page.locator("#token-grants thead th").all_inner_texts()
+    assert meaning.locator("dt").all_inner_texts() == names == list(PERMISSIONS)
+    assert page.evaluate("[...document.querySelectorAll('#token-grants thead th, #token-grants + dl dt')].every(name => !name.translate)")
+    guide = html.unescape((STATIC / f"guide/{locale[:2]}.html").read_text(encoding="utf-8"))
+    told = dict(re.findall(r"<tr><td><code>(\w+)</code></td><td>(.*?)</td>", guide))
+    everything = {"it-IT": "arriva a tutto", "en-US": "get to everything"}[locale]
+    for name, text in zip(names, meaning.locator("dd").all_inner_texts(), strict=True):
+        assert text.startswith(told[name]) and (everything in text) == (name in ("secrets", "write")), name
+    assert meaning.evaluate("list => list.scrollWidth <= list.clientWidth && document.documentElement.scrollWidth <= innerWidth")
 
 
 def test_strong_permissions_warn(console):

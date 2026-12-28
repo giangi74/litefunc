@@ -348,6 +348,9 @@ button.link:hover:not(:disabled) { background: none; text-decoration: underline;
 #token-grants tbody th { overflow-wrap: anywhere; }
 #token-grants :is(thead th, td) { text-align: center; vertical-align: middle; }
 #token-grants .only th { padding-left: 28px; font-weight: 400; }
+.report .meaning { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; margin-top: 12px; }
+.report .meaning dt { color: inherit; font-weight: 600; }
+.report .meaning dd { color: var(--muted); font-size: inherit; font-weight: inherit; }
 #token-created { max-width: 820px; padding: 12px 14px; border: 1px solid var(--accent); border-radius: 8px; }
 .secret { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; }
 .secret code { overflow-wrap: anywhere; user-select: all; }

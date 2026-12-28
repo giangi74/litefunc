@@ -443,10 +443,18 @@
           </fieldset>
           <fieldset id="token-permissions">
             <legend data-text="tokens.permissions"></legend>
-            <table id="token-grants">
-              <thead><tr><td></td><th scope="col">call</th><th scope="col">read</th><th scope="col">deploy</th><th scope="col">secrets</th><th scope="col">write</th><th scope="col">monitor</th></tr></thead>
+            <table id="token-grants" aria-describedby="token-meaning">
+              <thead><tr translate="no"><td></td><th scope="col">call</th><th scope="col">read</th><th scope="col">deploy</th><th scope="col">secrets</th><th scope="col">write</th><th scope="col">monitor</th></tr></thead>
               <tbody></tbody>
             </table>
+            <dl id="token-meaning" class="meaning">
+              <dt translate="no">call</dt><dd data-text="tokens.call"></dd>
+              <dt translate="no">read</dt><dd data-text="tokens.read"></dd>
+              <dt translate="no">deploy</dt><dd data-text="tokens.deploy"></dd>
+              <dt translate="no">secrets</dt><dd data-text="tokens.secrets"></dd>
+              <dt translate="no">write</dt><dd data-text="tokens.write"></dd>
+              <dt translate="no">monitor</dt><dd data-text="tokens.monitor"></dd>
+            </dl>
             <div id="token-strong" class="warnings" role="status"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#warning"/></svg> <span data-text="new_token.strong"></span></div>
           </fieldset>
           <div class="row">
