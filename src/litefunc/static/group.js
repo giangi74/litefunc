@@ -2,7 +2,7 @@
  * The page of a group of variables.
  * This module and console.js import each other: use what is imported only inside functions.
  */
-import { $, api, ask, askAndSend, el, icon, link, loadSidebar, nameInput, nameOf, offerToSave, project, queued, redraw, renderTabs, resolveConflict, showPage, t, toast } from "./console.js";
+import { $, api, ask, canLeavePage, askAndSend, el, icon, link, loadSidebar, nameInput, nameOf, offerToSave, project, queued, redraw, renderTabs, resolveConflict, showPage, t, toast } from "./console.js";
 import { showProject } from "./overview.js";
 import { edgeSpaces, hasSecrets, isBlank, readText, rowErrors, writeText } from "./variables.js";
 
@@ -175,6 +175,7 @@ function check(accepted) {
 
 /** Opens a group, or reads it again if it is the open one: its edits stay. */
 export async function openGroup(name) {
+  if (!(await canLeavePage())) return;
   if (name !== group?.name && !(await canLeaveGroup())) return;
   const found = await api("GET", groupPath(name));
   if (name !== group?.name) {

@@ -3,7 +3,7 @@
  * This module and console.js import each other: use what is imported only inside functions.
  */
 import {
-  $, action, address, api, ask, askToDelete, buildRequest, callsText, defaultTest, el, errorText, formatDate, functionPath, functionsOrigin, icon, isChain, launchIcon, launchText, link, loadSidebar,
+  $, action, address, api, ask, askToDelete, buildRequest, callsText, canLeavePage, defaultTest, el, errorText, formatDate, functionPath, functionsOrigin, icon, isChain, launchIcon, launchText, link, loadSidebar,
   nameInput, nameOf, noResult, openSign, project, queued, readResponse, readServer, readTest, renderCalls, renderResult, renderTabs,
   showPage, t, toast, variablesChip,
 } from "./console.js";
@@ -31,6 +31,7 @@ const deploymentPath = (rest = "") => `/deployments/${deployment.name}${rest}`;
 const deploymentAddress = () => `${functionsOrigin()}/${deployment.name}/`;
 
 export async function openDeployment(name, tab = "versions") {
+  if (!(await canLeavePage())) return;
   const [found, parts, server] = await Promise.all([api("GET", `/deployments/${name}`), api("GET", `/projects/${project}/parts`), readServer()]);
   if (name !== deployment?.name) {
     deployment = {};

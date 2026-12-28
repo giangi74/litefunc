@@ -2,7 +2,7 @@
  * The pages of the access tokens: the list, and the form that creates one. The secret stays in the page until it is left.
  * This module and console.js import each other: use what is imported only inside functions.
  */
-import { $, action, api, ask, el, errorText, icon, queued, showPage, t, toast } from "./console.js";
+import { $, action, api, ask, canLeavePage, editForm, el, errorText, icon, queued, showPage, t, toast } from "./console.js";
 
 const ON_PROJECTS = ["call", "read", "deploy", "secrets", "write"];
 const PERMISSIONS = [...ON_PROJECTS, "monitor"]; // "monitor" only on every project
@@ -18,6 +18,7 @@ export function forgetSecret() {
 /* ---------- list ---------- */
 
 export async function showTokens() {
+  if (!(await canLeavePage())) return;
   let found = [];
   let failure;
   try {
@@ -74,6 +75,7 @@ async function revokeToken({ id, name }, index) {
 /* ---------- new token ---------- */
 
 export async function showNewToken() {
+  if (!(await canLeavePage())) return;
   const projects = await api("GET", "/projects");
   // the deployments that are not active too; a project whose deployments cannot be read keeps its own row
   const deployments = await Promise.all(projects.map((name) => api("GET", `/projects/${name}/deployments`).catch(() => [])));
@@ -127,6 +129,7 @@ async function createToken() {
   const type = management ? "management" : "client";
   $("token-error").textContent = "";
   const { name, token } = await api("POST", "/tokens", { name: $("token-name").value, type, permissions, expires: expiry() });
+  editForm(null);
   $("token-created").hidden = false;
   $("token-done").textContent = t("new_token.done", { name });
   $("token-secret").textContent = token;
@@ -143,6 +146,7 @@ export function connectTokens() {
   $("open-tokens").onclick = queued(showTokens, false);
   $("add-token").onclick = queued(showNewToken, false);
   $("token-expiry").onchange = showDateField;
+  $("token-form").oninput = () => editForm({ name: t("tokens.new") });
   const create = $("create-token");
   const submit = queued(async () => {
     try {

@@ -8,7 +8,7 @@ import { connectTemplates, showTemplates } from "./templates.js";
 import { connectTokens, forgetSecret, showNewToken, showTokens } from "./tokens.js";
 
 export {
-  $, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, contentsText, defaultTest, diffFile, el, errorText, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, icon, isChain, launchIcon, launchText, link, loadSidebar,
+  $, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, contentsText, defaultTest, diffFile, editForm, el, errorText, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, icon, isChain, launchIcon, launchText, link, loadSidebar,
   nameInput, nameOf, noResult, offerToSave, openProject, openSign, outside, parsePairs, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
   showPage, t, toast, variablesChip,
 };
@@ -384,7 +384,7 @@ async function enterWithToken(token) {
 
 async function start() {
   $("app").hidden = false;
-  if (fn) return showTitle(); // the session had expired: unsaved work is still open
+  if (fn || openForm) return showTitle(); // the session had expired: unsaved work is still open
   await inTurn(openAddress, false); // the menu can already be used: what is chosen meanwhile opens after this
 }
 
@@ -597,25 +597,39 @@ function showTitle() {
 const isDirty = (file) => file.model && file.model.getAlternativeVersionId() !== file.savedVersion;
 const functionHasUnsaved = () => Boolean(fn && (changedFields().length || fn.testDirty || [...fn.files.values()].some(isDirty)));
 
-const hasUnsaved = () => functionHasUnsaved() || groupHasUnsaved();
+let openForm = null;
+/**
+ * The form of the shown page whose edits would be lost by leaving it: { name, save }, or null. Functions and groups do
+ * not need it, they stay open behind the other pages. Without `save` the edits can only be discarded.
+ */
+const editForm = (form) => (openForm = form);
+
+const hasUnsaved = () => functionHasUnsaved() || groupHasUnsaved() || Boolean(openForm);
 
 /** The user has chosen to lose the edits: the page can be left. */
 function forgetUnsaved() {
-  fn = null;
+  fn = openForm = null;
   closePages();
 }
 
-/** Before leaving something with unsaved edits: they can be saved or discarded. False if the user stopped. */
+/** Before leaving something with unsaved edits: they can be discarded or, with `save`, saved. False if the user stopped. */
 async function offerToSave(name, save) {
   const answer = await ask(t("unsaved.title"), t("unsaved.text", { name }), [
     ["discard", t("unsaved.discard"), icon("delete")],
-    ["save", t("action.save"), icon("save")],
+    ...(save ? [["save", t("action.save"), icon("save")]] : []),
   ]);
   return answer === "discard" || (answer === "save" && (await save()));
 }
 
 const canLeaveFunction = async () => !functionHasUnsaved() || (await offerToSave(fn.name, saveEverything));
-const canLeave = async () => (await canLeaveFunction()) && (await canLeaveGroup());
+const canLeave = async () => (await canLeavePage()) && (await canLeaveFunction()) && (await canLeaveGroup());
+
+/** Before showing another page, or this one again. False if the user stopped. */
+async function canLeavePage() {
+  if (openForm && !(await offerToSave(openForm.name, openForm.save))) return false;
+  openForm = null;
+  return true;
+}
 
 function closeFunction() {
   for (const file of fn?.files.values() ?? []) file.model?.dispose();
@@ -625,6 +639,7 @@ function closeFunction() {
 }
 
 async function openFunction(id, wanted = tab) {
+  if (!(await canLeavePage())) return;
   if (id === fn?.id) {
     await showTab(wanted);
     return await refreshVersions(); // it was behind another page: what is in service may have changed
@@ -888,6 +903,7 @@ function chartEdges(days) {
 }
 
 async function showDashboard() {
+  if (!(await canLeavePage())) return;
   const days = Number($("period").value);
   const edges = chartEdges(days);
   const query = new URLSearchParams(edges.map((edge) => ["edge", edge / 1000]));
@@ -989,6 +1005,7 @@ function formatSize(bytes) {
 }
 
 async function showMonitor() {
+  if (!(await canLeavePage())) return;
   const live = await api("GET", "/monitor");
   showPage("monitor");
   history.replaceState(null, "", "#monitor");

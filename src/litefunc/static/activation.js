@@ -1,7 +1,7 @@
 /** The page to read before activating a version of a deployment: activating changes at once what answers to the callers. */
 
 import {
-  $, action, api, callsText, contentsText, diffFile, el, formatDate, functionsOrigin, icon, project, queued, showPage, t, toast, variablesChip,
+  $, action, api, callsText, canLeavePage, contentsText, diffFile, el, formatDate, functionsOrigin, icon, project, queued, showPage, t, toast, variablesChip,
 } from "./console.js";
 import { createdOn, differences, openDeployment, tryVersion } from "./deployments.js";
 import { cronText } from "./schedule.js";
@@ -11,6 +11,7 @@ const logName = ({ kind, name }) => (kind === "chains" ? `chains/${name}` : name
 const muted = (text) => el("span", { class: "muted" }, text);
 
 export async function openActivation(name, version) {
+  if (!(await canLeavePage())) return;
   const found = await api("GET", `/deployments/${name}`);
   const next = found.versions.find((v) => v.version === version);
   if (!next || next.error || next.active) return await openDeployment(name);

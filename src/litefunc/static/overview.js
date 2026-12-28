@@ -1,7 +1,7 @@
 /** The page with all the projects, and the one of a project: what they contain and what is in service. */
 
 import {
-  $, address, api, callsText, contentsText, el, errorText, icon, launchIcon, link, openProject, openSign, project, queued, readServer, serviceChips, showPage, t, variablesChip,
+  $, address, api, callsText, canLeavePage, contentsText, el, errorText, icon, launchIcon, link, openProject, openSign, project, queued, readServer, serviceChips, showPage, t, variablesChip,
 } from "./console.js";
 import { createdOn } from "./deployments.js";
 import { showSettings } from "./settings.js";
@@ -60,6 +60,7 @@ export function stoppedNotice({ schedules_stopped: since, settings_error: reason
 
 /** The projects or, without any, the first steps. */
 export async function showHome() {
+  if (!(await canLeavePage())) return;
   let found = [];
   let server, failure;
   try {
@@ -92,6 +93,7 @@ function homeRow({ name, error, functions, chains, variables, deployments, calls
 }
 
 export async function showProject() {
+  if (!(await canLeavePage())) return;
   if (!project) return await showHome();
   const wanted = project;
   let found, server, failure;

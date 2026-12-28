@@ -92,6 +92,12 @@ def log_in(page):
     page.wait_for_selector(".view-line")
 
 
+def log_in_again(page):
+    """After the session has expired: what was open comes back, and it is not always the editor."""
+    page.fill("#password", PASSWORD)
+    page.click("#login-form button")
+
+
 @pytest.fixture
 def console(service, request):
     """Opens the console, logged in, on a function called alfa."""
@@ -3470,6 +3476,8 @@ def test_rows_of_the_deployments(console, data, project):
     expect(rows.nth(0).locator("input")).to_have_count(6)
     # the deployments of a project cannot be read: its row stays
     console.route("**/api/projects/p/deployments", lambda route: route.fulfill(status=500, json={"error": {"message": "no"}}))
+    console.click("#open-tokens")
+    console.click("#dialog-buttons >> text=Scarta")
     new_token(console, "ci")
     expect(rows.locator("th")).to_have_text(["Tutti i progetti", "p", "vuoto"])
 
@@ -3991,6 +3999,7 @@ def test_change_the_password(console):
     expect(console.locator("#current-password")).to_have_value("")
     expect(console.locator("#server-name")).to_have_value("ancora da salvare")
     console.click("#open-home")
+    console.click("#dialog-buttons >> text=Scarta")
     console.click("#logout")
     console.fill("#password", PASSWORD)
     console.click("#login-form button")
@@ -3998,6 +4007,107 @@ def test_change_the_password(console):
     console.fill("#password", "una nuova password")
     console.click("#login-form button")
     expect(console.locator("#app")).to_be_visible()
+
+
+LEAVE = ["#open-home", "#open-project", "#open-dashboard", "#open-monitor", "#open-tokens", "#open-templates", "#open-settings", "#functions >> text=alfa", "#variables >> text=prod", "#deployments >> text=shop"]  # fmt: skip
+
+
+@pytest.mark.parametrize("form", ["settings", "new-token"])
+def test_leaving_an_edited_form_asks(console, shop, form):
+    def edit_form():
+        if form == "settings":
+            open_settings(console)
+            console.fill("#server-name", "da salvare")
+        else:
+            new_token(console, "ci")
+
+    edit_form()
+    field = console.locator({"settings": "#server-name", "new-token": "#token-name"}[form])
+    written, buttons = field.input_value(), console.locator("#dialog-buttons button")
+    for leave in LEAVE:
+        console.click(leave)
+        expect(buttons).to_have_text(["Annulla", "Scarta", "Salva"] if form == "settings" else ["Annulla", "Scarta"])
+        console.keyboard.press("Escape")
+        expect(console.locator("#dialog")).to_be_hidden()
+        expect(field).to_have_value(written)
+    console.click("#open-monitor")
+    console.click("#dialog-buttons >> text=Scarta")
+    expect(console.locator("#monitor")).to_be_visible()
+    console.click("#open-home")  # nothing left to lose
+    expect(console.locator("#home-page")).to_be_visible()
+    if form == "settings":
+        open_settings(console)
+        expect(field).to_have_value("")
+
+
+def test_settings_are_saved_when_leaving(console, data):
+    open_settings(console)
+    console.fill("#server-name", "Produzione")
+    console.route("**/api/settings", lambda route: route.fulfill(status=422, json={"error": {"message": "no"}}) if route.request.method == "PUT" else route.fallback())
+    console.click("#open-home")
+    console.click("#dialog-buttons >> text=Salva")
+    expect(console.locator("#server-error")).to_have_text("no")
+    expect(console.locator("#server-name")).to_have_value("Produzione")
+    console.unroute("**/api/settings")
+    console.click("#open-home")
+    console.click("#dialog-buttons >> text=Salva")
+    expect(console.locator("#home-page")).to_be_visible()
+    assert json.loads((data / "settings.json").read_text())["name"] == "Produzione"
+
+
+def test_an_edited_form_survives_the_end_of_the_session(console):
+    console.click("#open-home")
+    expect(console.locator("#home-page")).to_be_visible()  # and the address no longer names the function
+    console.reload()  # no function open behind
+    open_settings(console)
+    console.fill("#server-name", "da salvare")
+    console.context.clear_cookies()
+    console.click("#save-server")
+    log_in_again(console)
+    expect(console.locator("#settings")).to_be_visible()
+    expect(console.locator("#server-name")).to_have_value("da salvare")
+    expect(console.locator("#dialog")).to_be_hidden()
+    console.click("#save-server")  # after whatever the login started: the page was not opened again
+    expect(console.locator("#brand-name")).to_have_text("da salvare")
+
+
+def test_an_edited_form_is_not_lost_in_other_ways(console, data):
+    """The project, the language and the logout ask as for a function, and the browser asks before closing the tab."""
+    (data / "projects/altro").mkdir()
+    console.reload()
+    console.wait_for_selector(".view-line")
+    open_settings(console)
+    warned = "() => !dispatchEvent(new Event('beforeunload', {cancelable: true}))"
+    assert not console.evaluate(warned)
+    console.fill("#server-name", "da salvare")
+    assert console.evaluate(warned)
+    leave = {
+        "Modifiche non salvate": lambda: console.select_option("#project-choice", "altro"),
+        "Cambiare lingua?": lambda: console.select_option("#sidebar select.language", "en"),
+        "Uscire senza salvare?": lambda: console.click("#logout"),
+    }
+    for title, start in leave.items():
+        start()
+        expect(console.locator("#dialog-title")).to_have_text(title)
+        console.keyboard.press("Escape")
+        expect(console.locator("#dialog")).to_be_hidden()
+        expect(console.locator("#server-name")).to_have_value("da salvare")
+    console.select_option("#project-choice", "altro")
+    console.click("#dialog-buttons >> text=Salva")
+    expect(console.locator("#project-title")).to_have_text("altro")
+    assert json.loads((data / "settings.json").read_text())["name"] == "da salvare"
+
+
+def test_saved_forms_do_not_ask(console):
+    open_settings(console)
+    console.fill("#server-name", "Prove")
+    console.click("#save-server")
+    expect(console.locator("#toast")).to_have_text("Impostazioni salvate")
+    new_token(console, "ci")
+    grant(console, "read", "tutti i progetti").check()
+    create_token(console)
+    console.click("#open-home")
+    expect(console.locator("#home-page")).to_be_visible()
 
 
 def test_with_a_token_the_password_stays(outside, data):
@@ -4022,6 +4132,8 @@ def test_stopping_every_schedule_is_visible(report, data):
     expect(button).to_be_focused()
     expect(state).to_contain_text(re.compile(r"Sospesi dal \d\d/\d\d/\d\d"))
     expect(report.locator("#server-name")).to_have_value("ancora da salvare")
+    report.click("#open-home")
+    report.click("#dialog-buttons >> text=Scarta")
     for warning in list(PAUSED)[:3]:
         report.click({"#home-paused": "#open-home", "#overview-paused": "#open-project", "#deployment-paused": "#deployments >> text=shop"}[warning])
         expect(report.locator(warning)).to_contain_text(re.compile(r"Tutti gli orari sono sospesi.*dal \d\d/\d\d/\d\d", re.DOTALL))

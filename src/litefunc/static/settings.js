@@ -2,13 +2,14 @@
  * The page with the options of the whole service, and its maintenance: the schedules, the libraries nobody uses.
  * This module and console.js import each other: use what is imported only inside functions.
  */
-import { $, action, api, ask, el, errorText, formatNumber, formatSize, icon, outside, queued, readServer, showPage, t, toast } from "./console.js";
+import { $, action, api, ask, canLeavePage, editForm, el, errorText, formatNumber, formatSize, icon, outside, queued, readServer, showPage, t, toast } from "./console.js";
 import { createdOn } from "./deployments.js";
 
 const FIELDS = { name: "name", language: "language", functions_url: "url", concurrent: "concurrent", waiting: "waiting", log_days: "log" };
 const MEMORY = 512 * 1024 * 1024; // of a function that does not say how much it needs
 
 export async function showSettings() {
+  if (!(await canLeavePage())) return;
   let found, languages, failure;
   try {
     [found, languages] = await Promise.all([api("GET", "/settings"), api("GET", "/languages")]);
@@ -32,6 +33,7 @@ function showOptions(found) {
   $("server-url").placeholder = found.initial_url ?? location.origin;
   showMemory();
   showState(found);
+  editForm(null);
 }
 
 /** What is not in the form: it can change without losing what is being written there. */
@@ -54,6 +56,7 @@ function showMemory() {
   $("server-memory").textContent = together > 0 ? t("server.memory", { size: formatSize(together * MEMORY) }) : "";
 }
 
+/** False if the user stopped. */
 async function saveOptions() {
   const values = Object.fromEntries(Object.entries(FIELDS).map(([name, field]) => [name, $(`server-${field}`).value]));
   for (const name of ["concurrent", "waiting", "log_days"]) values[name] = Number(values[name]);
@@ -61,7 +64,7 @@ async function saveOptions() {
   const count = older[values.log_days];
   if (count) {
     const content = el("p", {}, t("server.shorten_text", { count: formatNumber(count) }));
-    if (!(await ask(t("server.shorten_title", { days: values.log_days }), content, [["ok", t("server.shorten"), icon("delete")]]))) return;
+    if (!(await ask(t("server.shorten_title", { days: values.log_days }), content, [["ok", t("server.shorten"), icon("delete")]]))) return false;
   }
   await api("PUT", "/settings", values);
   showOptions(await api("GET", "/settings"));
@@ -96,27 +99,32 @@ async function cleanLibraries(bytes) {
   }
 }
 
-/** Shows the errors of a form next to its button, which waits for the answer. */
+/** Shows the errors of a form next to its button, which waits for the answer. Returns what sends it, and says if it was done. */
 function connectForm(form, button, error, work) {
-  $(form).onsubmit = queued(async () => {
+  const send = async () => {
     $(button).disabled = true;
     $(error).textContent = "";
     try {
-      await work();
+      return (await work()) !== false;
     } catch (e) {
       if (e.status === 401) throw e;
       $(error).textContent = errorText(e);
+      return false;
     } finally {
       $(button).disabled = false;
       if (document.activeElement === document.body) $(button).focus(); // it had lost the focus while it was disabled
     }
-  }, false);
+  };
+  $(form).onsubmit = queued(send, false);
+  return send;
 }
 
 export function connectSettings() {
   $("open-settings").onclick = queued(showSettings, false);
   $("server-concurrent").oninput = showMemory;
-  connectForm("server-form", "save-server", "server-error", saveOptions);
+  const send = connectForm("server-form", "save-server", "server-error", saveOptions);
+  const save = async () => $("server-form").reportValidity() && (await send());
+  $("server-form").oninput = () => editForm({ name: t("server.title"), save });
   $("password-form").hidden = outside; // who enters with a token does not have it
   $("password-token").hidden = !outside;
   connectForm("password-form", "change-password", "password-error", async () => {

@@ -2,9 +2,10 @@
  * The page of the templates of functions: the built-in ones and the saved ones, which can be deleted.
  * This module and console.js import each other: use what is imported only inside functions.
  */
-import { $, api, ask, el, errorText, icon, queued, showPage, t } from "./console.js";
+import { $, api, ask, canLeavePage, el, errorText, icon, queued, showPage, t } from "./console.js";
 
 export async function showTemplates() {
+  if (!(await canLeavePage())) return;
   let found = [];
   let failure;
   try {
