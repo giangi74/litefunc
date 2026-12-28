@@ -224,7 +224,7 @@ let turn = Promise.resolve();
 function inTurn(work, sameFunction = true) {
   const owner = fn;
   const result = turn.then(() => (sameFunction && owner !== fn ? undefined : work()));
-  turn = result.catch(() => {});
+  turn = result.finally(markUnsaved).catch(() => {});
   return result;
 }
 const queued = (work, sameFunction) => action((...args) => inTurn(() => work(...args), sameFunction));
@@ -604,8 +604,25 @@ function showTitle() {
 }
 
 const isDirty = (file) => file.model && file.model.getAlternativeVersionId() !== file.savedVersion;
-const draftHasUnsaved = () => changedFields().length > 0 || [...fn.files.values()].some(isDirty);
-const functionHasUnsaved = () => Boolean(fn && (draftHasUnsaved() || fn.testDirty));
+/** The tabs of the open function with something to save. The libraries are in two: their field edits the file. */
+const unsavedTabs = () => ({
+  code: [...fn.files.values()].some(isDirty),
+  test: fn.testDirty,
+  settings: changedFields().length > 0 || isDirty(fn.files.get("requirements.txt") ?? {}),
+});
+const draftHasUnsaved = () => unsavedTabs().code || unsavedTabs().settings;
+const functionHasUnsaved = () => Boolean(fn) && Object.values(unsavedTabs()).some(Boolean);
+
+/** Marks the tabs with something to save, and the button that saves it. They are not made again: a button replaced while it is pressed loses the click. */
+function markUnsaved() {
+  if (!fn) return;
+  const unsaved = unsavedTabs();
+  Object.keys(tabs()).forEach((key, i) => $("tabs").children[i]?.classList.toggle("unsaved", Boolean(unsaved[key])));
+  const any = functionHasUnsaved();
+  $("save").classList.toggle("unsaved", any);
+  if (any) $("save").setAttribute("aria-label", t("unsaved.save"));
+  else $("save").removeAttribute("aria-label");
+}
 
 let openForm = null;
 /**
@@ -894,7 +911,8 @@ async function showTab(key) {
   showPage("work", fn.id);
   tab = key;
   history.replaceState(null, "", `#/${project}/${fn.id}/${tab}`);
-  renderTabs($("tabs"), Object.entries(tabs()).map(([k, label]) => ({ key: k, label: t(label) })), tab, queued(showTab));
+  const unsaved = unsavedTabs();
+  renderTabs($("tabs"), Object.entries(tabs()).map(([k, label]) => ({ key: k, label: t(label), unsaved: unsaved[k] })), tab, queued(showTab));
   for (const k of Object.keys(TABS)) $(`tab-${k}`).hidden = k !== tab;
   $("result").hidden = tab !== "code" && tab !== "test";
   if (tab === "settings") await refreshForm();
@@ -1123,6 +1141,7 @@ function renderFiles() {
   const items = [...fn.files.entries()].sort(([a], [b]) => (a < b ? -1 : 1));
   renderTabs($("files"), items.map(([path, file]) => ({ key: path, label: path, unsaved: isDirty(file) })), fn.path, queued(openFile));
   $("delete-file").disabled = !fn.path;
+  markUnsaved();
 }
 
 /** Replaces the text of an open file, keeping the undo history. */
@@ -1242,16 +1261,28 @@ async function applyConflict(path, current, text) {
   return true;
 }
 
-/** Saves files and settings. False if something was not saved. */
-async function saveAll() {
+/** False if the user stopped at a conflict. */
+async function saveFiles() {
   for (const [path, file] of [...fn.files]) if (isDirty(file) && !(await saveFile(path))) return false;
-  if (!(await saveSettings())) return false;
+  return true;
+}
+
+/** Saves files and settings, which is all that running and publishing need. False if something was not saved. */
+async function saveAll() {
+  if (!(await saveFiles()) || !(await saveSettings())) return false;
   if (tab === "versions" && $("diff-unsaved")) await action(showDiff)(); // it was waiting for this; if it fails, the rest goes on
   return true;
 }
 
-/** The open test too, which running and publishing do not need. */
-const saveEverything = async () => (await saveAll()) && (!fn.testDirty || (await saveTest()));
+/**
+ * Saves the open test too, if it was edited, and before the settings: when these are refused it is already saved.
+ * Returns { test }, the name of the test or "" without one, or false if something was not saved.
+ */
+async function saveEverything() {
+  if (!(await saveFiles())) return false;
+  const test = fn.testDirty ? await saveTest() : "";
+  return test !== null && (await saveAll()) && { test };
+}
 
 async function newFile() {
   const name = el("input", { required: true, autocomplete: "off", spellcheck: "false", placeholder: t("files.example") });
@@ -1389,11 +1420,7 @@ function chooseTest(name) {
   }
   fn.test = saved ? name : "";
   fn.testDirty = false;
-  $("test-choice").replaceChildren(
-    ...fn.tests.map((t) => el("option", { value: t.name }, t.name)),
-    el("option", { value: "" }, fn.tests.length ? t("test.new") : t("test.unnamed")),
-  );
-  $("test-choice").value = fn.test;
+  renderTestChoice();
   $("test-name").value = fn.test;
   const methods = [...new Set([...(isChain(fn.id) ? ["POST"] : METHODS), test.method])];
   $("test-method").replaceChildren(...methods.map((m) => el("option", {}, m)));
@@ -1405,8 +1432,16 @@ function chooseTest(name) {
   $("test-body").value = test.type === FORM ? formatPairs(test.fields) : test.body;
   fn.testFiles = test.files;
   renderGroupChoice(test.variables);
-  $("delete-test").disabled = !saved;
   renderTestBody();
+}
+
+function renderTestChoice() {
+  $("test-choice").replaceChildren(
+    ...fn.tests.map((t) => el("option", { value: t.name }, t.name)),
+    el("option", { value: "" }, fn.tests.length ? t("test.new") : t("test.unnamed")),
+  );
+  $("test-choice").value = fn.test;
+  $("delete-test").disabled = !fn.test;
 }
 
 function renderTestBody() {
@@ -1449,15 +1484,16 @@ async function addTestFile() {
   renderTestBody();
 }
 
-/** Saves the open test. False if the user stopped. */
+/** Saves the open test. Returns its name, or "" if the user accepted that it had been deleted, or null if the user stopped. */
 async function saveTest() {
-  const name = $("test-name").value.trim() || t("test.default_name");
+  const read = () => [$("test-name").value.trim() || t("test.default_name"), JSON.stringify(currentTest(), null, 2)];
+  const [name, written] = read();
   if (name.includes("/")) throw new Error(t("test.slash"));
   let fingerprint = fn.tests.find((t) => t.name === name)?.fingerprint ?? null;
   if (fingerprint && name !== fn.test) {
-    if (!(await ask(t("test.replace_title"), el("p", {}, t("test.replace_text", { name })), [["ok", t("test.replace"), icon("save")]]))) return false;
+    if (!(await ask(t("test.replace_title"), el("p", {}, t("test.replace_text", { name })), [["ok", t("test.replace"), icon("save")]]))) return null;
   }
-  let text = JSON.stringify(currentTest(), null, 2);
+  let text = written;
   for (;;) {
     try {
       const saved = await api("PUT", functionPath(`/tests/${encodeURIComponent(name)}`), { text, fingerprint });
@@ -1466,13 +1502,25 @@ async function saveTest() {
     } catch (e) {
       if (e.status !== 409) throw e;
       const choice = await resolveConflict(`${name}.json`, e.current, text);
-      if (!choice || choice.text === null) return false;
+      if (!choice) return null;
+      if (choice.text === null) {
+        fn.tests = fn.tests.filter((t) => t.name !== name);
+        chooseTest(fn.tests[0]?.name ?? "");
+        return "";
+      }
       ({ text, fingerprint } = choice);
     }
   }
-  chooseTest(name);
-  toast(t("test.saved", { name }));
-  return true;
+  if (text !== written) chooseTest(name); // the copy on disk
+  else {
+    // the form is not filled again: with Ctrl+S one can save while writing in it, and go on
+    const [nameNow, now] = read();
+    fn.test = name;
+    fn.testDirty = nameNow !== name || now !== written;
+    $("test-name").value ||= name;
+    renderTestChoice();
+  }
+  return name;
 }
 
 async function deleteTest() {
@@ -1800,11 +1848,14 @@ function showField(key, value) {
   );
 }
 
-/** Above the form: why the file cannot be read or, if it can, why the service refused the last settings. */
+/** Above the form: why the file cannot be read, and why the service refused the last settings. */
 function showRefusal(reason = fn.refused) {
   fn.refused = reason;
   const { error } = fn.settings;
-  $("settings-error").textContent = error ? t("form.rewrite", { error }) : reason;
+  $("settings-error").textContent = [error && t("form.rewrite", { error }), reason].filter(Boolean).join("\n");
+  const rewrite = $("rewrite-settings");
+  if (!error && document.activeElement === rewrite) $("timeout").focus(); // the button goes away
+  rewrite.hidden = !error;
 }
 
 /** Shows what is on disk, except in the fields changed by the user. */
@@ -1861,7 +1912,10 @@ async function settle() {
 /** Saves the fields changed by the user. `repair` rewrites an unreadable function.yaml. False if the user stopped. */
 async function saveSettings(repair = false) {
   repair &&= Boolean(fn.settings.error);
-  if (!repair && !changedFields().length) return true;
+  if (!repair && !changedFields().length) {
+    if (fn.refused) showRefusal(""); // what was refused is no longer in the form
+    return true;
+  }
   if (!$("settings-form").checkValidity()) {
     await showTab("settings"); // the explanation shows only on a visible field
     $("settings-form").reportValidity();
@@ -2130,7 +2184,12 @@ async function loadMonaco() {
 
 const save = action(async () => {
   if (!fn || busy.has(functionPath())) return;
-  if (await inTurn(saveAll)) toast(isChain(fn.id) ? t("files.chain_saved") : t("files.saved"));
+  toast(""); // the message of the time before must not pass for the one of this time
+  const saved = await inTurn(saveEverything);
+  if (!saved) return;
+  const { test: name } = saved;
+  if (isChain(fn.id)) toast(name ? t("files.chain_saved_with_test", { name }) : t("files.chain_saved"));
+  else toast(name ? t("files.saved_with_test", { name }) : t("files.saved"));
 });
 
 function connect() {
@@ -2183,7 +2242,6 @@ function connect() {
     location.reload();
   });
 
-  $("test-form").onsubmit = queued(saveTest);
   $("delete-test").onclick = queued(deleteTest);
   $("test-form").oninput = (e) => {
     if (!e.target.closest("#test-file, #test-file-field, #chain-versions")) fn.testDirty = true; // the others are not part of the test
@@ -2205,11 +2263,11 @@ function connect() {
 
   $("requirements").oninput = editRequirements;
   $("settings-form").oninput = () => showRefusal("");
-  $("settings-form").onsubmit = queued(async () => {
-    const repair = Boolean(fn.settings.error); // the form was showing the warning
+  $("rewrite-settings").onclick = queued(async () => {
     for (const path of ["function.yaml", "requirements.txt"]) if (fn.files.has(path) && !(await saveFile(path))) return;
-    if (await saveSettings(repair)) toast(t("form.saved"));
+    if (await saveSettings(true)) toast(t("form.saved"));
   });
+  for (const event of ["input", "change", "click"]) $("work").addEventListener(event, markUnsaved); // after the handler of the control
 
   window.addEventListener("focus", queued(syncWithDisk));
   window.addEventListener("focus", queued(() => !$("app").hidden && !$("group-page").hidden && openGroup($("group-title").textContent), false));

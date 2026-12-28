@@ -147,8 +147,8 @@ def open_chain(page, name):
 
 
 def save_settings(page):
-    page.click("#settings-form button.primary")
-    expect(page.locator("#toast")).to_have_text("Impostazioni salvate")
+    page.click("#save")
+    expect(page.locator("#toast")).to_have_text("Bozza salvata")
 
 
 def draft(project, path, function="alfa"):
@@ -244,12 +244,12 @@ def test_same_setting_changed_on_both_sides_asks(console, project, refocus, fiel
             console.evaluate("window.dispatchEvent(new Event('focus'))")
     asked_on_focus = refocus and field == "#requirements"  # like every open file
     if not asked_on_focus:
-        console.click("#settings-form button.primary")
+        console.click("#save")
     expect(console.locator("#dialog-title")).to_have_text("Quale copia tenere?")
     assert file.read_text() == theirs
     console.click("text=Usa quella su disco")
     if not asked_on_focus:
-        expect(console.locator("#toast")).to_have_text("Impostazioni salvate")
+        expect(console.locator("#toast")).to_have_text("Bozza salvata")
     assert file.read_text() == kept
     expect(console.locator(field)).to_have_value("9" if field == "#timeout" else theirs)
 
@@ -270,7 +270,7 @@ def test_repaired_settings_are_not_undone(console, project):
 def test_refused_settings_say_why_in_their_tab(console, project):
     section(console, "Impostazioni")
     console.fill("#tags", "x" * 40)
-    console.click("#settings-form > button.primary")
+    console.click("#save")
     error = console.locator("#settings-error")
     expect(error).to_contain_text("ogni tag ha al massimo 30 caratteri")
     section(console, "Codice")
@@ -279,16 +279,60 @@ def test_refused_settings_say_why_in_their_tab(console, project):
     expect(console.locator("#tags")).to_have_value("x" * 40)
     console.fill("#tags", "email")
     expect(error).to_be_empty()
-    console.click("#settings-form > button.primary")
-    expect(console.locator("#toast")).to_have_text("Impostazioni salvate")
+    console.click("#save")
+    expect(console.locator("#toast")).to_have_text("Bozza salvata")
     expect(error).to_be_empty()
     assert "email" in draft(project, "function.yaml").read_text()
+
+    console.fill("#timeout", "7")
+    console.route("**/alfa/settings", lambda route: route.fulfill(status=503, json={"error": {"message": "più tardi"}}))
+    console.click("#save")
+    expect(error).to_have_text("più tardi")
+    console.unroute("**/alfa/settings")
+    save_settings(console)  # nothing has been written in the form in the meantime
+    expect(error).to_be_empty()
+
+
+def test_a_refused_time_goes_away_with_its_refusal(console, project):
+    row = choose_schedule(console).first
+    save_settings(console)
+    console.click("#add-time")
+    last = console.locator("#times .time").last
+    last.get_by_label("Cron").check()
+    last.get_by_label("Espressione").fill("99 99 * * *")
+    console.click("#save")
+    error = console.locator("#settings-error")
+    expect(error).to_contain_text("99 99 * * *")
+    last.locator(".remove").click()
+    expect(row.locator(".remove")).to_be_hidden()
+    save_settings(console)
+    expect(error).to_be_empty()
+    assert [time.cron for time in read_settings(draft(project, "")).schedule.times] == ["0 7 * * *"]
+
+
+def test_a_refused_rewriting_says_why(console, project):
+    edit(console, "function.yaml", "timeout: zero")
+    section(console, "Impostazioni")
+    console.fill("#tags", "x" * 40)
+    console.click("#rewrite-settings")
+    error = console.locator("#settings-error")
+    expect(error).to_contain_text("ogni tag ha al massimo 30 caratteri")
+    expect(error).to_contain_text("timeout deve essere")  # and this is still true
+    expect(console.locator("#rewrite-settings")).to_be_focused()
+    assert draft(project, "function.yaml").read_text() == "timeout: zero"
+    console.fill("#tags", "email")
+    expect(error).not_to_contain_text("30 caratteri")
+    expect(error).to_contain_text("timeout deve essere")
+    console.click("#rewrite-settings")
+    expect(error).to_be_empty()
+    assert read_settings(draft(project, "")).tags == ("email",)
 
 
 def test_settings_form_repairs_a_broken_file(console, project):
     edit(console, "function.yaml", "timeout: zero")
     section(console, "Impostazioni")
-    save_settings(console)
+    console.click("#rewrite-settings")
+    expect(console.locator("#toast")).to_have_text("Impostazioni salvate")
     assert "timeout: 30" in draft(project, "function.yaml").read_text()
 
 
@@ -320,6 +364,222 @@ def test_invalid_setting_is_explained(console):
     console.click("#run")
     expect(console.locator("#tab-settings")).to_be_visible()
     expect(console.locator("#timeout")).to_be_focused()
+
+
+def change_everything(page, code="handler = None", timeout="7", body="ecco"):
+    """A file, a setting and a test, none of them saved."""
+    section(page, "Codice")
+    page.click("#editor .view-lines")
+    page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.insert_text(code)
+    section(page, "Impostazioni")
+    page.fill("#timeout", timeout)
+    section(page, "Test")
+    page.fill("#test-name", "uno")
+    page.fill("#test-body", body)
+
+
+def expect_marks(page, *tabs):
+    """What has something to save: the tabs, and the button that saves it all."""
+    expect(page.locator("#tabs .unsaved")).to_have_text(list(tabs))
+    save = page.locator("#save")
+    expect(save).to_have_class("unsaved" if tabs else "")
+    expect(save).to_have_accessible_name("Salva, ci sono modifiche non salvate" if tabs else "Salva")
+
+
+def saved_test(project, name="uno"):
+    return json.loads((project / f"functions/alfa/tests/{name}.json").read_text())
+
+
+@pytest.mark.parametrize("tab", ["Codice", "Test", "Impostazioni"])
+def test_one_save_for_everything(console, project, tab):
+    for i, press in enumerate((lambda: console.click("#save"), lambda: console.keyboard.press("ControlOrMeta+s"))):
+        change_everything(console, f"handler = {i}", str(7 + i), f"corpo {i}")
+        section(console, tab)
+        expect_marks(console, "Codice", "Test", "Impostazioni")
+        press()
+        expect_marks(console)
+        expect(console.locator("#toast")).to_have_text("Bozza e test «uno» salvati")
+        expect(console.locator("#tabs [aria-selected=true]")).to_have_text(tab)
+        assert draft(project, "handler.py").read_text() == f"handler = {i}"
+        assert draft(project, "function.yaml").read_text() == f"timeout: {7 + i}\nmemory: 512\n"
+        assert saved_test(project)["body"] == f"corpo {i}"
+
+
+def test_what_is_unsaved_is_marked(console):
+    def keep():
+        console.evaluate("for (const tab of document.querySelector('#tabs').children) tab.kept = true")
+
+    def expect_kept():
+        """A button made again while it is pressed loses the click."""
+        assert console.evaluate("[...document.querySelector('#tabs').children].every((tab) => tab.kept)")
+
+    expect_marks(console)
+    console.click("#editor .view-lines")
+    keep()
+    console.keyboard.insert_text("x")
+    expect_marks(console, "Codice")
+    console.keyboard.press("ControlOrMeta+z")
+    expect_marks(console)
+    expect_kept()
+
+    section(console, "Impostazioni")
+    keep()
+    console.fill("#timeout", "7")
+    expect_marks(console, "Impostazioni")
+    console.fill("#timeout", "30")
+    expect_marks(console)
+    console.fill("#requirements", "# altre")  # the field of a file
+    expect_marks(console, "Codice", "Impostazioni")
+    console.check("#launch-schedule")
+    save_settings(console)
+    expect_marks(console)
+    every = console.locator("#times .time").first.get_by_label("Ogni")
+    for change, undo in (
+        (lambda: every.select_option("hour"), lambda: every.select_option("day")),
+        (lambda: console.click("#add-time"), lambda: console.click("#times .remove >> nth=1")),
+    ):  # fmt: skip
+        change()
+        expect_marks(console, "Impostazioni")
+        undo()
+        expect_marks(console)
+    expect_kept()
+
+    section(console, "Test")
+    keep()
+    console.select_option("#test-type", "multipart/form-data")
+    console.click("#save")
+    expect_marks(console)
+    console.set_input_files("#test-file", {"name": "a.txt", "mimeType": "text/plain", "buffer": b"x"})
+    expect_marks(console, "Test")
+    console.click("#run")  # it does not save the test
+    expect(console.locator("#outcome")).to_contain_text("OK 200")
+    expect_marks(console, "Test")
+    console.click("#save")
+    expect_marks(console)
+    expect_kept()
+
+
+def test_a_refused_setting_does_not_stop_the_test(console, project):
+    save_settings(console)
+    toast = console.locator("#toast")
+    for field, value in (("#timeout", "0"), ("#tags", "x" * 40)):  # refused by the browser, and by the service
+        change_everything(console, body=field)
+        section(console, "Impostazioni")
+        console.fill(field, value)
+        section(console, "Codice")
+        console.click("#save")
+        expect_marks(console, "Impostazioni")
+        if field == "#timeout":
+            expect(console.locator(field)).to_be_focused()
+            expect(toast).to_be_empty(timeout=1000)  # not even the "saved" of the time before
+        else:
+            expect(toast).to_contain_text("ogni tag ha al massimo 30 caratteri")
+        assert saved_test(project)["body"] == field
+        assert draft(project, "handler.py").read_text() == "handler = None"
+        assert draft(project, "function.yaml").read_text() == "timeout: 30\nmemory: 512\n"
+        section(console, "Impostazioni")
+        expect(console.locator(field)).to_have_value(value)
+
+
+def test_a_broken_file_is_rewritten_only_on_request(console, project):
+    rewrite = console.locator("#rewrite-settings")
+    section(console, "Impostazioni")
+    expect(rewrite).to_be_hidden()
+    draft(project, "function.yaml").write_text("timeout: zero # da finire\n")
+    console.reload()
+    expect(rewrite).to_have_text("Riscrivi function.yaml")
+    expect(rewrite.locator(".icon")).to_be_visible()
+    expect(console.locator("#settings-error")).to_contain_text("Correggi il file nella scheda Codice")
+    console.focus("#tags")
+    console.keyboard.press("Enter")  # it is not the button of the form
+    edit(console, "handler.py", "handler = 1")  # and what is not in the form can be saved
+    change_everything(console)
+    console.click("#save")
+    expect(console.locator("#toast")).to_contain_text("function.yaml contiene un errore")
+    expect_marks(console, "Impostazioni")
+    assert draft(project, "function.yaml").read_text() == "timeout: zero # da finire\n"
+    assert draft(project, "handler.py").read_text() == "handler = None"
+    assert saved_test(project)["body"] == "ecco"
+
+    section(console, "Impostazioni")
+    rewrite.press("Enter")
+    expect(console.locator("#toast")).to_have_text("Impostazioni salvate")
+    expect(rewrite).to_be_hidden()
+    expect(console.locator("#timeout")).to_be_focused()
+    expect_marks(console)
+    assert read_settings(draft(project, "")).timeout == 7
+
+
+def test_an_untouched_test_is_not_saved(console, project):
+    create_group(project, "prod")
+    console.reload()
+    console.wait_for_selector(".view-line")
+    section(console, "Test")
+    console.select_option("#group-choice", "prod")  # without a saved test it is only for the trials
+    expect_marks(console)
+    edit(console, "handler.py", "handler = 1")
+    assert not (project / "functions/alfa/tests").exists()
+
+
+def test_what_is_written_while_saving_a_test_stays(console, project):
+    section(console, "Test")
+    console.fill("#test-name", "uno")
+    console.click("#test-params")
+    console.keyboard.insert_text("a=1\n")
+    waiting = []
+    console.route("**/tests/uno", waiting.append)
+    with console.expect_request("**/tests/uno"):
+        console.keyboard.press("ControlOrMeta+s")
+    console.keyboard.insert_text("b=2")
+    waiting[0].continue_()
+    expect(console.locator("#toast")).to_have_text("Bozza e test «uno» salvati")
+    expect(console.locator("#test-params")).to_have_value("a=1\nb=2")
+    expect(console.locator("#test-choice")).to_have_value("uno")
+    expect_marks(console, "Test")
+    assert saved_test(project)["params"] == [["a", "1"]]
+    console.unroute("**/tests/uno")
+    console.keyboard.press("ControlOrMeta+s")
+    expect_marks(console)
+    assert saved_test(project)["params"] == [["a", "1"], ["b", "2"]]
+
+
+@pytest.mark.parametrize("answer", ["Usa quella su disco", "Tieni la mia", "Accetta la cancellazione", "Annulla"])
+def test_a_test_changed_elsewhere_is_not_lost(console, project, answer):
+    change_everything(console)
+    console.click("#save")
+    expect_marks(console)
+    file = project / "functions/alfa/tests/uno.json"
+    theirs = file.read_text().replace("ecco", "loro")
+    file.unlink() if answer == "Accetta la cancellazione" else file.write_text(theirs)
+    change_everything(console, "handler = 2", "8", "mio")
+    console.click("#save")
+    expect(console.locator("#dialog-title")).to_have_text("Quale copia tenere?")
+    console.click(f"#dialog-buttons >> text={answer}")
+    expect_marks(console, *(["Test", "Impostazioni"] if answer == "Annulla" else []))
+    message = {"Annulla": "", "Accetta la cancellazione": "Bozza salvata"}.get(answer, "Bozza e test «uno» salvati")
+    expect(console.locator("#toast")).to_have_text(message)
+    assert draft(project, "handler.py").read_text() == "handler = 2"
+    assert draft(project, "function.yaml").read_text() == f"timeout: {7 if answer == 'Annulla' else 8}\nmemory: 512\n"
+    if answer == "Accetta la cancellazione":
+        assert not file.exists()
+        expect(console.locator("#test-choice option")).to_have_text(["senza nome"])
+    else:
+        assert saved_test(project)["body"] == ("mio" if answer == "Tieni la mia" else "loro")
+        expect(console.locator("#test-body")).to_have_value("loro" if answer == "Usa quella su disco" else "mio")
+
+
+def test_nothing_unsaved_is_lost_with_the_session(console, project):
+    change_everything(console)
+    console.context.clear_cookies()
+    console.click("#save")
+    log_in_again(console)
+    expect_marks(console, "Codice", "Test", "Impostazioni")
+    expect(console.locator("#toast")).to_be_empty()
+    console.click("#save")
+    expect_marks(console)
+    expect(console.locator("#toast")).to_have_text("Bozza e test «uno» salvati")
+    assert saved_test(project)["body"] == "ecco"
 
 
 def test_result_stays_with_its_function(console, make):
@@ -459,8 +719,8 @@ def test_from_chain_to_function_and_back(chain, project):
     section(chain, "Test")
     chain.fill("#test-body", "mio")
     chain.fill("#test-name", "uno")
-    chain.click("#save-test")
-    expect(chain.locator("#toast")).to_contain_text("salvato")
+    chain.click("#save")
+    expect(chain.locator("#toast")).to_have_text("Catena e test «uno» salvati")
     chain.click("#functions >> text=alfa")
     expect(chain.locator("#title")).to_have_text("alfa")
     expect(chain.locator("#publish")).to_be_visible()
@@ -782,7 +1042,7 @@ def test_tags_filter_the_functions(console, project, make):
     console.wait_for_selector(".view-line")
     section(console, "Impostazioni")
     console.fill("#tags", "Email, report,")
-    console.click("#settings-form button.primary")
+    console.click("#save")
     expect(console.locator("#tag-filter button")).to_have_text(["email", "report"])  # without reloading
     expect(console.locator("#tags")).to_have_value("email, report")
     assert 'tags: ["email", "report"]' in draft(project, "function.yaml").read_text()
@@ -951,10 +1211,8 @@ def test_buttons_with_consequences_have_icon_and_text(console, project):
     }.items():  # fmt: skip
         check(selector, text)
     section(console, "Test")
-    check("#save-test", "Salva test")
     check("#delete-test", "Elimina test")
     section(console, "Impostazioni")
-    check("#settings-form button.primary", "Salva impostazioni")
     console.check("#launch-schedule")
     check("#add-time", "Aggiungi orario")
     console.check("#launch-http")
@@ -1895,8 +2153,8 @@ def test_group_names_the_tests_that_use_it(console, prod, project):
     section(console, "Test")
     console.select_option("#group-choice", "prod")
     console.fill("#test-name", "prova uno")
-    console.click("#save-test")
-    expect(console.locator("#toast")).to_contain_text("salvato")
+    console.click("#save")
+    expect(console.locator("#toast")).to_have_text("Bozza e test «prova uno» salvati")
     console.click("#variables >> text=prod")
     expect(console.locator("#group-tests li")).to_have_text(["alfa · prova uno"])
     console.click("#delete-group")
@@ -1950,8 +2208,8 @@ def test_group_is_saved_with_the_test(console, project, make):
     for name, group in (("sviluppo", "dev"), ("produzione", "prod"), ("senza", "")):
         console.select_option("#group-choice", group)
         console.fill("#test-name", name)
-        console.click("#save-test")
-        expect(console.locator("#toast")).to_have_text(f"Test «{name}» salvato")
+        console.click("#save")
+        expect(console.locator("#toast")).to_have_text(f"Bozza e test «{name}» salvati")
         assert json.loads((tests / f"{name}.json").read_text())["variables"] == group
     for name, group, answer in (("sviluppo", "dev", "valore-dev"), ("senza", "", "niente"), ("produzione", "prod", "valore-prod")):
         console.select_option("#test-choice", name)
@@ -3362,7 +3620,7 @@ def test_next_runs_and_errors_are_shown(console):
     row.get_by_label("Semplice").check()
     row.get_by_label("lun", exact=True).uncheck()
     expect(shown).to_have_text("Scegli almeno un giorno")
-    console.click("#settings-form button.primary")
+    console.click("#save")
     expect(console.locator("#toast")).to_have_text("")
 
 
@@ -3394,8 +3652,8 @@ def test_retry_from_the_form(console, project):
     console.reload()
     expect(console.locator("#retry-policy")).to_have_value("doubling")
     console.fill("#retry-attempts", "11")
-    console.click("#settings-form button.primary")
-    assert console.evaluate("document.activeElement.id") == "retry-attempts"
+    console.click("#save")
+    expect(console.locator("#retry-attempts")).to_be_focused()
     console.uncheck("#retry")
     write_settings(console)
     assert draft(project, "function.yaml").read_text() == "timeout: 30\nmemory: 512\n"
@@ -3404,11 +3662,11 @@ def test_retry_from_the_form(console, project):
 def test_same_schedule_changed_on_both_sides_asks(console, project):
     rows = choose_schedule(console)
     draft(project, "function.yaml").write_text(BY_HAND)
-    console.click("#settings-form button.primary")
+    console.click("#save")
     expect(console.locator("#dialog-title")).to_have_text("Quale copia tenere?")
     assert draft(project, "function.yaml").read_text() == BY_HAND
     console.click("text=Usa quella su disco")
-    expect(console.locator("#toast")).to_have_text("Impostazioni salvate")
+    expect(console.locator("#toast")).to_have_text("Bozza salvata")
     assert draft(project, "function.yaml").read_text() == BY_HAND
     expect(rows).to_have_count(3)
 

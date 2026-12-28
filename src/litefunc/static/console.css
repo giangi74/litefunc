@@ -144,6 +144,9 @@ button.chip { max-width: 100%; gap: 5px; white-space: normal; overflow-wrap: any
 #files { min-width: 0; }
 #group-choice { max-width: 160px; color: var(--text); }
 .unsaved::after { content: " ●"; color: var(--accent); }
+/* in the margin: the buttons around must not move while one types or clicks */
+:is(#tabs, .title) > .unsaved { position: relative; }
+:is(#tabs, .title) > .unsaved::after { position: absolute; right: 2px; top: 50%; translate: 0 -50%; font-size: 8px; }
 #editor { flex: 1; min-height: 80px; }
 
 #work > #result { flex: 0 0 34%; border-top: 1px solid var(--line); }
@@ -324,6 +327,7 @@ button.link:hover:not(:disabled) { background: none; text-decoration: underline;
 .time .days { display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 6px 0; }
 .time .next { min-height: 1.45em; overflow-wrap: anywhere; }
 .form > button { justify-self: start; }
+#settings-error { white-space: pre-line; }
 #access-box:not(:has(#access-anyone:checked)) .warnings { display: none; }
 #access-box .warnings { margin-top: 10px; }
 #access-box .warnings .icon { margin-right: 6px; color: var(--variables); }

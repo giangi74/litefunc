@@ -622,7 +622,6 @@
           </fieldset>
           <fieldset id="chain-versions"><legend data-text="test.versions"></legend><div class="row"></div></fieldset>
           <div class="row">
-            <button id="save-test"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="test.save"></span></button>
             <button id="delete-test" type="button"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="test.delete"></span></button>
           </div>
         </form>
@@ -631,6 +630,7 @@
       <section id="tab-settings" role="tabpanel" data-label="tab.settings" hidden>
         <form id="settings-form" class="form">
           <p id="settings-error" class="error" role="alert"></p>
+          <button id="rewrite-settings" type="button" hidden><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#edit"/></svg><span data-text="form.rewrite_file"></span></button>
           <div class="row">
             <label><span data-text="form.timeout"></span> <input id="timeout" type="number" min="0.1" step="any" required></label>
             <label><span data-text="form.memory"></span> <input id="memory" type="number" min="1" step="1" required></label>
@@ -672,7 +672,6 @@
           <label><span data-text="form.tags"></span> <input id="tags" autocomplete="off" spellcheck="false"></label>
           <label><span data-text="form.requirements"></span>
             <textarea id="requirements" rows="6" spellcheck="false" placeholder="requests==2.32.5"></textarea></label>
-          <button class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="form.save"></span></button>
         </form>
       </section>
 

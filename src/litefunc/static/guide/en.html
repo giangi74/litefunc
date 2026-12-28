@@ -79,6 +79,7 @@
   <li><code>event</code> is the request: <code>event.json()</code>, <code>event.text</code>, <code>event.param("name")</code> for a parameter, <code>event.file("file").path</code> for a received file.</li>
   <li>You can return text, a dictionary, a list or <code>Response(content, type)</code>, for example for a page or an image.</li>
 </ul>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save</b>, or <code>Ctrl</code> or <code>Cmd</code> + <code>S</code>, saves the files, the settings and the test you have edited, all together. A dot on the button and on the tabs marks where there is something to save. If something cannot be saved, a message says why and the dot stays.</p>
 <p>Everything that <code>event</code> and <code>context</code> offer, and how to check the data and report errors, is in <a href="/console/guide/module-en.html">The litefunc module</a>.</p>
 
 <h2 id="run">Run it</h2>
@@ -90,7 +91,7 @@
 <p>This saves the draft and runs it: whoever calls a deployment notices nothing.</p>
 
 <h2 id="test">Save a test</h2>
-<p>In the <b>Test</b> tab type a name and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save test</b>. You find it in the <b>Test:</b> menu at the bottom. The attached files are saved too, and so is the name of the group chosen in the <b>Variables</b> menu at the top: when you open the test again, the menu goes back to that group.</p>
+<p>In the <b>Test</b> tab type a name and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save</b>. You find it in the <b>Test:</b> menu at the bottom. The attached files are saved too, and so is the name of the group chosen in the <b>Variables</b> menu at the top: when you open the test again, the menu goes back to that group. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Run</b> and <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Publish</b> save files and settings, but not the test.</p>
 
 <h2 id="publish">Publish it</h2>
 <p>Press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Publish</b>. The console creates a numbered version, which never changes. The changes you make later stay in the draft until you publish again.</p>
@@ -143,7 +144,7 @@ with urllib.request.urlopen(request) as response:
 <h3>Let anyone call it</h3>
 <p>Sometimes the caller cannot have a token: somebody following a link or sending a form from your site, or a service that tells you when something happens. In that case make the function public. This is not enough, instead, for a script in the pages of your site, if the site has another address: normally the browser does not let it read the answer.</p>
 <ol>
-  <li>In the <b>Settings</b> tab, under <b>Who can call it</b>, choose <b>Anyone</b> and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save settings</b>. <code>public: true</code> appears in <code>function.yaml</code>.</li>
+  <li>In the <b>Settings</b> tab, under <b>Who can call it</b>, choose <b>Anyone</b> and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save</b>. <code>public: true</code> appears in <code>function.yaml</code>.</li>
   <li>Press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Publish</b>. Callers still get the same answer as before.</li>
   <li>Press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> “Put in shop”. If the deployment does not contain the function yet, create instead a <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New version</b> that includes it and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Activate</b>.</li>
   <li>The page that opens warns you that the address “will answer anyone, without a token”. If this is what you want, confirm with “Activate 0002”.</li>
@@ -197,6 +198,7 @@ def handler(event, context):
 <p>In the <b>Settings</b> tab you choose timeout, memory, request size, how the function starts, who can call it, the HTTP methods and what to do if it fails. They apply to the draft: as with the code, to really use them publish and update the deployment.</p>
 <p>Under <b>Who can call it</b> the initial choice is <b>Those with a token</b>. With <b>Anyone</b> the function answers the whole Internet, if the server can be reached: the steps are in <a href="/console/guide/en.html#call">Call it from a program</a>. The entry is not there if the function starts on a schedule, because it has no address.</p>
 <p>In <b>Tags, separated by commas</b> you can write labels, for example <code>email, customers</code>. They appear above the list of functions: a click shows only the functions with that tag, another click shows them all again. They apply as soon as you save, without publishing.</p>
+<p>The settings are in the file <code>function.yaml</code>, which you can also write by hand in the <b>Code</b> tab. If it contains an error, the <b>Settings</b> tab says which one: fix the file, or press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#edit"/></svg> <b>Rewrite function.yaml</b> to rewrite it with the values you see there. Until then <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save</b> saves everything else, but not those values.</p>
 
 <h2 id="retry">Try again after an error</h2>
 <p>A site that does not answer for a moment should not make everything fail. In the <b>Settings</b> tab, under <b>If it fails</b>, choose <b>Try again</b>, then how many <b>New attempts</b> to make, from 1 to 10, and the wait before each: always the same, or doubling every time. Below you read the resulting waits; none is longer than one hour.</p>

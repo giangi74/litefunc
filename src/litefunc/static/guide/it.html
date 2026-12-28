@@ -79,6 +79,7 @@
   <li><code>event</code> è la richiesta: <code>event.json()</code>, <code>event.text</code>, <code>event.param("nome")</code> per un parametro, <code>event.file("file").path</code> per un file ricevuto.</li>
   <li>Puoi restituire testo, un dizionario, una lista oppure <code>Response(contenuto, tipo)</code>, per esempio per una pagina o un'immagine.</li>
 </ul>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva</b>, oppure <code>Ctrl</code> o <code>Cmd</code> + <code>S</code>, salva insieme i file, le impostazioni e il test che hai modificato. Un pallino sul pulsante e sulle schede segna dove c'è qualcosa da salvare. Se qualcosa non si può salvare, un messaggio dice perché e il pallino resta.</p>
 <p>Tutto ciò che offrono <code>event</code> e <code>context</code>, e come controllare i dati e segnalare gli errori, è in <a href="/console/guide/module-it.html">Il modulo litefunc</a>.</p>
 
 <h2 id="run">Provarla</h2>
@@ -90,7 +91,7 @@
 <p>La prova salva la bozza ed esegue quella: chi chiama un deployment non se ne accorge.</p>
 
 <h2 id="test">Salvare un test</h2>
-<p>Nella scheda <b>Test</b> scrivi un nome e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva test</b>. Lo ritrovi nel menu <b>Test:</b>, in basso. Vengono salvati anche i file allegati e il nome del gruppo scelto nel menu <b>Variabili</b>, in alto: quando riapri il test, il menu torna su quel gruppo.</p>
+<p>Nella scheda <b>Test</b> scrivi un nome e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva</b>. Lo ritrovi nel menu <b>Test:</b>, in basso. Vengono salvati anche i file allegati e il nome del gruppo scelto nel menu <b>Variabili</b>, in alto: quando riapri il test, il menu torna su quel gruppo. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b> e <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Pubblica</b> salvano file e impostazioni, ma non il test.</p>
 
 <h2 id="publish">Pubblicarla</h2>
 <p>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Pubblica</b>. La console crea una versione numerata, che non cambia più. Le modifiche che fai dopo restano nella bozza finché non pubblichi di nuovo.</p>
@@ -143,7 +144,7 @@ with urllib.request.urlopen(request) as response:
 <h3>Farla rispondere a chiunque</h3>
 <p>A volte chi chiama non può avere un token: chi segue un collegamento o invia un modulo dal tuo sito, o un servizio che ti avvisa quando succede qualcosa. In quel caso rendi pubblica la funzione. Non basta invece per uno script nelle pagine del tuo sito, se il sito ha un altro indirizzo: di norma il browser non gli lascia leggere la risposta.</p>
 <ol>
-  <li>Nella scheda <b>Impostazioni</b>, alla voce <b>Chi può chiamarla</b>, scegli <b>Chiunque</b> e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva impostazioni</b>. In <code>function.yaml</code> compare <code>public: true</code>.</li>
+  <li>Nella scheda <b>Impostazioni</b>, alla voce <b>Chi può chiamarla</b>, scegli <b>Chiunque</b> e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva</b>. In <code>function.yaml</code> compare <code>public: true</code>.</li>
   <li>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Pubblica</b>. Chi chiama riceve ancora la risposta di prima.</li>
   <li>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> «Metti in negozio». Se il deployment non contiene ancora la funzione, crea invece una <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova versione</b> che la includa e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Attiva</b>.</li>
   <li>La pagina che si apre avvisa che l'indirizzo «risponderà a chiunque, senza token». Se è ciò che vuoi, conferma con «Attiva la 0002».</li>
@@ -197,6 +198,7 @@ def handler(event, context):
 <p>Nella scheda <b>Impostazioni</b> scegli tempo massimo, memoria, dimensione delle richieste, come parte la funzione, chi può chiamarla, i metodi HTTP e che cosa fare se fallisce. Valgono per la bozza: come per il codice, per usarli davvero pubblica e aggiorna il deployment.</p>
 <p>Alla voce <b>Chi può chiamarla</b> la scelta iniziale è <b>Chi ha un token</b>. Con <b>Chiunque</b> la funzione risponde a tutta Internet, se il server è raggiungibile: i passi sono in <a href="/console/guide/it.html#call">Chiamarla da un programma</a>. La voce non c'è se la funzione parte a orario, perché non ha un indirizzo.</p>
 <p>In <b>Tag, separati da virgole</b> puoi scrivere delle etichette, per esempio <code>email, clienti</code>. Compaiono sopra la lista delle funzioni: un clic mostra solo quelle con quel tag, un altro clic le mostra di nuovo tutte. Valgono appena salvi, senza pubblicare.</p>
+<p>Le impostazioni stanno nel file <code>function.yaml</code>, che puoi anche scrivere a mano nella scheda <b>Codice</b>. Se contiene un errore, la scheda <b>Impostazioni</b> dice quale: correggi il file, oppure premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#edit"/></svg> <b>Riscrivi function.yaml</b> per riscriverlo con i valori che vedi lì. Fino ad allora <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva</b> salva tutto il resto, ma non quei valori.</p>
 
 <h2 id="retry">Riprovare dopo un errore</h2>
 <p>Un sito che non risponde per un momento non deve far fallire tutto. Nella scheda <b>Impostazioni</b>, alla voce <b>Se fallisce</b>, scegli <b>Riprova</b>, poi quanti <b>Nuovi tentativi</b> fare, da 1 a 10, e l'attesa prima di ognuno: sempre uguale, oppure che raddoppia ogni volta. Sotto leggi le attese che ne risultano; nessuna supera un'ora.</p>
