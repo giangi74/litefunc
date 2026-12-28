@@ -128,6 +128,10 @@ textarea { width: 100%; resize: vertical; }
 .badge .icon { width: 24px; height: 24px; }
 .kind { color: var(--group); font-size: 12px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 .kind .muted { font-weight: 400; }
+.commands { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+@media (max-width: 1000px) { /* always on their own line: they get wider during a run */
+  #app:not(.narrow-sidebar) .commands { flex-basis: 100%; justify-content: end; }
+}
 
 button.chip { max-width: 100%; gap: 5px; white-space: normal; overflow-wrap: anywhere; text-align: left; padding: 1px 9px 1px 7px; border-color: transparent; border-radius: 11px; background: color-mix(in srgb, var(--group) 12%, transparent); color: var(--group); font-size: 13px; }
 .chip .icon { width: 14px; height: 14px; }
@@ -143,18 +147,25 @@ button.chip { max-width: 100%; gap: 5px; white-space: normal; overflow-wrap: any
 .tabs { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 0 6px; border-bottom: 1px solid var(--line); flex: none; }
 .status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 4px 8px; color: var(--muted); }
 #service { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.state { display: inline-flex; align-items: center; gap: 6px; }
+.state::before { content: ""; flex: none; width: 9px; height: 9px; border: 2px solid var(--muted); border-radius: 50%; }
+.state.on::before { border-color: var(--accent); background: var(--accent); }
 .use { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .put-in { padding: 2px 9px; font-size: 13px; color: var(--text); }
 .menu { position: fixed; inset: auto; min-width: 210px; max-width: min(420px, calc(100vw - 12px)); margin: 0; padding: 5px; border: 1px solid var(--button-line); border-radius: 8px; background: var(--bg); color: var(--text); }
 .menu:popover-open { display: grid; }
 .menu button { justify-content: start; padding: 7px 10px; border: 0; background: none; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.menu hr { width: 100%; margin: 5px 0; border: 0; border-top: 1px solid var(--line); }
 .bar { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 10px; border-bottom: 1px solid var(--line); flex: none; }
 #files { min-width: 0; }
-#group-choice { max-width: 160px; color: var(--text); }
+#result .bar { flex-wrap: wrap; }
+#result .bar label { margin: 3px 0; }
+#test-choice { max-width: 20vw; }
+#group-choice { max-width: 160px; }
 .unsaved::after { content: " ●"; color: var(--accent); }
 /* in the margin: the buttons around must not move while one types or clicks */
-:is(#tabs, .title) > .unsaved { position: relative; }
-:is(#tabs, .title) > .unsaved::after { position: absolute; right: 2px; top: 50%; translate: 0 -50%; font-size: 8px; }
+:is(#tabs, .commands) > .unsaved { position: relative; }
+:is(#tabs, .commands) > .unsaved::after { position: absolute; right: 2px; top: 50%; translate: 0 -50%; font-size: 8px; }
 #editor { flex: 1; min-height: 80px; }
 
 #work > #result { flex: 0 0 34%; border-top: 1px solid var(--line); }

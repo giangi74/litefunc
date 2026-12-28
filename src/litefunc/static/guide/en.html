@@ -96,11 +96,11 @@
 <p>This saves the draft and runs it: whoever calls a deployment notices nothing.</p>
 
 <h2 id="test">Save a test</h2>
-<p>In the <b>Test</b> tab type a name and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save</b>. You find it in the <b>Test:</b> menu at the bottom. The attached files are saved too, and so is the name of the group chosen in the <b>Variables</b> menu at the top: when you open the test again, the menu goes back to that group. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Run</b> and <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Publish</b> save files and settings, but not the test.</p>
+<p>In the <b>Test</b> tab type a name and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save</b>. You find it in the <b>Test:</b> menu at the bottom. The attached files are saved too, and so is the name of the group chosen next to it, under <b>with the variables:</b>. When you open the test again, the menu goes back to that group. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Run</b> and <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Publish</b> save files and settings, but not the test.</p>
 
 <h2 id="publish">Publish it</h2>
 <p>Press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Publish</b>. The console creates a numbered version, which never changes. The changes you make later stay in the draft until you publish again.</p>
-<p>Publishing does not change what callers get: that takes a deployment. At the top of the page of the function you read in which deployments it is in service, and with which version. “0002 available” next to a deployment means that an older version still answers there.</p>
+<p>Publishing does not change what callers get: that takes a deployment. At the top of the page of the function you read in which deployments it is in service, and with which version. The circle before it is full if something answers, empty if not. “0002 available” next to a deployment means that an older version still answers there.</p>
 <p>Next to it you find <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> “Put in shop”, with the name of the deployment: it prepares a version equal to the active one, but with the updated function, and opens the page to activate it. Until you confirm, callers get the same answer as before. If something is missing, the console says what and lets you choose.</p>
 <p>If instead the function is not in any deployment yet, you read “not in service” and next to it you press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> <b>Put in service</b>: choose where, for example “in shop”, or “in a new deployment”. This way too nothing answers until you confirm.</p>
 
@@ -237,7 +237,7 @@ HOST=db.example.com # address
 PASSWORD="two #words" # [secret] ask Anna for it</code></pre>
 <p>After a value, a space and <code>#</code> start the comment, which the function does not receive. If they are part of the value, as in the password above, write it in quotes; in the <b>List</b> the console does it for you. Comments on a line of their own, like the title above, stay in the file but are not descriptions.</p>
 <p>The mark keeps a value from appearing on the screen by mistake, and does not change what the function receives. The value stays in plain text in the files of LiteFunc, whoever can open the group can always show it, and a function can write it in the log.</p>
-<p>Trials use the group chosen in the <b>Variables</b> menu next to <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Run</b>, which is saved with the test; calls use that of the deployment. Trying a version of a deployment uses the group of that version too, even if the test has another one. If the group of a test no longer exists, the trial stops and says so. At the bottom of the page of a group you read which deployments and which tests use it.</p>
+<p>Trials use the group chosen under <b>with the variables:</b>, next to the <b>Test:</b> menu, which is saved with the test; calls use that of the deployment. Trying a version of a deployment uses the group of that version too, even if the test has another one. If the group of a test no longer exists, the trial stops and says so. At the bottom of the page of a group you read which deployments and which tests use it.</p>
 <p>Careful: a group can be edited while it is in use, and it applies from the next call. In that case, before saving, the console says which deployments change. The earlier values cannot be recovered.</p>
 
 <h2 id="log">Log</h2>
@@ -262,9 +262,10 @@ steps:
 <p>If a step fails, the chain stops and the error says which one, but only to whoever sends a token with <code>call</code>. When there is nothing else to do, a step can also close it without an error: see <a href="/console/guide/module-en.html#chains">Inside a chain</a>.</p>
 
 <h2 id="manage">Duplicate and delete</h2>
+<p>In the page of a function or of a chain, <b>Duplicate</b> and <b>Delete</b> are in <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#more"/></svg> <b>More</b>, at the top.</p>
 <ul>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#duplicate"/></svg> <b>Duplicate</b> creates a copy with another name, to start from something that already works. Of a function it copies draft and tests, not the versions.</li>
-  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Delete</b> removes what is open for good. It asks for confirmation first, with a red button. Of a function it also removes versions and tests: to keep it, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Download zip</b> first.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Delete</b> removes what is open for good. It asks for confirmation first, with a red button. Of a function it also removes versions and tests: to keep it, first press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Download zip</b>, in the same menu.</li>
   <li>What is in use cannot be deleted, and the error says where: a function used by a chain or by a deployment, a group of variables used by a deployment, the active version of a deployment.</li>
   <li>To delete a project or a deployment, the console asks you to type its name again, exactly the same. A project can be deleted after its deployments. A program that uses the API does not have to type the name.</li>
   <li>A group of variables used only by tests can be deleted: before doing it, the console names them.</li>
@@ -289,7 +290,7 @@ steps:
 <p>Like every function, these too ask for a token. GitHub and a browser do not send one: for the webhook and for the page, under <b>Who can call it</b> in the <b>Settings</b> choose <b>Anyone</b>.</p>
 <h3>Add your own</h3>
 <ul>
-  <li>Open a function that already works and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg> <b>Save as template</b>. Type a name and, if you like, a description: you will read it when you create a function.</li>
+  <li>Open a function that already works, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#more"/></svg> <b>More</b> and then <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg> <b>Save as template</b>. Type a name and, if you like, a description: you will read it when you create a function.</li>
   <li>The template contains code, settings, libraries and tests of the draft. The versions and the values of the variables are not there; the tests only remember the name of their group. If the function is open to <b>Anyone</b>, those created from it will be too.</li>
   <li>Careful: whoever can create functions, in any project, can use the template and read its code. A password written in the code or in a test would be seen.</li>
   <li>A template cannot be edited: delete it and save it again. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Delete</b>, in the page <b>Templates</b>, removes one of yours; the functions already created do not change. Those from LiteFunc cannot be deleted.</li>
@@ -298,7 +299,7 @@ steps:
 
 <h2 id="zip">Download and upload zips</h2>
 <ul>
-  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Download zip</b>, in the open function, saves draft, tests and latest published version. You can add the logs and the version history. The variables are never there: the tests only carry the name of their group, which must be created in the other console, or chosen again.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Download zip</b>, under <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#more"/></svg> <b>More</b> in the open function, saves draft, tests and latest published version. You can add the logs and the version history. The variables are never there: the tests only carry the name of their group, which must be created in the other console, or chosen again.</li>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg> <b>Upload zip</b>, on the left, creates in the open project the functions contained in the zip. First it shows you what will happen. What already exists is not touched; logs and earlier versions are not uploaded. To use the uploaded functions, include them in a deployment. Libraries are not in the zip: they are installed at the first call, which needs the Internet.</li>
   <li>To prepare a zip by hand, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg> <b>Upload zip</b> and then <b>Download the template</b>.</li>
 </ul>

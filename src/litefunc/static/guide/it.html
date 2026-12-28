@@ -96,11 +96,11 @@
 <p>La prova salva la bozza ed esegue quella: chi chiama un deployment non se ne accorge.</p>
 
 <h2 id="test">Salvare un test</h2>
-<p>Nella scheda <b>Test</b> scrivi un nome e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva</b>. Lo ritrovi nel menu <b>Test:</b>, in basso. Vengono salvati anche i file allegati e il nome del gruppo scelto nel menu <b>Variabili</b>, in alto: quando riapri il test, il menu torna su quel gruppo. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b> e <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Pubblica</b> salvano file e impostazioni, ma non il test.</p>
+<p>Nella scheda <b>Test</b> scrivi un nome e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva</b>. Lo ritrovi nel menu <b>Test:</b>, in basso. Vengono salvati anche i file allegati e il nome del gruppo scelto lì accanto, alla voce <b>con le variabili:</b>. Quando riapri il test, il menu torna su quel gruppo. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b> e <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Pubblica</b> salvano file e impostazioni, ma non il test.</p>
 
 <h2 id="publish">Pubblicarla</h2>
 <p>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Pubblica</b>. La console crea una versione numerata, che non cambia più. Le modifiche che fai dopo restano nella bozza finché non pubblichi di nuovo.</p>
-<p>Pubblicare non cambia ciò che risponde a chi chiama: per quello serve un deployment. In alto, nella pagina della funzione, leggi in quali deployment è in servizio e con quale versione. «disponibile 0002» accanto a un deployment vuol dire che lì risponde ancora una versione più vecchia.</p>
+<p>Pubblicare non cambia ciò che risponde a chi chiama: per quello serve un deployment. In alto, nella pagina della funzione, leggi in quali deployment è in servizio e con quale versione. Il cerchio davanti è pieno se qualcosa risponde, vuoto se no. «disponibile 0002» accanto a un deployment vuol dire che lì risponde ancora una versione più vecchia.</p>
 <p>Lì accanto compare <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> «Metti in negozio», con il nome del deployment: ne prepara una versione uguale a quella attiva, ma con la funzione aggiornata, e apre la pagina per attivarla. Finché non confermi, chi chiama riceve la risposta di prima. Se manca qualcosa, la console dice che cosa e ti fa scegliere.</p>
 <p>Se invece la funzione non è ancora in nessun deployment, leggi «non in servizio» e lì accanto premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> <b>Metti in servizio</b>: scegli in quale, per esempio «in negozio», oppure «in un nuovo deployment». Anche così niente risponde finché non confermi.</p>
 
@@ -237,7 +237,7 @@ HOST=db.example.com # indirizzo
 PASSWORD="due #parole" # [secret] chiedila ad Anna</code></pre>
 <p>Dopo un valore, uno spazio e <code>#</code> iniziano il commento, che la funzione non riceve. Se fanno parte del valore, come nella password qui sopra, scrivilo tra virgolette; nell'<b>Elenco</b> ci pensa la console. I commenti su una riga propria, come il titolo qui sopra, restano nel file ma non sono descrizioni.</p>
 <p>Il segno serve a non mostrare un valore sullo schermo per sbaglio, e non cambia ciò che riceve la funzione. Il valore resta in chiaro nei file di LiteFunc, chi può aprire il gruppo può sempre mostrarlo, e una funzione può scriverlo nel log.</p>
-<p>Nelle prove si usa il gruppo scelto nel menu <b>Variabili</b> accanto a <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b>, che si salva con il test; nelle chiamate, quello del deployment. Anche la prova di una versione di deployment usa il gruppo di quella versione, pure se il test ne ha un altro. Se il gruppo di un test non esiste più, la prova si ferma e lo dice. In fondo alla pagina di un gruppo leggi quali deployment e quali test lo usano.</p>
+<p>Nelle prove si usa il gruppo scelto alla voce <b>con le variabili:</b>, accanto al menu <b>Test:</b>, che si salva con il test; nelle chiamate, quello del deployment. Anche la prova di una versione di deployment usa il gruppo di quella versione, pure se il test ne ha un altro. Se il gruppo di un test non esiste più, la prova si ferma e lo dice. In fondo alla pagina di un gruppo leggi quali deployment e quali test lo usano.</p>
 <p>Attenzione: un gruppo si può modificare anche quando è in uso, e vale dalla chiamata successiva. In quel caso, prima di salvare, la console dice quali deployment cambiano. I valori di prima non si recuperano.</p>
 
 <h2 id="log">Log</h2>
@@ -262,9 +262,10 @@ steps:
 <p>Se un passo fallisce, la catena si ferma e l'errore dice quale, ma solo a chi presenta un token con <code>call</code>. Quando non c'è altro da fare, un passo può anche chiuderla senza errore: lo spiega <a href="/console/guide/module-it.html#chains">Dentro una catena</a>.</p>
 
 <h2 id="manage">Duplicare ed eliminare</h2>
+<p>Nella pagina di una funzione o di una catena <b>Duplica</b> ed <b>Elimina</b> sono in <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#more"/></svg> <b>Altro</b>, in alto.</p>
 <ul>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#duplicate"/></svg> <b>Duplica</b> crea una copia con un altro nome, per partire da qualcosa che funziona già. Di una funzione copia bozza e test, non le versioni.</li>
-  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Elimina</b> cancella per sempre ciò che è aperto. Prima chiede conferma, con un pulsante rosso. Di una funzione toglie anche versioni e test: per conservarla, premi prima <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Scarica zip</b>.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Elimina</b> cancella per sempre ciò che è aperto. Prima chiede conferma, con un pulsante rosso. Di una funzione toglie anche versioni e test: per conservarla, premi prima <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Scarica zip</b>, nello stesso menu.</li>
   <li>Ciò che è in uso non si elimina, e l'errore dice dove: una funzione usata da una catena o da un deployment, un gruppo di variabili usato da un deployment, la versione attiva di un deployment.</li>
   <li>Per eliminare un progetto o un deployment la console ti chiede di riscriverne il nome, identico. Un progetto si elimina dopo i suoi deployment. Un programma che usa l'API non deve riscrivere il nome.</li>
   <li>Un gruppo di variabili usato solo da dei test si può eliminare: prima di farlo, la console li nomina.</li>
@@ -289,7 +290,7 @@ steps:
 <p>Come ogni funzione, anche queste chiedono un token. GitHub e un browser non lo mandano: per il webhook e per la pagina, alla voce <b>Chi può chiamarla</b> delle <b>Impostazioni</b> scegli <b>Chiunque</b>.</p>
 <h3>Aggiungere i tuoi</h3>
 <ul>
-  <li>Apri una funzione che funziona già e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg> <b>Salva come modello</b>. Scrivi un nome e, se vuoi, una descrizione: la leggerai quando crei una funzione.</li>
+  <li>Apri una funzione che funziona già, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#more"/></svg> <b>Altro</b> e poi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg> <b>Salva come modello</b>. Scrivi un nome e, se vuoi, una descrizione: la leggerai quando crei una funzione.</li>
   <li>Il modello contiene codice, impostazioni, librerie e test della bozza. Le versioni e i valori delle variabili non ci sono; i test ricordano solo il nome del loro gruppo. Se la funzione è aperta a <b>Chiunque</b>, lo saranno anche quelle create da lì.</li>
   <li>Attenzione: chi può creare funzioni, in qualsiasi progetto, può usare il modello e leggerne il codice. Una password scritta nel codice o in un test si vedrebbe.</li>
   <li>Un modello non si modifica: eliminalo e salvalo di nuovo. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Elimina</b>, nella pagina <b>Modelli</b>, toglie uno dei tuoi; le funzioni già create non cambiano. Quelli di LiteFunc non si eliminano.</li>
@@ -298,7 +299,7 @@ steps:
 
 <h2 id="zip">Scaricare e caricare zip</h2>
 <ul>
-  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Scarica zip</b>, nella funzione aperta, salva bozza, test e ultima versione pubblicata. Puoi aggiungere i log e lo storico delle versioni. Le variabili non ci sono mai: i test portano con sé solo il nome del loro gruppo, che nell'altra console va creato, oppure scelto di nuovo.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Scarica zip</b>, in <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#more"/></svg> <b>Altro</b> nella funzione aperta, salva bozza, test e ultima versione pubblicata. Puoi aggiungere i log e lo storico delle versioni. Le variabili non ci sono mai: i test portano con sé solo il nome del loro gruppo, che nell'altra console va creato, oppure scelto di nuovo.</li>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg> <b>Carica zip</b>, a sinistra, crea nel progetto aperto le funzioni contenute nello zip. Prima ti mostra che cosa succederà. Ciò che esiste già non viene toccato; log e versioni precedenti non si caricano. Per usare le funzioni caricate, includile in un deployment. Le librerie non sono nello zip: si installano alla prima chiamata, e lì serve Internet.</li>
   <li>Per preparare uno zip a mano, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg> <b>Carica zip</b> e poi <b>Scarica il modello</b>.</li>
 </ul>

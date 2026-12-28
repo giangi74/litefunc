@@ -605,15 +605,19 @@
       <header id="work-title" class="title">
         <span class="badge"><svg class="icon" aria-hidden="true"><use id="badge" href="/console/icons.svg#functions"/></svg></span>
         <div class="name"><p class="kind"><span id="kind"></span> <span class="muted">· <span data-project></span></span></p><h1 id="title"></h1></div>
-        <span class="spacer"></span>
-        <button id="delete"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
-        <button id="duplicate" class="square" data-tip="action.duplicate"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#duplicate"/></svg></button>
-        <button id="save-template" class="square" data-tip="save_template.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg></button>
-        <button id="download" class="square" data-tip="package.download"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg></button>
-        <button id="save" data-keys="action.save_keys"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="action.save"></span></button>
-        <label class="muted"><span data-text="sidebar.variables"></span> <select id="group-choice"></select></label>
-        <button id="run" data-keys="action.run_keys"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg><span></span></button>
-        <button id="publish" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg><span></span></button>
+        <div class="commands">
+          <button id="more" popovertarget="more-menu"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#more"/></svg><span data-text="action.more"></span></button>
+          <div id="more-menu" class="menu" popover role="group" data-label="action.more">
+            <button id="duplicate"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#duplicate"/></svg><span data-text="action.duplicate"></span></button>
+            <button id="save-template"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg><span data-text="save_template.title"></span></button>
+            <button id="download"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg><span data-text="package.download"></span></button>
+            <hr>
+            <button id="delete" class="error"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
+          </div>
+          <button id="save" data-keys="action.save_keys"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="action.save"></span></button>
+          <button id="run" data-keys="action.run_keys"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg><span></span></button>
+          <button id="publish" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg><span></span></button>
+        </div>
       </header>
 
       <div id="function-paused" class="paused"></div>
@@ -750,6 +754,7 @@
       <section id="result" class="result" data-label="result.label">
         <div class="bar">
           <label><span data-text="test.choice"></span> <select id="test-choice"></select></label>
+          <label><span data-text="test.with_variables"></span> <select id="group-choice"></select></label>
           <span id="outcome" role="status"></span>
           <span class="spacer"></span>
           <div id="result-tabs" role="tablist" data-label="result.tabs"></div>

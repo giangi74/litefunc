@@ -146,6 +146,15 @@ def open_chain(page, name):
     expect(page.locator("#title")).to_have_text(name)
 
 
+MORE = ("#duplicate", "#save-template", "#download", "#delete")
+
+
+def more(page, command):
+    """Chooses one of the commands that are in the menu of the header."""
+    page.click("#more")
+    page.click(command)
+
+
 def save_settings(page):
     page.click("#save")
     expect(page.locator("#toast")).to_have_text("Bozza salvata")
@@ -737,17 +746,17 @@ def test_from_chain_to_function_and_back(chain, project):
 def test_delete_function_and_chain(chain, project):
     chain.click("#functions >> text=alfa")
     expect(chain.locator("#title")).to_have_text("alfa")
-    chain.click("#delete")
+    more(chain, "#delete")
     expect(chain.locator("#dialog-content")).to_contain_text("«alfa»")
     chain.click("#dialog-buttons >> text=Annulla")
-    chain.click("#delete")
+    more(chain, "#delete")
     chain.click("#dialog-buttons .primary")
     expect(chain.locator("#toast")).to_contain_text("festa")  # the chain that uses it
     assert (project / "functions/alfa").exists()
 
     chain.click("#chains >> text=festa")
     expect(chain.locator("#title")).to_have_text("festa")
-    chain.click("#delete")
+    more(chain, "#delete")
     expect(chain.locator("#dialog-buttons button")).to_have_text(["Annulla", "Elimina"])  # chains have no zip
     chain.click("#dialog-buttons .primary")
     expect(chain.locator("#project-page")).to_be_visible()
@@ -756,11 +765,11 @@ def test_delete_function_and_chain(chain, project):
     chain.click("#functions >> text=alfa")
     section(chain, "Impostazioni")
     chain.fill("#timeout", "7")  # unsaved edits must not stop the page from leaving the function
-    chain.click("#delete")
+    more(chain, "#delete")
     chain.click("#dialog-buttons >> text=Scarica zip")
     expect(chain.locator("#dialog-title")).to_have_text("Modifiche non salvate")
     chain.click("#dialog-buttons >> text=Annulla")
-    chain.click("#delete")
+    more(chain, "#delete")
     chain.click("#dialog-buttons .primary")
     expect(chain.locator("#project-page")).to_be_visible()
     expect(chain.locator("#functions li")).to_have_text(["beta"])
@@ -768,7 +777,7 @@ def test_delete_function_and_chain(chain, project):
 
 
 def test_duplicate_function_and_chain(chain, project):
-    chain.click("#duplicate")
+    more(chain, "#duplicate")
     chain.fill("#dialog-content input", "festa-2")
     chain.click("#dialog-buttons .primary")
     expect(chain.locator("#title")).to_have_text("festa-2")
@@ -777,7 +786,7 @@ def test_duplicate_function_and_chain(chain, project):
     chain.click("#functions >> text=alfa")
     section(chain, "Impostazioni")
     chain.fill("#timeout", "7")
-    chain.click("#duplicate")
+    more(chain, "#duplicate")
     expect(chain.locator("#dialog-title")).to_have_text("Modifiche non salvate")
     chain.click("#dialog-buttons .primary")
     expect(chain.locator("#dialog-title")).to_have_text("Duplicare «alfa»?")
@@ -791,9 +800,191 @@ def test_duplicate_function_and_chain(chain, project):
 def test_busy_function_cannot_be_deleted(console, project):
     edit(console, "handler.py", "import time; handler = lambda event, context: time.sleep(1) or 'fatto'")
     console.click("#run")
+    console.click("#more")
+    expect(console.locator("#delete")).to_be_visible()
     expect(console.locator("#delete")).to_be_disabled()
     expect(console.locator("#result-body")).to_contain_text("fatto")
     expect(console.locator("#delete")).to_be_enabled()
+
+
+# ---------- the header of a function and of a chain ----------
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_the_header_shows_only_the_main_commands(console, write_chain, scheme):
+    write_chain("festa", "alfa")
+    console.emulate_media(color_scheme=scheme)
+    console.reload()
+    console.wait_for_selector(".view-line")
+    shown, items = console.locator("#work-title :is(button, select):visible"), console.locator("#more-menu button:visible")
+    expect(shown).to_have_text(["Altro", "Salva", "Prova", "Pubblica"])
+    console.click("#more")
+    expect(items).to_have_text(["Duplica", "Salva come modello", "Scarica zip", "Elimina"])
+    expect(items.locator(".icon")).to_have_count(4)
+    expect(console.locator("#more-menu")).to_have_attribute("style", re.compile("top"))  # it is in its place
+    line, delete = (console.locator(which).bounding_box()["y"] for which in ("#more-menu hr", "#delete"))
+    assert console.locator("#download").bounding_box()["y"] < line < delete
+    expect(console.locator("#delete")).to_have_css("color", "rgb(179, 38, 30)" if scheme == "light" else "rgb(255, 138, 128)")
+    console.hover("#delete")
+    assert contrast(console, "#delete", "color", "backgroundColor", under="#more-menu") >= 4.5
+    console.mouse.click(700, 500)
+    expect(items).to_have_count(0)
+    open_chain(console, "festa")
+    expect(shown).to_have_text(["Altro", "Salva", "Prova"])
+    console.click("#more")
+    expect(items).to_have_text(["Duplica", "Elimina"])
+
+
+def test_more_from_the_keyboard(console, project):
+    def press(*keys):
+        for key in keys:
+            console.keyboard.press(key)
+
+    button, menu, focused = console.locator("#more"), console.locator("#more-menu"), console.locator(":focus")
+    button.focus()
+    press("Enter")
+    expect(menu).to_be_visible()
+    for name in ("Duplica", "Salva come modello", "Scarica zip", "Elimina"):
+        press("Tab")
+        expect(focused).to_have_text(name)
+    press("Escape")
+    expect(menu).to_be_hidden()
+    expect(button).to_be_focused()
+    for steps, title in enumerate(("Duplicare «alfa»?", "Salva come modello", "Scarica zip", "Eliminare definitivamente?"), 1):
+        press("Enter", *["Tab"] * steps, "Enter")
+        expect(console.locator("#dialog-title")).to_have_text(title)
+        expect(menu).to_be_hidden()
+        press("Escape")
+        expect(console.locator("#dialog")).to_be_hidden()
+        expect(button).to_be_focused()
+    section(console, "Impostazioni")
+    console.fill("#timeout", "7")
+    more(console, "#duplicate")
+    expect(console.locator("#dialog-title")).to_have_text("Modifiche non salvate")
+    console.click("#dialog-buttons >> text=Annulla")
+    expect(button).to_be_focused()
+    more(console, "#duplicate")
+    console.click("#dialog-buttons .primary")  # saved: now it asks the name
+    expect(console.locator("#dialog-title")).to_have_text("Duplicare «alfa»?")
+    press("Escape")
+    expect(button).to_be_focused()
+    section(console, "Codice")
+    button.focus()
+    press("Enter", "Tab", "Tab", "Tab", "Tab", "ControlOrMeta+Enter")  # meanwhile the item that has the focus is disabled
+    expect(menu).to_be_hidden()
+    expect(button).to_be_focused()
+    expect(console.locator("#outcome")).to_contain_text("OK 200")
+    expect(button).to_be_focused()
+
+
+@pytest.mark.parametrize("console, words", [("it-IT", ["Altro", "Salva", "Prova", "Pubblica"]), ("en-US", ["More", "Save", "Run", "Publish"])], indirect=["console"])
+def test_the_header_wraps_together(console, project, make, write_chain, words):
+    make("w" * 63)
+    write_chain("f" * 63, "alfa")
+    commands = console.locator("#work-title button:visible")
+    for width, height in ((800, 600), (1280, 800)):
+        console.set_viewport_size({"width": width, "height": height})
+        for id, names in ((f"functions/{'w' * 63}", words), ("functions/alfa", words), (f"chains/{'f' * 63}", words[:3])):
+            console.goto(f"{console.base}/console#/p/{id}/code")
+            console.reload()
+            console.wait_for_selector(".view-line")
+            expect(commands).to_have_text(names)
+            boxes = [command.bounding_box() for command in commands.all()]
+            assert len({box["y"] for box in boxes}) == 1, (width, id)
+            assert width - 20 <= boxes[-1]["x"] + boxes[-1]["width"] <= width, (width, id)  # on the right, on their own line too
+            title = console.locator("#title").bounding_box()
+            assert title["x"] + title["width"] <= boxes[0]["x"] or title["y"] + title["height"] <= boxes[0]["y"], (width, id)
+            assert console.evaluate("['work', 'work-title'].every((id) => { const e = document.getElementById(id); return e.scrollWidth <= e.clientWidth })")
+            console.click("#more")
+            expect(console.locator("#more-menu")).to_have_attribute("style", re.compile("top"))
+            menu = console.locator("#more-menu").bounding_box()
+            assert menu["x"] >= 0 and menu["x"] + menu["width"] <= width and menu["y"] + menu["height"] <= height
+
+
+@pytest.mark.parametrize("console", ["it-IT", "en-US"], indirect=True)
+def test_the_header_stays_still_during_a_run(console):
+    """The text of the button gets longer: the commands must not go to another line, and back."""
+    console.set_viewport_size({"width": 800, "height": 600})
+    held = []
+    console.route("**/functions/alfa/run", held.append)
+    header, run = console.locator("#work-title"), console.locator("#run")
+    before = header.bounding_box(), run.inner_text()
+    run.click()
+    expect(run).to_be_disabled()
+    expect(run).not_to_have_text(before[1])
+    assert header.bounding_box() == before[0]
+    expect(console.locator("#outcome")).not_to_be_empty()
+    held[0].continue_()
+    expect(console.locator("#outcome")).to_contain_text("OK 200")
+
+
+def test_the_editor_has_the_room_it_had(console, project, make, write_chain):
+    """The heights are those of when every command was in the header."""
+    make("w" * 63)
+    write_chain("festa", "alfa")
+    write_chain("f" * 63, "alfa")
+    publish(project, "alfa")
+    console.set_viewport_size({"width": 1280, "height": 800})
+    for id, height in (("functions/alfa", 392), ("chains/festa", 392), (f"functions/{'w' * 63}", 324), (f"chains/{'f' * 63}", 350)):
+        console.goto(f"{console.base}/console#/p/{id}/code")
+        console.reload()
+        console.wait_for_selector(".view-line")
+        assert round(console.locator("#editor").bounding_box()["height"]) >= height, id
+
+
+def test_the_variables_of_the_trials_are_next_to_the_test(console, project, make):
+    long = "g" * 63
+    open_with_tests(console, project, make, **{"t" * 60: {"variables": long}})
+    create_group(project, long)
+    console.reload()
+    console.wait_for_selector(".view-line")
+    choice = console.get_by_role("combobox", name="con le variabili:")
+    expect(choice).to_have_value(long)
+    for width, height in ((800, 600), (1280, 800)):
+        console.set_viewport_size({"width": width, "height": height})
+        console.click("#run")
+        expect(console.locator("#outcome")).to_contain_text("OK 200")
+        boxes = [console.locator(which).bounding_box() for which in ("#test-choice", "#group-choice", "#outcome", "#result-tabs")]
+        for box, after in zip(boxes, boxes[1:]):
+            assert box["x"] + box["width"] <= after["x"] or box["y"] + box["height"] <= after["y"] + 1, width
+        assert all(box["x"] + box["width"] <= width for box in boxes)
+        assert console.evaluate("(() => { const e = document.querySelector('#result .bar'); return e.scrollWidth <= e.clientWidth })()")
+        assert console.locator("#result-body").bounding_box()["height"] >= 120
+    section(console, "Log")
+    expect(choice).to_be_hidden()
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_the_state_has_a_sign(console, data, project, write_chain, scheme):
+    """A circle, full if something answers: the text says it too."""
+    console.emulate_media(color_scheme=scheme)
+
+    def expect_sign(text, full):
+        state = console.locator("#status .state")
+        expect(state).to_have_text(text)
+        fill, border = state.evaluate("e => { const s = getComputedStyle(e, '::before'); return [s.backgroundColor, s.borderTopColor] }")
+        assert (fill == border) is full and (full or fill == "rgba(0, 0, 0, 0)"), text
+
+    expect_sign("mai pubblicata", False)
+    console.click("#publish")
+    expect(console.locator("#latest")).to_have_text("ultima versione: 0001")
+    expect_sign("non in servizio", False)
+    write_chain("festa", "alfa")
+    parts = {"functions": {"alfa": "0001"}, "chains": {"festa": (project / "chains/festa.yaml").read_text()}, "variables": None}
+    console.reload()
+    open_chain(console, "festa")
+    expect_sign("catena: per usarla, includila in un deployment", False)
+    create_deployment(data, "p", "negozio", parts)
+    activate(data, "negozio", "0001")
+    console.reload()
+    expect_sign("In servizio:", True)
+    console.click("#functions >> text=alfa")
+    expect(console.locator("#title")).to_have_text("alfa")
+    expect_sign("In servizio:", True)
+    shutil.rmtree(project / "functions/alfa/versions/0001")
+    console.reload()
+    expect(console.locator("#service")).to_contain_text("negozio · non risponde")
+    expect_sign("non in servizio", False)
 
 
 @pytest.mark.parametrize("console", ["en-US"], indirect=True)
@@ -844,7 +1035,7 @@ def test_language_is_changed_and_remembered(console):
 
 
 def get_zip(page, *options):
-    page.click("#download")
+    more(page, "#download")
     for option in options:
         page.check(f"#dialog-content label:has-text('{option}') input")
     with page.expect_download() as found:
@@ -858,7 +1049,7 @@ def test_function_is_downloaded_with_the_chosen_parts(console, project):
     expect(console.locator("#latest")).to_have_text("ultima versione: 0001")
     section(console, "Impostazioni")
     console.fill("#timeout", "7")
-    console.click("#download")
+    more(console, "#download")
     expect(console.locator("#dialog-title")).to_have_text("Modifiche non salvate")
     console.click("#dialog-buttons .primary")
     expect(console.locator("#dialog-title")).to_have_text("Scarica zip")
@@ -1174,16 +1365,16 @@ def test_icons_have_a_name(console):
     nameless = "[...document.querySelectorAll('#app button, #app a')].filter(b => b.checkVisibility() && !b.innerText.trim() && !b.ariaLabel)"
     assert console.evaluate(f"{nameless}.map(b => b.id)") == []
     tooltip = console.locator("#tooltip")
-    console.hover("#download")
-    expect(tooltip).to_have_text("Scarica zip")
+    console.hover("#new-file")
+    expect(tooltip).to_have_text("Nuovo file")
     console.hover("#save")
     expect(tooltip).to_have_text("Ctrl o Cmd + S")  # its name is already visible
     console.hover("#run")
     expect(tooltip).to_have_text("Ctrl o Cmd + Invio")
     console.hover("#publish")
     expect(tooltip).to_be_hidden()
-    console.focus("#duplicate")
-    for name in ("Salva come modello", "Scarica zip"):
+    console.focus("#deployments-shortcut")
+    for name in ("Funzioni", "Catene"):
         console.keyboard.press("Tab")
         expect(tooltip).to_have_text(name)
     console.keyboard.press("Escape")
@@ -1257,7 +1448,7 @@ def test_what_deletes_is_red(console, project, scheme):
     red, green = ("rgb(179, 38, 30)", "rgb(11, 110, 95)") if scheme == "light" else ("rgb(255, 138, 128)", "rgb(76, 195, 174)")
     confirms = "#dialog-buttons .primary"
     for button, color in [("#delete", red), ("#new-function", green)]:
-        console.click(button)
+        more(console, button) if button in MORE else console.click(button)
         expect(console.locator(confirms)).to_have_css("background-color", color)
         assert contrast(console, confirms, "color", "backgroundColor") >= 4.5
         expect(console.locator("#dialog-buttons button").first).to_have_text("Annulla")
@@ -1299,9 +1490,11 @@ def test_buttons_with_consequences_have_icon_and_text(console, project):
         expect(console.locator(selector).locator(".icon")).to_be_visible()
 
     for selector, text in {
-        "#delete": "Elimina", "#save": "Salva", "#run": "Prova", "#publish": "Pubblica", "#delete-file": "Elimina file",
+        "#save": "Salva", "#run": "Prova", "#publish": "Pubblica", "#delete-file": "Elimina file",
     }.items():  # fmt: skip
         check(selector, text)
+    console.click("#more")
+    check("#delete", "Elimina")
     section(console, "Test")
     check("#delete-test", "Elimina test")
     section(console, "Impostazioni")
@@ -1353,8 +1546,11 @@ def test_every_action_has_an_icon(console, project):
         section(console, name)
         expect(console.locator({"Impostazioni": "#timeout", "Log": "#calls tr", "Versioni": "#versions .square"}[name]).first).to_be_visible()
         check(name)
+    console.click("#more")
+    check("more")
+    console.keyboard.press("Escape")
     for button in ("#new-function", "#new-chain", "#upload", "#save-template", "#delete", "#new-project", "#new-group"):
-        console.click(button)
+        more(console, button) if button in MORE else console.click(button)
         check(button)
         console.click("#dialog-buttons >> text=Annulla")
         expect(console.locator("#dialog")).to_be_hidden()
@@ -1622,7 +1818,7 @@ def test_projects_are_separate(console, data):
 def test_a_refused_name_keeps_the_dialog(console, project, write_chain, button, taken, error):
     write_chain("festa", "alfa")
     create_group(project, "prod")
-    console.click(button)
+    more(console, button) if button in MORE else console.click(button)
     field, problem = console.locator("#dialog-content input").first, console.locator("#dialog-error")
     field.fill(taken)
     console.keyboard.press("Enter")
@@ -5183,7 +5379,7 @@ def test_a_response_cannot_be_opened_as_a_page(console, content_type, blob_type)
 
 
 def test_save_use_and_delete_a_template(console, project):
-    console.click("#save-template")
+    more(console, "#save-template")
     expect(console.locator("#dialog input").first).to_have_value("alfa")
     console.locator("#dialog input").first.fill("mio")
     console.locator("#dialog input").nth(1).fill("Dice <b>ciao</b>")
@@ -5227,9 +5423,12 @@ def test_a_long_name_does_not_widen_the_dialog(console, data, project):
 
 
 def test_a_chain_cannot_become_a_template(chain):
+    chain.click("#more")
     expect(chain.locator("#duplicate")).to_be_visible()
     expect(chain.locator("#save-template")).to_be_hidden()
     chain.click("#functions >> text=alfa")
+    expect(chain.locator("#title")).to_have_text("alfa")
+    chain.click("#more")
     expect(chain.locator("#save-template")).to_be_visible()
 
 

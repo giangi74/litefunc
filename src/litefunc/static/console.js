@@ -741,6 +741,7 @@ function renderHeader() {
   const used = deployments.length > 0;
   if (isChain(fn.id)) $("latest").textContent = used ? "" : t("header.chain");
   else $("latest").textContent = latest ? t("header.latest", { version: latest }) : t("header.never");
+  $("latest").className = used || latest ? "" : "state"; // then only this text says it
   const chips = serviceChips(deployments, latest);
   const uses = deployments.map((use, i) => el("span", { class: "use" }, chips[i], ...(isBehind(use, latest) ? [putInButton(use.deployment)] : [])));
   const focused = $("service").contains(document.activeElement) && document.activeElement.textContent;
@@ -748,7 +749,9 @@ function renderHeader() {
   const names = sidebarButtons().map((b) => b.dataset.id).filter((id) => id.startsWith("deployments/")).map(nameOf);
   const put = putButton(names.length ? { popovertarget: "service-menu" } : { onclick: putting(null) }, t("service.put"));
   redraw($("service-menu"), ...(missing ? putItems(names) : []));
-  redraw($("service"), ...(used ? [deployments.some((use) => !use.problem) ? t("service.label") : t("service.none"), ...uses] : [latest ? t("service.none") : "", ...(missing ? [put] : [])]));
+  const answers = deployments.some((use) => !use.problem);
+  const state = el("span", { class: answers ? "state on" : "state" }, answers ? t("service.label") : t("service.none"));
+  redraw($("service"), ...(used || latest ? [state] : []), ...uses, ...(missing ? [put] : []));
   if (focused) [...$("service").querySelectorAll("button")].find((b) => b.textContent === focused)?.focus(); // the button is a new one
   const stopped = deployments.filter((use) => use.paused !== null);
   redraw($("function-paused"), pausedNotice(stopped.map(({ deployment, paused }) => ({ deployment, name: fn.name, since: paused }))));
@@ -2328,6 +2331,7 @@ function connect() {
       if (!command) return;
       e.preventDefault();
       e.stopPropagation();
+      document.querySelector(".menu:popover-open")?.hidePopover(); // an item disabled meanwhile would lose the focus
       command();
     },
     true, // before the editor, which also uses Ctrl+Enter
