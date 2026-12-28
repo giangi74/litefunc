@@ -1129,7 +1129,7 @@ def test_dashboard(console, project, make, deploy, calls):
     console.click("#stats-functions tr:has-text('dashboard') td:last-child")
     console.click("#dialog-buttons >> text=Annulla")
     expect(console.locator("#dashboard")).to_be_visible()
-    console.click("#stats-functions tr:has-text('dashboard') button")
+    console.click("#stats-functions tr:has-text('dashboard') a")
     console.click("#dialog-buttons >> text=Scarta")
     expect(console.locator("#title")).to_have_text("dashboard")
     expect(console.locator("#calls tr")).to_have_count(1)
@@ -1520,7 +1520,7 @@ def test_buttons_with_consequences_have_icon_and_text(console, project):
 
 def test_every_action_has_an_icon(console, project):
     """Without an icon only what is chosen by name: tabs, functions, tags and rows of a table."""
-    named = "[role=tab], li > [data-id], .link, #tag-filter button, #calls button, #stats-functions button, #stats-chains button"
+    named = "[role=tab], li > [data-id], .link, #tag-filter button, #calls button, #stats-functions a, #stats-chains a"
     plain = f"b => b.checkVisibility() && !b.matches('{named}') && !b.querySelector('.icon')"
 
     def check(where):
@@ -1921,13 +1921,15 @@ def test_project_is_deleted_only_without_deployments(console, data, project, dep
     expect(console.locator("#home-start")).to_be_visible()  # the steps are in the page even when it is hidden
     expect(console.locator("#home-new-project")).to_be_hidden()
     assert not project.exists()
-    for button in ("#new-function", "#new-chain", "#upload", "#open-dashboard", "#open-project"):
+    for button in ("#new-function", "#new-chain", "#upload", "#open-dashboard", "#open-project", "#new-deployment"):
         expect(console.locator(button)).to_be_disabled()
+    expect(console.locator("#sidebar a:not([href])")).to_have_count(3)  # these are links that lead nowhere
     console.click("#first-project")
     console.fill("#dialog-content input", "nuovo")
     console.click("#dialog-buttons .primary")
     expect(console.locator("#project-title")).to_have_text("nuovo")
-    expect(console.locator("#new-function")).to_be_enabled()
+    for button in ("#new-function", "#open-dashboard", "#open-project", "#new-deployment"):
+        expect(console.locator(button)).to_be_enabled()
 
 
 def test_function_with_the_name_of_a_section(console):
@@ -2498,7 +2500,7 @@ def test_group_names_the_tests_that_use_it(console, prod, project):
     console.click("#delete-group")
     expect(console.locator("#dialog-content")).to_contain_text("alfa · prova uno")
     console.click("#dialog-buttons >> text=Annulla")
-    console.click("#group-tests button")
+    console.click("#group-tests a")
     expect(console.locator("#tab-test")).to_be_visible()
 
 
@@ -3160,7 +3162,7 @@ def test_compose_fits(service, data, project, make, write_chain, locale, scheme)
     for button in ("#new-deployment", "#new-version"):
         if button == "#new-version":
             page.click("#compose-cancel")
-            page.click("#deployments button")
+            page.click("#deployments a")
         page.click(button)
         expect(page.locator("#compose-page")).to_be_visible()
         expect(page.locator(".choice")).to_have_count(4)
@@ -3228,7 +3230,7 @@ def test_public_is_visible(chain, project, data):
     chain.wait_for_selector(".view-line")
     chain.click("#open-project")
     for part, name, count in (("functions", "alfa", 1), ("functions", "beta", 0), ("chains", "festa", 1)):
-        row = chain.locator(f"#overview-{part} tr", has=chain.get_by_role("button", name=name, exact=True))
+        row = chain.locator(f"#overview-{part} tr", has=chain.get_by_role("link", name=name, exact=True))
         expect(row.get_by_text("Senza token")).to_have_count(count)
     chain.click("#deployments >> text=negozio")
     for name, count in (("alfa", 1), ("beta", 0), ("festa", 1)):
@@ -3393,7 +3395,7 @@ def test_every_page_says_what_it_shows(chain, project, deploy):
         ("#functions >> text=alfa", "Funzione HTTP · p", "alfa", "alfa · p – LiteFunc"),
         ("#chains >> text=festa", "Catena · p", "festa", "festa · p – LiteFunc"),
         ("#variables >> text=prod", "Gruppo di variabili · p", "prod", "prod · p – LiteFunc"),
-        ("#deployments li button", "Deployment · p", "d", "d · p – LiteFunc"),
+        ("#deployments a", "Deployment · p", "d", "d · p – LiteFunc"),
         ("#open-dashboard", "Progetto · p", "Dashboard", "Dashboard · p – LiteFunc"),
         ("#open-monitor", "Tutti i progetti", "Monitor", "Monitor – LiteFunc"),
         ("#open-project", "Progetto", "p", "p – LiteFunc"),
@@ -3580,7 +3582,7 @@ def test_project_page_shows_what_it_contains(console, shop, data, project, make,
     console.click("#open-project")
 
     def check(part, name, *texts):
-        row = console.locator(f"#overview-{part} tr", has=console.get_by_role("button", name=name, exact=True))
+        row = console.locator(f"#overview-{part} tr", has=console.get_by_role("link", name=name, exact=True))
         for text in texts:
             expect(row).to_contain_text(text)
         return row
@@ -3599,7 +3601,7 @@ def test_project_page_shows_what_it_contains(console, shop, data, project, make,
     (project / "functions/beta/versions/0001").rename(project / "functions/beta/versions/lost")
     console.click("#open-project")
     check("deployments", "shop", "non risponde: beta")
-    check("chains", "festa").get_by_role("button", name="festa", exact=True).click()
+    check("chains", "festa").get_by_role("link", name="festa", exact=True).click()
     expect(console.locator("#title")).to_have_text("festa")
 
 
@@ -4248,7 +4250,7 @@ def test_variables_and_put_in_with_the_keyboard_only(console, shop, data, projec
 
     focused = console.locator(":focus")
     group_file(project, "prova").write_text("KEY=segreto-3 # [secret]")
-    console.locator("#variables button", has_text="prova").focus()
+    console.locator("#variables a", has_text="prova").focus()
     press("Enter")
     expect(console.locator("#group-title")).to_have_text("prova")
     console.locator("#group-rows [data-field=name]").focus()
@@ -4272,7 +4274,7 @@ def test_variables_and_put_in_with_the_keyboard_only(console, shop, data, projec
     expect(console.locator("#toast")).to_contain_text("«prova» salvato")
     assert group_file(project, "prova").read_text() == "KEY=nuovo # [secret]\nALTRO=due\n"
 
-    console.locator("#functions button", has_text="alfa").focus()
+    console.locator("#functions a", has_text="alfa").focus()
     press("Enter")
     console.locator("#service .put-in").focus()
     press("Enter")
@@ -4280,13 +4282,14 @@ def test_variables_and_put_in_with_the_keyboard_only(console, shop, data, projec
     assert active_version(data, "shop") == "0001"
 
 
-def test_redrawing_the_header_keeps_the_focus(console, shop):
-    """Coming back to the window reads the function again: Enter must still find the button that had the focus."""
-    console.locator("#service .put-in").focus()
+@pytest.mark.parametrize("control, title", [(".put-in", "#activation-title"), (".chip", "#deployment-title")])
+def test_redrawing_the_header_keeps_the_focus(console, shop, control, title):
+    """Coming back to the window reads the function again: Enter must still find the button, or the link, that had the focus."""
+    console.locator(f"#service {control}").focus()
     console.evaluate("() => { document.activeElement.dataset.old = ''; window.dispatchEvent(new Event('focus')); }")
     expect(console.locator("[data-old]")).to_have_count(0)
     console.keyboard.press("Enter")
-    expect(console.locator("#activation-title")).to_contain_text("0003")
+    expect(console.locator(title)).to_contain_text("0003" if control == ".put-in" else "shop")
 
 
 def test_the_focus_comes_back_after_the_work(console, shop):
@@ -4357,7 +4360,7 @@ def test_coming_back_to_the_window_keeps_what_can_be_clicked(console, shop, addr
     console.reload()
     expect(console.locator("#title:visible, #group-title:visible")).to_have_text(address.split("/")[1])
     console.wait_for_load_state("networkidle")
-    controls = "[...document.querySelectorAll('main :is(button, select, input)')].filter((c) => c.checkVisibility())"
+    controls = "[...document.querySelectorAll('main :is(a, button, select, input)')].filter((c) => c.checkVisibility())"
     assert console.evaluate(f"() => {{ const found = {controls}; for (const c of found) c.seen = true; return found.length; }}") > 5
     with console.expect_response(f"**/{'/'.join(address.split('/')[:2])}"):
         console.evaluate("() => window.dispatchEvent(new Event('focus'))")
@@ -4878,6 +4881,183 @@ def test_back_to_a_page_that_does_not_open(console, data, project, make, project
     console.click("#functions >> text=beta")  # and it works again
     at(console, f"/{project_of}/functions/beta/code", "work")
     expect(console.locator("#editor .view-line").first).to_be_visible()
+
+
+# ---------- links ----------
+
+
+@pytest.mark.parametrize("how", [{"modifiers": ["ControlOrMeta"]}, {"button": "middle"}], ids=["key", "middle"])
+def test_links_open_in_another_tab(console, shop, calls, how):
+    """The page where they are does not change, and does not ask anything."""
+    calls.get(f"{console.base}/shop/alfa")
+
+    def check(selector, address, shown):
+        here, page = console.url, console.locator("main:visible").get_attribute("id")
+        with console.context.expect_page() as opened:
+            console.click(selector, **how)
+        expect(opened.value.locator("main:visible")).to_have_id(shown)
+        expect(opened.value).to_have_url(f"{console.base}/console#{address}")
+        opened.value.close()
+        expect(console.locator("main:visible")).to_have_id(page)
+        expect(console.locator("#dialog")).to_be_hidden()
+        assert console.url == here
+
+    type_in_editor(console, "da salvare")
+    check("#functions >> text=beta", "/p/functions/beta/code", "work")
+    check("#deployments >> text=shop", "/p/deployments/shop/versions", "deployment-page")
+    check("#open-monitor", "monitor", "monitor")
+    check("#new-deployment", "/p/new-deployment", "compose-page")
+    check("#service .chip", "/p/deployments/shop/versions", "deployment-page")
+    expect(console.locator("#editor .view-lines")).to_contain_text("da salvare")
+    console.click("#open-dashboard")
+    at(console, "/p/dashboard", "dashboard")
+    console.select_option("#period", "7")
+    at(console, "/p/dashboard?days=7", "dashboard")
+    check("#open-dashboard", "/p/dashboard?days=7", "dashboard")
+    check("#stats-functions a", "/p/functions/alfa/log", "work")  # its row can be clicked too, but this click is not for it
+
+
+def test_every_place_is_a_link(console, shop, calls):
+    """In the menu the buttons only do something. A link says where a click goes, in the menu and in the pages."""
+    calls.get(f"{console.base}/shop/alfa")
+    assert console.evaluate("[...document.querySelectorAll('#sidebar button')].map((b) => b.id)") == [
+        "toggle-sidebar", "new-project", "deployments-shortcut", "functions-shortcut", "chains-shortcut", "variables-shortcut", "deployments-toggle",
+        "functions-toggle", "upload", "new-function", "chains-toggle", "new-chain", "variables-toggle", "new-group", "server-toggle", "logout",
+    ]  # fmt: skip
+    inside = ["#/p/chains/festa", "#/p/deployments/shop", "#/p/functions/alfa", "#/p/functions/beta", "#/p/functions/gamma", "#/p/variables/prod", "#/p/variables/prova"]
+    for opener, page, places in (
+        (None, "#sidebar", ["#/", "#/p", "#/p/dashboard", "#/p/new-deployment", *inside, "#monitor", "#settings", "#templates", "#tokens"]),
+        ("#open-home", "#home-page", ["#/p", "#/p/deployments/shop"]),
+        ("#open-project", "#project-page", inside),
+        ("#open-dashboard", "#dashboard", ["#/p/functions/alfa/log"]),
+        ("#functions >> text=alfa", "#work", ["#/p/deployments/shop"]),
+        ("#variables >> text=prod", "#group-page", ["#/p/deployments/shop"]),
+        ("#deployments >> text=shop", "#deployment-page", ["#/p/chains/festa", "#/p/functions/alfa", "#/p/functions/beta", "#/p/variables/prod"]),
+    ):
+        for place in places:
+            if opener:
+                console.click(opener)
+            expect(console.locator(page)).to_be_visible()
+            expect(console.locator(f"{page} a[href='{place}']:visible").first).to_be_visible()
+            found = console.locator(f"{page} a.place:visible").evaluate_all("links => [...new Set(links.map((a) => a.getAttribute('href')))].sort()")
+            assert found == sorted(places)
+            console.locator(f"{page} a[href='{place}']:visible").first.click()
+            expect(console).to_have_url(re.compile(re.escape(f"/console{place}") + r"(/\w+)?$"))
+    expect(console.get_by_role("link", name="Monitor")).to_have_attribute("href", "#monitor")
+
+
+def test_the_menu_keeps_the_choices_of_the_dashboard(console, data):
+    (data / "projects/altro").mkdir()
+    console.reload()
+    menu = console.locator("#open-dashboard")
+    expect(menu).to_have_attribute("href", "#/p/dashboard")
+    menu.click()
+    at(console, "/p/dashboard", "dashboard")
+    console.select_option("#period", "7")
+    console.check("#with-tests")
+    at(console, "/p/dashboard?days=7&tests=1", "dashboard")
+
+    def check():
+        menu.click()
+        at(console, "/p/dashboard?days=7&tests=1", "dashboard")
+        expect(console.locator("#period")).to_have_value("7")
+        expect(console.locator("#with-tests")).to_be_checked()
+        expect(console.locator("#chart .band")).to_have_count(7)
+
+    check()  # already open: it is read again
+    waiting = hold(console, "**/dashboard?*")
+    with console.expect_request("**/dashboard?*"):
+        console.select_option("#period", "30")
+    console.select_option("#period", "7")
+    menu.click()  # the last choice still waits for its turn
+    for number in range(3):
+        while len(waiting) <= number:
+            console.wait_for_timeout(20)
+        waiting[number].continue_()
+    console.unroute("**/dashboard?*")
+    check()
+    console.click("#open-home")
+    at(console, "/", "home-page")
+    check()
+    console.select_option("#project-choice", "altro")
+    at(console, "/altro", "project-page")
+    expect(menu).to_have_attribute("href", "#/altro/dashboard?days=7&tests=1")
+    console.route("**/dashboard?*", lambda route: route.abort())
+    menu.click()
+    expect(console.locator("#toast")).to_have_text("Il servizio non risponde")
+    at(console, "/altro", "project-page")
+    console.unroute("**/dashboard?*")
+    write_address(console, "/p/dashboard")  # an address says it all
+    at(console, "/p/dashboard", "dashboard")
+    expect(menu).to_have_attribute("href", "#/p/dashboard")
+
+
+def test_a_link_asks_before_leaving(console, shop):
+    beta = console.locator("#functions a", has_text="beta")
+    type_in_editor(console, "da salvare")
+    places = history(console)
+    beta.focus()
+    console.keyboard.press("Enter")
+    expect(console.locator("#dialog-title")).to_have_text("Modifiche non salvate")
+    console.click("#dialog-buttons >> text=Annulla")
+    expect(console.locator("#dialog")).to_be_hidden()
+    at(console, "/p/functions/alfa/code", "work")
+    expect(beta).to_be_focused()
+    expect(console.locator("#editor .view-lines")).to_contain_text("da salvare")
+    assert history(console) == places
+    console.click("#service .chip")  # the function stays open behind
+    at(console, "/p/deployments/shop/versions", "deployment-page")
+    console.click("#deployment-service >> text=beta")
+    console.click("#dialog-buttons >> text=Scarta")
+    at(console, "/p/functions/beta/code", "work")
+
+
+def test_a_link_waits_for_the_work_in_progress(console, shop, project):
+    """The click is not lost, and does not open its page before what was asked first is done."""
+    type_in_editor(console, "# prima")
+    waiting = hold(console, "**/files/handler.py")
+    with console.expect_request("**/files/handler.py"):
+        console.click("#save")
+    console.click("#functions >> text=beta")
+    expect(console.locator("#title")).to_have_text("alfa")
+    waiting[0].continue_()
+    at(console, "/p/functions/beta/code", "work")
+    expect(console.locator("#title")).to_have_text("beta")
+    expect(console.locator("#dialog")).to_be_hidden()  # it had been saved
+    assert "# prima" in draft(project, "handler.py").read_text()
+
+
+@pytest.mark.parametrize("closed", [False, True])
+def test_the_focus_after_a_link_and_back(console, closed):
+    monitor, toggle = console.locator("#open-monitor"), console.locator("#server-toggle")
+    if closed:
+        console.click("#server-toggle")
+        write_address(console, "settings")  # its page opens the section
+        at(console, "settings", "settings")
+    monitor.focus()
+    console.keyboard.press("Enter")
+    at(console, "monitor", "monitor")
+    expect(monitor).to_be_focused()
+    console.go_back()
+    if closed:
+        at(console, "settings", "settings")
+        expect(monitor).to_be_focused()
+        console.go_back()
+    at(console, "/p/functions/alfa/code", "work")
+    expect(monitor).to_be_visible(visible=not closed)
+    expect(toggle if closed else monitor).to_be_focused()  # the section is closed again: the focus stays on it
+
+
+def test_other_links_are_left_to_the_browser(console):
+    """Only what opens a page of the console is taken: not a link that a text or an answer can hold."""
+    prevented = """(selector) => new Promise((resolve) => {
+        addEventListener("click", (e) => { resolve(e.defaultPrevented); e.preventDefault(); }, { once: true });
+        document.querySelector(selector).click();
+    })"""
+    console.evaluate("document.querySelector('#result').insertAdjacentHTML('beforeend', '<a id=other href=\"#/p/functions/alfa\">x</a>')")
+    assert not console.evaluate(prevented, "#other")
+    assert not console.evaluate(prevented, "#sidebar a.guide")
+    assert console.evaluate(prevented, "#open-monitor")
 
 
 # ---------- functions that start by themselves ----------
@@ -5614,6 +5794,12 @@ def test_enter_with_a_token(outside, data, monkeypatch, capsys):
     outside.go_back()
     at(outside, "/p/functions/alfa/code", "work")
     assert secret not in str(history(outside))
+    with outside.context.expect_page() as opened:
+        outside.click("#open-monitor", modifiers=["ControlOrMeta"])
+    expect(token_field(opened.value)).to_be_visible()  # the guide says so: the token is only in its tab
+    enter(opened.value, secret)
+    expect(opened.value.locator("#monitor")).to_be_visible()
+    opened.value.close()
 
     other = outside.context.new_page()
     other.goto(f"{outside.base}/console")

@@ -1,10 +1,9 @@
 /** The page with all the projects, and the one of a project: what they contain and what is in service. */
 
 import {
-  $, address, api, callsText, canLeavePage, contentsText, el, errorText, icon, launchIcon, link, openProject, openSign, project, queued, readServer, serviceChips, setAddress, showPage, t, variablesChip,
+  $, address, api, callsText, canLeavePage, contentsText, el, errorText, icon, launchIcon, link, openSign, project, readServer, serviceChips, setAddress, showPage, t, variablesChip,
 } from "./console.js";
 import { createdOn } from "./deployments.js";
-import { showSettings } from "./settings.js";
 
 const PARTS = {
   deployments: ({ name, active, functions, chains, variables, problem, calls, errors }) => [
@@ -43,9 +42,8 @@ export const pausedIn = (deployments, of) =>
 export function pausedNotice(items) {
   if (!items.length) return "";
   const line = ({ project: of, deployment, name, since }) => {
-    const open = queued(() => openProject(of ?? project, `deployments/${deployment}`), false);
     const when = since ? t("paused.since", { date: createdOn(since) }) : t("paused.unreadable");
-    return el("li", {}, el("button", { class: "quiet link", onclick: open }, name), ` · ${[of, deployment, when].filter(Boolean).join(" · ")}`);
+    return el("li", {}, el("a", { class: "place quiet link", href: `#/${of ?? project}/deployments/${deployment}` }, name), ` · ${[of, deployment, when].filter(Boolean).join(" · ")}`);
   };
   return el("div", { class: "warnings", role: "note" }, el("h3", {}, icon("pause"), t("paused.title")), el("ul", {}, ...items.map(line)));
 }
@@ -54,7 +52,7 @@ export function pausedNotice(items) {
 export function stoppedNotice({ schedules_stopped: since, settings_error: reason }) {
   if (since === null) return "";
   const text = reason ? t("options.unreadable", { reason }) : since ? t("paused.since", { date: createdOn(since) }) : "";
-  const open = el("button", { class: "quiet link", onclick: queued(showSettings, false) }, t("server.title"));
+  const open = el("a", { class: "place quiet link", href: "#settings" }, t("server.title"));
   return el("div", { class: "warnings", role: "note" }, el("h3", {}, icon("pause"), t("schedules.all_stopped")), el("p", {}, text, text && " · ", open));
 }
 
@@ -80,10 +78,10 @@ export async function showHome() {
 }
 
 function homeRow({ name, error, functions, chains, variables, deployments, calls, errors }) {
-  const open = el("td", {}, el("button", { class: "quiet link", onclick: queued(() => openProject(name), false) }, name));
+  const open = el("td", {}, el("a", { class: "place quiet link", href: `#/${name}` }, name));
   if (error) return el("tr", {}, open, el("td", { colSpan: 3, class: "error" }, error));
   const chips = deployments.map(({ name: deployment, version, problem }) =>
-    el("button", { class: "chip deployments", ...(problem && { title: problem }), onclick: queued(() => openProject(name, `deployments/${deployment}`), false) },
+    el("a", { class: "place chip deployments", href: `#/${name}/deployments/${deployment}`, ...(problem && { title: problem }) },
       icon("deployments"), `${[deployment, version].filter(Boolean).join(" ")}${problem ? ` · ${t("service.stopped")}` : ""}`));
   const empty = !functions && !chains && !variables;
   return el("tr", {}, open,

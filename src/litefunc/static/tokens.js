@@ -143,7 +143,6 @@ function showSecret() {
 }
 
 export function connectTokens() {
-  $("open-tokens").onclick = queued(showTokens, false);
   $("add-token").onclick = queued(showNewToken, false);
   $("token-expiry").onchange = showDateField;
   const discard = () => {

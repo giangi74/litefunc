@@ -28,21 +28,23 @@ h1, h2, p, ul { margin: 0; padding: 0; }
 h2 { font-size: 17px; overflow-wrap: anywhere; }
 ul { list-style: none; }
 button, input, select, textarea { font: inherit; color: inherit; }
-button {
+/* the links to a page of the console look like the buttons beside them: `:where` leaves these rules as weak as they are for a button */
+a:where(.place) { display: inline-block; color: inherit; text-decoration: none; }
+button, a:where(.place) {
   padding: 5px 12px; border: 1px solid var(--button-line); border-radius: 5px; background: color-mix(in srgb, var(--hover) 50%, var(--bg));
   cursor: pointer; white-space: nowrap;
 }
-button:hover:not(:disabled) { background: var(--hover); }
-button:disabled { opacity: .55; cursor: default; }
+:is(button, a:where(.place)):hover:not(:disabled, [aria-disabled=true]) { background: var(--hover); }
+:is(button:disabled, a:where(.place)[aria-disabled=true]) { opacity: .55; cursor: default; }
 button.primary { --fill: var(--accent); background: var(--fill); border-color: var(--fill); color: var(--on-accent); font-weight: 600; }
 button.primary:hover:not(:disabled) { background: var(--fill); filter: brightness(1.08); }
 #dialog-buttons .primary:has(use[href$="#delete"]) { --fill: var(--error); color: light-dark(#ffffff, #2b0f0d); } /* it confirms that something is lost */
 /* only the icons in the menu and the names to choose: elsewhere a button must look like one */
-button.quiet { border-color: transparent; background: none; }
-button:has(> .icon) { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+:is(button, a:where(.place)).quiet { border-color: transparent; background: none; }
+:is(button, a:where(.place)):has(> .icon) { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
 .icon { width: 18px; height: 18px; flex: none; vertical-align: -4px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .square { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border-radius: 5px; }
-.square:hover:not(:disabled) { background: var(--hover); }
+.square:hover:not(:disabled, [aria-disabled=true]) { background: var(--hover); }
 #tooltip { position: fixed; z-index: 20; max-width: 260px; padding: 4px 9px; border-radius: 5px; background: var(--text); color: var(--bg); font-size: 12px; pointer-events: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 main:focus-visible { outline: none; }
@@ -71,7 +73,7 @@ textarea { width: 100%; resize: vertical; }
 .project { display: flex; align-items: center; gap: 4px; margin: 4px 0; }
 .project select { flex: 1; min-width: 0; font-weight: 600; }
 #sidebar .page { justify-content: start; padding: 5px 4px 5px 8px; border: 0; background: none; white-space: normal; text-align: left; }
-#sidebar .page:hover:not(:disabled) { background: var(--hover); }
+#sidebar .page:hover:not(:disabled, [aria-disabled=true]) { background: var(--hover); }
 #sidebar footer { display: flex; align-items: center; gap: 6px; }
 #sidebar footer select { flex: 1; min-width: 0; }
 #toggle-sidebar { margin-left: auto; }
@@ -108,13 +110,13 @@ textarea { width: 100%; resize: vertical; }
 #tag-filter button { max-width: 100%; min-height: 24px; padding: 0 9px; border-radius: 10px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 #tag-filter [aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 #sidebar ul { margin-left: 11px; border-left: 1px solid var(--line); }
-#sidebar ul button { display: flex; align-items: center; gap: 7px; width: 100%; margin-left: -1px; text-align: left; border: 0; border-left: 3px solid transparent; border-radius: 0 5px 5px 0; background: none; }
+#sidebar ul a { display: flex; align-items: center; gap: 7px; width: 100%; margin-left: -1px; text-align: left; border: 0; border-left: 3px solid transparent; border-radius: 0 5px 5px 0; background: none; }
 #sidebar ul .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #sidebar ul .icon { width: 15px; height: 15px; vertical-align: -3px; color: var(--muted); }
 #sidebar ul .text + .sign .icon { color: var(--variables); }
 .sign { flex: none; }
-#sidebar ul button:hover { background: var(--hover); }
-#sidebar ul button[aria-current=true] { background: var(--hover); border-left-color: var(--group); font-weight: 600; }
+#sidebar ul a:hover { background: var(--hover); }
+#sidebar ul a[aria-current=true] { background: var(--hover); border-left-color: var(--group); font-weight: 600; }
 .guide { color: inherit; justify-self: start; }
 
 .title { --group: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 14px 10px; }
@@ -133,7 +135,7 @@ textarea { width: 100%; resize: vertical; }
   #app:not(.narrow-sidebar) .commands { flex-basis: 100%; justify-content: end; }
 }
 
-button.chip { max-width: 100%; gap: 5px; white-space: normal; overflow-wrap: anywhere; text-align: left; padding: 1px 9px 1px 7px; border-color: transparent; border-radius: 11px; background: color-mix(in srgb, var(--group) 12%, transparent); color: var(--group); font-size: 13px; }
+a.chip { max-width: 100%; gap: 5px; white-space: normal; overflow-wrap: anywhere; text-align: left; padding: 1px 9px 1px 7px; border-color: transparent; border-radius: 11px; background: color-mix(in srgb, var(--group) 12%, transparent); color: var(--group); font-size: 13px; }
 .chip .icon { width: 14px; height: 14px; }
 .chip.deployments { --group: var(--deployments); }
 .chip.variables { --group: var(--variables); }
@@ -238,8 +240,8 @@ button.chip { max-width: 100%; gap: 5px; white-space: normal; overflow-wrap: any
 .report dd { margin: 0; font-size: 24px; font-weight: 600; }
 .report th:not(:first-child), .report td:not(:first-child):not([colspan]) { text-align: right; }
 .report :is(th, td).name { text-align: left; }
-.report tr:has(button) { cursor: pointer; }
-.report tr:has(button):hover { background: var(--hover); }
+.report tr:has(button, a:where(.place)) { cursor: pointer; }
+.report tr:has(button, a:where(.place)):hover { background: var(--hover); }
 .report th { position: relative; } /* not sticky; and what is unseen in it must not lengthen the page */
 .report td { vertical-align: baseline; white-space: nowrap; }
 .report figure { margin: 0; }
@@ -269,9 +271,9 @@ button.chip { max-width: 100%; gap: 5px; white-space: normal; overflow-wrap: any
 .part :is(th, td):first-child { width: 220px; }
 .part p { min-width: 220px; white-space: pre-wrap; overflow-wrap: anywhere; font-weight: 400; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px 6px; }
-button.link { padding: 0; font-weight: 600; white-space: normal; text-align: left; }
+a.link { padding: 0; font-weight: 600; white-space: normal; text-align: left; }
 td .chip { white-space: nowrap; }
-button.link:hover:not(:disabled) { background: none; text-decoration: underline; }
+a.link:hover { background: none; text-decoration: underline; }
 .tag { margin-left: 6px; padding: 0 8px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; }
 .tag.open { border-color: var(--variables); white-space: nowrap; }
 .kind .tag { margin: 0; }
@@ -436,7 +438,7 @@ table { border-collapse: collapse; width: 100%; }
 th { text-align: left; font-weight: 600; position: sticky; top: 0; background: var(--bg); }
 th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
 td { font-variant-numeric: tabular-nums; }
-td button { padding: 2px 8px; }
+td :is(button, a:where(.place)) { padding: 2px 8px; }
 td .square { width: 28px; height: 28px; }
 td .row { align-items: center; flex-wrap: nowrap; }
 tr[aria-current=true] { background: var(--hover); }

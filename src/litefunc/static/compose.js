@@ -139,7 +139,6 @@ export function connectCompose() {
   name.setAttribute("aria-describedby", "compose-where");
   $("compose-naming").firstElementChild.append(name);
 
-  $("new-deployment").onclick = queued(() => openCompose(), false);
   $("compose-form").oninput = () => {
     showWhere();
     editForm({ name: $("compose-title").textContent, discard: composed.fill });

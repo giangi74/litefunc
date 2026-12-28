@@ -5,12 +5,12 @@ import { canLeaveGroup, connectGroupPage, groupHasUnsaved, openGroup } from "./g
 import { pausedNotice, showHome, showProject } from "./overview.js";
 import { connectSettings, showSettings } from "./settings.js";
 import { connectSchedule, readRetry, readSchedule, showRetry, showSchedule } from "./schedule.js";
-import { connectTemplates, showTemplates } from "./templates.js";
+import { showTemplates } from "./templates.js";
 import { connectTokens, forgetSecret, showNewToken, showTokens } from "./tokens.js";
 
 export {
   $, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, contentsText, defaultTest, diffFile, editForm, el, errorText, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, holdFocus, icon, isChain, launchIcon, launchText, link, loadSidebar,
-  nameInput, nameOf, noResult, offerToSave, openProject, openSign, outside, parsePairs, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
+  nameInput, nameOf, noResult, offerToSave, openSign, outside, parsePairs, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
   setAddress, showPage, t, toast, variablesChip,
 };
 
@@ -336,6 +336,18 @@ function connectMenus() {
   document.addEventListener("click", ({ target }) => target.closest(".menu button")?.closest(".menu").hidePopover(), true);
 }
 
+/**
+ * The links to the pages of the console are `a` with the class `place`. A simple click opens them here, also when the page is
+ * already open; with a key, for example for another tab, it is for the browser. No other link is touched.
+ */
+function connectPlaces() {
+  document.addEventListener("click", (e) => {
+    const place = e.target.closest("a.place[href]");
+    if (!place || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    queued(() => openAddress(place.hash), false)(e); // read when its turn comes: the project or the choices can be others
+  });
+}
+
 /** Builds accessible tabs: arrows move, only the selected one is reached with Tab. */
 function renderTabs(container, items, selected, choose) {
   const hadFocus = container.contains(document.activeElement);
@@ -468,7 +480,7 @@ async function openAddress(address = location.hash, anew = false) {
   const [path, query] = address.split("?");
   const [, wanted, kind, name, wantedTab, version] = /^#\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(path) ?? [];
   const id = name && `${kind}/${name}`;
-  const inMenu = () => sidebarButtons().some((b) => b.dataset.id === id) || functions.some((f) => `functions/${f.name}` === id); // the filter can hide it
+  const inMenu = () => sidebarItems().some((item) => item.dataset.id === id) || functions.some((f) => `functions/${f.name}` === id); // the filter can hide it
   const another = wanted && wanted !== project;
   if (another && !(await canLeave())) return;
   if (anew || !project || another || (id && !inMenu())) await loadSidebar(wanted, project ?? localStorage.getItem(PROJECT_KEY));
@@ -501,7 +513,8 @@ async function loadSidebar(...wanted) {
   if (project) localStorage.setItem(PROJECT_KEY, project);
   $("project-choice").replaceChildren(...projects.map((name) => el("option", {}, name)));
   $("project-choice").value = project ?? "";
-  for (const id of ["project-choice", "open-project", "open-dashboard", "upload", "new-function", "new-chain", "new-group", "new-deployment"]) $(id).disabled = !project;
+  for (const id of ["project-choice", "upload", "new-function", "new-chain", "new-group"]) $(id).disabled = !project;
+  renderProjectPlaces();
 
   functions = found;
   groups = foundGroups;
@@ -519,6 +532,15 @@ async function loadSidebar(...wanted) {
   renderFunctions();
 }
 
+/** The links of the menu about the open project. Without one they lead nowhere. */
+function renderProjectPlaces() {
+  for (const [id, rest] of [["open-project", ""], ["open-dashboard", `/dashboard${chosenStats()}`], ["new-deployment", "/new-deployment"]]) {
+    if (project) $(id).href = `#/${project}${rest}`;
+    else $(id).removeAttribute("href");
+    $(id).setAttribute("aria-disabled", String(!project));
+  }
+}
+
 const groupKey = () => `litefunc-group-${project}`; // the variables chosen by hand for the trials
 
 /** The variables for the trials: the wanted group or, without one, the last chosen by hand. */
@@ -531,13 +553,10 @@ function renderGroupChoice(wanted) {
   $("group-choice").value = chosen;
 }
 
-/** Opens the page of a project, or of something in it. The open project does not change if the user stops. */
-const openProject = (name, id) => openAddress(["#", name, id].filter(Boolean).join("/"));
-
 async function changeProject() {
   try {
-    await openProject($("project-choice").value);
-  } finally {
+    await openAddress(`#/${$("project-choice").value}`);
+  } finally { // the open project does not change if the user stops
     $("project-choice").value = project ?? "";
   }
 }
@@ -567,7 +586,7 @@ async function deleteProject() {
 
 /* ---------- functions ---------- */
 
-const sidebarButtons = () => [...$("sidebar").querySelectorAll("li button")];
+const sidebarItems = () => [...$("sidebar").querySelectorAll("[data-id]")];
 let functions = []; // all of them, as last read from the service
 let groups = []; // of variables, likewise
 let chosenTag = null;
@@ -581,7 +600,7 @@ function openItem(id, tab, version) {
 }
 
 const sidebarItem = (id, before = "", after = "") =>
-  el("li", {}, el("button", { "data-id": id, title: nameOf(id), onclick: queued(() => openItem(id), false) }, before, el("span", { class: "text" }, nameOf(id)), after));
+  el("li", {}, el("a", { class: "place", href: `#/${project}/${id}`, "data-id": id, title: nameOf(id) }, before, el("span", { class: "text" }, nameOf(id)), after));
 
 /** The list of the functions, with the tags in use above it. */
 function renderFunctions() {
@@ -619,6 +638,7 @@ const closedKey = (group) => `litefunc-closed-${group}`;
 /** Shows a section of the sidebar as the browser remembers it or, while it holds the shown page, open. */
 function showGroup(group, holdsPage = false) {
   const open = holdsPage || !localStorage.getItem(closedKey(group));
+  if (!open && $(`${group}-body`).contains(document.activeElement)) $(`${group}-toggle`).focus(); // what had the focus is hidden
   $(`${group}-toggle`).setAttribute("aria-expanded", String(open));
   $(`${group}-body`).hidden = !open;
 }
@@ -647,7 +667,7 @@ function markCurrent() {
     $(`open-${button}`).setAttribute("aria-current", String(!$(page).hidden));
   }
   $("open-tokens").setAttribute("aria-current", String(!$("tokens").hidden || !$("new-token").hidden));
-  for (const button of sidebarButtons()) button.setAttribute("aria-current", String(button.dataset.id === shown));
+  for (const item of sidebarItems()) item.setAttribute("aria-current", String(item.dataset.id === shown));
 }
 
 let shown = null; // the item of the sidebar that the page belongs to
@@ -758,7 +778,7 @@ async function openFunction(id, wanted = tab) {
   fn = { ...detail, id, files: new Map(), path: null, form: {}, refused: "", testDirty: false, test: "", testFiles: [], chosen: {} };
   for (const file of detail.files) fn.files.set(file.path, { ...file });
 
-  if (!sidebarButtons().some((b) => b.dataset.id === id)) {
+  if (!sidebarItems().some((item) => item.dataset.id === id)) {
     chosenTag = null; // the filter was hiding it
     renderFunctions();
   }
@@ -796,13 +816,13 @@ function renderHeader() {
   const uses = deployments.map((use, i) => el("span", { class: "use" }, chips[i], ...(isBehind(use, latest) ? [putInButton(use.deployment)] : [])));
   const focused = $("service").contains(document.activeElement) && document.activeElement.textContent;
   const missing = !used && (latest || isChain(fn.id)); // nobody can call it yet
-  const names = sidebarButtons().map((b) => b.dataset.id).filter((id) => id.startsWith("deployments/")).map(nameOf);
+  const names = sidebarItems().map((item) => item.dataset.id).filter((id) => id.startsWith("deployments/")).map(nameOf);
   const put = putButton(names.length ? { popovertarget: "service-menu" } : { onclick: putting(null) }, t("service.put"));
   redraw($("service-menu"), ...(missing ? putItems(names) : []));
   const answers = deployments.some((use) => !use.problem);
   const state = el("span", { class: answers ? "state on" : "state" }, answers ? t("service.label") : t("service.none"));
   redraw($("service"), ...(used || latest ? [state] : []), ...uses, ...(missing ? [put] : []));
-  if (focused) [...$("service").querySelectorAll("button")].find((b) => b.textContent === focused)?.focus(); // the button is a new one
+  if (focused) [...$("service").querySelectorAll("a, button")].find((b) => b.textContent === focused)?.focus(); // the button is a new one
   const stopped = deployments.filter((use) => use.paused !== null);
   redraw($("function-paused"), pausedNotice(stopped.map(({ deployment, paused }) => ({ deployment, name: fn.name, since: paused }))));
 }
@@ -832,9 +852,9 @@ async function putOpenIn(deployment) {
 }
 
 /** The name of something in the sidebar, which opens its page. */
-const link = (id, tab) => el("button", { class: "quiet link", onclick: queued(() => openItem(id, tab), false) }, nameOf(id));
+const link = (id, tab) => el("a", { class: "place quiet link", href: ["#", project, id, tab].filter(Boolean).join("/") }, nameOf(id));
 
-const variablesChip = (name) => el("button", { class: "chip variables", onclick: queued(() => openItem(`variables/${name}`), false) }, icon("variables"), name);
+const variablesChip = (name) => el("a", { class: "place chip variables", href: `#/${project}/variables/${name}` }, icon("variables"), name);
 
 const COUNTS = {
   functions: ["count.function", "count.functions"],
@@ -856,7 +876,7 @@ function address(path) {
   return el("span", { class: "address" }, el("span", {}, el("span", { class: "host" }, functionsOrigin()), path), ...(navigator.clipboard ? [button] : []));
 }
 
-/** A button for each deployment that has something in service, as the service lists them. `latest` is the newest version of a function. */
+/** A link for each deployment that has something in service, as the service lists them. `latest` is the newest version of a function. */
 function serviceChips(uses, latest = null) {
   return uses.map((use) => {
     const { deployment, version, changed, problem, paused } = use;
@@ -868,8 +888,7 @@ function serviceChips(uses, latest = null) {
           changed && t("deployment.modified"),
           paused !== null && t("paused.short"),
         ];
-    const open = queued(() => openItem(`deployments/${deployment}`), false);
-    return el("button", { class: "chip deployments", onclick: open }, icon("deployments"), notes.filter(Boolean).join(" · "));
+    return el("a", { class: "place chip deployments", href: `#/${project}/deployments/${deployment}` }, icon("deployments"), notes.filter(Boolean).join(" · "));
   });
 }
 
@@ -1027,6 +1046,13 @@ function chartEdges(days) {
   return Array.from({ length: 24 }, (_, i) => new Date(hour - (23 - i) * 3_600_000));
 }
 
+/** The period and the trials chosen in the page, as its address has them. */
+function chosenStats() {
+  const days = Number($("period").value);
+  const chosen = [...(days > 1 ? [`days=${days}`] : []), ...($("with-tests").checked ? ["tests=1"] : [])].join("&");
+  return chosen && `?${chosen}`;
+}
+
 /** `wanted` has the period and the trials of its address; without it, those chosen in the page. */
 async function showDashboard(wanted = null) {
   if (!(await canLeavePage())) return;
@@ -1035,15 +1061,15 @@ async function showDashboard(wanted = null) {
     (options.find((o) => o.value === wanted.get("days")) ?? options[0]).selected = true;
     $("with-tests").checked = wanted.get("tests") === "1";
   }
+  const chosen = chosenStats();
+  renderProjectPlaces();
   const days = Number($("period").value);
   const edges = chartEdges(days);
   const query = new URLSearchParams(edges.map((edge) => ["edge", edge / 1000]));
-  const tests = $("with-tests").checked;
-  if (tests) query.set("tests", "1");
+  if ($("with-tests").checked) query.set("tests", "1");
   const { totals, functions, chains, timeline } = await api("GET", `/projects/${project}/dashboard?${query}`);
 
-  const chosen = [...(days > 1 ? [`days=${days}`] : []), ...(tests ? ["tests=1"] : [])].join("&");
-  setAddress(`/${project}/dashboard`, chosen && `?${chosen}`);
+  setAddress(`/${project}/dashboard`, chosen);
   showPage("dashboard");
   $("total-calls").textContent = formatNumber(totals.calls);
   $("total-errors").textContent = formatErrors(totals);
@@ -1061,13 +1087,12 @@ const formatErrors = ({ calls, errors }) =>
 
 function statsRow(stats) {
   const id = isChain(stats.name) ? stats.name : `functions/${stats.name}`;
-  const open = queued(() => {
-    // a chain can be only in the deployment, no longer in the project
-    const gone = isChain(id) && !sidebarButtons().some((b) => b.dataset.id === id);
-    return gone && stats.deployment ? openDeployment(stats.deployment, "log") : openFunction(id, "log");
-  }, false);
-  return el("tr", { onclick: open }, // the click on the button arrives here too
-    el("td", {}, el("button", { class: "quiet", title: t("dashboard.open_log") }, nameOf(stats.name))),
+  // a chain can be only in the deployment, no longer in the project
+  const gone = isChain(id) && !sidebarItems().some((item) => item.dataset.id === id);
+  const href = `#/${project}/${gone && stats.deployment ? `deployments/${stats.deployment}` : id}/log`;
+  const name = el("a", { class: "place quiet", href, title: t("dashboard.open_log") }, nameOf(stats.name));
+  return el("tr", { onclick: ({ target }) => target.closest("a") || name.click() }, // the click on the name arrives here too
+    el("td", {}, name),
     el("td", { class: "name" }, stats.deployment ?? t("log.trial")),
     el("td", {}, formatNumber(stats.calls)),
     el("td", { class: stats.errors ? "error" : "" }, formatErrors(stats)),
@@ -2301,13 +2326,11 @@ function connect() {
   $("save").onclick = save;
   $("run").onclick = action(run);
   $("publish").onclick = action(publish);
-  for (const id of ["open-dashboard", "refresh-dashboard"]) $(id).onclick = queued(() => showDashboard(), false);
-  for (const id of ["open-monitor", "refresh-monitor"]) $(id).onclick = queued(showMonitor, false);
+  $("refresh-dashboard").onclick = queued(() => showDashboard(), false);
+  $("refresh-monitor").onclick = queued(showMonitor, false);
   for (const id of ["period", "with-tests"]) $(id).onchange = queued(() => showDashboard(), false);
   $("project-choice").onchange = queued(changeProject, false);
   for (const id of ["new-project", "first-project", "home-new-project"]) $(id).onclick = queued(newProject, false);
-  $("open-home").onclick = queued(showHome, false);
-  $("open-project").onclick = queued(showProject, false);
   $("delete-project").onclick = queued(deleteProject, false);
   $("skip").onclick = () => {
     const page = $(shownPage);
@@ -2317,6 +2340,7 @@ function connect() {
   };
   connectTooltips();
   connectMenus();
+  connectPlaces();
   showSidebar(!localStorage.getItem(NARROW_KEY));
   $("toggle-sidebar").onclick = () => showSidebar($("app").classList.contains("narrow-sidebar"));
   for (const group of ["deployments", "functions", "chains", "variables", "server"]) connectGroup(group);
@@ -2332,7 +2356,6 @@ function connect() {
   connectGroupPage();
   connectSchedule();
   connectTokens();
-  connectTemplates();
   connectSettings();
   $("group-choice").onchange = () => {
     localStorage.setItem(groupKey(), $("group-choice").value);
@@ -2378,6 +2401,8 @@ function connect() {
 
   window.addEventListener("focus", queued(syncWithDisk));
   window.addEventListener("focus", queued(() => !$("app").hidden && !$("group-page").hidden && openGroup($("group-title").textContent), false));
+  // between the two events the browser takes the focus away if the address is also an id, as for the pages of the server
+  window.addEventListener("popstate", () => window.addEventListener("hashchange", holdFocus(), { once: true }));
   window.addEventListener("hashchange", () => {
     const [dialog, follow] = [$("dialog"), queued(() => followAddress(), false)];
     if (!dialog.open) return follow();

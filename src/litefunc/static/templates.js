@@ -43,7 +43,3 @@ async function deleteTemplate(name, index) {
     (left[Math.min(index, left.length - 1)] ?? [$("open-templates"), $("server-toggle")].find((button) => button.checkVisibility())).focus();
   }
 }
-
-export function connectTemplates() {
-  $("open-templates").onclick = queued(showTemplates, false);
-}

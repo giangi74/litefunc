@@ -128,7 +128,6 @@ function connectForm(form, button, error, work) {
 }
 
 export function connectSettings() {
-  $("open-settings").onclick = queued(showSettings, false);
   $("server-concurrent").oninput = showMemory;
   const send = connectForm("server-form", "save-server", "server-error", saveOptions);
   const save = async () => $("server-form").reportValidity() && (await send());

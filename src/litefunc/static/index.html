@@ -41,13 +41,13 @@
         <img src="/console/logo.svg" width="28" height="28" alt=""><span class="wide">LiteFunc<span id="brand-name" class="server-name"></span></span>
         <button id="toggle-sidebar" class="quiet square"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#menu"/></svg></button>
       </div>
-      <button id="open-home" class="page" data-tip="home.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#home"/></svg><span class="wide" data-text="home.title"></span></button>
+      <a id="open-home" class="place page" href="#/" data-tip="home.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#home"/></svg><span class="wide" data-text="home.title"></span></a>
       <div class="project wide">
         <select id="project-choice" data-label="project.choice"></select>
         <button id="new-project" class="quiet square" data-tip="new_project.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg></button>
       </div>
-      <button id="open-project" class="page" data-tip="project.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg><span class="wide" data-text="project.title"></span></button>
-      <button id="open-dashboard" class="page" data-tip="dashboard.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg><span class="wide" data-text="dashboard.title"></span></button>
+      <a id="open-project" class="place page" role="link" data-tip="project.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg><span class="wide" data-text="project.title"></span></a>
+      <a id="open-dashboard" class="place page" role="link" data-tip="dashboard.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg><span class="wide" data-text="dashboard.title"></span></a>
       <button id="deployments-shortcut" class="page narrow" data-tip="sidebar.deployments"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg></button>
       <button id="functions-shortcut" class="page narrow" data-tip="sidebar.functions"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg></button>
       <button id="chains-shortcut" class="page narrow" data-tip="sidebar.chains"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#chains"/></svg></button>
@@ -59,7 +59,7 @@
               <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg>
               <span data-text="sidebar.deployments"></span> <span id="deployments-count" class="count"></span>
             </button></h2>
-            <button id="new-deployment" class="quiet square" data-tip="new_deployment.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg></button>
+            <a id="new-deployment" class="place quiet square" role="link" data-tip="new_deployment.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg></a>
           </header>
           <div id="deployments-body"><ul id="deployments"></ul></div>
         </section>
@@ -106,10 +106,10 @@
           </button></h2>
         </header>
         <div id="server-body">
-          <button id="open-monitor" class="page" data-tip="monitor.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg><span class="wide" data-text="monitor.title"></span></button>
-          <button id="open-tokens" class="page" data-tip="tokens.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg><span class="wide" data-text="tokens.title"></span></button>
-          <button id="open-templates" class="page" data-tip="templates.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg><span class="wide" data-text="templates.title"></span></button>
-          <button id="open-settings" class="page" data-tip="server.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#settings"/></svg><span class="wide" data-text="server.title"></span></button>
+          <a id="open-monitor" class="place page" href="#monitor" data-tip="monitor.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg><span class="wide" data-text="monitor.title"></span></a>
+          <a id="open-tokens" class="place page" href="#tokens" data-tip="tokens.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg><span class="wide" data-text="tokens.title"></span></a>
+          <a id="open-templates" class="place page" href="#templates" data-tip="templates.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg><span class="wide" data-text="templates.title"></span></a>
+          <a id="open-settings" class="place page" href="#settings" data-tip="server.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#settings"/></svg><span class="wide" data-text="server.title"></span></a>
         </div>
       </section>
       <footer>
