@@ -4597,7 +4597,7 @@ def test_back_to_something_deleted(console, project, make, where):
     console.click("#functions >> text=beta")
     at(console, "/p/functions/beta/code", "work")
     if where == "here":
-        console.click("#delete")
+        more(console, "#delete")
         confirm(console)
         at(console, "/p", "project-page")
     else:
