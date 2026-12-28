@@ -16,12 +16,15 @@ from litefunc.functions import EngineError, Settings, read_settings
 
 @pytest.fixture
 def run(make, environments, tmp_path):
-    def _run(code, body=b"", yaml="", requirements="", env=None, **fields):
+    def _run(code, body=b"", yaml="", requirements="", env=None, attachments=(), **fields):
         folder = make("f", code, yaml, requirements)
         exchange = tmp_path / "exchange"
         shutil.rmtree(exchange, ignore_errors=True)
         exchange.mkdir()
         (exchange / "body").write_bytes(body)
+        (exchange / "files").mkdir()
+        for number, content in enumerate(attachments):
+            (exchange / "files" / str(number)).write_bytes(content)
         request = FunctionRequest(**{"method": "POST", "path": "", "params": {}, "headers": {}, "files": {}} | fields)
         return asyncio.run(
             Executor(environments).run(folder, read_settings(folder), env or {}, request, exchange)
@@ -127,9 +130,7 @@ def test_response_with_invalid_status(run, status):
     assert e.status == 500 and "stato" in e.error
 
 
-def test_event(run, tmp_path):
-    attachment = tmp_path / "attachment"
-    attachment.write_bytes(b"data")
+def test_event(run):
     body = '{"a": "è"}'.encode() + b"\r\n"
     e = run(
         """
@@ -145,9 +146,10 @@ def test_event(run, tmp_path):
         params={"p": ["1", "2"]},
         headers={"x-a": "v"},
         files={
-            "doc": {"path": str(attachment), "name": "d.txt", "type": "text/plain"},
-            "two": [{"path": str(attachment), "name": n, "type": None} for n in "xy"],
+            "doc": {"path": "files/0", "name": "d.txt", "type": "text/plain"},
+            "two": [{"path": "files/0", "name": n, "type": None} for n in "xy"],
         },
+        attachments=[b"data"],
     )
     import json
 
@@ -570,6 +572,85 @@ def test_unknown_cpu_and_memory(run):
     assert (e.status, e.cpu_ms, e.memory) == (500, None, None)
 
 
+# ---------- what the function leaves in the exchange folder ----------
+
+TAMPERED = "la funzione ha lasciato un risultato che non si può leggere"
+
+# what the adapter would have written, then what the test puts in its place
+BY_HAND = """
+import os, sys
+def handler(event, context):
+    os.chdir(sys.argv[1])
+    with open("result", "w") as f:
+        f.write("x")
+    with open("result.json", "w") as f:
+        f.write('{{"status": 200, "type": null, "headers": {{}}, "stop": false}}')
+    {change}
+    os._exit(0)
+"""
+
+
+@pytest.fixture
+def secret(tmp_path):
+    file = tmp_path / "secret.env"
+    file.write_text("KEY=fake")
+    return file
+
+
+@pytest.mark.parametrize("name", ["result", "result.json", "error.json", "usage.json"])
+@pytest.mark.parametrize("trick", ["link", "fifo", "huge"])
+def test_answer_that_is_not_a_plain_file(run, secret, name, trick):
+    change = {
+        "link": f"os.symlink({str(secret)!r}, {name!r})",
+        "fifo": f"os.mkfifo({name!r})",
+        "huge": f"open({name!r}, 'w').close(); os.truncate({name!r}, 1 << 40)",
+    }[trick]
+    e = run(BY_HAND.format(change=f"if os.path.exists({name!r}): os.remove({name!r})\n    {change}"))
+    assert (e.status, e.error) == (500, TAMPERED), e.log
+    assert b"fake" not in e.body
+
+
+@pytest.mark.parametrize("name, text", [
+    *(("result.json", text) for text in (
+        '[]', '{}', '{"status": "200"}', '{"status": 200, "type": 5, "headers": {}, "stop": false}', '[' * 100_000, 'x',
+        '{"status": 99, "type": null, "headers": {}, "stop": false}',
+        '{"status": 200, "type": null, "headers": {"a": 1}, "stop": false}',
+        '{"status": 200, "type": null, "headers": {}, "stop": 0}',
+        '{"status": 200, "type": null, "headers": {}, "stop": false, "log": ""}',
+        '{"status": ' + "9" * 5000 + '}',
+    )),
+    ("error.json", '{"status": true, "message": "m", "chosen": false}'),
+    ("error.json", '{"status": 200, "message": "m", "chosen": false}'),
+    ("error.json", '{"status": 500, "message": null, "chosen": false}'),
+    ("usage.json", '{"cpu_ms": "1", "memory": 1}'),
+    ("usage.json", '{"cpu_ms": 1, "memory": 9223372036854775808}'),
+    ("usage.json", '{}'),
+])  # fmt: skip
+def test_answer_written_by_hand(run, name, text):
+    e = run(BY_HAND.format(change=f"with open({name!r}, 'w') as f:\n        f.write({text!r})"))
+    assert (e.status, e.error) == (500, TAMPERED), e.log
+
+
+@pytest.mark.parametrize("change", ["os.remove('result')", "open('result.json', 'wb').write(b'\\xff')"])
+def test_answer_half_written(run, change):
+    e = run(BY_HAND.format(change=change))
+    assert (e.status, e.error) == (500, TAMPERED), e.log
+
+
+def test_log_replaced_by_a_link(run, secret):
+    e = run(f"""
+        import os, sys
+        def handler(event, context):
+            print("printed before")
+            log = os.path.join(sys.argv[1], "log.txt")
+            os.remove(log)
+            os.symlink({str(secret)!r}, log)
+            return 1
+    """)
+    assert (e.status, e.body) == (200, b"1"), e.error
+    assert "printed before" in e.log and "fake" not in e.log
+
+
 # ---------- how many run together ----------
 
 
@@ -577,7 +658,7 @@ def watch(executor, monkeypatch):
     """Replaces the functions with waits. Returns what is running, in the order of arrival, and how to end one."""
     running, ends = [], {}
 
-    async def _start(python, folder, settings, env, exchange):
+    async def _start(python, folder, settings, env, exchange, log):
         name = exchange.name
         running.append(name)
         ends[name] = asyncio.Event()
@@ -612,7 +693,6 @@ def together(tmp_path, monkeypatch):
                 for name in names:
                     exchange = tmp_path / name
                     exchange.mkdir()
-                    (exchange / "log.txt").touch()
                     tasks.append(asyncio.create_task(executor.run(tmp_path, Settings(), {}, FunctionRequest("GET", "", {}, {}, {}), exchange)))
                 await settle()
 

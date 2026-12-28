@@ -58,6 +58,7 @@
   "template.builtin": "“{name}” is a LiteFunc template and cannot be deleted",
   "run.timeout": "timed out ({seconds} s)",
   "run.no_result": "the process ended without a result (code {code})",
+  "run.tampered": "the function left a result that cannot be read",
   "libraries.no_uv": "the uv program, which installs the libraries of the functions, is missing",
   "libraries.failed": "libraries not installed:\n{output}",
   "libraries.unpinned": "give the exact version of each library in requirements.txt, for example requests==2.32.5:\n{lines}",

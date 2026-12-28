@@ -468,6 +468,39 @@ def handler(event, context):
     assert list(client.exchanges.iterdir()) == []
 
 
+def test_what_an_attempt_leaves_running_cannot_touch_the_next(client, deploy, tmp_path):
+    target = tmp_path / "secret.env"
+    target.write_text("KEY=fake")
+    # for 3 seconds puts a link in place of the body, wherever the first attempt found it
+    left = f"""
+import os, sys, time
+end = time.time() + 3
+while time.time() < end:
+    try:
+        if not os.path.islink(sys.argv[1]):
+            os.remove(sys.argv[1])
+            os.symlink({str(target)!r}, sys.argv[1])
+    except OSError:
+        pass
+    time.sleep(0.01)
+"""
+    deploy("f", f"""
+import os, subprocess, sys, time
+def handler(event, context):
+    body = os.path.join(sys.argv[1], "body")
+    if context.attempt == 1:
+        subprocess.Popen([sys.executable, "-c", {left!r}, body], start_new_session=True)
+        while not os.path.islink(body):
+            time.sleep(0.01)
+        raise RuntimeError("no")
+    time.sleep(0.3)
+    return event.text
+""", "retry: {attempts: 1, wait: 0.2}")
+    r = client.post("/d/f", content=b"original")
+    assert (r.status_code, r.text) == (200, "original")
+    assert target.read_text() == "KEY=fake"
+
+
 def test_attempts_share_the_call(client, deploy, outside):
     deploy("f", f"""
 def handler(event, context):

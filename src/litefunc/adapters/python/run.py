@@ -92,6 +92,9 @@ def main() -> None:
         if not callable(getattr(handler, "handler", None)):
             raise AttributeError(messages["adapter.no_handler"])
         context = Context(folder, request["env"], log, **request["context"])
+        for value in request["files"].values():
+            for file in value if isinstance(value, list) else [value]:
+                file["path"] = str(exchange / file["path"])
         result, body = convert(handler.handler(Event(request, exchange / "body"), context), messages)
         (exchange / "result").write_bytes(body)
         (exchange / "result.json").write_text(json.dumps(result), encoding="utf-8")

@@ -58,6 +58,7 @@
   "template.builtin": "«{name}» è un modello di LiteFunc e non si può eliminare",
   "run.timeout": "tempo massimo superato ({seconds} s)",
   "run.no_result": "il processo è terminato senza un risultato (codice {code})",
+  "run.tampered": "la funzione ha lasciato un risultato che non si può leggere",
   "libraries.no_uv": "manca il programma uv, che installa le librerie delle funzioni",
   "libraries.failed": "librerie non installate:\n{output}",
   "libraries.unpinned": "indica la versione esatta di ogni libreria in requirements.txt, per esempio requests==2.32.5:\n{lines}",

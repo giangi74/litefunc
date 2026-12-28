@@ -10,7 +10,7 @@ import traceback
 import uuid
 from collections import deque
 from collections.abc import AsyncIterator, Callable, Iterator
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, nullcontext
 from dataclasses import replace
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
@@ -115,7 +115,8 @@ async def read_form(request: Request, exchange: Path, params: dict, max_mb: int)
                         path = exchange / "files" / str(number)
                         with path.open("wb") as f:
                             shutil.copyfileobj(value.file, f)
-                        add_value(files, key, {"path": str(path), "name": value.filename, "type": value.content_type})
+                        # relative: every attempt has its own exchange folder
+                        add_value(files, key, {"path": f"files/{number}", "name": value.filename, "type": value.content_type})
             except (HTTPException, MultiPartException) as e:
                 raise EngineError(400, t("request.form", reason=getattr(e, "detail", e))) from e
     return files
@@ -169,16 +170,13 @@ def in_step(number: int, step: Step) -> Iterator[None]:
         raise
 
 
-def restore(exchange: Path) -> None:
-    """Puts the request back as it was before an attempt, which may have changed it, and removes what the attempt left."""
-    original = exchange / "original"
-    for item in exchange.iterdir():
-        if item.is_dir() and not item.is_symlink():
-            if item != original:
-                shutil.rmtree(item)
-        else:
-            item.unlink()
-    shutil.copytree(original, exchange, dirs_exist_ok=True)
+@contextmanager
+def copy_of(exchange: Path) -> Iterator[Path]:
+    """A new exchange folder with the same request. The processes left by an attempt can still write in their own."""
+    with tempfile.TemporaryDirectory(prefix="litefunc-", ignore_cleanup_errors=True) as temporary:
+        folder = Path(temporary).resolve()
+        shutil.copytree(exchange, folder, dirs_exist_ok=True)
+        yield folder
 
 
 def to_response(outcome: Outcome) -> Response:
@@ -451,12 +449,12 @@ class Engine:
         """Runs a function, more than once if it fails and its settings say so. Every attempt is in the log: the last one with this id."""
         name, version, _, settings, _ = target
         attempts = settings.retry.attempts + 1 if settings.retry and not release.test else 1
-        if attempts > 1:
-            shutil.copytree(exchange, exchange / "original")
         for attempt in range(1, attempts + 1):
             start = time.time()
             info = CallInfo(id, name, version, release.deployment, release.test, attempt, schedule)
-            outcome, response, failed = await self._attempt(target, request, exchange, info)
+            # with more attempts, no function ever gets the folder of the request
+            with copy_of(exchange) if attempts > 1 else nullcontext(exchange) as folder:
+                outcome, response, failed = await self._attempt(target, request, folder, info)
             last = not failed or attempt == attempts
             self._log(id if last else uuid.uuid4().hex, release, name, version, start, outcome, schedule=schedule, attempt=attempt, final=last)
             if last:
@@ -469,7 +467,6 @@ class Engine:
                 await asyncio.sleep(settings.retry.delay(attempt))
             finally:
                 self.slots -= place
-            restore(exchange)
 
     async def _attempt(
         self, target: Target, request: FunctionRequest, exchange: Path, info: CallInfo
