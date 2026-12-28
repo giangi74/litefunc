@@ -2,7 +2,7 @@
  * The page with the options of the whole service, and its maintenance: the schedules, the libraries nobody uses.
  * This module and console.js import each other: use what is imported only inside functions.
  */
-import { $, action, api, ask, canLeavePage, editForm, el, errorText, formatNumber, formatSize, icon, outside, queued, readServer, showPage, t, toast } from "./console.js";
+import { $, action, api, ask, canLeavePage, editForm, el, errorText, formatNumber, formatSize, holdFocus, icon, outside, queued, readServer, showPage, t, toast } from "./console.js";
 import { createdOn } from "./deployments.js";
 
 const FIELDS = { name: "name", language: "language", functions_url: "url", concurrent: "concurrent", waiting: "waiting", log_days: "log" };
@@ -28,7 +28,10 @@ export async function showSettings() {
   action(showUnused)(); // it can take a while: the rest of the page must not wait
 }
 
+let options = null; // as last read from the service
+
 function showOptions(found) {
+  options = found;
   for (const [name, field] of Object.entries(FIELDS)) $(`server-${field}`).value = found.values[name];
   $("server-url").placeholder = found.initial_url ?? location.origin;
   showMemory();
@@ -102,7 +105,8 @@ async function cleanLibraries(bytes) {
 /** Shows the errors of a form next to its button, which waits for the answer. Returns what sends it, and says if it was done. */
 function connectForm(form, button, error, work) {
   const send = async () => {
-    $(button).disabled = true;
+    const giveBack = holdFocus();
+    $(button).disabled = $(form).inert = true; // the answer writes the fields again
     $(error).textContent = "";
     try {
       return (await work()) !== false;
@@ -111,8 +115,8 @@ function connectForm(form, button, error, work) {
       $(error).textContent = errorText(e);
       return false;
     } finally {
-      $(button).disabled = false;
-      if (document.activeElement === document.body) $(button).focus(); // it had lost the focus while it was disabled
+      $(button).disabled = $(form).inert = false;
+      giveBack();
     }
   };
   $(form).onsubmit = queued(send, false);
@@ -124,7 +128,7 @@ export function connectSettings() {
   $("server-concurrent").oninput = showMemory;
   const send = connectForm("server-form", "save-server", "server-error", saveOptions);
   const save = async () => $("server-form").reportValidity() && (await send());
-  $("server-form").oninput = () => editForm({ name: t("server.title"), save });
+  $("server-form").oninput = () => editForm({ name: t("server.title"), save, discard: () => showOptions(options) });
   $("password-form").hidden = outside; // who enters with a token does not have it
   $("password-token").hidden = !outside;
   connectForm("password-form", "change-password", "password-error", async () => {

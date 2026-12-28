@@ -218,7 +218,7 @@ button.chip { max-width: 100%; gap: 5px; white-space: normal; overflow-wrap: any
 .report :is(th, td).name { text-align: left; }
 .report tr:has(button) { cursor: pointer; }
 .report tr:has(button):hover { background: var(--hover); }
-.report th { position: static; }
+.report th { position: relative; } /* not sticky; and what is unseen in it must not lengthen the page */
 .report td { vertical-align: baseline; white-space: nowrap; }
 .report figure { margin: 0; }
 .report figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 24px; }

@@ -562,12 +562,12 @@ def test_language_is_changed_and_remembered(console):
     console.click("#editor .view-lines")
     console.keyboard.insert_text("mia")
     picker.select_option("English")
-    expect(console.locator("#dialog-title")).to_have_text("Cambiare lingua?")
+    expect(console.locator("#dialog-title")).to_have_text("Modifiche non salvate")
     console.click("#dialog-buttons >> text=Annulla")
     expect(picker).to_have_value("it")
     expect(console.locator("#editor .view-lines")).to_contain_text("mia")
     picker.select_option("English")
-    console.click("#dialog-buttons >> text=Cambia")
+    console.click("#dialog-buttons >> text=Scarta")
     expect(console.locator("#publish")).to_have_text("Publish")
     console.reload()
     expect(console.locator("#publish")).to_have_text("Publish")
@@ -1989,6 +1989,35 @@ def write_name(page, button, name):
     confirm(page)
 
 
+def test_enter_pressed_twice_deletes_once(console, shop, data):
+    """The focus goes back to the button that deletes, and the second Enter presses it."""
+    (data / "projects/altro").mkdir()
+    errors = "() => document.querySelector('#toast').textContent"
+    console.reload()
+    console.click("#deployments >> text=shop")
+    for button, name, after in [("#delete-deployment", "shop", "#project-page"), ("#delete-project", "p", "#home-page")]:
+        console.click(button)
+        console.fill("#dialog-content input", name)
+        console.keyboard.press("Enter")
+        console.keyboard.press("Enter")
+        expect(console.locator(after)).to_be_visible()
+        console.wait_for_timeout(300)  # the second one, in the queue
+        expect(console.locator("#dialog")).to_be_hidden()
+        assert console.evaluate(errors) == ""
+    assert (data / "projects/altro").exists()
+
+
+def test_the_session_expires_while_a_name_is_sent(console):
+    console.click("#new-function")
+    console.fill("#dialog-content input", "posta")
+    console.context.clear_cookies()
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#login")).to_be_visible()
+    expect(console.locator("#dialog")).to_be_hidden()
+    log_in_again(console)
+    expect(console.locator("#work")).to_be_visible()
+
+
 def test_only_the_exact_name_deletes(console, shop, data):
     console.click("#deployments >> text=shop")
     console.click("#delete-deployment")
@@ -2388,6 +2417,14 @@ def test_a_late_error_does_not_look_like_a_failed_start(console):
     expect(console.locator("#toast")).to_have_text("disco guasto")
     expect(console.locator("#app")).to_be_visible()
     expect(console.locator("#boot")).to_be_hidden()
+
+
+def test_after_a_wrong_password_it_can_be_written_again(console):
+    console.click("#logout")
+    console.fill("#password", "sbagliata")
+    console.click("#login-form button")  # it is disabled for a while, and it would lose the focus
+    expect(console.locator("#login-error")).to_have_text("password errata")
+    expect(console.locator("#password")).to_be_focused()
 
 
 def test_logging_in_is_sent_once(service):
@@ -4217,14 +4254,15 @@ def test_an_edited_form_is_not_lost_in_other_ways(console, data):
     assert not console.evaluate(warned)
     console.fill("#server-name", "da salvare")
     assert console.evaluate(warned)
-    leave = {
-        "Modifiche non salvate": lambda: console.select_option("#project-choice", "altro"),
-        "Cambiare lingua?": lambda: console.select_option("#sidebar select.language", "en"),
-        "Uscire senza salvare?": lambda: console.click("#logout"),
-    }
-    for title, start in leave.items():
+    leave = [
+        lambda: console.select_option("#project-choice", "altro"),
+        lambda: console.select_option("#sidebar select.language", "en"),
+        lambda: console.click("#logout"),
+    ]
+    for start in leave:
         start()
-        expect(console.locator("#dialog-title")).to_have_text(title)
+        expect(console.locator("#dialog")).to_be_visible()
+        expect(console.locator("#dialog-buttons button")).to_have_text(["Annulla", "Scarta", "Salva"])
         console.keyboard.press("Escape")
         expect(console.locator("#dialog")).to_be_hidden()
         expect(console.locator("#server-name")).to_have_value("da salvare")
@@ -4232,6 +4270,79 @@ def test_an_edited_form_is_not_lost_in_other_ways(console, data):
     console.click("#dialog-buttons >> text=Salva")
     expect(console.locator("#project-title")).to_have_text("altro")
     assert json.loads((data / "settings.json").read_text())["name"] == "da salvare"
+    open_settings(console)
+    console.fill("#server-name", "prima di uscire")
+    console.click("#logout")
+    console.click("#dialog-buttons >> text=Salva")
+    expect(console.locator("#login")).to_be_visible()
+    assert json.loads((data / "settings.json").read_text())["name"] == "prima di uscire"
+
+
+def test_discarded_edits_do_not_stay_in_the_form(console):
+    """After Discard the user can still stop at the next question: the page stays, and shows what is saved."""
+    open_settings(console)
+    console.fill("#server-name", "da scartare")
+    console.click("#new-project")
+    console.click("#dialog-buttons >> text=Scarta")
+    expect(console.locator("#dialog-title")).to_have_text("Nuovo progetto")
+    console.keyboard.press("Escape")
+    expect(console.locator("#server-name")).to_have_value("")
+    new_token(console, "ci")
+    console.route("**/api/monitor", lambda route: route.abort())
+    console.click("#open-monitor")
+    console.click("#dialog-buttons >> text=Scarta")
+    expect(console.locator("#toast")).to_have_text("Il servizio non risponde")
+    expect(console.locator("#token-name")).to_have_value("")
+
+
+def test_the_console_does_not_scroll_as_a_whole(console, data, project):
+    """What only screen readers read must not lengthen the page, in a low window or with the text enlarged."""
+    save_template(data, project, "alfa", "mio", "")
+    console.set_viewport_size({"width": 853, "height": 533})
+    console.click("#open-templates")
+    expect(console.locator("#own-templates")).to_be_visible()
+    assert console.evaluate("document.scrollingElement.scrollHeight <= innerHeight")
+
+
+def test_what_is_written_while_waiting(console):
+    """While it is saved a form cannot be changed; what is written while another page arrives does not follow the user there."""
+    open_settings(console)
+    held = []
+    console.route("**/api/settings", lambda route: held.append(route) if route.request.method == "PUT" else route.fallback())
+    console.fill("#server-name", "uno")
+    with console.expect_request(lambda request: request.method == "PUT"):
+        console.keyboard.press("Enter")
+    expect(console.locator("#save-server")).to_be_disabled()
+    console.keyboard.insert_text("due")
+    held[0].continue_()
+    expect(console.locator("#toast")).to_have_text("Impostazioni salvate")
+    expect(console.locator("#server-name")).to_have_value("uno")
+    expect(console.locator("#server-name")).to_be_focused()
+    pages = []
+    console.route("**/api/home", pages.append)
+    with console.expect_request("**/api/home"):
+        console.click("#open-home")
+    console.fill("#server-name", "tardi")
+    pages[0].continue_()
+    expect(console.locator("#home-page")).to_be_visible()
+    console.click("#open-monitor")
+    expect(console.locator("#monitor")).to_be_visible()
+
+
+def test_a_failed_publication_does_not_leave_another_page(console):
+    section(console, "Impostazioni")
+    held = []
+    console.route("**/functions/alfa/publish", held.append)
+    with console.expect_request("**/functions/alfa/publish"):
+        console.click("#publish")
+    new_token(console, "ci")
+    grant(console, "read", "tutti i progetti").check()
+    secret = create_token(console)
+    held[0].fulfill(status=422, json={"error": {"message": "libreria inesistente"}})
+    expect(console.locator("#toast")).to_contain_text("libreria inesistente")
+    expect(console.locator("#token-secret")).to_have_text(secret)
+    console.click("#functions >> text=alfa")
+    expect(console.locator("#result-body")).to_contain_text("libreria inesistente")
 
 
 def test_saved_forms_do_not_ask(console):

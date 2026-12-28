@@ -1,8 +1,6 @@
 {
   "language.name": "English",
   "language.label": "Language",
-  "language.change_title": "Change language?",
-  "language.change": "Change",
   "settings.language": "language not available: {language}",
   "settings.number": "{name} must be a number greater than zero, not {value}",
   "settings.methods": "methods must be a list, for example [GET, POST]",
@@ -235,8 +233,6 @@
   "login.ask_token": "Enter a management token. The first one is created on the server with “litefunc token create”.",
   "login.management": "The console needs a management token.",
   "logout.button": "Log out",
-  "logout.title": "Log out without saving?",
-  "unsaved.lost": "Unsaved changes will be lost.",
   "unsaved.title": "Unsaved changes",
   "unsaved.text": "“{name}” has unsaved changes.",
   "unsaved.discard": "Discard",

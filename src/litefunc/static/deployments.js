@@ -198,6 +198,7 @@ async function deleteVersion(version) {
 }
 
 async function deleteDeployment() {
+  if (!deployment) return; // Enter pressed twice in the dialog also presses the button again
   const { name } = deployment;
   const text = t("deployment.delete_text", { address: deploymentAddress() });
   if (!(await askToDelete(t("deployment.delete_title", { name }), text, name, () => api("DELETE", deploymentPath())))) return;

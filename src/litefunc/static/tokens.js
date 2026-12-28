@@ -146,7 +146,11 @@ export function connectTokens() {
   $("open-tokens").onclick = queued(showTokens, false);
   $("add-token").onclick = queued(showNewToken, false);
   $("token-expiry").onchange = showDateField;
-  $("token-form").oninput = () => editForm({ name: t("tokens.new") });
+  const discard = () => {
+    $("token-form").reset();
+    showDateField();
+  };
+  $("token-form").oninput = () => editForm({ name: t("tokens.new"), discard });
   const create = $("create-token");
   const submit = queued(async () => {
     try {

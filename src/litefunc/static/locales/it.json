@@ -1,8 +1,6 @@
 {
   "language.name": "Italiano",
   "language.label": "Lingua",
-  "language.change_title": "Cambiare lingua?",
-  "language.change": "Cambia",
   "settings.language": "linguaggio non disponibile: {language}",
   "settings.number": "{name} deve essere un numero maggiore di zero, non {value}",
   "settings.methods": "methods deve essere un elenco, per esempio [GET, POST]",
@@ -235,8 +233,6 @@
   "login.ask_token": "Inserisci un token di gestione. Il primo si crea sul server con «litefunc token create».",
   "login.management": "Per la console serve un token di gestione.",
   "logout.button": "Esci",
-  "logout.title": "Uscire senza salvare?",
-  "unsaved.lost": "Le modifiche non salvate andranno perse.",
   "unsaved.title": "Modifiche non salvate",
   "unsaved.text": "«{name}» ha modifiche non salvate.",
   "unsaved.discard": "Scarta",

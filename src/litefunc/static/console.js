@@ -64,7 +64,7 @@ async function loadLanguage() {
 
 /** The page starts again, because the editor cannot change language while it is open. */
 async function changeLanguage(select) {
-  if (hasUnsaved() && !(await ask(t("language.change_title"), el("p", {}, t("unsaved.lost")), [["ok", t("language.change"), icon("confirm")]]))) {
+  if (!(await canLeave())) {
     select.value = language;
     return;
   }
@@ -487,6 +487,7 @@ async function newProject() {
 }
 
 async function deleteProject() {
+  if ($("project-page").hidden) return; // Enter pressed twice in the dialog also presses the button again: the project is gone
   const path = `/projects/${project}`;
   const deployments = (await api("GET", `${path}/deployments`)).map((d) => d.name).join(", ");
   if (deployments) {
@@ -581,6 +582,7 @@ let shown = null; // the item of the sidebar that the page belongs to
 let shownPage = null;
 /** Shows one of the pages. The open function and group stay open behind the others, with their unsaved edits. */
 function showPage(page, id = null) {
+  if (page !== shownPage) openForm = null; // something written in the other page while this one was being read
   shown = id;
   shownPage = page;
   for (const other of ["home-page", "project-page", "group-page", "deployment-page", "activation-page", "work", "dashboard", "monitor", "tokens", "new-token", "templates", "settings"]) $(other).hidden = other !== page;
@@ -606,8 +608,9 @@ const functionHasUnsaved = () => Boolean(fn && (changedFields().length || fn.tes
 
 let openForm = null;
 /**
- * The form of the shown page whose edits would be lost by leaving it: { name, save }, or null. Functions and groups do
- * not need it, they stay open behind the other pages. Without `save` the edits can only be discarded.
+ * The form of the shown page whose edits would be lost by leaving it: { name, save, discard }, or null. Functions and
+ * groups do not need it, they stay open behind the other pages. Without `save` the edits can only be discarded; `discard`
+ * puts the form back as it was, because the page may stay: the user can still stop at the next question.
  */
 const editForm = (form) => (openForm = form);
 
@@ -634,6 +637,7 @@ const canLeave = async () => (await canLeavePage()) && (await canLeaveFunction()
 /** Before showing another page, or this one again. False if the user stopped. */
 async function canLeavePage() {
   if (openForm && !(await offerToSave(openForm.name, openForm.save))) return false;
+  openForm?.discard?.(); // if it was saved, it is no longer an edited form
   openForm = null;
   return true;
 }
@@ -1718,7 +1722,11 @@ const publish = () =>
       if (isOpen(path) && e.status !== 401) {
         await inTurn(async () => {
           clearResult();
-          if (tab !== "code" && tab !== "test") await showTab("code"); // the others do not show the result
+          if (tab !== "code" && tab !== "test") {
+            // the others do not show the result; but another page, where something may be being written, stays
+            if ($("work").hidden) tab = "code";
+            else await showTab("code");
+          }
           showFailure(e);
         });
       }
@@ -2147,7 +2155,7 @@ function connect() {
   $("delete-file").onclick = queued(deleteFile);
   $("refresh-log").onclick = queued(loadCalls);
   $("logout").onclick = queued(async () => {
-    if (hasUnsaved() && !(await ask(t("logout.title"), el("p", {}, t("unsaved.lost")), [["ok", t("logout.button"), icon("logout")]]))) return;
+    if (!(await canLeave())) return;
     if (outside) sessionStorage.removeItem(TOKEN_KEY); // it stays valid: it is only forgotten here
     else await api("POST", "/logout");
     forgetUnsaved();
