@@ -169,6 +169,7 @@
   "cli.token_create": "create a management token, valid for 90 days",
   "cli.token_name": "<name>",
   "cli.token_created": "token {id} “{name}” created, it expires on {expires}. The secret is shown only now",
+  "cli.no_filter": "LiteFunc does not start: it cannot apply the security filter ({reason})",
   "template.json.log": "greeting %s",
   "template.json.greeting": "Hello",
   "template.json.about": "Checks the data it receives and answers in JSON.",

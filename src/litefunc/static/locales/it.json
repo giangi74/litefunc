@@ -169,6 +169,7 @@
   "cli.token_create": "crea un token di gestione, valido 90 giorni",
   "cli.token_name": "<nome>",
   "cli.token_created": "token {id} «{name}» creato, scade il {expires}. Il segreto si vede solo adesso",
+  "cli.no_filter": "LiteFunc non parte: non riesce ad applicare il filtro di sicurezza ({reason})",
   "template.json.log": "saluto %s",
   "template.json.greeting": "Ciao",
   "template.json.about": "Controlla i dati ricevuti e risponde in JSON.",

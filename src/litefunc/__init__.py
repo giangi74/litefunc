@@ -6,11 +6,13 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from litefunc.i18n import choose_language, language, t
+from litefunc.sandbox import confine
 
 
 def main(arguments: list[str] | None = None) -> None:
     system = os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or ""
     language.set(choose_language(system))
+    confine()  # before any thread starts: a filter holds only for the thread that sets it, and for what that starts
     parser = argparse.ArgumentParser(prog="litefunc", description=t("cli.description"))
     commands = parser.add_subparsers(dest="command", required=True, metavar="{serve,publish,token}")
     commands.add_parser("serve", help=t("cli.serve"))
