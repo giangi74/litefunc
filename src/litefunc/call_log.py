@@ -63,6 +63,7 @@ class CallLog:
                 self.db.execute(f"ALTER TABLE calls ADD COLUMN {column} {kind}")
         self.db.executescript("""
             CREATE INDEX IF NOT EXISTS calls_ended ON calls (ended);
+            CREATE INDEX IF NOT EXISTS calls_errors ON calls (start) WHERE status >= 400;
             CREATE INDEX IF NOT EXISTS calls_schedule ON calls (project, deployment, function, schedule, start) WHERE schedule IS NOT NULL;
         """)
 
@@ -149,14 +150,14 @@ class CallLog:
     ) -> list[dict]:
         """
         Latest calls first, without their log. With a deployment, only the real calls and not the trials. With `errors`,
-        only the outcomes from 400 on: they may be few and old, so the status comes first, because SQLite reads the
-        project and the deployment of a row only after going through its log.
+        only the outcomes from 400 on: they may be few and old, and have their own index.
         """
+        failed = "status >= 400 AND" if errors else ""  # as in the index, or SQLite does not use it
         rows = self.db.execute(
-            f"SELECT {SUMMARY} FROM calls WHERE (NOT :errors OR status >= 400) AND (:function IS NULL OR function = :function)"
+            f"SELECT {SUMMARY} FROM calls WHERE {failed} (:function IS NULL OR function = :function)"
             " AND (:project IS NULL OR project = :project)"
             " AND (:deployment IS NULL OR (deployment = :deployment AND NOT test)) ORDER BY start DESC LIMIT :limit",
-            {"errors": errors, "function": function, "project": project, "deployment": deployment, "limit": limit},
+            {"function": function, "project": project, "deployment": deployment, "limit": limit},
         )
         return [dict(r) for r in rows]
 

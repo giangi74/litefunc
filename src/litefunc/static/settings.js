@@ -28,15 +28,19 @@ export async function showSettings() {
   action(showUnused)(); // it can take a while: the rest of the page must not wait
 }
 
-let options = null; // as last read from the service
+let options = null; // the values in the form, as last read from the service
 
 function showOptions(found) {
-  options = found;
-  for (const [name, field] of Object.entries(FIELDS)) $(`server-${field}`).value = found.values[name];
+  options = found.values;
+  fillOptions();
   $("server-url").placeholder = found.initial_url ?? location.origin;
-  showMemory();
   showState(found);
   editForm(null);
+}
+
+function fillOptions() {
+  for (const [name, field] of Object.entries(FIELDS)) $(`server-${field}`).value = options[name];
+  showMemory();
 }
 
 /** What is not in the form: it can change without losing what is being written there. */
@@ -128,7 +132,7 @@ export function connectSettings() {
   $("server-concurrent").oninput = showMemory;
   const send = connectForm("server-form", "save-server", "server-error", saveOptions);
   const save = async () => $("server-form").reportValidity() && (await send());
-  $("server-form").oninput = () => editForm({ name: t("server.title"), save, discard: () => showOptions(options) });
+  $("server-form").oninput = () => editForm({ name: t("server.title"), save, discard: fillOptions });
   $("password-form").hidden = outside; // who enters with a token does not have it
   $("password-token").hidden = !outside;
   connectForm("password-form", "change-password", "password-error", async () => {

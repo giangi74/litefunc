@@ -108,6 +108,17 @@ def test_calls_that_arrive_meanwhile_are_not_lost(log):
     assert log.db.together == 0
 
 
+def test_errors_are_found_without_reading_the_others(tmp_path):
+    """The reading stops the service: with a million calls and few errors it must not go through all of them."""
+    log = CallLog(tmp_path / "calls.db")
+    asked = []
+    log.db.set_trace_callback(asked.append)
+    log.recent("alfa", project="p", errors=True)
+    log.db.set_trace_callback(None)
+    plan = [row["detail"] for row in log.db.execute(f"EXPLAIN QUERY PLAN {asked[0]}")]
+    assert plan == ["SCAN calls USING INDEX calls_errors"]
+
+
 def test_recent_errors(tmp_path):
     """Looks for them in the whole log, not among the latest calls."""
     log = CallLog(tmp_path / "calls.db")

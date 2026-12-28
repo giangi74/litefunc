@@ -65,11 +65,10 @@ async function loadLanguage() {
 
 /** The page starts again, because the editor cannot change language while it is open. */
 async function changeLanguage(select) {
-  if (!(await canLeave())) {
-    select.value = language;
-    return;
-  }
-  localStorage.setItem(LANGUAGE_KEY, select.value);
+  const wanted = select.value;
+  select.value = language; // the user can stop, and saving can fail
+  if (!(await canLeave())) return;
+  localStorage.setItem(LANGUAGE_KEY, wanted);
   forgetUnsaved();
   location.reload();
 }
@@ -2050,9 +2049,10 @@ function renderCalls(calls, errors, table, text, who) {
 
 async function refreshVersions() {
   const { latest, versions, stash, deployments } = await api("GET", functionPath());
+  const changed = JSON.stringify([versions, stash]) !== JSON.stringify([fn.versions, fn.stash]);
   Object.assign(fn, { latest, versions, stash, deployments });
   renderHeader();
-  if (tab === "versions") await renderVersions();
+  if (tab === "versions" && changed) await renderVersions(); // comparing big files can take seconds
 }
 
 /** The buttons of a version, or of a draft kept aside. */
@@ -2084,9 +2084,10 @@ async function renderVersions() {
   const sides = ["draft", ...fn.versions.map((v) => v.version), ...fn.stash.map((s) => s.id)];
   $("diff-bar").hidden = $("diff").hidden = sides.length < 2;
   for (const [id, initial] of [["diff-from", sides[1]], ["diff-to", "draft"]]) {
-    const chosen = $(id).value;
+    const { value: chosen, dataset } = $(id);
     $(id).replaceChildren(...sides.map((side) => el("option", { value: side }, sideName(side))));
-    $(id).value = sides.includes(chosen) ? chosen : initial;
+    $(id).value = sides.includes(chosen) && chosen !== dataset.initial ? chosen : initial; // the latest version may be a new one
+    dataset.initial = initial;
   }
   if (sides.length > 1) await showDiff();
 }
@@ -2295,7 +2296,7 @@ function connect() {
   $("test-file").onchange = queued(addTestFile);
   $("test-choice").onchange = queued(async () => {
     const name = $("test-choice").value;
-    if (fn.testDirty && !(await ask(t("test.change_title"), el("p", {}, t("test.change_text")), [["ok", t("test.change"), icon("confirm")]]))) {
+    if (fn.testDirty && !(await offerToSave($("test-name").value || t("test.unnamed"), async () => (await saveTest()) !== null))) {
       $("test-choice").value = fn.test;
       return;
     }

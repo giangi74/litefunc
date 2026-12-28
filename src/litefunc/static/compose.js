@@ -33,6 +33,7 @@ export async function openCompose({ deployment = null, start = null, reason = ""
   $("compose-naming").hidden = $("compose-name").disabled = Boolean(deployment); // a hidden field must not stop the form
   composed = { deployment, fill: () => fill(found, base, first) };
   composed.fill();
+  $("compose-form").inert = false;
   $("compose-create").disabled = !composed.functions.some(({ box }) => !box.disabled);
   $("compose-nothing").hidden = !$("compose-create").disabled;
   showReason(reason);
@@ -123,6 +124,9 @@ async function create() {
     made ??= await api("POST", `/deployments/${name}/versions`, parts);
   } else {
     made = await api("POST", `/projects/${project}/deployments`, { name, ...parts });
+    // it exists from now on: if what follows fails, trying again must find it, and not make another one
+    composed.deployment = name;
+    $("compose-name").disabled = true;
   }
   editForm(null);
   await loadSidebar();
@@ -143,20 +147,22 @@ export function connectCompose() {
   const button = $("compose-create");
   const submit = queued(async (page, giveBack) => {
     if (page !== composed || $("compose-page").hidden) return; // the user has moved on
+    let reason = "";
     try {
       await create();
     } catch (e) {
       if (e.status === 401) throw e;
-      showReason(errorText(e));
+      reason = errorText(e);
     } finally {
-      button.disabled = false;
+      button.disabled = $("compose-form").inert = false;
       giveBack();
     }
+    showReason(reason);
   }, false);
   $("compose-form").onsubmit = (event) => {
     event.preventDefault();
     const giveBack = holdFocus();
-    button.disabled = true; // two clicks must not make two versions
+    button.disabled = $("compose-form").inert = true; // two clicks must not make two versions, nor a choice arrive too late
     submit(composed, giveBack);
   };
   $("compose-cancel").onclick = queued(() => {

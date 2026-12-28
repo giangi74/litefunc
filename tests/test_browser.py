@@ -1446,6 +1446,55 @@ def test_compare_versions(console, project, make):
     expect(handler.locator(".added .line")).to_have_text("    return 'altrove'")
 
 
+def test_after_publishing_the_new_version_is_compared(console, project):
+    """The first choice is the latest version, whichever it is now; one of the user stays."""
+    for text in ("uno", "due"):
+        draft(project, "handler.py").write_text(f"def handler(event, context): return '{text}'\n")
+        publish(project, "alfa")
+    console.reload()
+    section(console, "Versioni")
+    left = console.locator("#diff-from")
+    expect(left).to_have_value("0002")
+    console.click("#publish")
+    expect(left).to_have_value("0003")
+    left.select_option("0001")
+    console.click("#publish")
+    expect(console.locator("#versions tr")).to_have_count(4)
+    expect(left).to_have_value("0001")
+
+
+def test_versions_are_compared_once(console, project):
+    publish(project, "alfa")
+    console.reload()
+    section(console, "Versioni")
+    expect(console.locator("#diff")).to_contain_text("Nessuna differenza")
+    console.sent.clear()
+    with console.expect_response("**/functions/alfa"):
+        console.click("#functions >> text=alfa")
+    section(console, "Codice")
+    expect(console.locator("#tab-code")).to_be_visible()
+    assert len([request for request in console.sent if "/diff/" in request.url]) == 1
+
+
+def test_changing_test_asks_as_everywhere(console, project):
+    section(console, "Test")
+    for name in ("uno", "due"):
+        console.fill("#test-name", name)
+        console.click("#save")
+        expect(console.locator("#toast")).to_contain_text(f"«{name}»")
+        console.select_option("#test-choice", "")
+    console.select_option("#test-choice", "due")
+    console.fill("#test-params", "a=1")
+    console.select_option("#test-choice", "uno")
+    expect(console.locator("#dialog-content")).to_have_text("«due» ha modifiche non salvate.")
+    console.click("#dialog-buttons >> text=Annulla")
+    expect(console.locator("#test-choice")).to_have_value("due")
+    console.select_option("#test-choice", "uno")
+    console.click("#dialog-buttons >> text=Salva")
+    expect(console.locator("#test-name")).to_have_value("uno")
+    assert json.loads((project / "functions/alfa/tests/due.json").read_text())["params"] == [["a", "1"]]
+
+
 @pytest.mark.parametrize("what", ["file", "settings"])
 def test_opening_versions_writes_nothing(console, project, what):
     publish(project, "alfa"), publish(project, "alfa")
@@ -2807,6 +2856,55 @@ def test_leaving_compose_asks(console, shop):
     console.click("#open-monitor")
     console.click("#dialog-buttons >> text=Scarta")
     expect(console.locator("#monitor")).to_be_visible()
+
+
+def test_choices_cannot_change_while_they_are_sent(console, shop, data):
+    compose(console, "shop")
+    include(console, "alfa", "0002")
+    held = []
+    console.route("**/deployments/shop/versions", held.append)
+    with console.expect_request("**/deployments/shop/versions"):
+        console.click("#compose-create")
+    assert console.evaluate("document.querySelector('#compose-form').inert")
+    held[0].abort()
+    expect(console.locator("#compose-error")).to_have_text("Il servizio non risponde")
+    console.check("[data-include='functions/gamma']")  # it can be used again
+
+
+@pytest.mark.parametrize("how", ["offline", "session"])
+def test_what_was_created_is_not_created_again(console, shop, data, how):
+    """The deployment is there, but the page to activate it does not arrive: trying again finds it."""
+    console.click("#new-deployment")
+    console.fill("#compose-name", "negozio")
+    include(console, "alfa", "0002")
+    refused = []
+
+    def once(route):
+        if refused:
+            return route.fallback()
+        refused.append(route)
+        route.abort() if how == "offline" else route.fulfill(status=401, json={"error": {"message": "accedi"}})
+
+    console.route("**/api/projects", once)
+    console.click("#compose-create")
+    if how == "session":
+        log_in_again(console)
+    else:
+        expect(console.locator("#compose-error")).to_have_text("Il servizio non risponde")
+    expect(console.locator("#compose-name")).to_be_disabled()
+    console.click("#compose-create")
+    expect(console.locator("#activation-title")).to_be_visible()
+    assert [file.name for file in (data / "deployments/negozio/versions").iterdir()] == ["0001.yaml"]
+
+
+def test_the_version_in_service_wins_over_an_equal_one(console, shop, data):
+    """Two equal versions can exist: if one of them is active there is nothing to activate."""
+    versions = data / "deployments/shop/versions"
+    active = active_version(data, "shop")
+    shutil.copy(versions / f"{active}.yaml", versions / "0009.yaml")
+    compose(console, "shop")
+    console.click("#compose-create")
+    expect(console.locator("#compose-error")).to_have_text(f"È uguale alla versione {active}, in servizio: cambia qualcosa.")
 
 
 def test_the_choices_survive_the_end_of_the_session(console, shop):
@@ -5330,6 +5428,29 @@ def test_an_edited_form_is_not_lost_in_other_ways(console, data):
     console.click("#dialog-buttons >> text=Salva")
     expect(console.locator("#login")).to_be_visible()
     assert json.loads((data / "settings.json").read_text())["name"] == "prima di uscire"
+
+
+def test_a_language_not_chosen_does_not_stay_in_the_menu(console):
+    """Saving before leaving can be refused: then the page stays, in the language it had."""
+    section(console, "Impostazioni")
+    console.fill("#tags", "x" * 40)
+    console.select_option("#sidebar select.language", "en")
+    console.click("#dialog-buttons >> text=Salva")
+    expect(console.locator("#toast")).to_contain_text("30 caratteri")
+    expect(console.locator("#sidebar select.language")).to_have_value("it")
+
+
+def test_discarding_the_options_does_not_touch_the_schedules(console, data):
+    open_settings(console)
+    console.fill("#server-name", "bozza")
+    console.click("#stop-schedules")
+    expect(console.locator("#stop-schedules")).to_have_text("Riprendi gli orari")
+    console.click("#new-project")
+    console.click("#dialog-buttons >> text=Scarta")
+    expect(console.locator("#dialog-title")).to_have_text("Nuovo progetto")
+    console.keyboard.press("Escape")
+    expect(console.locator("#server-name")).to_have_value("")
+    expect(console.locator("#stop-schedules")).to_have_text("Riprendi gli orari")
 
 
 def test_discarded_edits_do_not_stay_in_the_form(console):
