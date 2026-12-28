@@ -3,7 +3,7 @@
  * This module and console.js import each other: use what is imported only inside functions.
  */
 import {
-  $, action, address, api, ask, buildRequest, callsText, defaultTest, el, errorText, formatDate, functionPath, functionsOrigin, icon, isChain, launchIcon, launchText, link, loadSidebar,
+  $, action, address, api, ask, askToDelete, buildRequest, callsText, defaultTest, el, errorText, formatDate, functionPath, functionsOrigin, icon, isChain, launchIcon, launchText, link, loadSidebar,
   nameInput, nameOf, noResult, openSign, project, queued, readResponse, readServer, readTest, renderCalls, renderResult, renderTabs,
   showPage, t, toast, variablesChip,
 } from "./console.js";
@@ -197,10 +197,9 @@ async function deleteVersion(version) {
 }
 
 async function deleteDeployment() {
+  const { name } = deployment;
   const text = t("deployment.delete_text", { address: deploymentAddress() });
-  const buttons = [["ok", t("action.delete"), icon("delete")]];
-  if (!(await ask(t("deployment.delete_title", { name: deployment.name }), el("p", {}, text), buttons))) return;
-  await api("DELETE", deploymentPath());
+  if (!(await askToDelete(t("deployment.delete_title", { name }), text, name, () => api("DELETE", deploymentPath())))) return;
   deployment = null;
   await loadSidebar();
   await showProject();

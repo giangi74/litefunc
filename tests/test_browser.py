@@ -1148,14 +1148,13 @@ def test_project_is_deleted_only_without_deployments(console, data, project, dep
     deploy()
     console.click("#open-project")
     console.click("#delete-project")
-    expect(console.locator("#dialog-title")).to_contain_text("«p»")
-    console.click("#dialog-buttons .primary")
-    expect(console.locator("#toast")).to_contain_text("ha dei deployment: d")
-    assert project.exists()
-
+    expect(console.locator("#dialog-title")).to_have_text("Il progetto «p» non si può eliminare")
+    expect(console.locator("#dialog-content")).to_have_text("Ha ancora dei deployment: d. Elimina prima quelli.")
+    expect(console.locator("#dialog-content input")).to_have_count(0)
+    expect(console.locator("#dialog-buttons button")).to_have_text(["Annulla"])
+    console.click("#dialog-buttons button")
     delete_deployment(data, "d")
-    console.click("#delete-project")
-    console.click("#dialog-buttons .primary")
+    write_name(console, "#delete-project", "p")
     expect(console.locator("#home-start")).to_be_visible()  # the steps are in the page even when it is hidden
     expect(console.locator("#home-new-project")).to_be_hidden()
     assert not project.exists()
@@ -1876,6 +1875,46 @@ def confirm(page):
     expect(page.locator("#dialog")).to_be_hidden()
 
 
+def write_name(page, button, name):
+    """Deletes with the button what has that name, writing it again."""
+    page.click(button)
+    expect(page.locator("#dialog-content label")).to_have_text(f"Per confermare scrivi {name}")
+    page.fill("#dialog-content input", name)
+    confirm(page)
+
+
+def test_only_the_exact_name_deletes(console, shop, data):
+    console.click("#deployments >> text=shop")
+    console.click("#delete-deployment")
+    expect(console.locator("#dialog-title")).to_contain_text("«shop»")
+    field = console.locator("#dialog-content input")
+    expect(field).to_be_focused()
+    expect(field).to_have_value("")
+    for wrong in ("", "sho", "Shop", "shop "):
+        field.fill(wrong)
+        console.keyboard.press("Enter")
+        expect(console.locator("#dialog-error")).to_have_text("Il nome non è identico: scrivi «shop».")
+        console.click("#dialog-buttons .primary")
+        expect(console.locator("#dialog-error")).to_be_visible()
+    assert (data / "deployments/shop").exists()
+    field.fill("shop")
+    console.keyboard.press("Enter")
+    expect(console.locator("#project-page")).to_be_visible()
+    assert not (data / "deployments/shop").exists()
+
+
+def test_a_deployment_born_meanwhile_stops_the_deletion(console, data, project):
+    publish(project, "alfa")
+    console.click("#open-project")
+    console.click("#delete-project")
+    expect(console.locator("#dialog-content input")).to_be_focused()
+    create_deployment(data, "p", "d", {"functions": {"alfa": "0001"}, "chains": {}, "variables": None})
+    console.fill("#dialog-content input", "p")
+    console.keyboard.press("Enter")
+    expect(console.locator("#dialog-error")).to_contain_text("ha dei deployment: d")
+    assert project.exists()
+
+
 def test_deployment_from_creation_to_rollback(console, project, calls):
     publish(project, "alfa")
     console.click("#new-deployment")
@@ -2097,9 +2136,7 @@ def test_deployment_log_and_deletion(console, data, project, deployed, calls):
     expect(console.locator("#dialog-title")).to_contain_text("0002")
     confirm(console)
     expect(console.locator("#deployment-versions tr")).to_have_count(0)
-    console.click("#delete-deployment")
-    expect(console.locator("#dialog-title")).to_contain_text("«negozio»")
-    confirm(console)
+    write_name(console, "#delete-deployment", "negozio")
     expect(console.locator("#project-page")).to_be_visible()
     expect(console.locator("#deployments li")).to_have_count(0)
     assert not (data / "deployments/negozio").exists() and (project / "functions/alfa").exists()

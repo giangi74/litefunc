@@ -430,7 +430,7 @@ dialog:has(.choices) { width: min(620px, 92vw); }
 .choices h3 { margin: 8px 0 0; font-size: 14px; }
 #dialog-content .choices label { display: grid; grid-template-columns: minmax(0, 1fr) 170px minmax(0, 1fr); align-items: center; gap: 12px; }
 .choices span { overflow-wrap: anywhere; }
-#dialog-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+#dialog-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; overflow-wrap: anywhere; }
 #dialog-content label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 #dialog-content label:has([type=checkbox], [type=radio]) { display: flex; align-items: baseline; gap: 8px; }
 #dialog-content fieldset { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 5px; margin: 0; }

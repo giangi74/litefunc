@@ -8,7 +8,7 @@ import { connectTemplates, showTemplates } from "./templates.js";
 import { connectTokens, forgetSecret, showNewToken, showTokens } from "./tokens.js";
 
 export {
-  $, action, address, api, ask, askAndSend, buildRequest, callsText, contentsText, defaultTest, diffFile, el, errorText, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, icon, isChain, launchIcon, launchText, link, loadSidebar,
+  $, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, contentsText, defaultTest, diffFile, el, errorText, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, icon, isChain, launchIcon, launchText, link, loadSidebar,
   nameInput, nameOf, noResult, offerToSave, openProject, openSign, outside, parsePairs, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
   showPage, t, toast, variablesChip,
 };
@@ -283,6 +283,16 @@ async function askAndSend(title, content, button, field, send) {
   }
 }
 
+/** Asks to write the name again before deleting something for good. False if the user stopped. */
+const askToDelete = (title, text, name, send) => {
+  const field = el("input", { autocomplete: "off", spellcheck: "false" });
+  const label = el("label", {}, el("span", {}, `${t("delete.write_name")} `, el("strong", {}, name)), field);
+  return askAndSend(title, [el("p", {}, text), label], [t("action.delete"), icon("delete")], field, async () => {
+    if (field.value !== name) throw new Error(t("delete.wrong_name", { name }));
+    await send();
+  });
+};
+
 /** Shows the name of the icons, and the keys of the commands that have them, on hover and on keyboard focus. */
 function connectTooltips() {
   const tooltip = $("tooltip");
@@ -470,9 +480,13 @@ async function newProject() {
 }
 
 async function deleteProject() {
-  const buttons = [["ok", t("action.delete"), icon("delete")]];
-  if (!(await ask(t("project.delete_title", { name: project }), el("p", {}, t("project.delete_text")), buttons))) return;
-  await api("DELETE", `/projects/${project}`);
+  const path = `/projects/${project}`;
+  const deployments = (await api("GET", `${path}/deployments`)).map((d) => d.name).join(", ");
+  if (deployments) {
+    await ask(t("project.not_deletable", { name: project }), el("p", {}, t("project.delete_first", { deployments })), []);
+    return;
+  }
+  if (!(await askToDelete(t("project.delete_title", { name: project }), t("project.delete_text"), project, () => api("DELETE", path)))) return;
   await loadSidebar();
   await showHome();
 }
