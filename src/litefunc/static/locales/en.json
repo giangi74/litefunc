@@ -362,7 +362,7 @@
   "compose.same": "It is the same as version {version}, in service: change something.",
   "compose.nothing": "No function is published: publish one, then come back.",
   "compose.added": "The chain also uses {names}: the latest version is already chosen.",
-  "compose.publish_first": "The chain also uses {names}, never published: publish them first.",
+  "compose.publish_first": "The chain also uses functions that were never published: {names}. Publish them first.",
   "deployment.none_active": "No active version",
   "deployment.no_answer": "{address} does not answer: activate one of the versions below.",
   "deployment.in_service": "In service: version {version}",

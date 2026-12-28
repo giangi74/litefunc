@@ -2725,6 +2725,12 @@ def test_leaving_compose_asks(console, shop):
     expect(console.locator("[data-include='functions/gamma']")).not_to_be_checked()  # nor asked about any more
     console.unroute("**/api/deployments/shop")
     console.check("[data-include='functions/gamma']")
+    console.click("#new-project")
+    console.click("#dialog-buttons >> text=Scarta")
+    expect(console.locator("#dialog-title")).to_have_text("Nuovo progetto")
+    console.keyboard.press("Escape")  # the page stays, with the choices it started from
+    expect(console.locator("[data-include='functions/gamma']")).not_to_be_checked()
+    console.check("[data-include='functions/gamma']")
     console.click("#open-monitor")
     console.click("#dialog-buttons >> text=Scarta")
     expect(console.locator("#monitor")).to_be_visible()
@@ -3669,7 +3675,7 @@ def test_put_a_chain_in_service_with_its_functions(console, two, data, project, 
     expect(console.locator("#compose-title")).to_have_text("Nuovo deployment" if new else "Nuova versione di «uno»")
     names = "alfa, beta" if new else "alfa"
     expect(console.locator("#compose-note")).to_have_text(
-        f"La catena usa anche {names}: è già scelta l'ultima versione. La catena usa anche bozza, mai pubblicate: pubblicale prima.")
+        f"La catena usa anche {names}: è già scelta l'ultima versione. La catena usa anche funzioni mai pubblicate: bozza. Pubblicale prima.")
     assert "bozza" in (project / "chains/festa.yaml").read_text()  # saved first
     expect(console.locator("[data-include='chains/festa']")).to_be_checked()
     expect(console.locator("[data-include='functions/alfa']")).to_be_checked()

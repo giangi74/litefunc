@@ -362,7 +362,7 @@
   "compose.same": "È uguale alla versione {version}, in servizio: cambia qualcosa.",
   "compose.nothing": "Nessuna funzione è pubblicata: pubblicane una, poi torna qui.",
   "compose.added": "La catena usa anche {names}: è già scelta l'ultima versione.",
-  "compose.publish_first": "La catena usa anche {names}, mai pubblicate: pubblicale prima.",
+  "compose.publish_first": "La catena usa anche funzioni mai pubblicate: {names}. Pubblicale prima.",
   "deployment.none_active": "Nessuna versione attiva",
   "deployment.no_answer": "{address} non risponde: attiva una delle versioni qui sotto.",
   "deployment.in_service": "In servizio: versione {version}",
