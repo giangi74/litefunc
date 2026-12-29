@@ -563,6 +563,67 @@ def test_too_many_calls(deploy, data, environments):
     assert together(app, data, "/d/f") == [("/d/f", 204)]  # the slots are free again
 
 
+def test_a_busy_deployment_does_not_refuse_the_others(deploy, data, environments, outside):
+    """Nor makes them wait: the last place is not for it."""
+    outside.open.clear()
+    deploy("slow", f"def handler(event, context):\n    {outside.ask("'here'")}")
+    deploy("f", "def handler(event, context): return 1")
+    create_deployment(data, "p", "other", {"functions": {"f": "0001"}, "chains": {}, "variables": None})
+    activate(data, "other", "0001")
+    app = create_app(data, environments)
+
+    async def scenario():
+        async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app), base_url=BASE, headers={TOKEN_HEADER: call_token(data)}) as c:
+            await app.routes[-1].endpoint.tick()  # it counts the active deployments
+            slow = [asyncio.create_task(c.get("/d/slow")) for _ in range(24)]
+            while len(outside.messages) < 3 or not any(task.done() for task in slow):
+                await asyncio.sleep(0.01)
+            assert (await c.get("/other/f")).status_code == 200
+            assert sum(task.done() for task in slow) == 1 and len(outside.messages) == 3
+            outside.open.set()
+            return sorted([(await task).status_code for task in slow])
+
+    assert asyncio.run(asyncio.wait_for(scenario(), 20)) == [204] * 23 + [503]
+
+
+def test_one_deployment_uses_every_place(deploy, data, environments, outside):
+    outside.open.clear()
+    deploy("slow", f"def handler(event, context):\n    {outside.ask("'here'")}")
+    create_deployment(data, "p", "off", {"functions": {"slow": "0001"}, "chains": {}, "variables": None})  # no version is active
+    app = create_app(data, environments)
+
+    async def scenario():
+        async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app), base_url=BASE, headers={TOKEN_HEADER: call_token(data)}) as c:
+            await app.routes[-1].endpoint.tick()
+            slow = [asyncio.create_task(c.get("/d/slow")) for _ in range(5)]
+            while len(outside.messages) < 4:
+                await asyncio.sleep(0.01)
+            outside.open.set()
+            return [(await task).status_code for task in slow]
+
+    assert asyncio.run(asyncio.wait_for(scenario(), 20)) == [204] * 5
+
+
+def test_a_disk_that_does_not_answer_leaves_the_places_as_they_are(deploy, data, environments, monkeypatch):
+    deploy("f")
+    create_deployment(data, "p", "other", {"functions": {"f": "0001"}, "chains": {}, "variables": None})
+    activate(data, "other", "0001")
+    engine = create_app(data, environments).routes[-1].endpoint
+    asyncio.run(engine.tick())
+    assert engine.places.shared
+
+    def broken(data):
+        raise OSError(5, "Input/output error")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("litefunc.deployments.deployment_names", broken)
+        asyncio.run(engine.tick())
+    assert engine.places.shared and engine.state_saved
+    (data / "deployments/other/active").unlink()
+    asyncio.run(engine.tick())
+    assert not engine.places.shared
+
+
 def test_waiting_for_a_new_attempt_keeps_no_place(deploy, data, environments, flaky):
     deploy("broken", flaky(1), "retry: {attempts: 1, wait: 1.5}")
     deploy("f", "def handler(event, context): return 1")
@@ -968,7 +1029,7 @@ def test_a_call_that_stops_before_running_is_found_in_the_log(anonymous, deploy,
 def test_a_full_service_says_so_to_everyone(deploy, data, environments):
     deploy("f", yaml="public: true")
     app = create_app(data, environments)
-    app.routes[-1].endpoint.slots = 0
+    app.routes[-1].endpoint.places.limit(0, 0)
     r = TestClient(app, base_url=BASE).get("/d/f")
     assert "troppe chiamate" in bare(r, 503)
 

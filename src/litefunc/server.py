@@ -10,7 +10,7 @@ import traceback
 import uuid
 from collections import deque
 from collections.abc import AsyncIterator, Callable, Iterator
-from contextlib import asynccontextmanager, contextmanager, nullcontext
+from contextlib import asynccontextmanager, contextmanager, nullcontext, suppress
 from dataclasses import asdict, replace
 from pathlib import Path
 from urllib.parse import parse_qsl
@@ -26,7 +26,7 @@ from starlette.routing import Route
 from litefunc import monitor, sandbox
 from litefunc.call_log import CallLog, Spool
 from litefunc.chains import Step, parse_chain
-from litefunc.deployments import Release, active_release, answers_anyone
+from litefunc.deployments import Release, active_release, answers_anyone, count_active
 from litefunc.drafts import version_folder
 from litefunc.executor import CallInfo, Executor, FunctionRequest, Outcome
 from litefunc.functions import EngineError, Settings, draft_folder, read_settings
@@ -34,6 +34,7 @@ from litefunc.i18n import DEFAULT, choose_language, language, t
 from litefunc.metrics import WINDOW
 from litefunc.monitor import Monitor
 from litefunc.options import LOG_DAYS, Options, read_options, write_options
+from litefunc.places import Places
 from litefunc.projects import project_folder, read_group
 from litefunc.scheduler import Scheduler, Start
 from litefunc.state import engine_folder, write_state
@@ -210,15 +211,14 @@ class Engine:
             self.options = replace(self.initial, schedules_stopped="", log_days=max(LOG_DAYS))
             self.options_error = str(e)
             print(t("options.unreadable", reason=e), file=sys.stderr)
-        concurrent, waiting = (TRIALS, TRIALS_WAITING) if console else (self.options.concurrent, self.options.waiting)
-        self.executor = Executor(environments, concurrent)
+        self.places = Places(TRIALS, TRIALS_WAITING) if console else Places(self.options.concurrent, self.options.waiting)
+        self.executor = Executor(environments, self.places)
         if console:
             self.call_log = self.history = CallLog(data / "calls.db", self.options.log_days)
         else:
             self.call_log = Spool(engine_folder(self.data) / "calls")
         self.monitor = Monitor(self.data, environments)
         self.tokens = Tokens(self.data)
-        self.slots = concurrent + waiting
         # when each call without a place was refused. shortcut: in memory, and only the latest; enough for a few minutes
         self.refused: deque[float] = deque(maxlen=100_000)
         self.state_saved = True  # false while the state cannot be written
@@ -244,8 +244,7 @@ class Engine:
         if self.console:
             self.history.days = options.log_days
         else:
-            self.slots += options.concurrent + options.waiting - self.options.concurrent - self.options.waiting
-            self.executor.limit(options.concurrent)
+            self.places.limit(options.concurrent, options.waiting)
         self.options, self.options_error = options, None
 
     async def tick(self) -> None:
@@ -255,11 +254,13 @@ class Engine:
             self.monitor.sample()
             now = time.time()
             state = {
-                "time": now, "running": self.executor.running, "waiting": self.executor.waiting,
+                "time": now, "running": self.places.running.total(), "waiting": len(self.places.queue),
                 "refused": sum(moment >= now - WINDOW for moment in self.refused), "schedules_checked": self.schedules_checked,
                 "unlogged": bool(self.call_log.waiting) or self.call_log.refused_at > now - WINDOW,
                 "settings_error": self.options_error, "schedules_stopped": self.options.schedules_stopped,
             } | self.monitor.live()  # fmt: skip
+            with suppress(OSError):  # if the disk does not say how many are in service, nothing changes
+                self.places.shared = await asyncio.to_thread(count_active, self.data) > 1
             await asyncio.to_thread(lambda: write_state(self.data, state | {"isolation": asdict(sandbox.check())}))
             self.state_saved = True
         except Exception as e:
@@ -363,7 +364,7 @@ class Engine:
         elif request.method not in settings.methods:
             extra["allow"] = ", ".join(settings.methods)
             raise EngineError(405, t("request.method", method=request.method, allowed=extra["allow"]))
-        with self._exchange() as exchange:
+        with self._exchange(release) as exchange:
             function_request = await read_request(request, path, exchange, settings.max_request, release.test)
             outcome, response = await self._run(id, release, target, function_request, exchange)
         if response is None:
@@ -390,7 +391,7 @@ class Engine:
         log, failure, response = [], None, None
         done = []  # the outcomes of the steps
         logged = None  # the message for the call log, when it must differ from the one for the caller
-        with self._exchange() as exchange:
+        with self._exchange(release) as exchange:
             try:
                 for number, (step, target) in enumerate(zip(steps, targets, strict=True), 1):
                     with in_step(number, step):
@@ -435,7 +436,7 @@ class Engine:
         """Nobody waits for the answer: whatever happens is in the log."""
         try:
             target = _, _, _, settings, _ = self._target(start.release, start.function)
-            with self._exchange(limited=False) as exchange:
+            with self._exchange(start.release, limited=False) as exchange:
                 (exchange / "body").touch()
                 request = FunctionRequest(expected_method(settings), "", start.time.params, {}, {})
                 await self._run(uuid.uuid4().hex, start.release, target, request, exchange, start.number)
@@ -475,22 +476,22 @@ class Engine:
         )  # fmt: skip
 
     @contextmanager
-    def _exchange(self, limited: bool = True) -> Iterator[Path]:
+    def _exchange(self, release: Release, limited: bool = True) -> Iterator[Path]:
         """
-        Takes one of the places available for the calls and gives it a temporary folder. Without the limit, it always
-        waits for its turn: nobody would repeat a refused start.
+        Lets a call in, if its deployment has not too many of them, and gives it a temporary folder. Without the limit,
+        it always waits for its turn: nobody would repeat a refused start.
         """
-        if limited and self.slots <= 0:
+        if limited and not self.places.admit(release.deployment):
             self.refused.append(time.time())
             raise EngineError(503, t("service.busy"), private=False)
-        self.slots -= limited
         try:
             # shortcut: after a timeout the sandbox dies an instant later, and a function that writes without pause
             # can leave this folder (or that of copy_of) on the disk; wait for all its processes if they pile up
             with tempfile.TemporaryDirectory(prefix="litefunc-", ignore_cleanup_errors=True) as temporary:
                 yield Path(temporary).resolve()
         finally:
-            self.slots += limited
+            if limited:
+                self.places.leave(release.deployment)
 
     async def _run(
         self, id: str, release: Release, target: Target, request: FunctionRequest, exchange: Path, schedule: int | None = None
@@ -510,12 +511,14 @@ class Engine:
                 return outcome, response
             # Nothing runs while it waits: it gives its place back, or a failing function would stop the calls to the others.
             # shortcut: no limit on how many wait here, add one if their requests can fill the temporary folder
-            place = schedule is None  # see _exchange
-            self.slots += place
+            limited = schedule is None  # see _exchange
+            if limited:
+                self.places.leave(release.deployment)
             try:
                 await asyncio.sleep(settings.retry.delay(attempt))
             finally:
-                self.slots -= place
+                if limited:
+                    self.places.enter(release.deployment)
 
     async def _attempt(
         self, target: Target, request: FunctionRequest, exchange: Path, info: CallInfo

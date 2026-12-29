@@ -1493,7 +1493,7 @@ def test_options_of_the_server(client, app, data):
     assert (status["name"], status["functions_url"]) == ("Produzione", "https://functions.example.com")
     engine = app.routes[-1].endpoint
     engine.refresh()
-    assert (engine.slots, engine.executor.concurrent, app.state.console.history.days) == (7, 2, 90)
+    assert (engine.places.concurrent, engine.places.waiting, app.state.console.history.days) == (2, 5, 90)
 
 
 @pytest.mark.parametrize("wrong, code", [

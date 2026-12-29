@@ -542,7 +542,7 @@
   "server.concurrent": "Chiamate contemporanee",
   "server.memory": "Con 512 MB per funzione, insieme arrivano a {size}.",
   "server.waiting": "Chiamate in coda",
-  "server.waiting_hint": "Quante aspettano il loro turno. Le altre ricevono subito l'errore 503.",
+  "server.waiting_hint": "Quante aspettano il loro turno, per ogni deployment. Le altre ricevono subito l'errore 503.",
   "server.log": "Conserva il log per",
   "server.shorten_title": "Conservare il log solo per {days} giorni?",
   "server.shorten_text": "Chiamate che spariranno: {count}. Non si può annullare. Con un log grande LiteFunc può restare fermo per qualche secondo.",

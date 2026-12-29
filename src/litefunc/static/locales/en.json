@@ -542,7 +542,7 @@
   "server.concurrent": "Calls that run together",
   "server.memory": "With 512 MB for each function, together they can take {size}.",
   "server.waiting": "Calls in the queue",
-  "server.waiting_hint": "How many wait for their turn. The others get error 503 at once.",
+  "server.waiting_hint": "How many wait for their turn, for each deployment. The others get error 503 at once.",
   "server.log": "Keep the log for",
   "server.shorten_title": "Keep the log for {days} days only?",
   "server.shorten_text": "Calls that will disappear: {count}. This cannot be undone. With a large log LiteFunc can stop for a few seconds.",

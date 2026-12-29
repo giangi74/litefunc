@@ -354,6 +354,11 @@ def deployments_by_project(data: Path) -> dict[str, list[dict]]:
     return found
 
 
+def count_active(data: Path) -> int:
+    """How many are in service, also if what they hold cannot be read. OSError if the disk does not answer."""
+    return sum((data / "deployments" / name / "active").exists() for name in deployment_names(data))
+
+
 def list_deployments(data: Path, project: str) -> list[dict]:
     return deployments_by_project(data).get(project, [])
 

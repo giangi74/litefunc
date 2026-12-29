@@ -73,7 +73,7 @@ def test_a_file_damaged_while_running(data, environments, capsys):
     engine = Engine(data, environments, 4, 20)
     write(data, {"concurrent": 2})
     engine.refresh()
-    assert engine.options == Options(concurrent=2) and engine.executor.concurrent == 2
+    assert engine.options == Options(concurrent=2) and engine.places.concurrent == 2
     write(data, "{")
     engine.refresh()
     engine.refresh()
@@ -111,7 +111,7 @@ def test_what_cannot_be_written_does_not_apply(data, environments, monkeypatch):
     monkeypatch.setattr("litefunc.options._replace", full)
     with pytest.raises(OSError):
         engine.set_options(CHOSEN)
-    assert engine.options == Options() and engine.slots == 24
+    assert engine.options == Options() and (engine.places.concurrent, engine.places.waiting) == (4, 20)
 
 
 def test_new_limits_apply_at_once(data, environments, deploy, outside):
@@ -126,27 +126,27 @@ def test_new_limits_apply_at_once(data, environments, deploy, outside):
 
             async def launch():
                 task = asyncio.create_task(client.get("/d/f"))
-                while not task.done() and engine.slots == before:
+                while not task.done() and engine.places.admitted.total() == before:
                     await asyncio.sleep(0.01)
                 return task
 
             engine.set_options(Options(concurrent=1, waiting=0))
-            before = engine.slots
+            before = engine.places.admitted.total()
             tasks = [await launch()]
             assert (await client.get("/d/f")).status_code == 503
             engine.set_options(Options(concurrent=1, waiting=1))
-            before = engine.slots
+            before = engine.places.admitted.total()
             tasks.append(await launch())
             assert (await client.get("/d/f")).status_code == 503
-            while not (engine.executor.running and engine.executor.waiting):
+            while not (engine.places.running.total() and engine.places.queue):
                 await asyncio.sleep(0.01)
-            assert (engine.executor.running, engine.executor.waiting) == (1, 1)
+            assert (engine.places.running.total(), len(engine.places.queue)) == (1, 1)
             engine.set_options(Options())
-            while engine.executor.running < 2:
+            while engine.places.running.total() < 2:
                 await asyncio.sleep(0.01)
             outside.open.set()
             assert [(await task).status_code for task in tasks] == [204, 204]
-            assert engine.slots == 24
+            assert engine.places.admitted.total() == engine.places.running.total() == 0
 
     asyncio.run(asyncio.wait_for(scenario(), 20))
 

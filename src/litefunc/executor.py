@@ -19,6 +19,7 @@ from typing import BinaryIO
 from litefunc.environments import prepare
 from litefunc.functions import Settings
 from litefunc.i18n import LANGUAGES, language, t
+from litefunc.places import Places
 from litefunc.sandbox import boxed
 
 ADAPTER = Path(__file__).parent / "adapters/python/run.py"
@@ -142,19 +143,8 @@ def _usage(pid: int) -> dict[str, int]:
 
 
 class Executor:
-    def __init__(self, environments: Path, concurrent: int = 4):
-        self.environments = environments
-        self.concurrent, self.slots = concurrent, asyncio.Semaphore(concurrent)
-        self.excess = 0  # places to take away as soon as they are free, after the limit was lowered
-        self.running = self.waiting = 0  # how many functions run, and how many wait for their turn
-
-    def limit(self, concurrent: int) -> None:
-        """Changes how many functions run together. Those that already run go on to the end."""
-        self.excess += self.concurrent - concurrent
-        self.concurrent = concurrent
-        while self.excess < 0:
-            self.excess += 1
-            self.slots.release()
+    def __init__(self, environments: Path, places: Places):
+        self.environments, self.places = environments, places
 
     async def run(
         self, folder: Path, settings: Settings, env: dict[str, str], request: FunctionRequest, exchange: Path, info: CallInfo = CallInfo()
@@ -164,15 +154,7 @@ class Executor:
         messages = {k: v for k, v in LANGUAGES[language.get()].items() if k.startswith("adapter.")}
         content = asdict(request) | {"env": env, "messages": messages, "context": asdict(info)}
         (exchange / "request.json").write_text(json.dumps(content), encoding="utf-8")
-        self.waiting += 1
-        try:
-            await self.slots.acquire()
-            while self.excess:  # places that were free when the limit was lowered: nobody else is waiting for them
-                self.excess -= 1
-                await self.slots.acquire()
-        finally:
-            self.waiting -= 1
-        self.running += 1
+        await self.places.take(info.deployment)
         try:
             # read back through the same descriptor: the function can put something else at that path
             with (exchange / "log.txt").open("w+b") as output:
@@ -181,11 +163,7 @@ class Executor:
                 duration = round((time.monotonic() - start) * 1000)
                 log = os.pread(output.fileno(), MAX_LOG, 0).decode(errors="replace")
         finally:
-            self.running -= 1
-            if self.excess:
-                self.excess -= 1
-            else:
-                self.slots.release()
+            self.places.give_back(info.deployment)
 
         if exit_code is None:
             return Outcome(504, None, {}, b"", t("run.timeout", seconds=f"{settings.timeout:g}"), log, duration, **usage)

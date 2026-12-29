@@ -14,6 +14,7 @@ from litefunc import sandbox
 from litefunc.environments import prepare
 from litefunc.executor import ADAPTER, Executor, FunctionRequest
 from litefunc.functions import EngineError, Settings, read_settings
+from litefunc.places import Places
 
 
 @pytest.fixture
@@ -29,15 +30,20 @@ def run(make, environments, tmp_path):
             (exchange / "files" / str(number)).write_bytes(content)
         request = FunctionRequest(**{"method": "POST", "path": "", "params": {}, "headers": {}, "files": {}} | fields)
         return asyncio.run(
-            (executor or Executor(environments)).run(folder, read_settings(folder), env or {}, request, exchange)
+            (executor or Executor(environments, Places(1, 0))).run(folder, read_settings(folder), env or {}, request, exchange)
         )
 
     return _run
 
 
+def counts(executor):
+    """How many run, and how many wait."""
+    return executor.places.running.total(), len(executor.places.queue)
+
+
 def test_counters_after_a_cancel(make, environments, tmp_path):
     folder = make("f", "import time\ndef handler(event, context): time.sleep(30)")
-    executor = Executor(environments, concurrent=1)
+    executor = Executor(environments, Places(1, 0))
 
     async def call(name):
         exchange = tmp_path / name
@@ -48,14 +54,14 @@ def test_counters_after_a_cancel(make, environments, tmp_path):
 
     async def scenario():
         first, second = asyncio.create_task(call("a")), asyncio.create_task(call("b"))
-        while (executor.running, executor.waiting) != (1, 1):
+        while counts(executor) != (1, 1):
             await asyncio.sleep(0.01)
         second.cancel()
         await asyncio.gather(second, return_exceptions=True)
-        assert (executor.running, executor.waiting) == (1, 0)
+        assert counts(executor) == (1, 0)
         first.cancel()
         await asyncio.gather(first, return_exceptions=True)
-        assert (executor.running, executor.waiting) == (0, 0)
+        assert counts(executor) == (0, 0)
 
     asyncio.run(asyncio.wait_for(scenario(), 60))
 
@@ -521,7 +527,7 @@ def test_a_project_can_be_a_link(data, project, make, tmp_path):
     folder, exchange = data / "projects/q/functions/f/draft", tmp_path / "exchange"
     (exchange / "files").mkdir(parents=True)
     (exchange / "body").touch()
-    executor = Executor(tmp_path / "env")
+    executor = Executor(tmp_path / "env", Places(1, 0))
     e = asyncio.run(executor.run(folder, read_settings(folder), {}, FunctionRequest("POST", "", {}, {}, {}), exchange))
     assert e.body == b"1" and os.listdir(tmp_path / "env") == ["q"]
 
@@ -671,22 +677,22 @@ def test_variables_reach_only_the_function(run, sandboxed):
 
 
 def test_null_character_in_a_variable(run, environments, outside):
-    executor = Executor(environments, concurrent=1)
+    executor = Executor(environments, Places(1, 0))
     code = f"def handler(event, context): return {outside.ask("'ran'")}"
     with pytest.raises(ValueError):
         run(code, env={"A": "x\0--bind\0/\0/all"}, executor=executor)
-    assert outside.messages == [] and (executor.running, executor.slots.locked()) == (0, False)
+    assert outside.messages == [] and counts(executor) == (0, 0)
 
 
 def test_sandbox_that_does_not_start(run, environments, outside, monkeypatch, tmp_path, sandboxed):
-    executor = Executor(environments, concurrent=1)
+    executor = Executor(environments, Places(1, 0))
     code = f"def handler(event, context): return {outside.ask("'ran'")}"
     (tmp_path / "function.bpf").write_bytes(b"x")
     with monkeypatch.context() as patch:  # after the check of `sandboxed`, which stays kept
         patch.setattr(sandbox, "FILTERS", tmp_path)
         e = run(code, executor=executor)
     assert e.status == 500 and "bwrap" in e.log and outside.messages == [], e
-    assert (executor.running, executor.slots.locked()) == (0, False)
+    assert counts(executor) == (0, 0)
     e = run(code, executor=executor)
     assert (e.status, e.body) == (200, b"1"), e.error
 
@@ -818,7 +824,7 @@ def together(tmp_path, monkeypatch):
 
     def _together(scenario):
         async def run():
-            executor = Executor(tmp_path, 4)
+            executor = Executor(tmp_path, Places(4, 0))
             running, ends = watch(executor, monkeypatch)
             tasks = []
 
@@ -837,7 +843,7 @@ def together(tmp_path, monkeypatch):
             while running:
                 await end(running[0])
             assert [task.done() for task in tasks] == [True] * len(tasks)
-            assert (executor.running, executor.waiting) == (0, 0)
+            assert counts(executor) == (0, 0)
 
         asyncio.run(run())
 
@@ -848,7 +854,7 @@ def test_a_lower_limit_waits_for_those_that_run(together):
     async def scenario(executor, running, launch, end):
         await launch(*"abcdefg")
         assert running == list("abcd")
-        executor.limit(1)
+        executor.places.limit(1, 0)
         await settle()
         assert running == list("abcd")  # none is interrupted
         for name in "abc":
@@ -856,7 +862,7 @@ def test_a_lower_limit_waits_for_those_that_run(together):
         assert running == ["d"]
         await end("d")
         assert running == ["e"]  # one at a time, in the order of arrival
-        executor.limit(4)
+        executor.places.limit(4, 0)
         await settle()
         assert running == ["e", "f", "g"]
 
@@ -865,12 +871,12 @@ def test_a_lower_limit_waits_for_those_that_run(together):
 
 def test_a_lower_limit_while_nothing_runs(together):
     async def scenario(executor, running, launch, end):
-        executor.limit(1)
+        executor.places.limit(1, 0)
         await launch(*"abc")
         assert running == ["a"]
         await end("a")
         assert running == ["b"]
-        executor.limit(2)
+        executor.places.limit(2, 0)
         await settle()
         assert running == ["b", "c"]
 
@@ -880,7 +886,7 @@ def test_a_lower_limit_while_nothing_runs(together):
 def test_a_lower_limit_keeps_the_order(together):
     async def scenario(executor, running, launch, end):
         await launch(*"abcdefg")
-        executor.limit(3)
+        executor.places.limit(3, 0)
         await end("a")
         assert running == ["b", "c", "d"]
         await end("b")
@@ -892,7 +898,7 @@ def test_a_lower_limit_keeps_the_order(together):
 def test_the_limit_goes_up_and_down(together):
     async def scenario(executor, running, launch, end):
         for limit in (1, 64, 2, 5, 3):
-            executor.limit(limit)
+            executor.places.limit(limit, 0)
         await launch(*"abcde")
         assert running == list("abc")
 
@@ -901,7 +907,7 @@ def test_the_limit_goes_up_and_down(together):
 
 def test_who_gives_up_waiting_takes_no_place(together):
     async def scenario(executor, running, launch, end):
-        executor.limit(1)
+        executor.places.limit(1, 0)
         await launch("a")
         exchange = executor.environments / "z"
         exchange.mkdir()
