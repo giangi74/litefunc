@@ -573,6 +573,20 @@ def test_cpu_and_memory_after_a_timeout(run):
     assert e.status == 504 and 500 < e.cpu_ms < 3000 and e.memory > 150_000_000
 
 
+# the function chooses the names of its processes, which Linux cuts at 15 bytes, also in the middle of a letter
+@pytest.mark.skipif(sys.platform != "linux", reason="read from /proc")
+@pytest.mark.parametrize("name", ["elaborazione-pù", ") 1 (\nx", "\rVmHWM:", "\rVmHWM: 9999999"])
+def test_a_name_of_a_process_does_not_spoil_a_timeout(run, name):
+    e = run(f"""
+        import os, subprocess, tempfile
+        def handler(event, context):
+            program = os.path.join(tempfile.gettempdir(), {name!r})
+            os.symlink("/bin/sleep", program)
+            subprocess.run([program, "60"])
+    """, yaml="timeout: 1")
+    assert e.status == 504 and e.cpu_ms > 0 and 0 < e.memory < 1 << 30, e
+
+
 def test_unknown_cpu_and_memory(run):
     e = run("import os\ndef handler(event, context): os._exit(3)")
     assert (e.status, e.cpu_ms, e.memory) == (500, None, None)
@@ -646,7 +660,7 @@ def test_variables_reach_only_the_function(run, sandboxed):
 
 def test_null_character_in_a_variable(run, environments, outside):
     executor = Executor(environments, concurrent=1)
-    code = f"def handler(event, context): return {outside.ask(chr(39) + 'ran' + chr(39))}"
+    code = f"def handler(event, context): return {outside.ask("'ran'")}"
     with pytest.raises(ValueError):
         run(code, env={"A": "x\0--bind\0/\0/all"}, executor=executor)
     assert outside.messages == [] and (executor.running, executor.slots.locked()) == (0, False)
@@ -654,7 +668,7 @@ def test_null_character_in_a_variable(run, environments, outside):
 
 def test_sandbox_that_does_not_start(run, environments, outside, monkeypatch, tmp_path, sandboxed):
     executor = Executor(environments, concurrent=1)
-    code = f"def handler(event, context): return {outside.ask(chr(39) + 'ran' + chr(39))}"
+    code = f"def handler(event, context): return {outside.ask("'ran'")}"
     (tmp_path / "function.bpf").write_bytes(b"x")
     with monkeypatch.context() as patch:  # after the check of `sandboxed`, which stays kept
         patch.setattr(sandbox, "FILTERS", tmp_path)

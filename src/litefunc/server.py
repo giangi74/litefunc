@@ -438,6 +438,8 @@ class Engine:
             raise EngineError(503, t("service.busy"), private=False)
         self.slots -= limited
         try:
+            # shortcut: after a timeout the sandbox dies an instant later, and a function that writes without pause
+            # can leave this folder (or that of copy_of) on the disk; wait for all its processes if they pile up
             with tempfile.TemporaryDirectory(prefix="litefunc-", ignore_cleanup_errors=True) as temporary:
                 yield Path(temporary).resolve()
         finally:

@@ -125,14 +125,15 @@ def _read_json(exchange: Path, name: str, fields: dict) -> dict | None:
 
 def _usage(pid: int) -> dict[str, int]:
     """CPU time and memory peak of a process still running and its descendants, which cannot report them. Linux only."""
+    # bytes: the function chooses the names in these files, which can be cut in mid letter or hold a "\r"
     ticks = peak = 0
     pids = [pid]
     for pid in pids:  # it grows meanwhile: in the sandbox the function is two levels below the process started
         try:
-            ticks += sum(map(int, Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[11:15]))
+            ticks += sum(map(int, Path(f"/proc/{pid}/stat").read_bytes().rpartition(b")")[2].split()[11:15]))
             pids += map(int, Path(f"/proc/{pid}/task/{pid}/children").read_text().split())
-            lines = Path(f"/proc/{pid}/status").read_text().splitlines()
-            peak = max(peak, next(int(line.split()[1]) for line in lines if line.startswith("VmHWM:")))
+            lines = Path(f"/proc/{pid}/status").read_bytes().split(b"\n")
+            peak = max(peak, next(int(line.split()[1]) for line in lines if line.startswith(b"VmHWM:")))
         except (OSError, StopIteration):  # StopIteration: it has just ended
             continue
     if not peak:
