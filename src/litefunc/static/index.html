@@ -410,8 +410,7 @@
         <button id="refresh-monitor" class="square" data-tip="log.refresh"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg></button>
       </div>
       <div class="content">
-        <p id="monitor-unavailable" class="muted" data-text="monitor.unavailable" hidden></p>
-        <div class="now">
+        <div class="figures">
           <dl class="usage">
             <div><dt data-text="monitor.cpu"></dt><dd id="cpu-now"></dd><dd id="cpu-limit" class="limit"></dd></div>
             <div><dt data-text="monitor.memory"></dt><dd id="memory-now"></dd><dd id="memory-limit" class="limit"></dd></div>
@@ -428,6 +427,7 @@
             </div>
           </dl>
         </div>
+        <p id="monitor-unavailable" class="muted" data-text="monitor.unavailable" hidden></p>
         <figure class="usage">
           <figcaption>
             <h3 data-text="monitor.cpu_chart"></h3>

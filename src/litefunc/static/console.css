@@ -355,7 +355,7 @@ a.link:hover { background: none; text-decoration: underline; }
   .variables-list .removed td { padding: 4px 8px; }
 }
 .report dd.limit { color: var(--muted); font-size: inherit; font-weight: inherit; }
-.now { display: flex; flex-wrap: wrap; gap: 20px 48px; align-items: flex-start; }
+.figures { display: flex; flex-wrap: wrap; gap: 20px 48px; align-items: flex-start; }
 #isolation { max-width: 420px; }
 .why { color: var(--muted); }
 .why .icon { width: 15px; height: 15px; vertical-align: -3px; }
