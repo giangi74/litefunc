@@ -19,6 +19,7 @@ from typing import BinaryIO
 from litefunc.environments import prepare
 from litefunc.functions import Settings
 from litefunc.i18n import LANGUAGES, language, t
+from litefunc.sandbox import boxed
 
 ADAPTER = Path(__file__).parent / "adapters/python/run.py"
 MAX_LOG = 256 * 1024
@@ -123,14 +124,20 @@ def _read_json(exchange: Path, name: str, fields: dict) -> dict | None:
 
 
 def _usage(pid: int) -> dict[str, int]:
-    """CPU time and memory peak of a process still running, which cannot report them itself. Linux only."""
-    try:
-        times = Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[11:15]
-        lines = Path(f"/proc/{pid}/status").read_text().splitlines()
-        peak = next(int(line.split()[1]) for line in lines if line.startswith("VmHWM:"))
-    except (OSError, StopIteration):  # StopIteration: it has just ended
+    """CPU time and memory peak of a process still running and its descendants, which cannot report them. Linux only."""
+    ticks = peak = 0
+    pids = [pid]
+    for pid in pids:  # it grows meanwhile: in the sandbox the function is two levels below the process started
+        try:
+            ticks += sum(map(int, Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[11:15]))
+            pids += map(int, Path(f"/proc/{pid}/task/{pid}/children").read_text().split())
+            lines = Path(f"/proc/{pid}/status").read_text().splitlines()
+            peak = max(peak, next(int(line.split()[1]) for line in lines if line.startswith("VmHWM:")))
+        except (OSError, StopIteration):  # StopIteration: it has just ended
+            continue
+    if not peak:
         return {}
-    return {"cpu_ms": round(sum(map(int, times)) / os.sysconf("SC_CLK_TCK") * 1000), "memory": peak * 1024}
+    return {"cpu_ms": round(ticks / os.sysconf("SC_CLK_TCK") * 1000), "memory": peak * 1024}
 
 
 class Executor:
@@ -201,34 +208,38 @@ class Executor:
         self, python: Path, folder: Path, settings: Settings, env: dict[str, str], exchange: Path, log: BinaryIO
     ) -> tuple[int | None, dict[str, int]]:
         """Returns the exit code, or None if time ran out, with what the process had used until then."""
-        command = [str(python), str(ADAPTER), str(exchange), str(folder)]
-        if shutil.which("prlimit"):  # Linux only
-            # --data and not --as: Saxon reserves far more space than it uses and does not start with --as
-            # shortcut: applies to each process, not to the sum of its children; that would need cgroups
-            command = ["prlimit", f"--data={settings.memory * 1024 * 1024}", *command]
         temporary = exchange / "tmp"  # apart, so the function's files cannot touch the exchange files
         temporary.mkdir()
         process_env = {
             "PATH": f"{python.parent}:{os.environ.get('PATH', os.defpath)}",
             "LANG": "C.UTF-8",
-            "HOME": str(temporary),
-            "TMPDIR": str(temporary),
             "PYTHONUNBUFFERED": "1",  # keep what was logged before a kill
             "PYTHONDONTWRITEBYTECODE": "1",
             # numpy reserves memory for each thread and exceeds the limit on many cores
             "OPENBLAS_NUM_THREADS": "1",
             "OMP_NUM_THREADS": "1",
         } | env
-        # a file and not a pipe: a child process still running would keep the pipe open
-        process = await asyncio.create_subprocess_exec(
-            *command,
-            cwd=folder,
+        with boxed(
+            [str(python), str(ADAPTER), str(exchange), str(folder)],
+            read=[folder, python.parent.parent, ADAPTER.parent],
+            write=[exchange],
+            temporary=temporary,
+            folder=folder,
             env=process_env,
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=log,
-            stderr=log,
-            start_new_session=True,
-        )
+        ) as (command, options):
+            if shutil.which("prlimit"):  # Linux only
+                # --data and not --as: Saxon reserves far more space than it uses and does not start with --as
+                # shortcut: applies to each process, not to the sum of its children; that would need cgroups
+                command = ["prlimit", f"--data={settings.memory * 1024 * 1024}", *command]
+            # a file and not a pipe: a child process still running would keep the pipe open
+            process = await asyncio.create_subprocess_exec(
+                *command,
+                **options,
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=log,
+                stderr=log,
+                start_new_session=True,
+            )
         try:
             return await asyncio.wait_for(process.wait(), settings.timeout), {}
         except TimeoutError:

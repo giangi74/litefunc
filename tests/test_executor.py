@@ -1,4 +1,5 @@
 import asyncio
+import fcntl
 import json
 import os
 import shutil
@@ -9,6 +10,7 @@ import time
 import pytest
 
 from litefunc import executor as executor_module
+from litefunc import sandbox
 from litefunc.environments import prepare
 from litefunc.executor import ADAPTER, Executor, FunctionRequest
 from litefunc.functions import EngineError, Settings, read_settings
@@ -16,7 +18,7 @@ from litefunc.functions import EngineError, Settings, read_settings
 
 @pytest.fixture
 def run(make, environments, tmp_path):
-    def _run(code, body=b"", yaml="", requirements="", env=None, attachments=(), **fields):
+    def _run(code, body=b"", yaml="", requirements="", env=None, attachments=(), executor=None, **fields):
         folder = make("f", code, yaml, requirements)
         exchange = tmp_path / "exchange"
         shutil.rmtree(exchange, ignore_errors=True)
@@ -27,7 +29,7 @@ def run(make, environments, tmp_path):
             (exchange / "files" / str(number)).write_bytes(content)
         request = FunctionRequest(**{"method": "POST", "path": "", "params": {}, "headers": {}, "files": {}} | fields)
         return asyncio.run(
-            Executor(environments).run(folder, read_settings(folder), env or {}, request, exchange)
+            (executor or Executor(environments)).run(folder, read_settings(folder), env or {}, request, exchange)
         )
 
     return _run
@@ -409,21 +411,25 @@ def test_exit_without_result(run):
     assert e.status == 500 and "3" in e.error
 
 
-def test_child_left_running(run):
+def test_child_left_running(run, tmp_path):
     start = time.monotonic()
+    # the child keeps a lock while it lives: in the sandbox its number means nothing outside
     e = run("""
-        import subprocess
-        def handler(event, context): return subprocess.Popen(["sleep", "60"]).pid
+        import fcntl, os, subprocess, sys
+        def handler(event, context):
+            alive = os.open(os.path.join(sys.argv[1], "alive"), os.O_CREAT | os.O_RDWR)
+            fcntl.flock(alive, fcntl.LOCK_EX)
+            subprocess.Popen(["sleep", "60"], pass_fds=[alive])
     """)
-    assert e.status == 200 and time.monotonic() - start < 5
-    pid = int(e.body)
-    for _ in range(50):  # the kill is asynchronous
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return
-        time.sleep(0.05)
-    pytest.fail("il processo figlio è again attivo")
+    assert e.status == 204 and time.monotonic() - start < 5, e.error
+    with (tmp_path / "exchange/alive").open() as alive:
+        for _ in range(50):  # the kill is asynchronous
+            try:
+                fcntl.flock(alive, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return
+            except BlockingIOError:
+                time.sleep(0.05)
+    pytest.fail("il processo figlio è ancora attivo")
 
 
 @pytest.mark.parametrize(
@@ -570,6 +576,93 @@ def test_cpu_and_memory_after_a_timeout(run):
 def test_unknown_cpu_and_memory(run):
     e = run("import os\ndef handler(event, context): os._exit(3)")
     assert (e.status, e.cpu_ms, e.memory) == (500, None, None)
+
+
+# ---------- the sandbox ----------
+
+
+def test_other_projects_are_not_there(run, data, sandboxed):
+    others = data / "projects/q/variables/v.env", data / "tokens.json", data / "projects/q"
+    others[0].parent.mkdir(parents=True)
+    for file in others[:2]:
+        file.write_text("KEY=fake")
+    e = run(f"""
+        import os
+        def handler(event, context):
+            found = []
+            for path in {[str(path) for path in others]!r}:
+                try:
+                    os.stat(path)
+                except FileNotFoundError:
+                    continue
+                found.append(path)
+            return [found, os.listdir({str(data / "projects")!r})]  # what leads to its own code is there, and nothing else
+    """)
+    assert json.loads(e.body) == [[], ["p"]], e.error
+
+
+def test_a_version_cannot_change_itself(run, sandboxed):
+    e = run("def handler(event, context): open(__file__, 'a')")
+    assert e.status == 500 and "Read-only file system" in e.error, e.log
+
+
+def test_other_libraries_cannot_be_changed(run, sandboxed):
+    e = run("import os, sys\ndef handler(event, context): open(os.path.join(sys.prefix, 'x'), 'w')")
+    assert e.status == 500 and "Read-only file system" in e.error, e.log
+
+
+def test_temporary_files(run):
+    code = """
+        import os, tempfile
+        def handler(event, context):
+            folders = [tempfile.gettempdir(), os.environ["HOME"], *(["/tmp"] if event.text else [])]
+            files = [os.path.join(folder, "x") for folder in folders]
+            found = [file for file in files if os.path.exists(file)]
+            for file in files:
+                open(file, "w").close()
+            return found
+    """
+    body = b"/tmp too" if os.environ.get("LITEFUNC_FILTERS") else b""  # outside the sandbox /tmp is that of the computer
+    for _ in range(2):
+        e = run(code, body)
+        assert (e.status, e.body) == (200, b"[]"), e.error
+
+
+def test_variables_reach_only_the_function(run, sandboxed):
+    e = run("""
+        import os
+        from pathlib import Path
+        def handler(event, context):
+            lines = []
+            for file in Path("/proc").glob("[0-9]*/cmdline"):
+                try:
+                    lines.append(file.read_bytes())
+                except OSError:  # ended meanwhile
+                    pass
+            return [os.environ["KEY"], any(b"bwrap" in line for line in lines), any(b"the value" in line for line in lines)]
+    """, env={"KEY": "the value"})
+    assert json.loads(e.body) == ["the value", True, False], e.error
+
+
+def test_null_character_in_a_variable(run, environments, outside):
+    executor = Executor(environments, concurrent=1)
+    code = f"def handler(event, context): return {outside.ask(chr(39) + 'ran' + chr(39))}"
+    with pytest.raises(ValueError):
+        run(code, env={"A": "x\0--bind\0/\0/all"}, executor=executor)
+    assert outside.messages == [] and (executor.running, executor.slots.locked()) == (0, False)
+
+
+def test_sandbox_that_does_not_start(run, environments, outside, monkeypatch, tmp_path, sandboxed):
+    executor = Executor(environments, concurrent=1)
+    code = f"def handler(event, context): return {outside.ask(chr(39) + 'ran' + chr(39))}"
+    (tmp_path / "function.bpf").write_bytes(b"x")
+    with monkeypatch.context() as patch:  # after the check of `sandboxed`, which stays kept
+        patch.setattr(sandbox, "FILTERS", tmp_path)
+        e = run(code, executor=executor)
+    assert e.status == 500 and "bwrap" in e.log and outside.messages == [], e
+    assert (executor.running, executor.slots.locked()) == (0, False)
+    e = run(code, executor=executor)
+    assert (e.status, e.body) == (200, b"1"), e.error
 
 
 # ---------- what the function leaves in the exchange folder ----------

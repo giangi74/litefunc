@@ -246,6 +246,15 @@ def test_nothing_runs_if_a_later_step_cannot(client, deploy, project, tmp_path, 
     assert outside.messages == [] and "allow" not in r.headers
 
 
+def test_a_step_sees_only_its_own_folder(client, write_chain, deploy, sandboxed):
+    deploy("first")
+    deploy("second", "import os, sys\ndef handler(e, c): return os.path.exists(os.path.join(sys.argv[1], '../1/body'))")
+    write_chain("c", "first", "second")
+    deploy()
+    r = client.post("/d/c", content=b"original")
+    assert (r.status_code, r.json()) == (200, False), r.text
+
+
 STOP = "from litefunc import Stop\ndef handler(e, c): return Stop({'orders': 0}"
 
 
