@@ -1,6 +1,5 @@
 """CPU, memory and disk used by the service, including the functions it runs."""
 
-import asyncio
 import os
 import shutil
 import time
@@ -61,11 +60,6 @@ class Monitor:
             self.samples.append({"time": time.time(), "cpu": round(cpu, 1), "memory": max(memory, 0)})
         self._previous = now, used
 
-    async def run(self) -> None:
-        while True:
-            self.sample()
-            await asyncio.sleep(EVERY)
-
     def _cores(self) -> float:
         quota, period = (CGROUP / "cpu.max").read_text().split()
         return os.process_cpu_count() if quota == "max" else int(quota) / int(period)
@@ -86,7 +80,7 @@ class Monitor:
         """Slow with many libraries: it goes through every file."""
         parts = {
             "functions": [self.data / "projects", self.data / "deployments"],
-            "log": [self.data / "calls.db"],
+            "log": [self.data / "calls.db", self.data / "engines"],
             "libraries": [self.environments],
         }
         found = []

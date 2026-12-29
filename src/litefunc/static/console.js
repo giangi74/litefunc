@@ -2,7 +2,7 @@ import { openActivation } from "./activation.js";
 import { connectCompose, openCompose } from "./compose.js";
 import { closePages, connectPages, openDeployment, putIn } from "./deployments.js";
 import { canLeaveGroup, connectGroupPage, groupHasUnsaved, openGroup } from "./group.js";
-import { pausedNotice, showHome, showProject } from "./overview.js";
+import { pausedNotice, showHome, showProject, silentNotice } from "./overview.js";
 import { connectSettings, showSettings } from "./settings.js";
 import { connectSchedule, readRetry, readSchedule, showRetry, showSchedule } from "./schedule.js";
 import { showTemplates } from "./templates.js";
@@ -1287,13 +1287,14 @@ function renderIsolation({ active, reason, detail }) {
   redraw($("isolation-said"), detail); // left alone while it does not change, or a selection to copy would be lost
 }
 
-function renderMonitor({ available, samples, cores, memory_limit, isolation }) {
+function renderMonitor({ available, samples, cores, memory_limit, isolation, engine_silent: silent }) {
   scheduleMonitor();
   renderIsolation(isolation);
-  $("monitor-unavailable").hidden = available;
+  $("monitor-silent").replaceChildren(silentNotice(silent));
+  $("monitor-unavailable").hidden = available || silent !== null;
   for (const node of document.querySelectorAll("#monitor .usage")) node.hidden = !available;
   if (!available) return;
-  const last = samples.at(-1);
+  const last = silent === null && samples.at(-1); // never old numbers as if they were current
   $("cpu-now").textContent = last ? formatPercent(last.cpu) : "–";
   $("memory-now").textContent = last ? formatSize(last.memory) : "–";
   $("cpu-limit").textContent = t("monitor.cores", { count: formatNumber(cores) });

@@ -53,15 +53,18 @@ class Isolation:
     detail: str = ""  # what bwrap said when it refused, or what went wrong with the check
 
 
-def isolation() -> Isolation:
-    """Whether the box works on this server. The check runs once; its words are in the language of whoever asks."""
-    found = _check()
+def isolation(engine: Isolation | None = None) -> Isolation:
+    """
+    Whether the box works on this server, in the language of whoever asks. If it does not for the engine, which leaves
+    its own answer on the disk, that comes first.
+    """
+    found = check() if engine is None or engine.active else engine
     return replace(found, detail=t(found.detail)) if found.detail in LANGUAGES[DEFAULT] else found
 
 
 @cache
-def _check() -> Isolation:
-    """A command in the box must read a file, and not find another one that exists. `detail` can be the key of a text."""
+def check() -> Isolation:
+    """Runs once. A command in the box must read a file, and not find another one that exists. `detail` can be the key of a text."""
     if FILTERS is None or not shutil.which("bwrap"):
         return Isolation(False, "outside")
     try:

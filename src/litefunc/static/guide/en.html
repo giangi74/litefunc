@@ -479,9 +479,10 @@ def handler(event, context):
       <li>In “Interfaces” there is nothing to add.</li>
     </ul>
   </li>
-  <li>Without closing the window open the tab “Macros” and press “Inherited and host macros”. A macro is a value that the template uses and that you can change. Look for these two. To change one press “Change” on its row and type the value in the field:
+  <li>Without closing the window open the tab “Macros” and press “Inherited and host macros”. A macro is a value that the template uses and that you can change. Look for these three. To change one press “Change” on its row and type the value in the field:
     <ul>
-      <li><code>{$LITEFUNC.URL}</code>: the address of LiteFunc, without a final slash. Which one to write is explained <strong>below</strong>: if the one there is already right, leave it.</li>
+      <li><code>{$LITEFUNC.URL}</code>: the address of the console, without a final slash. Which one to write is explained <strong>below</strong>: if the one there is already right, leave it.</li>
+      <li><code>{$LITEFUNC.ENGINE.URL}</code>: the address of the engine, which is where the functions answer, written the same way.</li>
       <li><code>{$LITEFUNC.TOKEN}</code>: the secret you copied. Zabbix keeps it hidden.</li>
     </ul>
   </li>
@@ -490,11 +491,12 @@ def handler(event, context):
 </ol>
 <p>Functions, chains, schedules, deployments and disks appear by themselves, those you create later too.</p>
 
-<h3>Which address to write</h3>
+<h3>Which addresses to write</h3>
+<p>There are two, because engine and console are two programs: this way Zabbix warns you if either of them stops.</p>
 <ul>
-  <li><strong>Zabbix is on another computer</strong>: the address of the console behind the proxy, with <code>https</code>, for example <code>https://litefunc.example.com</code>, without <code>/console</code>. The template checks the certificate: if an authority of yours issued it, add that authority to the Zabbix server.</li>
-  <li><strong>Zabbix is on the same server, in Docker</strong>: <code>http://litefunc:8080</code>, which is already the value of the macro. The Zabbix server must be in the network of LiteFunc, though, which is called <code>litefunc_default</code>. The compose file of Zabbix needs the lines below (here the service of the Zabbix server is called <code>zabbix-server</code>), then start Zabbix again with the command you use to start it, for example <code>docker compose up -d</code>. Written in the file, they stay after an update too.</li>
-  <li><strong>Zabbix is installed on the same server, without Docker</strong>: <code>http://localhost:8080</code>.</li>
+  <li><strong>Zabbix is on another computer</strong>: the addresses behind the proxy, with <code>https</code>, for example <code>https://litefunc.example.com</code> for the console, without <code>/console</code>, and <code>https://functions.example.com</code> for the engine. The template checks the certificate: if an authority of yours issued it, add that authority to the Zabbix server.</li>
+  <li><strong>Zabbix is on the same server, in Docker</strong>: <code>http://console:8081</code> for the console and <code>http://litefunc:8080</code> for the engine, which are already the values of the macros. The Zabbix server must be in the network of LiteFunc, though, which is called <code>litefunc_default</code>. The compose file of Zabbix needs the lines below (here the service of the Zabbix server is called <code>zabbix-server</code>), then start Zabbix again with the command you use to start it, for example <code>docker compose up -d</code>. Written in the file, they stay after an update too.</li>
+  <li><strong>Zabbix is installed on the same server, without Docker</strong>: <code>http://localhost:8081</code> for the console and <code>http://localhost:8080</code> for the engine.</li>
 </ul>
 <pre><code>services:
   zabbix-server:
@@ -518,8 +520,9 @@ networks:
 <table>
   <thead><tr><th>Alert in Zabbix</th><th>What it means</th><th>What to do</th></tr></thead>
   <tbody>
-    <tr><td>“LiteFunc: not answering”</td><td>For 5 minutes no valid answer has come: LiteFunc is off or cannot be reached, it refuses the token, or it cannot read or write the call log. For the log even a passing lock is enough: the alert can open for about a minute.</td><td>Check that the console opens and read the messages of the container: on the server, in the folder of LiteFunc, <code>docker compose logs litefunc</code>. Then see <strong>If the data does not arrive</strong>, below.</td></tr>
-    <tr><td>“LiteFunc: schedules are not being checked”</td><td>LiteFunc answers, but for 5 minutes it has not checked its schedules: no scheduled function starts.</td><td>Read the messages of the container and restart LiteFunc.</td></tr>
+    <tr><td>“LiteFunc: not answering”</td><td>For 5 minutes no valid answer has come: the console is off or cannot be reached, it refuses the token, the call log cannot be read or written, or the engine is stopped. If it opens alone, the functions still answer. For the log even a passing lock is enough: the alert can open for about a minute.</td><td>Check that the console opens and read the messages of the containers: on the server, in the folder of LiteFunc, <code>docker compose logs console litefunc</code>. Then see <strong>If the data does not arrive</strong>, below.</td></tr>
+    <tr><td>“LiteFunc: the engine is not answering”</td><td>For 5 minutes the engine has not answered: the functions are stopped and no schedule starts.</td><td>On the server, in the folder of LiteFunc, read <code>docker compose logs litefunc</code> and start it again with <code>docker compose up -d</code>.</td></tr>
+    <tr><td>“LiteFunc: schedules are not being checked”</td><td>The engine is on, but for 5 minutes it has not checked its schedules: no scheduled function starts.</td><td>Read the messages of the container of the engine, <code>litefunc</code>, and restart it.</td></tr>
     <tr><td>“LiteFunc: the monitoring token is about to expire”</td><td>The token of Zabbix expires in less than 14 days.</td><td>Replace the token, as explained below.</td></tr>
     <tr><td>“LiteFunc: calls are being refused”</td><td>In the last 5 minutes some calls got 503: too many were already running or waiting.</td><td>Open <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b> and look for functions that are slow or called too often. If there is enough memory, raise <b>Calls that run together</b> in <a href="/console/guide/en.html#server">Settings and maintenance</a>.</td></tr>
     <tr><td>“LiteFunc: deployment live cannot answer”</td><td>Something that the whole deployment needs is missing or cannot be read, for example the version or the group of variables. It also happens if the list of the suspended functions cannot be read or, to deployments with schedules, the file of the settings of the server: then the calls do answer, and only the schedules stand still.</td><td>Open the deployment: the page gives the reason.</td></tr>
@@ -559,9 +562,9 @@ networks:
   <tbody>
     <tr><td>401</td><td>The token is wrong, revoked or expired: write the secret again, as in <strong>Replace the token</strong>.</td></tr>
     <tr><td>403</td><td>The token does not have the permission <code>monitor</code>: create one that does.</td></tr>
-    <tr><td>500</td><td>LiteFunc cannot read the call log, or could not write a row in it in the last 5 minutes, or it cannot read the file of the tokens or has another fault. Read the messages of the container; for the tokens see <a href="/console/guide/en.html#problems">When something goes wrong</a>.</td></tr>
+    <tr><td>500</td><td>The engine is stopped, the call log cannot be read, or the engine could not write a row in it in the last 5 minutes, or the console cannot read the file of the tokens or has another fault. Read the messages of the containers; for the tokens see <a href="/console/guide/en.html#problems">When something goes wrong</a>.</td></tr>
     <tr><td>An error that speaks of “certificate” or “SSL”</td><td>The certificate of <code>https</code> is not valid for Zabbix: check the name in the address, or add your certificate authority to the Zabbix server.</td></tr>
-    <tr><td>“Could not resolve host”, “Failed to connect”, “timed out”</td><td>Zabbix does not reach LiteFunc: check the address in <code>{$LITEFUNC.URL}</code> and, with Docker on the same server, the network.</td></tr>
+    <tr><td>“Could not resolve host”, “Failed to connect”, “timed out”</td><td>Zabbix does not reach LiteFunc: check the addresses in <code>{$LITEFUNC.URL}</code> and <code>{$LITEFUNC.ENGINE.URL}</code> and, with Docker on the same server, the network.</td></tr>
   </tbody>
 </table>
 

@@ -20,6 +20,7 @@ from litefunc.options import Options
 from litefunc.projects import create_group, group_file
 from litefunc.scheduler import Scheduler, due
 from litefunc.server import Engine
+from litefunc.state import engine_folder
 
 T = datetime(2026, 12, 28, 7, tzinfo=ZoneInfo("Europe/Rome")).timestamp()
 OK = "def handler(event, context): return 1"
@@ -315,12 +316,12 @@ def test_time_zones_are_available():
 
 def state(data, checked, *running):
     """What the scheduler leaves on the disk when the process ends all of a sudden."""
-    data.mkdir(exist_ok=True)
-    (data / "schedules.json").write_text(json.dumps({"checked": checked, "running": running}))
+    engine_folder(data).mkdir(parents=True, exist_ok=True)
+    (engine_folder(data) / "schedules.json").write_text(json.dumps({"checked": checked, "running": running}))
 
 
 def saved(data):
-    file = data / "schedules.json"
+    file = engine_folder(data) / "schedules.json"
     return json.loads(file.read_text()) if file.exists() else {}
 
 
@@ -489,7 +490,8 @@ def test_after_a_long_sleep(data, environments, deploy, monkeypatch):
 ])  # fmt: skip
 def test_a_damaged_state_starts_from_now(data, environments, deploy, monkeypatch, capsys, content):
     deploy("report", OK, SEVEN)
-    (data / "schedules.json").write_text(content, errors="surrogateescape")
+    engine_folder(data).mkdir(parents=True)
+    (engine_folder(data) / "schedules.json").write_text(content, errors="surrogateescape")
     assert restarted(data, environments, T + 600, monkeypatch) == []
     [line] = capsys.readouterr().err.splitlines()
     assert "schedules.json" in line and "Error: " in line and "PRIVATE" not in line
@@ -621,7 +623,7 @@ def test_the_functions_start_even_if_the_log_refuses_every_row(data, environment
 
 def test_the_state_cannot_be_saved(play, deploy, data, capsys):
     deploy("report", OK, at(("* * * * *", {})))
-    (data / "schedules.json").mkdir()
+    (engine_folder(data) / "schedules.json").mkdir(parents=True)
     assert [row["status"] for row in play((T - 60, T))] == [200]
     [line] = capsys.readouterr().err.splitlines()  # not one each time
     assert "schedules.json" in line and str(data) not in line

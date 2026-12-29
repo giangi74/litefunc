@@ -10,7 +10,7 @@ zabbix_export:
       description: |
         Reads the state of LiteFunc once a minute, with a token that has only the permission "monitor".
         
-        Set two macros on the host: {$LITEFUNC.URL} and {$LITEFUNC.TOKEN}. Functions, chains, schedules, deployments and disks appear by themselves.
+        Set three macros on the host: {$LITEFUNC.URL}, {$LITEFUNC.ENGINE.URL} and {$LITEFUNC.TOKEN}. Functions, chains, schedules, deployments and disks appear by themselves.
       groups:
         - name: Templates/Applications
       items:
@@ -77,7 +77,7 @@ zabbix_export:
           key: litefunc.metrics
           history: '0'
           value_type: TEXT
-          description: 'The only request to LiteFunc: every other value comes from this answer. Any other page is refused, so that it does not look like good news.'
+          description: 'The only request to the console of LiteFunc: almost every value comes from this answer. Any other page is refused, so that it does not look like good news.'
           preprocessing:
             - type: JAVASCRIPT
               parameters:
@@ -96,6 +96,35 @@ zabbix_export:
           tags:
             - tag: component
               value: raw
+        - uuid: bc19b217d4854a4381fd61beefc7b2d7
+          name: 'Engine answers'
+          type: HTTP_AGENT
+          key: litefunc.engine.answers
+          description: 'Asked to the engine itself, which runs the functions: every other value comes from the console.'
+          valuemap:
+            name: 'LiteFunc yes or no'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.ok
+            - type: BOOL_TO_DECIMAL
+          timeout: 15s
+          url: '{$LITEFUNC.ENGINE.URL}/health'
+          follow_redirects: 'NO'
+          verify_peer: 'YES'
+          verify_host: 'YES'
+          tags:
+            - tag: component
+              value: system
+          triggers:
+            - uuid: 2720fb994a6844529e8deab03d5e6876
+              expression: 'nodata(/LiteFunc by HTTP/litefunc.engine.answers,{$LITEFUNC.NODATA})=1'
+              name: 'LiteFunc: the engine is not answering'
+              priority: HIGH
+              description: 'For {$LITEFUNC.NODATA} the engine of LiteFunc has not answered: the functions do not answer and the schedules do not start. Look at the messages of its container.'
+              tags:
+                - tag: scope
+                  value: availability
         - uuid: 8d89cb48ba3d44eba12bbac22462d11f
           name: 'Calls refused in the last 5 minutes'
           type: DEPENDENT
@@ -168,7 +197,7 @@ zabbix_export:
               expression: 'nodata(/LiteFunc by HTTP/litefunc.schedules.checked,{$LITEFUNC.NODATA})=1'
               name: 'LiteFunc: not answering'
               priority: HIGH
-              description: 'For {$LITEFUNC.NODATA} LiteFunc has given no valid answer: it is off, it cannot be reached, it refuses the token, or it has a problem with its call log. Look at the LiteFunc console and at the messages of its container: they tell which.'
+              description: 'For {$LITEFUNC.NODATA} LiteFunc has given no valid answer: the console is off, it cannot be reached, it refuses the token, it has a problem with its call log, or its engine has stopped. Look at the LiteFunc console and at the messages of its containers: they tell which.'
               tags:
                 - tag: scope
                   value: availability
@@ -620,6 +649,9 @@ zabbix_export:
         - macro: '{$LITEFUNC.DISK.FREE}'
           value: '10'
           description: 'Warn when less than this part of a disk is free, in %.'
+        - macro: '{$LITEFUNC.ENGINE.URL}'
+          value: 'http://litefunc:8080'
+          description: 'The address of the LiteFunc engine, which runs the functions, without a final slash.'
         - macro: '{$LITEFUNC.FAILED}'
           value: '1'
           description: 'Warn when a function or a chain has at least this many failed calls in five minutes.'
@@ -636,7 +668,7 @@ zabbix_export:
           value: '14'
           description: 'Warn when the token expires in less than this many days.'
         - macro: '{$LITEFUNC.URL}'
-          value: 'http://litefunc:8080'
+          value: 'http://console:8081'
           description: 'The address of the LiteFunc console, without a final slash.'
       valuemaps:
         - uuid: e8f0db53def94257a2fd9868ce6384fe

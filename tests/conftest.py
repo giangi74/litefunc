@@ -1,9 +1,11 @@
+import asyncio
 import errno
 import json
 import os
 import textwrap
 import threading
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from functools import cached_property
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -26,6 +28,12 @@ def call_token(data) -> str:
 def management_token(data, name="console") -> str:
     """The secret of a new token that can do everything, like the one the console asks for."""
     return Tokens(data).create(name, "management", {}, None)[1]
+
+
+def tick(app) -> None:
+    """The engine writes now the state that it writes every few seconds."""
+    with ThreadPoolExecutor(1) as pool:  # in the tests with a browser this thread already has a loop
+        pool.submit(asyncio.run, app.routes[-1].endpoint.tick()).result()
 
 
 class Caller(TestClient):

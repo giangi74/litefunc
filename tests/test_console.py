@@ -132,7 +132,7 @@ def test_functions_url_from_the_environment(data, monkeypatch, value, shown):
 ])  # fmt: skip
 def test_serve_says_that_the_functions_are_not_isolated(data, monkeypatch, capsys, found, line):
     checked = []
-    monkeypatch.setattr(sandbox, "_check", lambda: checked.append(True) or found)
+    monkeypatch.setattr(sandbox, "check", lambda: checked.append(True) or found)
     monkeypatch.setattr("uvicorn.run", lambda app, **options: checked.append("server"))
     monkeypatch.setenv("LITEFUNC_DATA", str(data))
     main(["serve"])

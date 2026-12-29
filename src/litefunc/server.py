@@ -11,7 +11,7 @@ import uuid
 from collections import deque
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager, nullcontext
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from urllib.parse import parse_qsl
 
@@ -23,6 +23,7 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+from litefunc import monitor, sandbox
 from litefunc.call_log import CallLog, Spool
 from litefunc.chains import Step, parse_chain
 from litefunc.deployments import Release, active_release, answers_anyone
@@ -30,10 +31,12 @@ from litefunc.drafts import version_folder
 from litefunc.executor import CallInfo, Executor, FunctionRequest, Outcome
 from litefunc.functions import EngineError, Settings, draft_folder, read_settings
 from litefunc.i18n import DEFAULT, choose_language, language, t
+from litefunc.metrics import WINDOW
 from litefunc.monitor import Monitor
 from litefunc.options import LOG_DAYS, Options, read_options, write_options
 from litefunc.projects import project_folder, read_group
 from litefunc.scheduler import Scheduler, Start
+from litefunc.state import engine_folder, write_state
 from litefunc.tokens import TOKEN_HEADER, Tokens
 
 # The console shares this address: without it, a page produced by a function could open the console
@@ -192,13 +195,14 @@ class Engine:
             self.options_error = str(e)
             print(t("options.unreadable", reason=e), file=sys.stderr)
         self.executor = Executor(environments, self.options.concurrent)
-        self.call_log = Spool(self.data / "engines/main/calls")  # where the calls are written
+        self.call_log = Spool(engine_folder(self.data) / "calls")  # where the calls are written
         self.history = CallLog(data / "calls.db", self.options.log_days)  # where they are read
         self.monitor = Monitor(self.data, environments)
         self.tokens = Tokens(self.data)
         self.slots = self.options.concurrent + self.options.waiting
         # when each call without a place was refused. shortcut: in memory, and only the latest; enough for a few minutes
         self.refused: deque[float] = deque(maxlen=100_000)
+        self.state_saved = True  # false while the state cannot be written
         self.schedules_checked = time.time()  # until when Scheduler has looked at the times. At first, the start of the service
 
     def set_options(self, options: Options) -> None:
@@ -208,6 +212,29 @@ class Engine:
         self.executor.limit(options.concurrent)
         self.history.days = options.log_days
         self.options, self.options_error = options, None
+
+    async def tick(self) -> None:
+        """Leaves on the disk how the engine is, for the console. Whatever goes wrong, the calls go on."""
+        try:
+            self.monitor.sample()
+            now = time.time()
+            state = {
+                "time": now, "running": self.executor.running, "waiting": self.executor.waiting,
+                "refused": sum(moment >= now - WINDOW for moment in self.refused), "schedules_checked": self.schedules_checked,
+                "unlogged": bool(self.call_log.waiting) or self.call_log.refused_at > now - WINDOW,
+                "settings_error": self.options_error, "schedules_stopped": self.options.schedules_stopped,
+            } | self.monitor.live()  # fmt: skip
+            await asyncio.to_thread(lambda: write_state(self.data, state | {"isolation": asdict(sandbox.check())}))
+            self.state_saved = True
+        except Exception as e:
+            if self.state_saved:  # not a line every ten seconds
+                print(t("service.no_state", reason=getattr(e, "strerror", None) or f"{type(e).__name__}: {e}"), file=sys.stderr)
+            self.state_saved = False
+
+    async def leave_state(self) -> None:
+        while True:
+            await self.tick()
+            await asyncio.sleep(monitor.EVERY)
 
     async def __call__(self, scope, receive, send):
         deployment, _, rest = scope["path"].removeprefix("/").partition("/")
@@ -487,7 +514,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:
         scheduler = Scheduler(engine)
-        tasks = [asyncio.create_task(work) for work in (engine.monitor.run(), scheduler.run())]
+        await engine.tick()
+        tasks = [asyncio.create_task(work) for work in (engine.leave_state(), scheduler.run())]
         yield
         for task in tasks:
             task.cancel()

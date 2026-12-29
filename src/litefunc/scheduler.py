@@ -18,6 +18,7 @@ from litefunc.deployments import Release, _replace, active_release, deployment_n
 from litefunc.functions import EngineError
 from litefunc.i18n import language, t
 from litefunc.schedules import Time, next_run
+from litefunc.state import engine_folder
 
 LATE = 120  # seconds: a turn can be this late; after a longer stop, what was missed is not made up for
 
@@ -103,7 +104,7 @@ class Scheduler:
         self.engine = engine
         self.running: dict[asyncio.Task, Start] = {}
         self.unread: dict[str, float] = {}  # see due
-        self.file = engine.data / "schedules.json"
+        self.file = engine_folder(engine.data) / "schedules.json"
         self.checked = time.time()  # what was due until then has started, or is in the log, or waits for it
         self.saved = True  # false while the state cannot be written
 
@@ -146,6 +147,7 @@ class Scheduler:
             for start in self.running.values()
         ]  # fmt: skip
         try:
+            self.file.parent.mkdir(parents=True, exist_ok=True)
             _replace(self.file, json.dumps({"checked": self.checked, "running": running}))
             self.saved = True
         except OSError as e:  # the functions start anyway

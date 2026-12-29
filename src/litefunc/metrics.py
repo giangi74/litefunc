@@ -14,6 +14,7 @@ from litefunc.deployments import active_release, active_version, deployment_name
 from litefunc.functions import EngineError, is_valid_name
 from litefunc.i18n import t
 from litefunc.projects import project_folder
+from litefunc.state import in_force, read_state, silent_since
 
 WINDOW = 300  # seconds: what the counts are about
 STALE = 60  # seconds: an older sample of CPU and memory says nothing about now
@@ -22,7 +23,10 @@ STALE = 60  # seconds: an older sample of CPU and memory says nothing about now
 def read(engine, expires: str | None) -> dict:
     """`expires` is that of the token used to ask. It runs in a thread while the service goes on: what changes is copied."""
     now = time.time()
-    if engine.call_log.waiting or engine.call_log.refused_at > now - WINDOW:  # an outcome, or the counts, would be wrong
+    state = read_state(engine.data)
+    if silent_since(state) is not None:
+        raise EngineError(500, t("metrics.engine_silent"))
+    if state["unlogged"]:  # an outcome, or the counts, would be wrong
         raise EngineError(500, t("metrics.no_log"))
     try:
         deployments, functions, schedules = _in_service(engine.data, engine.history, engine.history.finished(now - WINDOW))
@@ -31,31 +35,27 @@ def read(engine, expires: str | None) -> dict:
         raise EngineError(500, t("metrics.no_log")) from e
     if engine.history.behind:
         raise EngineError(500, t("metrics.no_log"))
-    if engine.options.schedules_stopped is not None:
+    stopped, error = in_force(engine)
+    if stopped is not None:
         for schedule in schedules:
             schedule["paused"] = True
-    if engine.options_error:  # nobody has stopped them: who has some must be warned
+    if error:  # nobody has stopped them: who has some must be warned
         silent = {schedule["deployment"] for schedule in schedules}
         for deployment in deployments:
             deployment["ready"] = deployment["ready"] and deployment["name"] not in silent
-    monitor, executor = engine.monitor, engine.executor
-    sample = monitor.samples[-1] if monitor.samples else None
+    sample = state["samples"][-1] if state["samples"] else None
     if not sample or sample["time"] < now - STALE:  # the sampling has stopped
         sample = {"cpu": None, "memory": None}
     return {
         "token_expires": expires,
         "cpu": sample["cpu"],
         "memory": sample["memory"],
-        "memory_limit": monitor.memory_limit() if monitor.available else None,
-        "queue": {
-            "running": executor.running,
-            "waiting": executor.waiting,
-            "refused": sum(moment >= now - WINDOW for moment in engine.refused.copy()),
-        },
-        "disks": monitor.free(),
+        "memory_limit": state["memory_limit"],
+        "queue": {name: state[name] for name in ("running", "waiting", "refused")},
+        "disks": engine.monitor.free(),
         "deployments": deployments,
         "functions": functions,
-        "schedules_checked": _date(engine.schedules_checked),
+        "schedules_checked": _date(state["schedules_checked"]),
         "schedules": schedules,
     }
 

@@ -312,7 +312,7 @@ def test_without_isolation_the_command_stays_as_it_is(folders, monkeypatch):
 @pytest.fixture
 def bwrap(tmp_path, monkeypatch):
     """Puts a script in place of bwrap, with a filter that nobody reads. The check runs every time."""
-    monkeypatch.setattr(sandbox, "_check", sandbox._check.__wrapped__)
+    monkeypatch.setattr(sandbox, "check", sandbox.check.__wrapped__)
     monkeypatch.setattr(sandbox, "FILTERS", tmp_path)
     monkeypatch.setattr(sandbox, "UBUNTU", tmp_path / "ubuntu")
     (tmp_path / "function.bpf").touch()
@@ -351,10 +351,10 @@ def test_reasons(tmp_path, monkeypatch, bwrap):
     assert "function.bpf" in sandbox.isolation().detail
     (tmp_path / "function.bpf").touch()
     monkeypatch.setattr(sandbox, "TIME_LIMIT", 0.2)
-    check = sandbox._check
+    check = sandbox.check
     for script, key in {"exec sleep 60": "isolation.timeout", 'shift 4; exec "$@"': "isolation.visible"}.items():  # the last hides nothing
         bwrap(script)
-        monkeypatch.setattr(sandbox, "_check", cache(check))  # it runs once, for readers of every language
+        monkeypatch.setattr(sandbox, "check", cache(check))  # it runs once, for readers of every language
         for code in LANGUAGES:
             language.set(code)
             assert sandbox.isolation() == sandbox.Isolation(False, "refused", LANGUAGES[code][key])

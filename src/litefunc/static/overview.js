@@ -1,7 +1,7 @@
 /** The page with all the projects, and the one of a project: what they contain and what is in service. */
 
 import {
-  $, accessSign, address, api, callsText, canLeavePage, chip, contentsText, el, errorText, icon, itemChip, launchIcon, notIsolated, part, project, readServer, serviceChips, setAddress, showPage, stoppedPart, t, variablesChip,
+  $, accessSign, address, api, callsText, canLeavePage, chip, contentsText, el, errorText, formatDate, icon, itemChip, launchIcon, notIsolated, part, project, readServer, serviceChips, setAddress, showPage, stoppedPart, t, variablesChip,
 } from "./console.js";
 import { createdOn } from "./deployments.js";
 
@@ -52,6 +52,13 @@ export function pausedNotice(items) {
   return el("div", { class: "warnings", role: "note" }, el("h3", {}, icon("pause"), t("paused.title")), el("ul", {}, ...items.map(line)));
 }
 
+/** The warning that the engine is stopped. `since` is its last sign of life, 0 if there has never been one, null if it is running. */
+export function silentNotice(since, ...more) {
+  if (since === null) return "";
+  const text = since ? t("engine.silent_since", { date: formatDate(since) }) : t("engine.never");
+  return el("div", { class: "warnings", role: "note" }, el("h3", {}, icon("warning"), t("engine.silent")), el("p", {}, text, ...more));
+}
+
 /** The warning that no schedule starts, from what the service says about itself. */
 export function stoppedNotice({ schedules_stopped: since, settings_error: reason }) {
   if (since === null) return "";
@@ -76,6 +83,7 @@ export async function showHome() {
   $("home-error").textContent = failure ? errorText(failure) : "";
   $("home-isolation").hidden = !server || server.isolation.active;
   $("home-isolation-text").textContent = $("home-isolation").hidden ? "" : notIsolated(server.isolation.reason);
+  $("home-silent").replaceChildren(server ? silentNotice(server.engine_silent, " · ", el("a", { class: "place quiet link", href: "#monitor" }, t("monitor.title"))) : "");
   $("home-list").hidden = !found.length; // never old data as if they were current
   $("home-start").hidden = Boolean(failure) || found.length > 0;
   $("home-new-project").hidden = !$("home-start").hidden; // the first step has its own

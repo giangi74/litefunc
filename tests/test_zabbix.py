@@ -38,12 +38,14 @@ def test_the_template_is_well_formed():
     uuids, keys = found_in(EXPORT, "uuid"), [item["key"] for item in ITEMS + RULES]
     assert len(set(uuids)) == len(uuids) and all(re.fullmatch("[0-9a-f]{32}", u) and UUID(u).version == 4 for u in uuids)
     assert len(set(keys)) == len(keys)
-    [master] = [item for item in ITEMS + RULES if item["type"] == "HTTP_AGENT"]
-    assert all(item["type"] == "DEPENDENT" and item["master_item"] == {"key": master["key"]} for item in ITEMS + RULES if item is not master)
+    [master, health] = [item for item in ITEMS + RULES if item["type"] == "HTTP_AGENT"]
+    others = [item for item in ITEMS + RULES if item not in (master, health)]
+    assert all(item["type"] == "DEPENDENT" and item["master_item"] == {"key": master["key"]} for item in others)
+    assert health["url"] == "{$LITEFUNC.ENGINE.URL}/health" and "headers" not in health and "history" not in health  # the alert looks at it
     assert master["url"] == "{$LITEFUNC.URL}/api/metrics" and master["timeout"] == "15s"
     assert master["headers"] == [{"name": "X-LiteFunc-Token", "value": "{$LITEFUNC.TOKEN}"}]
-    assert (master["follow_redirects"], master["verify_peer"], master["verify_host"]) == ("NO", "YES", "YES")
-    assert "delay" not in master and "status_codes" not in master  # as Zabbix does by itself: every minute, and only 200
+    assert all((item["follow_redirects"], item["verify_peer"], item["verify_host"]) == ("NO", "YES", "YES") for item in (master, health))
+    assert all("delay" not in item and "status_codes" not in item for item in (master, health))  # as Zabbix does by itself: every minute, and only 200
     assert all(rule["enabled_lifetime_type"] == "DISABLE_NEVER" and "lifetime" not in rule for rule in RULES)  # deleted after 7 days
 
 
@@ -52,7 +54,7 @@ def test_the_macros():
     token = macros.pop("{$LITEFUNC.TOKEN}")
     assert token["type"] == "SECRET_TEXT" and "value" not in token
     assert {name: macro["value"] for name, macro in macros.items()} == {
-        "{$LITEFUNC.URL}": "http://litefunc:8080", "{$LITEFUNC.NODATA}": "5m", "{$LITEFUNC.FAILED}": "1", "{$LITEFUNC.REFUSED}": "1",
+        "{$LITEFUNC.URL}": "http://console:8081", "{$LITEFUNC.ENGINE.URL}": "http://litefunc:8080", "{$LITEFUNC.NODATA}": "5m", "{$LITEFUNC.FAILED}": "1", "{$LITEFUNC.REFUSED}": "1",
         "{$LITEFUNC.DISK.FREE}": "10", "{$LITEFUNC.TOKEN.DAYS}": "14",
     }  # fmt: skip
 
@@ -65,6 +67,7 @@ def test_the_alerts():
     }
     assert found == {
         "not answering": ("HIGH", f"nodata({checked},{{$LITEFUNC.NODATA}})=1"),
+        "the engine is not answering": ("HIGH", "nodata(/litefunc.engine.answers,{$LITEFUNC.NODATA})=1"),
         "{#DEPLOYMENT}/{#NAME} schedule {#NUMBER} failed or did not start": (
             "HIGH", f"last({failed})>0 and (count({failed},#3)<3 or change({failed})<>0)",
         ),
@@ -80,10 +83,10 @@ def test_the_alerts():
     }  # fmt: skip
     recoveries = [t["recovery_expression"].replace("/LiteFunc by HTTP/", "/") for t in TRIGGERS if "recovery_expression" in t]
     assert recoveries == [f"last({failed})=0"]
-    assert len(TRIGGERS) == 9 and all(trigger["name"].startswith("LiteFunc: ") for trigger in TRIGGERS)
+    assert len(TRIGGERS) == 10 and all(trigger["name"].startswith("LiteFunc: ") for trigger in TRIGGERS)
     assert ["schedule {#NUMBER}" in trigger["name"] for trigger in TRIGGERS] == [trigger.get("manual_close") == "YES" for trigger in TRIGGERS]
     for text in (trigger["name"] + trigger["description"] for trigger in TRIGGERS):  # they end up in the messages
-        assert "{$LITEFUNC.TOKEN}" not in text and "{$LITEFUNC.URL}" not in text and "{ITEM." not in text
+        assert "{$LITEFUNC.TOKEN}" not in text and ".URL}" not in text and "{ITEM." not in text
 
 
 def test_what_is_gone_is_healthy():
@@ -104,6 +107,9 @@ def test_every_path_is_in_the_answer(client, data, project, make, write_chain, d
     service(project, make, write_chain, deploy)
     answer = metrics_of(client.app, data)
     for item in ITEMS + RULES:
+        if item["key"] == "litefunc.engine.answers":
+            assert item["preprocessing"][0]["parameters"] == ["$.ok"] and client.get("/health").json() == {"ok": True}
+            continue
         if item["type"] == "HTTP_AGENT":
             assert "schedules_checked" in item["preprocessing"][0]["parameters"][0] and "schedules_checked" in answer
             continue

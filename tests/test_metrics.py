@@ -9,9 +9,9 @@ from unittest.mock import ANY
 
 import pytest
 import yaml
-from conftest import Caller
+from conftest import Caller, tick
 from starlette.testclient import TestClient
-from test_monitor import MB, cgroup  # noqa: F401  (cgroup is a fixture)
+from test_monitor import MB, cgroup, leave  # noqa: F401  (cgroup is a fixture)
 
 from litefunc import metrics, monitor
 from litefunc.call_log import CallLog
@@ -138,6 +138,7 @@ DAILY = 'schedule: {timezone: Europe/Rome, times: [{cron: "0 6 * * *"}]}'
 
 
 def reader(app, data, permissions={"*": ["monitor"]}, expires="2030-12-31"):
+    tick(app)
     secret = Tokens(data).create("zabbix", "client", permissions, expires)[1]
     return TestClient(app, base_url=OUTSIDE, headers={TOKEN_HEADER: secret})
 
@@ -198,13 +199,11 @@ def test_cpu_and_memory(cgroup, data, environments, monkeypatch):
     clock = [100.0]
     monkeypatch.setattr(monitor.time, "monotonic", lambda: clock[0])
     app = create_app(data, environments)
-    engine = app.routes[-1].endpoint
     cgroup(memory_max=512 * MB)
     for used in (0, 5, 8):
         cgroup(seconds=used, memory=used * 10, cpu_max="200000 100000", memory_max=512 * MB)
-        engine.monitor.sample()
+        found = metrics_of(app, data)  # each state is a sample
         clock[0] += 10
-    found = metrics_of(app, data)
     assert (found["cpu"], found["memory"], found["memory_limit"]) == (15, 80 * MB, 512 * MB)
 
 
@@ -399,6 +398,27 @@ def test_a_log_that_cannot_grow(client, data, deploy):
     big = Outcome(200, None, {}, b"", None, "x" * 100_000, 5)
     engine.call_log.add("big", "f", "0001", time.time(), big, project="p", deployment="d")
     assert reader(client.app, data).get("/api/metrics").status_code == 500
+
+
+def test_metrics_of_a_silent_engine(client, data):
+    """The console answers, but what it knows is old."""
+    monitoring = reader(client.app, data)
+    leave(data, time=time.time() - 29)
+    assert monitoring.get("/api/metrics").status_code == 200
+    leave(data, time=time.time() - 31)
+    r = monitoring.get("/api/metrics")
+    assert r.status_code == 500 and r.json()["error"]["message"] == "Il motore non dà segni di vita."
+    (data / "engines/main/state.json").unlink()
+    assert monitoring.get("/api/metrics").status_code == 500
+
+
+def test_the_engine_says_whether_schedules_start(client, data, deploy):
+    """It could be the only one that cannot read the options."""
+    deploy("report", yaml=DAILY)
+    monitoring = reader(client.app, data)
+    leave(data, settings_error="Permission denied", schedules_stopped="")
+    found = monitoring.get("/api/metrics").json()
+    assert found["deployments"][0]["ready"] is False and found["schedules"][0]["paused"] is True
 
 
 def test_deleted_while_reading(client, data, deploy, monkeypatch):

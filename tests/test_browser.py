@@ -1,5 +1,6 @@
 """The console page in a real browser: needs Google Chrome and the Monaco editor (see README)."""
 
+import asyncio
 import html
 import json
 import random
@@ -14,7 +15,7 @@ from datetime import date, timedelta
 import pytest
 import uvicorn
 import yaml
-from conftest import call_token, management_token
+from conftest import call_token, management_token, tick
 
 from litefunc import main, monitor, sandbox
 from litefunc.call_log import CallLog
@@ -29,6 +30,7 @@ from litefunc.projects import create_group, group_file
 from litefunc.sandbox import Isolation
 from litefunc.schedules import Retry, Time, next_run
 from litefunc.server import create_app
+from litefunc.state import engine_folder
 from litefunc.tokens import PERMISSIONS, TOKEN_HEADER, Tokens
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -74,7 +76,7 @@ def service(browser, data, project, environments, make):
         page.on("pageerror", lambda e: errors.append(str(e)))
         # for example something forbidden by the content security policy
         page.on("console", lambda m: errors.append(m.text) if "Content Security Policy" in m.text or "web worker" in m.text else None)
-        page.sent, page.data = [], data
+        page.sent, page.data, page.app = [], data, app
         page.on("request", page.sent.append)
         page.set_default_timeout(8000)
         page.base = f"http://{host}:{port}"
@@ -1203,7 +1205,8 @@ def test_monitor_outside_a_container(console, monkeypatch):
     (Isolation(False, "refused", "bwrap: <b>no</b> " + "x" * 300), "Non attivo", "controlla security_opt"),
 ], ids=["active", "outside", "ubuntu", "refused"])  # fmt: skip
 def test_monitor_says_whether_the_functions_are_isolated(console, monkeypatch, found, state, shown):
-    monkeypatch.setattr(sandbox, "_check", lambda: found)
+    monkeypatch.setattr(sandbox, "check", lambda: found)
+    tick(console.app)
     console.set_viewport_size({"width": 520, "height": 800})
     console.goto(f"{console.base}/console#monitor")
     block = console.locator("#isolation")
@@ -1228,7 +1231,8 @@ def test_monitor_says_whether_the_functions_are_isolated(console, monkeypatch, f
     (Isolation(False, "refused", "bwrap: no"), "controlla security_opt"),
 ], ids=["active", "outside", "ubuntu", "refused"])  # fmt: skip
 def test_home_warns_when_the_functions_are_not_isolated(console, monkeypatch, found, shown):
-    monkeypatch.setattr(sandbox, "_check", lambda: found)
+    monkeypatch.setattr(sandbox, "check", lambda: found)
+    tick(console.app)
     console.set_viewport_size({"width": 520, "height": 800})
     console.click("#open-monitor")
     console.click("#open-home")
@@ -1243,8 +1247,38 @@ def test_home_warns_when_the_functions_are_not_isolated(console, monkeypatch, fo
     expect(console.locator("#isolation-state")).to_have_text("Non attivo")
 
 
+def test_a_stopped_engine_is_seen(cgroup, console, monkeypatch):
+    """The console goes on without it: someone must say so."""
+    engine, last = console.app.routes[-1].endpoint, time.time() - 90
+    monkeypatch.setattr(type(engine), "tick", lambda self: asyncio.sleep(0))
+    file = engine_folder(console.data) / "state.json"
+    state = json.loads(file.read_bytes())
+    file.write_text(json.dumps(state | {"time": last}))
+    console.clock.install()
+    console.click("#open-home")
+    home = console.locator("#home-page").get_by_role("note").filter(has_text="Il motore non dà segni di vita")
+    expect(home).to_contain_text(time.strftime("%H:%M", time.localtime(last)))
+    home.get_by_role("link", name="Monitor").click()
+    notice = console.locator("#monitor").get_by_role("note").filter(has_text="Il motore non dà segni di vita")
+    expect(notice).to_be_visible()
+    expect(console.locator("#cpu-now")).to_have_text("–")  # never an old number as if it were of now
+    file.unlink()
+    console.clock.fast_forward(10_000)
+    expect(notice).to_contain_text("Non è ancora partito")
+    expect(console.locator("#monitor-unavailable")).to_be_hidden()
+    file.write_text(json.dumps(state | {"time": time.time() + 3600}))
+    console.clock.fast_forward(10_000)
+    expect(notice).to_have_count(0)
+    console.click("#functions >> text=alfa")  # the rest works
+    expect(console.locator("#title")).to_have_text("alfa")
+    console.click("#open-home")
+    expect(console.locator("#home-list")).to_be_visible()
+    expect(home).to_have_count(0)
+
+
 def test_why_of_the_isolation(console, monkeypatch):
-    monkeypatch.setattr(sandbox, "_check", lambda: Isolation(True))
+    monkeypatch.setattr(sandbox, "check", lambda: Isolation(True))
+    tick(console.app)
     console.click("#open-monitor")
     why = console.locator("#isolation .why")
     expect(why).to_have_attribute("href", "/console/guide/it.html#isolation")

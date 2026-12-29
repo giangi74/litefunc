@@ -220,7 +220,7 @@ def test_the_guide_connects_zabbix(code, data, environments):
     names = [t["name"] for t in triggers]
     for macro, example in {"DEPLOYMENT": "live", "NAME": "orders", "NUMBER": "1", "DISK": "data"}.items():
         names = [name.replace(f"{{#{macro}}}", example) for name in names]
-    assert len(names) == 9
+    assert len(names) == 10
     assert [n for n in names + [m["macro"] for m in template["macros"]] if n not in text] == []
 
 

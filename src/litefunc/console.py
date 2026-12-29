@@ -82,9 +82,10 @@ from litefunc.projects import (
     list_projects,
     project_folder,
 )
-from litefunc.sandbox import isolation
+from litefunc.sandbox import Isolation, isolation
 from litefunc.schedules import next_run
 from litefunc.server import GROUP_HEADER, VERSIONS_HEADER, Engine, error_response, save_body
+from litefunc.state import in_force, read_state, silent_since
 from litefunc.tokens import TOKEN_HEADER, Token
 
 STATIC = Path(__file__).parent / "static"
@@ -315,6 +316,11 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         token = request.state.token
         return await run_in_threadpool(metrics.read, engine, token.expires)  # it reads files and the log
 
+    async def seen_from_here(state: dict | None) -> dict:
+        """Since when the engine is silent, and whether the functions are isolated: both those it runs and the trials."""
+        found = await run_in_threadpool(isolation, Isolation(**state["isolation"]) if state else None)  # the first check takes a while
+        return {"engine_silent": silent_since(state), "isolation": asdict(found)}
+
     @api("GET", "/status", needs="token")
     async def status(request):
         logged_in = request.state.token.type == "management"  # the console opens only for a token that can do everything
@@ -323,8 +329,8 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
             "functions_url": engine.options.functions_url or functions_url, "name": engine.options.name,
         }  # fmt: skip
         if logged_in:
-            found |= {"schedules_stopped": engine.options.schedules_stopped, "settings_error": engine.options_error}
-            found["isolation"] = asdict(await run_in_threadpool(isolation))  # the first check takes a while
+            stopped, error = in_force(engine)
+            found |= {"schedules_stopped": stopped, "settings_error": error} | await seen_from_here(read_state(data))
         return found
 
     @api("GET", "/languages", needs="anyone")
@@ -678,7 +684,9 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
 
     @api("GET", "/monitor", needs="read")
     async def monitor(request):
-        return engine.monitor.live() | {"isolation": asdict(await run_in_threadpool(isolation))}  # the first check takes a while
+        state = read_state(data)
+        nothing = {"available": False, "samples": [], "cores": None, "memory_limit": None}
+        return {name: state[name] if state else value for name, value in nothing.items()} | await seen_from_here(state)
 
     @api("GET", "/monitor/disk", needs="read")
     async def disk(request):
@@ -780,12 +788,13 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     @api("GET", "/settings", needs="management")
     async def options(request):
         now, log = engine.options, engine.history
+        stopped, error = in_force(engine)
         return {
             "values": {
                 "name": now.name, "language": now.language or DEFAULT, "functions_url": now.functions_url,
                 "concurrent": now.concurrent, "waiting": now.waiting, "log_days": now.log_days,
             },
-            "error": engine.options_error, "initial_url": functions_url, "stopped": now.schedules_stopped,
+            "error": error, "initial_url": functions_url, "stopped": stopped,
             "older": {str(days): await run_in_threadpool(log.older, days) for days in LOG_DAYS if days < now.log_days},
             "schedules": await run_in_threadpool(starting_by_themselves, data),
         }  # fmt: skip

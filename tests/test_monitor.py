@@ -1,13 +1,16 @@
+import json
 import os
+import time
 
 import pytest
-from conftest import Caller
+from conftest import Caller, tick
 
 from litefunc import monitor, sandbox
 from litefunc.i18n import LANGUAGES
 from litefunc.monitor import Monitor
 from litefunc.sandbox import Isolation
 from litefunc.server import create_app
+from litefunc.state import STALE, engine_folder, read_state, silent_since
 
 MB = 1024 * 1024
 
@@ -115,9 +118,105 @@ def test_service_samples_while_it_runs(cgroup, data, environments, monkeypatch):
 
 
 def test_says_whether_the_functions_are_isolated(data, environments, monkeypatch):
-    monkeypatch.setattr(sandbox, "_check", lambda: Isolation(False, "refused", "isolation.timeout"))
+    monkeypatch.setattr(sandbox, "check", lambda: Isolation(False, "refused", "isolation.timeout"))
     with Caller(create_app(data, environments), data, base_url="http://localhost:8080") as client:
         client.log_in()
         found = client.get("/api/monitor", headers={"accept-language": "en"}).json()
         assert found.pop("isolation") == {"active": False, "reason": "refused", "detail": LANGUAGES["en"]["isolation.timeout"]}
-        assert set(found) == {"available", "samples", "cores", "memory_limit"}
+        assert set(found) == {"available", "samples", "cores", "memory_limit", "engine_silent"}
+
+
+# ---------- the state that the engine leaves for the console ----------
+
+
+def leave(data, **changes):
+    """Changes what the engine has written."""
+    file = engine_folder(data) / "state.json"
+    file.write_text(json.dumps(json.loads(file.read_bytes()) | changes))
+
+
+def test_state_on_disk(cgroup, data, environments, capsys):
+    assert read_state(data) is None
+    app = create_app(data, environments)
+    tick(app)
+    cgroup(seconds=1)
+    tick(app)
+    found = read_state(data)
+    assert set(found) == {
+        "time", "available", "samples", "cores", "memory_limit", "running", "waiting", "refused", "schedules_checked", "isolation",
+        "unlogged", "settings_error", "schedules_stopped",
+    }  # fmt: skip
+    assert abs(found["time"] - time.time()) < 5 and len(found["samples"]) == 1
+    assert (found["running"], found["refused"], found["unlogged"], found["settings_error"], found["schedules_stopped"]) == (0, 0, False, None, None)
+    file = engine_folder(data) / "state.json"
+    for wrong in ("{", "[]", "{}", json.dumps(found | {"time": "now"}), "\udcff"):
+        file.write_text(wrong, errors="surrogateescape")
+        assert read_state(data) is None, wrong
+    file.unlink()
+    file.mkdir()  # the disk refuses it
+    capsys.readouterr()
+    tick(app)
+    tick(app)
+    assert len(capsys.readouterr().err.splitlines()) == 1 and read_state(data) is None  # not one each time
+    file.rmdir()
+    tick(app)
+    assert read_state(data)
+
+
+def test_when_the_engine_is_silent():
+    now = time.time()
+    assert silent_since(None) == 0
+    assert silent_since({"time": now - STALE + 1}) is None
+    assert silent_since({"time": now - STALE - 1}) == now - STALE - 1
+
+
+def test_the_page_says_that_the_engine_is_silent(data, environments):
+    with Caller(create_app(data, environments), data, base_url="http://localhost:8080") as client:
+        client.log_in()
+        assert client.get("/api/monitor").json()["engine_silent"] is client.get("/api/status").json()["engine_silent"] is None
+        last = time.time() - 60
+        leave(data, time=last)
+        assert client.get("/api/monitor").json()["engine_silent"] == client.get("/api/status").json()["engine_silent"] == last
+        (engine_folder(data) / "state.json").unlink()
+        found = client.get("/api/monitor").json()
+        assert (found["engine_silent"], found["samples"], found["available"]) == (0, [], False)
+
+
+def test_isolation_needs_both(data, environments, monkeypatch):
+    refused = {"active": False, "reason": "refused", "detail": "isolation.timeout"}
+    ubuntu = {"active": False, "reason": "ubuntu", "detail": "bwrap"}
+    active = {"active": True, "reason": None, "detail": ""}
+    with Caller(create_app(data, environments), data, base_url="http://localhost:8080") as client:
+        client.log_in()
+
+        def seen(engine, console):
+            leave(data, isolation=engine)
+            monkeypatch.setattr(sandbox, "check", lambda: Isolation(**console))
+            [found, again] = [client.get(f"/api/{page}", headers={"accept-language": "en"}).json()["isolation"] for page in ("monitor", "status")]
+            assert found == again
+            return found
+
+        assert seen(active, active) == active
+        assert seen(active, ubuntu) == ubuntu
+        assert seen(ubuntu, active) == ubuntu
+        assert seen(refused, ubuntu) == refused | {"detail": LANGUAGES["en"]["isolation.timeout"]}
+
+
+def test_the_notices_say_what_the_engine_sees(data, environments):
+    """It is the one that starts the schedules. After a change it needs a moment to see it."""
+    with Caller(create_app(data, environments), data, base_url="http://localhost:8080") as client:
+        client.log_in()
+
+        def notices():
+            found, page = client.get("/api/status").json(), client.get("/api/settings").json()
+            assert (found["settings_error"], found["schedules_stopped"]) == (page["error"], page["stopped"])
+            return found["settings_error"], found["schedules_stopped"]
+
+        assert notices() == (None, None)
+        leave(data, settings_error="Permission denied", schedules_stopped="")
+        assert notices() == ("Permission denied", "")
+        leave(data, time=time.time() - 60)  # it does not count any more
+        assert notices() == (None, None)
+        leave(data, time=time.time())
+        client.put("/api/settings/schedules")
+        assert notices()[0] is None and notices()[1].endswith("Z")
