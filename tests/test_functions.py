@@ -51,6 +51,14 @@ def test_schedule_and_retry(make):
     assert read_settings(make("g", yaml="schedule:\nretry: null\n")) == Settings()
 
 
+@pytest.mark.parametrize("value", ["2026-02-30", "2026-12-28 25:00:00", "="])
+def test_unquoted_parameters_are_text(make, value):
+    """YAML gives them a type of their own, and cannot always read them."""
+    yaml = f"timeout: 5\nschedule: {{ timezone: UTC, times: [{{ cron: '0 7 * * *', params: {{ a: {value} }} }}] }}"
+    settings = read_settings(make("f", yaml=yaml))
+    assert (settings.timeout, settings.schedule.times[0].params) == (5, {"a": value})
+
+
 ONE = "{ cron: '0 7 * * *' }"
 
 

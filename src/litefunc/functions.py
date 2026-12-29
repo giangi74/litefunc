@@ -59,10 +59,19 @@ def read_settings(folder: Path) -> Settings:
     return parse_settings(file.read_text(encoding="utf-8") if file.exists() else "")
 
 
+class _Loader(yaml.SafeLoader):
+    """Leaves dates and "=" as text: no setting needs them, and a parameter like 2026-02-30 would stop the whole file."""
+
+    yaml_implicit_resolvers = {
+        first: [(tag, pattern) for tag, pattern in resolvers if tag not in ("tag:yaml.org,2002:timestamp", "tag:yaml.org,2002:value")]
+        for first, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
+    }
+
+
 def parse_settings(text: str) -> Settings:
     """Parses the content of function.yaml; ValueError explains what is wrong."""
     try:
-        data = yaml.safe_load(text)
+        data = yaml.load(text, Loader=_Loader)
         if isinstance(data, dict) and data.get("schedule") is not None:  # as text: the function must receive 042 and not 34
             data["schedule"] = yaml.load(text, Loader=yaml.BaseLoader)["schedule"]
     except Exception as e:  # PyYAML raises more than its own errors
