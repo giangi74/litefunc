@@ -1,8 +1,14 @@
+<div align="center">
+
+<img src="src/litefunc/static/logo.svg" width="120" alt="">
+
 # LiteFunc
 
 **Light functions. Your server.** · **Funzioni leggere. Il tuo server.**
 
 [Italiano](#italiano) · [English](#english)
+
+</div>
 
 ## Italiano
 
