@@ -142,6 +142,18 @@ def draft_folder(project: Path, name: str) -> Path:
     return folder
 
 
+def project_of(folder: Path) -> str:
+    """The project of a draft, of a version or of a draft kept aside. ValueError if the folder is none of them."""
+    match folder.parts:  # by position: a project and a function can have the names of these folders
+        case (
+            [*_, project, "functions", _, "draft"]
+            | [*_, project, "functions", _, "stash", _, "draft"]
+            | [*_, project, "functions", _, "versions", _]
+        ):
+            return project
+    raise ValueError(folder)
+
+
 def publish(project: Path, name: str, lock: str | None = None) -> str:
     """`lock` is the list of the libraries to install for this version, dependencies included."""
     folder = function_folder(project, name)

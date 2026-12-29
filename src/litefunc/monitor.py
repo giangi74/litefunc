@@ -17,14 +17,15 @@ def _values(file: Path) -> dict[str, int]:
 
 
 def _size(*paths: Path) -> int:
-    """Bytes taken on disk. The libraries are links to the files of uv's cache: each file counts once."""
+    """Bytes taken on disk, without following links. The libraries share the files of uv's cache: each file counts once."""
     files = {}
     for path in paths:
+        single = path.is_symlink() or path.is_file()  # os.walk would follow a link, if it starts from there
         # "" is the folder itself, which on Linux takes some room too
-        for file in [path] if path.is_file() else (Path(folder, name) for folder, _, names in os.walk(path) for name in ("", *names)):
+        for file in [path] if single else (Path(folder, name) for folder, _, names in os.walk(path) for name in ("", *names)):
             try:
                 found = file.lstat()
-            except FileNotFoundError:  # deleted in the meantime
+            except OSError:  # deleted in the meantime, or closed by the code of a library
                 continue
             files[found.st_dev, found.st_ino] = found.st_blocks * 512
     return sum(files.values())
@@ -91,7 +92,8 @@ class Monitor:
         found = []
         for name, paths in parts.items():
             disk = shutil.disk_usage(_existing(paths[0]))  # with Docker, data and libraries are on different disks
-            found.append({"name": name, "used": _size(*paths), "free": disk.free, "total": disk.total})
+            used = _size(*(path.resolve() for path in paths))  # they can be links to another disk
+            found.append({"name": name, "used": used, "free": disk.free, "total": disk.total})
         return found
 
     def free(self) -> list[dict]:

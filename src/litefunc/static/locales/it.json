@@ -61,6 +61,7 @@
   "run.tampered": "la funzione ha lasciato un risultato che non si può leggere",
   "libraries.no_uv": "manca il programma uv, che installa le librerie delle funzioni",
   "libraries.failed": "librerie non installate:\n{output}",
+  "libraries.replaced": "l'installazione ha rovinato l'ambiente delle librerie",
   "libraries.unpinned": "indica la versione esatta di ogni libreria in requirements.txt, per esempio requests==2.32.5:\n{lines}",
   "libraries.changed": "requirements.txt è cambiato durante la pubblicazione: pubblica di nuovo",
   "adapter.status": "stato della risposta non valido: {value}",

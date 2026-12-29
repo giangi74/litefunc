@@ -87,10 +87,10 @@ def make(project):
 def add_wheel():
     """Writes a library in the folder wheels of a draft, to install it without the Internet."""
 
-    def _add_wheel(draft, name, *requires):
+    def _add_wheel(draft, name, *requires, code=""):
         info = f"{name}-1.0.dist-info"
         files = {
-            f"{name}.py": "",
+            f"{name}.py": code,
             f"{info}/METADATA": f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n" + "".join(f"Requires-Dist: {r}\n" for r in requires),
             f"{info}/WHEEL": "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
         }

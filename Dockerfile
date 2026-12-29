@@ -23,7 +23,6 @@ COPY --from=monaco /monaco src/litefunc/static/monaco
 RUN uv sync --no-cache --locked --no-dev
 # writable by anyone: the container user can be changed in compose.yaml
 RUN install -d -m 777 /environments
-ENV UV_CACHE_DIR=/environments/.cache
 
 FROM base AS test
 RUN uv sync --no-cache --locked

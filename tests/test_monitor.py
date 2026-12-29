@@ -90,6 +90,15 @@ def test_disk(data, make, tmp_path):
     assert 200_000 <= m.disk()[2]["used"] < 300_000
 
 
+def test_the_libraries_can_be_on_another_disk(data, tmp_path):
+    """Through a link chosen by whoever installs LiteFunc. Those inside are not followed."""
+    (tmp_path / "disk").mkdir()
+    (tmp_path / "disk/lib").write_bytes(os.urandom(200_000))
+    (tmp_path / "environments").symlink_to(tmp_path / "disk")
+    assert Monitor(data, tmp_path / "environments").disk()[2]["used"] >= 200_000
+    assert monitor._size(tmp_path / "environments") < 200_000
+
+
 def test_service_samples_while_it_runs(cgroup, data, environments, monkeypatch):
     monkeypatch.setattr(monitor, "EVERY", 0.01)
     with TestClient(create_app(data, environments), base_url="http://localhost:8080") as client:

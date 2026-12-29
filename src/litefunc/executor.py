@@ -159,8 +159,8 @@ class Executor:
     async def run(
         self, folder: Path, settings: Settings, env: dict[str, str], request: FunctionRequest, exchange: Path, info: CallInfo = CallInfo()
     ) -> Outcome:
+        python = await prepare(self.environments, folder)  # before `resolve`: a project can be a link to a folder with another name
         folder, exchange = folder.resolve(), exchange.resolve()
-        python = await prepare(self.environments, folder)
         messages = {k: v for k, v in LANGUAGES[language.get()].items() if k.startswith("adapter.")}
         content = asdict(request) | {"env": env, "messages": messages, "context": asdict(info)}
         (exchange / "request.json").write_text(json.dumps(content), encoding="utf-8")

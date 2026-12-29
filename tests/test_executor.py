@@ -514,6 +514,18 @@ def test_separate_libraries(make, environments):
     assert list(two.parent.parent.glob("lib/python*/site-packages/six-1.17.0*"))
 
 
+def test_a_project_can_be_a_link(data, project, make, tmp_path):
+    """For example to another disk: its libraries are under the name that it has here."""
+    make("f")
+    (data / "projects/q").symlink_to(project.rename(tmp_path / "elsewhere"))
+    folder, exchange = data / "projects/q/functions/f/draft", tmp_path / "exchange"
+    (exchange / "files").mkdir(parents=True)
+    (exchange / "body").touch()
+    executor = Executor(tmp_path / "env")
+    e = asyncio.run(executor.run(folder, read_settings(folder), {}, FunctionRequest("POST", "", {}, {}, {}), exchange))
+    assert e.body == b"1" and os.listdir(tmp_path / "env") == ["q"]
+
+
 def test_missing_requirement(make, environments):
     draft = make("f", requirements="six==0.0.0.1")
     for _ in range(2):  # the second attempt must not find a half-built environment

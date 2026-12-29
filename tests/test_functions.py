@@ -5,6 +5,7 @@ from litefunc.functions import (
     Settings,
     function_folder,
     parse_variables,
+    project_of,
     read_settings,
     publish,
 )
@@ -193,3 +194,19 @@ def test_public_setting(make):
     for wrong in ('"true"', "1", "null", "[true]"):
         with pytest.raises(ValueError, match="public"):
             read_settings(make("f", yaml=f"public: {wrong}"))
+
+
+NAMES = [("p", "f"), ("functions", "functions"), ("draft", "draft"), ("stash", "stash"), ("versions", "versions"), ("functions", "versions"), ("p", "stash")]
+
+
+@pytest.mark.parametrize("project, function", NAMES)
+def test_project_of(project, function, data):
+    folder = data / "projects" / project / "functions" / function
+    for part in ("draft", "versions/0001", "stash/stash-0123456789ab/draft"):
+        assert project_of(folder / part) == project, part
+
+
+@pytest.mark.parametrize("folder", ["", "p", "p/functions/f", "p/chains/f/draft", "p/functions/f/tests/0001", "p/functions/f/stash/stash-01", "f/draft"])
+def test_project_of_another_folder(folder, data):
+    with pytest.raises(ValueError):
+        project_of(data / "projects" / folder)
