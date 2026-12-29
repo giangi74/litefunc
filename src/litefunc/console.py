@@ -87,6 +87,7 @@ from litefunc.projects import (
     list_projects,
     project_folder,
 )
+from litefunc.sandbox import isolation
 from litefunc.schedules import next_run
 from litefunc.server import GROUP_HEADER, VERSIONS_HEADER, Engine, error_response, is_external, save_body
 from litefunc.tokens import TOKEN_HEADER, Token
@@ -787,7 +788,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
 
     @api("GET", "/monitor", needs="read")
     async def monitor(request):
-        return engine.monitor.live()
+        return engine.monitor.live() | {"isolation": asdict(await run_in_threadpool(isolation))}  # the first check takes a while
 
     @api("GET", "/monitor/disk", needs="read")
     async def disk(request):

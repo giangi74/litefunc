@@ -3,8 +3,10 @@ import os
 import pytest
 from starlette.testclient import TestClient
 
-from litefunc import monitor
+from litefunc import monitor, sandbox
+from litefunc.i18n import LANGUAGES
 from litefunc.monitor import Monitor
+from litefunc.sandbox import Isolation
 from litefunc.server import create_app
 
 MB = 1024 * 1024
@@ -110,3 +112,12 @@ def test_service_samples_while_it_runs(cgroup, data, environments, monkeypatch):
         else:
             pytest.fail("no samples")
         assert [d["name"] for d in client.get("/api/monitor/disk").json()] == ["functions", "log", "libraries"]
+
+
+def test_says_whether_the_functions_are_isolated(data, environments, monkeypatch):
+    monkeypatch.setattr(sandbox, "_check", lambda: Isolation(False, "refused", "isolation.timeout"))
+    with TestClient(create_app(data, environments), base_url="http://localhost:8080") as client:
+        client.post("/api/password", json={"password": "una password lunga"})
+        found = client.get("/api/monitor", headers={"accept-language": "en"}).json()
+        assert found.pop("isolation") == {"active": False, "reason": "refused", "detail": LANGUAGES["en"]["isolation.timeout"]}
+        assert set(found) == {"available", "samples", "cores", "memory_limit"}

@@ -27,6 +27,7 @@ def main(arguments: list[str] | None = None) -> None:
     if choice.command == "serve":
         import uvicorn
 
+        from litefunc.sandbox import isolation
         from litefunc.server import create_app
 
         for old in (data / "functions", data / "chains"):
@@ -39,6 +40,11 @@ def main(arguments: list[str] | None = None) -> None:
         # interrupted and say so in the log
         functions_url = os.environ.get("LITEFUNC_FUNCTIONS_URL") or None  # only shown: it decides nothing
         app = create_app(data, environments, functions_url=functions_url)
+        found = isolation()  # the check now: no call has to wait for it
+        if not found.active:
+            detail = " ".join(found.detail.split())  # what bwrap says can take more lines
+            reason = t(f"isolation.{found.reason}") + (f" ({detail})" if detail else "")
+            print(t("cli.not_isolated", reason=reason), file=sys.stderr)
         uvicorn.run(app, host=host, port=port, access_log=False, timeout_graceful_shutdown=5)
         return
 

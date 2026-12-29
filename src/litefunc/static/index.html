@@ -411,10 +411,23 @@
       </div>
       <div class="content">
         <p id="monitor-unavailable" class="muted" data-text="monitor.unavailable" hidden></p>
-        <dl class="usage">
-          <div><dt data-text="monitor.cpu"></dt><dd id="cpu-now"></dd><dd id="cpu-limit" class="limit"></dd></div>
-          <div><dt data-text="monitor.memory"></dt><dd id="memory-now"></dd><dd id="memory-limit" class="limit"></dd></div>
-        </dl>
+        <div class="now">
+          <dl class="usage">
+            <div><dt data-text="monitor.cpu"></dt><dd id="cpu-now"></dd><dd id="cpu-limit" class="limit"></dd></div>
+            <div><dt data-text="monitor.memory"></dt><dd id="memory-now"></dd><dd id="memory-limit" class="limit"></dd></div>
+          </dl>
+          <dl id="isolation">
+            <div>
+              <dt><span data-text="isolation.title"></span> <a class="guide why" data-section="isolation" data-tip="isolation.tip" target="_blank"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#guide"/></svg></a></dt>
+              <dd id="isolation-state" class="guard"></dd>
+              <dd class="limit">
+                <span id="isolation-text"></span>
+                <a id="isolation-how" class="guide" data-section="isolation" data-text="isolation.how" target="_blank" hidden></a>
+                <code id="isolation-said" hidden></code>
+              </dd>
+            </div>
+          </dl>
+        </div>
         <figure class="usage">
           <figcaption>
             <h3 data-text="monitor.cpu_chart"></h3>

@@ -14,12 +14,13 @@ from conftest import Caller
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from litefunc import console, main, overview
+from litefunc import console, main, overview, sandbox
 from litefunc.call_log import CallLog
 from litefunc.deployments import activate, active_version, create_deployment, create_version, delete_deployment, describe
 from litefunc.executor import Outcome
 from litefunc.functions import publish
 from litefunc.projects import create_group, delete_project, group_file
+from litefunc.sandbox import Isolation
 from litefunc.server import GROUP_HEADER, VERSIONS_HEADER, create_app
 from litefunc.tokens import ON_PROJECTS, PERMISSIONS, TOKEN_HEADER, Tokens
 
@@ -133,6 +134,21 @@ def test_functions_url_from_the_environment(data, monkeypatch, value, shown):
         monkeypatch.setenv("LITEFUNC_FUNCTIONS_URL", value)
     main(["serve"])
     assert TestClient(apps[0], base_url=BASE).get("/api/status").json()["functions_url"] == shown
+
+
+@pytest.mark.parametrize("found, line", [
+    (Isolation(True), ""),
+    (Isolation(False, "outside"), "Attenzione: le funzioni non sono isolate. LiteFunc gira fuori da Docker.\n"),
+    (Isolation(False, "refused", "bwrap: no\nsecond line\n"), "Attenzione: le funzioni non sono isolate. "
+     "Docker non permette i container annidati: controlla security_opt in compose.yaml o nel job di Nomad. (bwrap: no second line)\n"),
+])  # fmt: skip
+def test_serve_says_that_the_functions_are_not_isolated(data, monkeypatch, capsys, found, line):
+    checked = []
+    monkeypatch.setattr(sandbox, "_check", lambda: checked.append(True) or found)
+    monkeypatch.setattr("uvicorn.run", lambda app, **options: checked.append("server"))
+    monkeypatch.setenv("LITEFUNC_DATA", str(data))
+    main(["serve"])
+    assert checked == [True, "server"] and capsys.readouterr().err == line  # the check is not left to the first call
 
 
 def test_restart_keeps_password_but_not_sessions(client, data, environments):

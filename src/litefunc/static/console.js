@@ -55,7 +55,7 @@ async function loadLanguage() {
   for (const [data, attribute] of [["placeholder", "placeholder"], ["label", "aria-label"], ["tip", "aria-label"]]) {
     for (const node of document.querySelectorAll(`[data-${data}]`)) node.setAttribute(attribute, t(node.dataset[data]));
   }
-  for (const link of document.querySelectorAll("a.guide")) link.href = `/console/guide/${t("guide.file")}`;
+  for (const link of document.querySelectorAll("a.guide")) link.href = `/console/guide/${t("guide.file")}${link.dataset.section ? `#${link.dataset.section}` : ""}`;
   for (const select of document.querySelectorAll("select.language")) {
     select.replaceChildren(...Object.entries(available).map(([code, name]) => el("option", { value: code, lang: code }, name)));
     select.value = language;
@@ -1243,6 +1243,7 @@ const HOUR = 3600;
 const REFRESH = 10; // seconds, like the samples of the service
 const MB = 1024 ** 2;
 const DISK_PARTS = { functions: "monitor.disk_functions", log: "monitor.disk_log", libraries: "monitor.disk_libraries" };
+const NOT_ISOLATED = { outside: "isolation.outside", ubuntu: "isolation.ubuntu", refused: "isolation.refused" };
 const formatPercent = (value) => formatNumber(value / 100, { style: "percent", maximumFractionDigits: 1 });
 const formatTime = (seconds, options = {}) => new Date(seconds * 1000).toLocaleTimeString(language, options);
 
@@ -1279,8 +1280,19 @@ function scheduleMonitor() {
   monitorTimer = setTimeout(action(refreshMonitor), REFRESH * 1000);
 }
 
-function renderMonitor({ available, samples, cores, memory_limit }) {
+/** Whether each function runs in its box, and if not why: the message of bwrap goes in as text. */
+function renderIsolation({ active, reason, detail }) {
+  $("isolation-state").className = `guard ${active ? "on" : "off"}`;
+  redraw($("isolation-state"), icon(active ? "confirm" : "warning"), t(active ? "isolation.on" : "isolation.off"));
+  $("isolation-text").textContent = active ? t("isolation.on_detail") : `${t("isolation.risk")} ${t(NOT_ISOLATED[reason])}`;
+  $("isolation-how").hidden = reason !== "ubuntu";
+  $("isolation-said").hidden = reason !== "refused" || !detail;
+  redraw($("isolation-said"), detail); // left alone while it does not change, or a selection to copy would be lost
+}
+
+function renderMonitor({ available, samples, cores, memory_limit, isolation }) {
   scheduleMonitor();
+  renderIsolation(isolation);
   $("monitor-unavailable").hidden = available;
   for (const node of document.querySelectorAll("#monitor .usage")) node.hidden = !available;
   if (!available) return;
