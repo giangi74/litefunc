@@ -6,7 +6,7 @@
 
 Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò che cambia per chi aggiorna.
 
-### Da pubblicare
+### 0.20.0 (30-12-2026)
 
 - **Attenzione:** motore e console sono due programmi. Il motore risponde alle chiamate e fa partire gli orari, sulla porta 8080. La console, con le API, è sulla 8081.
 - Se la console si ferma o è occupata, il motore continua a rispondere. Le chiamate di quel momento arrivano nel registro quando la console riparte.
@@ -98,7 +98,7 @@ Numero assegnato dopo: allora questo punto non aveva una versione sua.
 
 Up to 0.11.0 this is a summary, written afterwards. **Warning** marks what changes for those who update.
 
-### To be released
+### 0.20.0 (2026-12-30)
 
 - **Warning:** engine and console are two programs. The engine answers the calls and starts the schedules, on port 8080. The console, with the API, is on 8081.
 - If the console stops or is busy, the engine goes on answering. The calls of that time get to the log when the console starts again.
