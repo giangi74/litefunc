@@ -264,6 +264,7 @@ PASSWORD="two #words" # [secret] ask Anna for it</code></pre>
 <pre><code>steps:
   - { function: read-orders, params: { customer: 42 } }
   - { function: send-email }</code></pre>
+<p>The steps do not name a version: in service the chain uses the ones chosen in the deployment, one for each function. If it needs a version other than the one that answers at the address of the function, put the chain in another deployment.</p>
 <p>A trial uses the drafts of the functions; in the <b>Test</b> tab you can choose a published version for each of them.</p>
 <p>To use it, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> <b>Put in service</b> in its page. In a deployment a chain needs all its functions, and uses their versions: if some are missing, the console opens the page of the version with the latest already chosen, and says which ones it added. Those never published must be published first. The deployment keeps a copy of the chain, so later changes do not touch it. To use them, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> “Put in shop” in the page of the chain, or create a new version and choose <b>current in the project</b> next to the chain. The address has the same form as that of a function:</p>
 <pre><code>curl -X POST -H "X-LiteFunc-Token: $TOKEN" http://localhost:8080/shop/orders</code></pre>

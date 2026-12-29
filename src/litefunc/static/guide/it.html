@@ -264,6 +264,7 @@ PASSWORD="due #parole" # [secret] chiedila ad Anna</code></pre>
 <pre><code>steps:
   - { function: read-orders, params: { customer: 42 } }
   - { function: send-email }</code></pre>
+<p>Nei passi non si indica la versione: in servizio la catena usa quelle scelte nel deployment, una per funzione. Se le serve una versione diversa da quella che risponde all'indirizzo della funzione, metti la catena in un altro deployment.</p>
 <p>La prova usa le bozze delle funzioni; nella scheda <b>Test</b> puoi scegliere, per ognuna, una versione pubblicata.</p>
 <p>Per usarla, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> <b>Metti in servizio</b> nella sua pagina. In un deployment una catena ha bisogno di tutte le sue funzioni, e ne usa le versioni: se ne manca qualcuna, la console apre la pagina della versione con l'ultima già scelta, e dice quali ha aggiunto. Quelle mai pubblicate vanno pubblicate prima. Il deployment conserva una copia della catena, quindi le modifiche che fai dopo non lo toccano. Per usarle, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> «Metti in negozio» nella pagina della catena, oppure crea una nuova versione e accanto alla catena scegli <b>attuale del progetto</b>. L'indirizzo ha la stessa forma di quello di una funzione:</p>
 <pre><code>curl -X POST -H "X-LiteFunc-Token: $TOKEN" http://localhost:8080/negozio/ordini</code></pre>
