@@ -143,6 +143,8 @@
   "service.disk": "operazione sul disco non riuscita: {reason}",
   "service.not_compacted": "il registro non è stato compattato, il suo spazio verrà riusato: {reason}",
   "service.not_logged": "registro non aggiornato per la chiamata {id}: {reason}",
+  "service.not_collected": "il registro non accetta le chiamate del motore, si riprova alla prossima lettura: {reason}",
+  "service.not_a_row": "una riga di {file} non ha senso ed è stata saltata",
   "options.name_wrong": "il nome del server può avere al massimo {max} caratteri, su una riga sola",
   "options.language_wrong": "lingua non disponibile, scegli fra: {languages}",
   "options.functions_url_wrong": "l'indirizzo delle funzioni deve essere del tipo https://functions.example.com, senza altro dopo il nome",

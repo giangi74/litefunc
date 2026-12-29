@@ -1,0 +1,147 @@
+# Changelog
+
+[Italiano](#italiano) · [English](#english)
+
+## Italiano
+
+Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò che cambia per chi aggiorna.
+
+### 0.11.0 (29-12-2026)
+
+- **Attenzione:** la console si apre solo con un token di gestione. La password non esiste più.
+- Il registro delle chiamate funziona anche su NFS, e il job di Nomad conserva le librerie sul server.
+
+### 0.10.0 (29-12-2026)
+
+- Immagine Docker già pronta, per processori Intel, AMD e ARM.
+- La pagina iniziale avvisa se le funzioni non sono isolate.
+- Licenza MIT.
+
+### 0.9.0 (29-12-2026)
+
+- Ogni funzione gira isolata, con le librerie del suo progetto. Il Monitor dice se l'isolamento è attivo.
+- **Attenzione:** una funzione non può più scrivere accanto al proprio codice, né leggere i dati degli altri progetti.
+- Etichette con nome e versione, e pulsanti rossi per ciò che elimina.
+
+### 0.8.0 (28-12-2026)
+
+- Console rinnovata: un solo Salva, un indirizzo per ogni pagina, Indietro e Avanti, errori più chiari, uso con la tastiera e con un lettore di schermo.
+
+### 0.7.5 (27-12-2026)
+
+- Variabili sensibili: con `[secret]` nel commento il valore resta nascosto.
+
+### 0.7.0 (27-12-2026)
+
+- Pagina Impostazioni e manutenzione: chiamate insieme, durata del registro, sospensione di tutti gli orari, pulizia delle librerie.
+
+### 0.6.5 (27-12-2026)
+
+- Cinque modelli di funzioni nuovi, e quelli creati dall'utente.
+- Monitoraggio con `GET /api/metrics` e un modello per Zabbix.
+- Gli orari saltati mentre LiteFunc era spento finiscono nel registro.
+
+### 0.6.0 (27-12-2026)
+
+- Token di accesso con permessi, e console raggiungibile da un altro computer.
+- **Attenzione:** le funzioni chiedono un token, tranne quelle dichiarate pubbliche.
+
+### 0.5.0 (27-12-2026)
+
+- Progetti, gruppi di variabili e deployment con versioni che non cambiano.
+- Orari e nuovi tentativi. Nel codice: `context`, `event`, `Failure` e `Stop`.
+- **Attenzione:** le funzioni si chiamano attraverso un deployment.
+
+### 0.4.0 (25-12-2026)
+
+- **Attenzione:** OpenLambda diventa LiteFunc, e cambiano i nomi del modulo Python e delle variabili d'ambiente.
+- Confronto tra due versioni, versioni riportate in bozza e bozze messe da parte.
+
+### 0.3.0 (24-12-2026)
+
+- Download e caricamento delle funzioni come zip, pannello delle chiamate e Monitor.
+- Guida in italiano e in inglese, funzioni da duplicare ed eliminare, etichette e logo nuovo.
+
+### 0.2.0 (24-12-2026)
+
+Numero assegnato dopo: allora questo punto non aveva una versione sua.
+
+- Catene di funzioni: il risultato di una diventa la richiesta della successiva.
+- Console e messaggi in italiano e in inglese.
+
+### 0.1.0 (23-12-2026)
+
+- Il progetto nasce con il nome **OpenLambda**: funzioni in Python con bozza e versioni, chiamate via HTTP, registro delle chiamate, console web e container Docker.
+
+## English
+
+Up to 0.11.0 this is a summary, written afterwards. **Warning** marks what changes for those who update.
+
+### 0.11.0 (2026-12-29)
+
+- **Warning:** the console opens only with a management token. The password no longer exists.
+- The call log also works on NFS, and the Nomad job keeps the libraries on the server.
+
+### 0.10.0 (2026-12-29)
+
+- Ready-made Docker image, for Intel, AMD and ARM processors.
+- The home page warns if the functions are not isolated.
+- MIT license.
+
+### 0.9.0 (2026-12-29)
+
+- Every function runs isolated, with the libraries of its project. The Monitor says whether the isolation is active.
+- **Warning:** a function can no longer write next to its own code, nor read the data of the other projects.
+- Labels with name and version, and red buttons for what deletes.
+
+### 0.8.0 (2026-12-28)
+
+- Renewed console: a single Save, an address for every page, Back and Forward, clearer errors, use from the keyboard and with a screen reader.
+
+### 0.7.5 (2026-12-27)
+
+- Sensitive variables: with `[secret]` in the comment the value stays hidden.
+
+### 0.7.0 (2026-12-27)
+
+- Settings and maintenance page: calls that run together, how long the log lasts, suspension of every schedule, cleanup of the libraries.
+
+### 0.6.5 (2026-12-27)
+
+- Five new function templates, and those made by the user.
+- Monitoring with `GET /api/metrics` and a template for Zabbix.
+- The schedules missed while LiteFunc was off go in the log.
+
+### 0.6.0 (2026-12-27)
+
+- Access tokens with permissions, and a console that opens from another computer.
+- **Warning:** the functions ask for a token, except those declared public.
+
+### 0.5.0 (2026-12-27)
+
+- Projects, groups of variables and deployments with versions that never change.
+- Schedules and retries. In the code: `context`, `event`, `Failure` and `Stop`.
+- **Warning:** functions are called through a deployment.
+
+### 0.4.0 (2026-12-25)
+
+- **Warning:** OpenLambda becomes LiteFunc, and the names of the Python module and of the environment variables change.
+- Comparison between two versions, versions brought back into the draft and drafts set aside.
+
+### 0.3.0 (2026-12-24)
+
+- Download and upload of the functions as zip files, dashboard of the calls and Monitor.
+- Guide in Italian and English, functions to duplicate and delete, tags and a new logo.
+
+### 0.2.0 (2026-12-24)
+
+Number given afterwards: at the time this point had no version of its own.
+
+- Chains of functions: the result of one becomes the request of the next.
+- Console and messages in Italian and English.
+
+### 0.1.0 (2026-12-23)
+
+- The project starts with the name **OpenLambda**: Python functions with a draft and versions, calls over HTTP, call log, web console and Docker container.
+
+

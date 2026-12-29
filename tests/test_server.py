@@ -23,7 +23,7 @@ from litefunc import drafts
 from litefunc.deployments import activate, active_release, create_deployment, delete_deployment, problems
 from litefunc.executor import Executor, Outcome
 from litefunc.functions import EngineError, publish, read_settings
-from litefunc.call_log import CallLog
+from litefunc.call_log import CallLog, Spool
 from litefunc.projects import create_group, group_file
 from litefunc.schedules import Retry
 from litefunc.server import create_app
@@ -599,8 +599,7 @@ def test_a_waiting_caller_does_not_hold_up_the_stop(deploy, data, environments):
                 time.sleep(0.05)
         with caller:
             caller.sendall(f"GET /d/f HTTP/1.1\r\nhost: localhost:{port}\r\n{TOKEN_HEADER}: {call_token(data)}\r\n\r\n".encode())
-            log = f"{(data / 'calls.db').as_uri()}?immutable=1"  # without locks: the service keeps its own
-            while not sqlite3.connect(log, uri=True).execute("SELECT id FROM calls").fetchall():
+            while not list(data.glob("engines/main/calls/*")):  # the first attempt
                 time.sleep(0.05)
             service.terminate()
             service.wait(8)
@@ -626,66 +625,46 @@ def test_call_log_keeps_thirty_days(tmp_path):
     assert len(call_log.recent(limit=1)) == 1
 
 
-def test_the_rows_of_the_schedules_wait_for_the_file(tmp_path, monkeypatch, capsys):
-    call_log, clock = CallLog(tmp_path / "r.db"), [time.time()]
+def test_the_rows_of_the_schedules_wait_for_the_disk(tmp_path, monkeypatch, capsys, log_takes):
+    call_log, spool, clock = CallLog(tmp_path / "r.db"), Spool(tmp_path / "engines/main/calls"), [time.time()]
     monkeypatch.setattr(time, "time", lambda: clock[0])
     begun = clock[0]
 
     def add(id, status, **launch):
         clock[0] += 60
-        call_log.add(id, "f", "0001", clock[0] - 5, Outcome(status, None, {}, b"", None, "log of " + id, 5), **launch)
+        spool.add(id, "f", "0001", clock[0] - 5, Outcome(status, None, {}, b"", None, "log of " + id, 5), **launch)
 
     def attempts():
         return len(capsys.readouterr().err.splitlines())
 
-    call_log.db.execute("PRAGMA query_only = ON")
+    log_takes(0)
     add("call", 200)
     add("failed", 500, schedule=1)
     assert attempts() == 2
     add("good", 200, schedule=1)
-    assert attempts() == 0  # it goes behind: with a locked file each attempt stops the service for seconds
-    call_log.retry()
-    assert attempts() == 1 and call_log.refused_at == clock[0]
-    call_log.db.execute("PRAGMA query_only = OFF")
+    assert attempts() == 0  # it goes behind
+    spool.retry()
+    assert attempts() == 1 and spool.refused_at == clock[0]
+    log_takes(None)
     clock[0] += 600
     add("later", 200, schedule=1)
     assert call_log.recent() == []  # in their order
-    call_log.retry()
-    call_log.retry()  # once each
+    spool.retry()
+    spool.retry()  # once each
     assert attempts() == 0
     rows = [call_log.get(row["id"]) for row in call_log.recent()]
     assert [(row["id"], row["status"], row["log"]) for row in rows] == [("later", 200, "log of later"), ("good", 200, "log of good"), ("failed", 500, "log of failed")]
     assert [round(row["ended"] - begun) for row in rows] == [840, 180, 120] and [round(row["start"] - begun) for row in rows] == [835, 175, 115]
 
 
-def test_a_row_that_was_written_does_not_wait(tmp_path, capsys):
-    call_log = CallLog(tmp_path / "r.db")
-    outcome = Outcome(200, None, {}, b"", None, "log", 5)
-    call_log.db.execute("PRAGMA query_only = ON")
-    call_log.add("a", "f", "0001", time.time(), outcome, schedule=1)
-    call_log.add("b", "f", "0001", time.time(), outcome, schedule=1)
-    call_log.db.execute("PRAGMA query_only = OFF")
-    call_log.db.execute("INSERT INTO calls (id, start) VALUES ('a', 0)")  # as if only the answer of the disk had been lost
-    call_log.db.execute("CREATE TRIGGER stuck BEFORE DELETE ON calls BEGIN SELECT RAISE(ABORT, 'disk'); END")
-    capsys.readouterr()
-    call_log.refused_at = 0
-    call_log.retry()
-    assert [row["id"] for row in call_log.recent()] == ["b", "a"] and not call_log.waiting
-    call_log.add("c", "f", "0001", time.time(), outcome, schedule=1)
-    assert len(call_log.recent()) == 3 and not call_log.waiting and not call_log.refused_at  # even if the old one could not be deleted
-    assert len(capsys.readouterr().err.splitlines()) == 3
-    call_log.add("d", "f", "0001", time.time(), outcome, attempt=None)  # refused, but not because it is already there
-    assert call_log.refused_at
-
-
-def test_not_too_many_rows_wait(tmp_path):
-    call_log = CallLog(tmp_path / "r.db")
-    call_log.db.execute("PRAGMA query_only = ON")
+def test_not_too_many_rows_wait(tmp_path, log_takes):
+    spool = Spool(tmp_path / "engines/main/calls")
+    log_takes(0)
     for n in range(1002):
-        call_log.add(str(n), "f", "0001", time.time(), Outcome(200, None, {}, b"", None, "", 5), schedule=1)
-    call_log.db.execute("PRAGMA query_only = OFF")
-    call_log.retry()
-    found = [row["id"] for row in call_log.recent(limit=2000)]
+        spool.add(str(n), "f", "0001", time.time(), Outcome(200, None, {}, b"", None, "", 5), schedule=1)
+    log_takes(None)
+    spool.retry()
+    found = [row["id"] for row in CallLog(tmp_path / "r.db").recent(limit=2000)]
     assert len(found) == 1000 and {"0", "1"}.isdisjoint(found)  # the oldest are the ones to go
 
 
@@ -710,9 +689,7 @@ def test_a_refusal_is_seen_even_during_the_readings(tmp_path, lock):
     with ThreadPoolExecutor(2) as pool:
         readings = [pool.submit(read) for _ in range(2)]
         while time.monotonic() < end:
-            call_log.refused_at = 0
-            call_log.add("x", "f", "0001", time.time(), outcome)
-            if not call_log.refused_at:
+            if call_log.add("x", "f", "0001", time.time(), outcome):
                 missing.append("writing")
         for reading in readings:
             reading.result()
@@ -725,6 +702,9 @@ def test_broken_call_log_does_not_change_the_response(client, deploy, data, caps
     with sqlite3.connect(data / "calls.db") as db:
         db.execute("DROP TABLE calls")
     assert client.get("/d/f").text == "1"
+    assert capsys.readouterr().err == ""  # the engine does not even open it
+    with pytest.raises(sqlite3.OperationalError):
+        client.app.routes[-1].endpoint.history.recent()
     assert "registro" in capsys.readouterr().err
 
 

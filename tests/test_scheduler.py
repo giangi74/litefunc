@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from litefunc import scheduler
-from litefunc.call_log import CallLog
+from litefunc.call_log import CallLog, Spool
 from litefunc.deployments import activate, create_deployment, create_version, pause
 from litefunc.executor import Outcome
 from litefunc.options import Options
@@ -241,7 +241,7 @@ def test_turns(monkeypatch, capsys, tmp_path):
     class NoEngine:
         data = tmp_path
         options = Options()
-        call_log = CallLog(tmp_path / "calls.db")
+        call_log = Spool(tmp_path / "calls")
 
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(Scheduler(NoEngine()).run())
@@ -496,46 +496,37 @@ def test_a_damaged_state_starts_from_now(data, environments, deploy, monkeypatch
     assert saved(data) == {"checked": pytest.approx(T + 660, abs=5), "running": []}
 
 
-def log_takes(data, rows):
-    """From now on the log refuses the rows beyond this number, as with a full disk. With None, it takes them all again."""
-    db = CallLog(data / "calls.db").db
-    db.execute("DROP TRIGGER IF EXISTS full")
-    if rows is not None:
-        db.execute(f"""CREATE TRIGGER full BEFORE INSERT ON calls WHEN (SELECT COUNT(*) FROM calls) >= {rows}
-                       BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END""")
-
-
-def test_a_row_refused_at_the_start_is_written_at_the_first_turn(data, environments, deploy, monkeypatch):
+def test_a_row_refused_at_the_start_is_written_at_the_first_turn(data, environments, deploy, monkeypatch, log_takes):
     """A full disk can also be why the process ended."""
     deploy("report", OK, at(("0 7 * * *", {}), ("*/5 * * * *", {})))
     state(data, T - 1800, CUT)
-    log_takes(data, 0)
+    log_takes(0)
     found = []
 
     def free_the_disk(turns):
         found.append(len(CallLog(data / "calls.db").recent()))
-        log_takes(data, None)
+        log_takes(None)
 
     rows = restarted(data, environments, T + 600, monkeypatch, turns=2, meanwhile=free_the_disk)
     assert found == [0, 3, 3]  # once each
     assert sorted((row["schedule"], row["status"], "Interrotta" in row["error"]) for row in rows) == [(1, 503, False), (2, 503, False), (2, 503, True)]
 
 
-def test_a_row_written_late_does_not_hide_a_good_run(data, environments, deploy, monkeypatch, outside):
+def test_a_row_written_late_does_not_hide_a_good_run(data, environments, deploy, monkeypatch, outside, log_takes):
     deploy("report", f"""
         def handler(event, context):  # the disk is freed while it runs: its own row could be written before the one that waits
             {outside.ask("'running'")}
             return 1
     """, at(("1 7 * * *", {})))  # fmt: skip
     state(data, T - 86400)
-    log_takes(data, 0)
+    log_takes(0)
     found = []
     outside.open.clear()
 
     def free_the_disk():
         while not outside.messages:
             time.sleep(0.01)
-        log_takes(data, None)
+        log_takes(None)
         outside.open.set()
 
     threading.Thread(target=free_the_disk, daemon=True).start()
@@ -549,40 +540,40 @@ def test_a_row_written_late_does_not_hide_a_good_run(data, environments, deploy,
     assert last_status(data) == 200
 
 
-def test_a_refused_outcome_is_written_at_the_next_turn(data, environments, deploy, monkeypatch):
+def test_a_refused_outcome_is_written_at_the_next_turn(data, environments, deploy, monkeypatch, log_takes):
     """Otherwise the last outcome known would be that of the day before."""
     deploy("report", "def handler(event, context): raise RuntimeError('no')", at(("1 7 * * *", {})))
     release = {"project": "p", "deployment": "d", "schedule": 1}
     CallLog(data / "calls.db").add("yesterday", "report", "0001", T - 86340, Outcome(200, None, {}, b"", None, "", 5), **release)
-    log_takes(data, 1)
+    log_takes(0)
     found = []
 
     def look(turns):
         found.append(last_status(data))
         if turns == 1:
-            log_takes(data, None)
+            log_takes(None)
 
     rows = restarted(data, environments, T + 30, monkeypatch, turns=2, meanwhile=look)
     assert found == [200, 200, 500]
     assert [row["status"] for row in rows] == [200, 500] and T + 60 <= rows[1]["start"] < T + 90  # when it ran
 
 
-def test_what_was_skipped_or_interrupted_waits_too(play, deploy, data):
+def test_what_was_skipped_or_interrupted_waits_too(play, deploy, data, log_takes):
     deploy("report", "import time\ndef handler(event, context): time.sleep(30)", at(("* * * * *", {})))
-    log_takes(data, 0)
+    log_takes(0)
 
     async def stop(engine):
         await engine.stop()
-        log_takes(data, None)
+        log_takes(None)
         engine.engine.call_log.retry()
 
     rows = play((T - 60, T), (T, T + 60), before_waiting=stop)
     assert [(row["status"], "ancora in corso" in row["error"], "interrotta" in row["error"]) for row in rows] == [(409, True, False), (503, False, True)]
 
 
-def test_the_functions_are_stopped_before_waiting_for_the_log(play, deploy, data, monkeypatch):
+def test_the_functions_are_stopped_before_waiting_for_the_log(play, deploy, data, monkeypatch, log_takes):
     deploy("report", "import time\ndef handler(event, context): time.sleep(30)", at(("* * * * *", {})))
-    log_takes(data, 0)
+    log_takes(0)
     found = []
 
     async def stop(engine):
@@ -595,51 +586,34 @@ def test_the_functions_are_stopped_before_waiting_for_the_log(play, deploy, data
     assert found == [(0, [])]
 
 
-def test_a_start_due_while_the_log_is_locked_runs(data, environments, deploy, monkeypatch):
-    """At the start of the service, which waits for the log to write what it finds in the state."""
-    deploy("report", OK, SEVEN)
-    state(data, T - 1800, CUT)
-    other = sqlite3.connect(data / "calls.db", autocommit=True, check_same_thread=False)
-    recover = Scheduler.recover
-
-    def locked(self):
-        other.execute("BEGIN EXCLUSIVE")
-        threading.Timer(2.5, other.execute, ["COMMIT"]).start()
-        return recover(self)
-
-    monkeypatch.setattr(Scheduler, "recover", locked)
-    rows = restarted(data, environments, T - 2, monkeypatch)
-    assert [(row["schedule"], row["status"]) for row in rows] == [(2, 503), (1, 200)]
-
-
-def test_only_some_rows_fit_in_the_log(data, environments, deploy, monkeypatch):
+def test_only_some_rows_fit_in_the_log(data, environments, deploy, monkeypatch, log_takes):
     deploy("report", OK, at(("0 7 * * *", {}), ("*/5 * * * *", {})))
     state(data, T - 3600)
-    log_takes(data, 1)
+    log_takes(1)
     found = []
 
     def look(turns):
         found.append(sorted(row["schedule"] for row in CallLog(data / "calls.db").recent()))
         if turns == 1:
-            log_takes(data, None)
+            log_takes(None)
 
     restarted(data, environments, T + 600, monkeypatch, turns=3, meanwhile=look)
     assert found == [[1], [1], [1, 2], [1, 2]]
 
 
-def test_a_refused_row_is_tried_again_before_the_stop(data, environments, deploy, monkeypatch):
+def test_a_refused_row_is_tried_again_before_the_stop(data, environments, deploy, monkeypatch, log_takes):
     """Whoever frees the disk may then restart the service."""
     deploy("report", OK, SEVEN)
     state(data, T - 3600)
-    log_takes(data, 0)
-    [row] = restarted(data, environments, T + 600, monkeypatch, turns=0, meanwhile=lambda turns: log_takes(data, None))
+    log_takes(0)
+    [row] = restarted(data, environments, T + 600, monkeypatch, turns=0, meanwhile=lambda turns: log_takes(None))
     assert row["status"] == 503
 
 
-def test_the_functions_start_even_if_the_log_refuses_every_row(data, environments, deploy, monkeypatch, capsys, flaky):
+def test_the_functions_start_even_if_the_log_refuses_every_row(data, environments, deploy, monkeypatch, capsys, flaky, log_takes):
     deploy("report", flaky(0), at(("* * * * *", {}), *((f"{n} 6 * * *", {}) for n in range(1, 20))))
     state(data, T - 3600)
-    log_takes(data, 0)
+    log_takes(0)
     assert restarted(data, environments, T + 600, monkeypatch, turns=2) == []
     assert flaky.count() == 2
     assert len(capsys.readouterr().err.splitlines()) < 20  # not one for each row at every turn

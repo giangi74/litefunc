@@ -143,6 +143,8 @@
   "service.disk": "disk operation failed: {reason}",
   "service.not_compacted": "the call log has not been compacted, its room will be used again: {reason}",
   "service.not_logged": "log not updated for call {id}: {reason}",
+  "service.not_collected": "the log does not take the calls of the engine, the next reading will try again: {reason}",
+  "service.not_a_row": "a line of {file} makes no sense and was skipped",
   "options.name_wrong": "the name of the server can have at most {max} characters, on a single line",
   "options.language_wrong": "language not available, choose one of: {languages}",
   "options.functions_url_wrong": "the address of the functions must look like https://functions.example.com, with nothing after the name",

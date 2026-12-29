@@ -1,5 +1,9 @@
-"""Log of the calls: outcome, duration, CPU, memory and messages, never the content of requests and responses."""
+"""
+Log of the calls: outcome, duration, CPU, memory and messages, never the content of requests and responses. The engine
+only adds lines to files of its own, with `Spool`; the console brings them into the database, with `CallLog`.
+"""
 
+import json
 import sqlite3
 import sys
 import threading
@@ -24,6 +28,29 @@ ADDED = {  # after the first release: older files do not have these columns
     "attempt": "INTEGER NOT NULL DEFAULT 1",
     "ended": "REAL",  # when the outcome became final; empty for an attempt that another one followed, and for older rows
 }
+COLUMNS = [*SUMMARY.split(", "), "log", "ended"]
+HOUR = "%Y-%m-%d-%H"  # UTC. In the names of the files: in alphabetical order they are also in that of time
+
+
+def _row(
+    id: str, function: str, version: str, start: float, outcome: Outcome, *,
+    project: str | None = None, deployment: str | None = None, deployment_version: str | None = None, test: bool = False,
+    schedule: int | None = None, attempt: int = 1, final: bool = True,
+) -> dict:  # fmt: skip
+    values = (id, function, version, start, outcome.duration_ms, outcome.status, outcome.error, outcome.cpu_ms,
+              outcome.memory, project, deployment, deployment_version, test, schedule, attempt, outcome.log,
+              time.time() if final else None)  # fmt: skip
+    return dict(zip(COLUMNS, values, strict=True))
+
+
+def _parse(line: bytes) -> dict | None:
+    """The row of a line, or nothing if it makes no sense: the engine may have ended while it wrote it."""
+    try:
+        row = dict.fromkeys(COLUMNS) | {"test": 0, "attempt": 1} | json.loads(line)
+    except (ValueError, TypeError):
+        return None
+    fine = isinstance(row["id"], str) and isinstance(row["start"], int | float)
+    return row if fine and all(v is None or isinstance(v, str | float) or isinstance(v, int) and abs(v) < 2**63 for v in row.values()) else None
 
 
 def _percentile(durations: list[int], percent: int) -> int | None:
@@ -37,13 +64,48 @@ def _numbers(*values: object) -> None:
         raise sqlite3.DataError("a number of the log is not a number")
 
 
+class Spool:
+    """Where an engine writes its calls: a file for each hour, a line for each call."""
+
+    def __init__(self, folder: Path):
+        self.folder = folder
+        # rows of scheduled starts that the disk has refused: until the next start, each one is the last outcome there is
+        # shortcut: in memory, and only the latest; save them if they must outlive the process
+        self.waiting: deque[dict] = deque(maxlen=1000)
+        self.refused_at = 0.0  # when a row was last refused. shortcut: in memory, save it if restarts must remember it
+
+    def add(self, *call, **launch) -> None:
+        """Takes what `_row` takes. If the disk refuses the row, that of a scheduled start waits for `retry`. The others are lost."""
+        row = _row(*call, **launch)
+        written = (row["schedule"] is None or not self.waiting) and self._write(row)  # behind those that already wait
+        if row["schedule"] is not None and not written:
+            self.waiting.append(row)
+
+    def retry(self) -> None:
+        """Writes the rows that wait, oldest first, as long as the disk takes them."""
+        while self.waiting and self._write(self.waiting[0]):
+            self.waiting.popleft()
+
+    def _write(self, row: dict) -> bool:
+        line = json.dumps(row, ensure_ascii=False).encode(errors="replace")  # SQLite would refuse half a character
+        try:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            with open(self.folder / f"{time.strftime(HOUR, time.gmtime(time.time()))}.jsonl", "ab") as f:
+                f.write(b"\n" + line + b"\n")  # the first one closes a line that a full disk, or a sudden end, has cut
+        except OSError as e:  # the function has already run: the caller must get the response
+            self.refused_at = time.time()
+            print(t("service.not_logged", id=row["id"], reason=e.strerror or e), file=sys.stderr)
+            return False
+        return True
+
+
 class CallLog:
     def __init__(self, file: Path, days: int = 30):
         self.days = days
-        # rows of scheduled starts that the file has refused: until the next start, each one is the last outcome there is
-        # shortcut: in memory, and only the latest; save them if they must outlive the process
-        self.waiting: deque[tuple] = deque(maxlen=1000)
-        self.refused_at = 0.0  # when a row was last refused. shortcut: in memory, save it if restarts must remember it
+        self.engines = file.parent / "engines"
+        self.collecting = threading.Lock()
+        self.collected: dict[Path, int] = {}  # up to which byte. After a restart they are read again: a row that is there already stays as it is
+        self.behind = False  # whether the last time some rows could not be brought here
         file.parent.mkdir(parents=True, exist_ok=True)
         # unix-excl: one lock for writing, kept until the end. The default turns one for reading into it, which some NFS servers refuse
         self.address = f"{file.absolute().as_uri()}?vfs=unix-excl"
@@ -88,48 +150,77 @@ class CallLog:
                 self._open(timeout=0)  # if another copy has the file, the calls must not wait for it
         return self.db.execute(sql, values)
 
-    def add(
-        self, id: str, function: str, version: str, start: float, outcome: Outcome, *,
-        project: str | None = None, deployment: str | None = None, deployment_version: str | None = None, test: bool = False,
-        schedule: int | None = None, attempt: int = 1, final: bool = True,
-    ) -> None:  # fmt: skip
-        """If the file refuses the row, that of a scheduled start waits for `retry`. The others are lost."""
-        row = (id, function, version, start, outcome.duration_ms, outcome.status, outcome.error, outcome.cpu_ms,
-               outcome.memory, project, deployment, deployment_version, test, schedule, attempt, outcome.log,
-               time.time() if final else None)  # fmt: skip
-        # behind those that already wait, without an attempt: on a locked file, each one stops the service for seconds
-        written = (schedule is None or not self.waiting) and self._insert(row)
-        if schedule is not None and not written:
-            self.waiting.append(row)
-
-    def retry(self) -> None:
-        """Writes the rows that wait, oldest first, as long as the file takes them."""
-        while self.waiting and self._insert(self.waiting[0]):
-            self.waiting.popleft()
-
-    def _insert(self, row: tuple) -> bool:
-        """Whether the row is in the file, even if it was there already."""
-        written = False
+    def add(self, *call, **launch) -> bool:
+        """Takes what `_row` takes. For who has the file at hand: the console, with its trials. Whether the row is there."""
+        row = _row(*call, **launch)
         try:
-            with self.writing:
-                # DO UPDATE changes nothing in a row that is already there, but counts it, unlike DO NOTHING
-                inserted = self._execute(
-                    f"INSERT INTO calls ({SUMMARY}, log, ended) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                    " ON CONFLICT (id) DO UPDATE SET id = id",
-                    row,
-                )
-                written = inserted.rowcount == 1
-                if not written:  # a reading in another thread can clear the error of the connection before Python sees it
-                    raise sqlite3.OperationalError("the row was not written")
-                self._execute("DELETE FROM calls WHERE start < ?", (time.time() - self.days * 86400,))
+            self._insert([row])
         except sqlite3.Error as e:  # the function has already run: the caller must get the response
-            if not written:
-                self.refused_at = time.time()
-            print(t("service.not_logged", id=row[0], reason=e), file=sys.stderr)
-        return written
+            print(t("service.not_logged", id=row["id"], reason=e), file=sys.stderr)
+            return False
+        return True
+
+    def _insert(self, rows: list[dict]) -> None:
+        """All of them or none, without those that have expired. sqlite3.Error if the file refuses them."""
+        limit = time.time() - self.days * 86400
+        rows = [row for row in rows if row["start"] >= limit]
+        with self.writing:
+            self._execute("BEGIN IMMEDIATE")
+            db = self.db
+            try:
+                for row in rows:
+                    # DO UPDATE changes nothing in a row that is already there, but counts it, unlike DO NOTHING
+                    inserted = db.execute(
+                        f"INSERT INTO calls ({', '.join(COLUMNS)}) VALUES (:{', :'.join(COLUMNS)}) ON CONFLICT (id) DO UPDATE SET id = id", row
+                    )
+                    if inserted.rowcount != 1:  # a reading in another thread can clear the error of the connection before Python sees it
+                        raise sqlite3.OperationalError("the row was not written")
+                db.execute("DELETE FROM calls WHERE start < ?", (limit,))
+                db.execute("COMMIT")
+                if db.in_transaction or rows and not db.execute("SELECT 1 FROM calls WHERE id = ?", (rows[-1]["id"],)).fetchone():
+                    raise sqlite3.OperationalError("the rows were not written")  # as above
+            finally:
+                if db.in_transaction:
+                    db.execute("ROLLBACK")
+
+    def collect(self) -> None:
+        """Brings here what the engines have written since the last time. Every reading does it first."""
+        with self.collecting:
+            try:
+                for file in sorted(self.engines.glob("*/calls/*.jsonl")):
+                    self._collect(file)
+                self.behind = False
+            except (OSError, sqlite3.Error) as e:  # what is here can be read anyway, and the next reading tries again
+                if not self.behind:
+                    print(t("service.not_collected", reason=e), file=sys.stderr)
+                self.behind = True
+
+    def _collect(self, file: Path) -> None:
+        # nobody writes any more in the files before that of the last hour: a row can arrive a little after its hour
+        over = file.stem < time.strftime(HOUR, time.gmtime(time.time() - 3600))
+        with file.open("rb") as f:
+            f.seek(self.collected.get(file, 0))
+            while lines := f.readlines(4_000_000):  # about these bytes at a time
+                if half := not over and not lines[-1].endswith(b"\n"):  # the engine is writing it
+                    lines.pop()
+                rows = []
+                for line in filter(bytes.strip, lines):
+                    if row := _parse(line):
+                        rows.append(row)
+                    else:
+                        print(t("service.not_a_row", file=file.name), file=sys.stderr)
+                if rows:
+                    self._insert(rows)
+                self.collected[file] = self.collected.get(file, 0) + sum(map(len, lines))
+                if half:
+                    break
+        if over:
+            file.unlink()
+            self.collected.pop(file, None)
 
     def older(self, days: int) -> int:
         """How many calls would go by keeping only these days."""
+        self.collect()
         return self._ask("SELECT count(*) FROM calls WHERE start < ?", (time.time() - days * 86400,)).fetchone()[0]
 
     def keep(self, days: int) -> None:
@@ -173,6 +264,7 @@ class CallLog:
         Latest calls first, without their log. With a deployment, only the real calls and not the trials. With `errors`,
         only the outcomes from 400 on: they may be few and old, and have their own index.
         """
+        self.collect()
         failed = "status >= 400 AND" if errors else ""  # as in the index, or SQLite does not use it
         rows = self._execute(
             f"SELECT {SUMMARY} FROM calls WHERE {failed} (:function IS NULL OR function = :function)"
@@ -184,12 +276,13 @@ class CallLog:
 
     def all(self, function: str, project: str | None = None) -> Iterator[dict]:
         """Every call kept in the log, oldest first, with its messages. One at a time: together they may not fit in memory."""
+        self.collect()
         ids = self._execute(
             "SELECT id FROM calls WHERE function = :function AND (:project IS NULL OR project = :project) ORDER BY start",
             {"function": function, "project": project},
         ).fetchall()
         for (id,) in ids:
-            if call := self.get(id):  # it may have expired in the meantime
+            if call := self._get(id):  # it may have expired in the meantime
                 yield call
 
     def stats(self, project: str, deployments: set[str], names: set[str], edges: list[float], tests: bool) -> dict:
@@ -199,6 +292,7 @@ class CallLog:
         calls from each edge to the next. Chains are not in the totals nor in the timeline: each of their steps is
         already a call.
         """
+        self.collect()
         durations, errors, last = defaultdict(list), defaultdict(int), {}
         timeline = [{"calls": 0, "errors": 0} for _ in edges]
         # shortcut: reads every call of the period, fine up to some 100,000; beyond that, let SQL group them
@@ -242,6 +336,7 @@ class CallLog:
 
     def trials(self, deployment: str, version: str, since: float) -> dict[str, dict]:
         """The last trial of each function and chain in this version of a deployment."""
+        self.collect()
         rows = self._execute(  # with MAX, SQLite takes the other columns from the same row
             "SELECT function, MAX(start), status FROM calls"
             " WHERE deployment = ? AND deployment_version = ? AND test AND start >= ? GROUP BY function",
@@ -254,6 +349,7 @@ class CallLog:
         The real calls that ended from `since` on, however long ago they began, for each function and chain of each
         deployment. Without the scheduled starts, and only the outcome of the last attempt.
         """
+        self.collect()
         outcomes = defaultdict(list)
         rows = self._ask(
             "SELECT deployment, function, status, duration_ms FROM calls WHERE ended >= ? AND NOT test AND schedule IS NULL", (since,)
@@ -273,6 +369,7 @@ class CallLog:
 
     def last_start(self, project: str, deployment: str, function: str, number: int) -> tuple[float, int] | None:
         """Beginning and status of the latest to begin, among the finished starts of one of the times of a function."""
+        self.collect()
         row = self._ask(
             "SELECT start, status FROM calls WHERE project = ? AND deployment = ? AND function = ? AND schedule = ?"
             " AND ended IS NOT NULL AND NOT test ORDER BY start DESC LIMIT 1",
@@ -283,5 +380,9 @@ class CallLog:
         return tuple(row) if row else None
 
     def get(self, id: str) -> dict | None:
+        self.collect()
+        return self._get(id)
+
+    def _get(self, id: str) -> dict | None:
         row = self._execute("SELECT * FROM calls WHERE id = ?", (id,)).fetchone()
         return dict(row) if row else None

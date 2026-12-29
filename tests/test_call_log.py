@@ -7,7 +7,7 @@ import time
 import pytest
 
 from litefunc import call_log
-from litefunc.call_log import CallLog
+from litefunc.call_log import CallLog, Spool
 from litefunc.executor import Outcome
 
 DAY = 86400
@@ -77,6 +77,10 @@ class OneAtATime:
     def __init__(self, db):
         self.db, self.writing, self.together = db, 0, 0
 
+    @property
+    def in_transaction(self):
+        return self.db.in_transaction
+
     def execute(self, sql, *values):
         if sql.startswith(("SELECT", "PRAGMA")):
             return self.db.execute(sql, *values)
@@ -107,7 +111,7 @@ def test_calls_that_arrive_meanwhile_are_not_lost(log):
     finally:
         stop.set()
         writer.join()
-    assert set(added) <= set(ids(log)) and log.refused_at == 0
+    assert set(added) <= set(ids(log))
     assert log.db.together == 0
 
 
@@ -180,8 +184,8 @@ def test_the_log_opens_again_if_the_lock_is_lost(tmp_path):
     log.db = Lost(log.db)
     assert ids(log) == ["before"]
     log.db = Lost(log.db)
-    log.add("after", "f", "0001", time.time(), done)
-    assert ids(log) == ["after", "before"] and log.refused_at == 0
+    assert log.add("after", "f", "0001", time.time(), done)
+    assert ids(log) == ["after", "before"]
 
 
 def test_a_lock_taken_by_another_copy(tmp_path):
@@ -193,10 +197,124 @@ def test_a_lock_taken_by_another_copy(tmp_path):
         copy.stdout.readline()
         log.db = Lost(log.db)
         begun = time.monotonic()
-        log.add("lost", "f", "0001", time.time(), done)
-        assert log.refused_at and time.monotonic() - begun < 1
+        assert not log.add("lost", "f", "0001", time.time(), done)
+        assert time.monotonic() - begun < 1
         with pytest.raises(sqlite3.OperationalError, match="database is locked"):
             log.recent()
         copy.communicate(b"\n")
     log.add("after", "f", "0001", time.time(), done)
     assert ids(log) == ["after"]
+
+
+# ---------- what the engine leaves for the console ----------
+
+
+@pytest.fixture
+def spool(tmp_path):
+    return Spool(tmp_path / "engines/main/calls")
+
+
+def one(spool, id, ago=0, **launch):
+    spool.add(id, "f", "0001", time.time() - ago, Outcome(200, None, {}, b"", None, "", 1), **launch)
+
+
+def test_what_the_engine_writes_is_in_the_log(spool, tmp_path):
+    outcome = Outcome(500, None, {}, b"", "però\nno", "first\nsecond €\u2028\udc00", 7, 3, 4096)
+    release = {"project": "p", "deployment": "d", "deployment_version": "0002"}
+    spool.add("a", "f", "0001", time.time() - 9, outcome, **release, schedule=2, attempt=3)
+    spool.add("b", "f", "0001", time.time() - 8, outcome, **release, final=False)
+    spool.add("c", "f", "draft", time.time() - 7, outcome, project="p", test=True)
+    log = CallLog(tmp_path / "calls.db")
+    assert ids(log) == ["c", "b", "a"]
+    a, b, c = (log.get(id) for id in "abc")
+    assert a | release == a and (a["schedule"], a["attempt"], a["test"], a["status"], a["duration_ms"]) == (2, 3, 0, 500, 7)
+    assert (a["error"], a["log"], a["cpu_ms"], a["memory"]) == ("però\nno", "first\nsecond €\u2028?", 3, 4096)
+    assert abs(a["ended"] - time.time()) < 5 and b["ended"] is None
+    assert (c["deployment"], c["schedule"], c["test"], c["version"]) == (None, None, 1, "draft")
+
+
+def test_a_half_written_line_waits(spool, tmp_path):
+    log = CallLog(tmp_path / "calls.db")
+    one(spool, "a")
+    one(spool, "b")
+    [file] = spool.folder.iterdir()
+    whole = file.read_bytes()
+    file.write_bytes(whole[:-20])
+    assert ids(log) == ["a"]
+    file.write_bytes(whole)
+    assert sorted(ids(log)) == ["a", "b"]
+
+
+def test_collecting_twice_changes_nothing(spool, tmp_path):
+    for id in "abc":
+        one(spool, id)
+    first = CallLog(tmp_path / "calls.db")
+    assert sorted(ids(first)) == sorted(ids(first)) == ["a", "b", "c"]
+    first.db.close()
+    assert sorted(ids(CallLog(tmp_path / "calls.db"))) == ["a", "b", "c"]  # a console that starts again
+
+
+def test_a_line_that_makes_no_sense_is_skipped(spool, tmp_path, capsys):
+    one(spool, "a")
+    [file] = spool.folder.iterdir()
+    with file.open("ab") as f:  # the last one was cut: the engine ended while it wrote it
+        f.write(b'{\n[]\n{"start": 1}\n{"id": "x", "start": []}\n{"id": "y", "start": ' + b"9" * 400 + b'}\n\xff\n{"id": "cut')
+    one(spool, "b")
+    log = CallLog(tmp_path / "calls.db")
+    assert sorted(ids(log)) == ["a", "b"]
+    assert len(capsys.readouterr().err.splitlines()) == 7
+
+
+def test_collected_files_go_away(spool, tmp_path, monkeypatch, capsys):
+    log, now, true = CallLog(tmp_path / "calls.db"), time.time(), time.time
+    for hours in (2, 1, 0):
+        monkeypatch.setattr(time, "time", lambda hours=hours: now - hours * 3600)
+        one(spool, f"{hours} hours ago")
+    monkeypatch.setattr(time, "time", true)
+    old, *others = sorted(spool.folder.iterdir())
+    log.db.execute("PRAGMA query_only = ON")
+    assert ids(log) == ids(log) == [] and log.behind and old.exists()
+    assert len(capsys.readouterr().err.splitlines()) == 1  # not one at each reading
+    log.db.execute("PRAGMA query_only = OFF")
+    assert ids(log) == ["0 hours ago", "1 hours ago", "2 hours ago"] and not log.behind
+    assert sorted(spool.folder.iterdir()) == others
+
+
+def test_more_engines(tmp_path):
+    for name in ("main", "other"):
+        one(Spool(tmp_path / f"engines/{name}/calls"), name)
+    assert sorted(ids(CallLog(tmp_path / "calls.db"))) == ["main", "other"]
+
+
+def test_expired_rows_are_not_collected(spool, tmp_path):
+    one(spool, "old", 31 * DAY)
+    one(spool, "new")
+    log = CallLog(tmp_path / "calls.db")
+    assert ids(log) == ["new"] and not log.behind
+
+
+def test_many_rows(spool, tmp_path):
+    """A console that has been off for a while."""
+    for n in range(20_000):
+        one(spool, f"{n}")
+    log, begun = CallLog(tmp_path / "calls.db"), time.monotonic()
+    assert log._ask("SELECT count(*) FROM calls", ()).fetchone()[0] == 0
+    assert len(log.recent(limit=100_000)) == 20_000
+    assert time.monotonic() - begun < 10
+
+
+def test_a_full_disk(spool, tmp_path, capsys):
+    folder, aside = spool.folder, tmp_path / "aside"
+    one(spool, "before")
+    folder.rename(aside)
+    folder.write_text("")  # nothing can be written there
+    one(spool, "lost")
+    assert time.time() - spool.refused_at < 5 and not spool.waiting
+    one(spool, "kept", schedule=1)
+    assert len(capsys.readouterr().err.splitlines()) == 2
+    one(spool, "behind", schedule=1)
+    assert len(spool.waiting) == 2 and capsys.readouterr().err == ""
+    folder.unlink()
+    aside.rename(folder)
+    spool.retry()
+    assert not spool.waiting and sorted(ids(CallLog(tmp_path / "calls.db"))) == ["before", "behind", "kept"]

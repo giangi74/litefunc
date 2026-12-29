@@ -188,7 +188,7 @@ def owner(data: Path, deployment: str) -> str:
 
 
 def logged_call(engine: Engine, id: str) -> dict:
-    found = engine.call_log.get(id)
+    found = engine.history.get(id)
     if found is None:
         raise EngineError(404, t("call.not_found"))
     return found
@@ -333,7 +333,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
 
     @api("GET", "/home", needs="token")
     async def projects_overview(request):
-        return [row for row in await run_in_threadpool(home, data, engine.call_log) if allowed(request, "read", row["name"])]
+        return [row for row in await run_in_threadpool(home, data, engine.history) if allowed(request, "read", row["name"])]
 
     @api("GET", "/projects", needs="token")
     async def projects(request):
@@ -360,7 +360,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
 
     @api("GET", "/projects/{project}/overview", needs="read")
     async def project_overview(request):
-        return await run_in_threadpool(overview, data, project(request), engine.call_log)
+        return await run_in_threadpool(overview, data, project(request), engine.history)
 
     # ---------- groups of variables ----------
 
@@ -440,7 +440,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
 
     @api("GET", "/deployments/{name}", needs="read")
     async def deployment(request):
-        return deployment_state(data, request.path_params["name"], engine.call_log)
+        return deployment_state(data, request.path_params["name"], engine.history)
 
     @api("DELETE", "/deployments/{name}", needs="write")
     async def remove_deployment(request):
@@ -483,7 +483,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
 
     @api("GET", "/deployments/{name}/versions/{version}/activation", needs="read")
     async def before_activating(request):
-        return activation(data, request.path_params["name"], request.path_params["version"], engine.call_log)
+        return activation(data, request.path_params["name"], request.path_params["version"], engine.history)
 
     @api(None, "/deployments/{name}/versions/{version}/run/{target}{path:path}", needs="deploy")
     async def run_deployment(request):
@@ -495,7 +495,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         found = describe(data, request.path_params["name"])
         errors = "errors" in request.query_params
         # with the project, because another one may have used the name
-        return engine.call_log.recent(project=found["project"], deployment=found["name"], errors=errors)
+        return engine.history.recent(project=found["project"], deployment=found["name"], errors=errors)
 
     # ---------- functions ----------
 
@@ -528,7 +528,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     async def download_function(request):
         name, options = request.path_params["name"], request.query_params
         function_folder(project(request), name)
-        calls = engine.call_log.all(name, request.path_params["project"]) if "logs" in options else None
+        calls = engine.history.all(name, request.path_params["project"]) if "logs" in options else None
         return await zip_response(name, lambda file: packages.export_function(project(request), name, file, calls, "history" in options))
 
     @api("GET", "/packages/template", needs="token")
@@ -640,7 +640,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     async def calls(request):
         function_folder(project(request), request.path_params["name"])
         name, errors = request.path_params["name"], "errors" in request.query_params
-        return engine.call_log.recent(name, project=request.path_params["project"], errors=errors)
+        return engine.history.recent(name, project=request.path_params["project"], errors=errors)
 
     @api("GET", "/projects/{project}/chains", needs="read")
     async def chains(request):
@@ -674,7 +674,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         folder = project(request)
         deployments = {d["name"] for d in list_deployments(data, folder.name)}
         names = {f["name"] for f in drafts.list_functions(folder)} | {f"chains/{c['name']}" for c in list_chains(folder)}
-        return engine.call_log.stats(folder.name, deployments, names, edges, "tests" in request.query_params)
+        return engine.history.stats(folder.name, deployments, names, edges, "tests" in request.query_params)
 
     @api("GET", "/monitor", needs="read")
     async def monitor(request):
@@ -746,7 +746,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     async def chain_calls(request):
         file = chain_file(project(request), request.path_params["name"])
         errors = "errors" in request.query_params
-        return engine.call_log.recent(f"chains/{file.stem}", project=request.path_params["project"], errors=errors)
+        return engine.history.recent(f"chains/{file.stem}", project=request.path_params["project"], errors=errors)
 
     @api("GET", "/calls/{id}", needs="read")
     async def call(request):
@@ -779,7 +779,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
 
     @api("GET", "/settings", needs="management")
     async def options(request):
-        now, log = engine.options, engine.call_log
+        now, log = engine.options, engine.history
         return {
             "values": {
                 "name": now.name, "language": now.language or DEFAULT, "functions_url": now.functions_url,
@@ -798,12 +798,12 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         chosen = replace(engine.options, **values)  # ValueError before anything is touched
         try:
             if chosen.log_days < engine.options.log_days:
-                await run_in_threadpool(engine.call_log.keep, chosen.log_days)
+                await run_in_threadpool(engine.history.keep, chosen.log_days)
             engine.set_options(replace(engine.options, **values))  # again: meanwhile the schedules may have been stopped
         except sqlite3.Error as e:
             raise EngineError(500, t("service.disk", reason=e)) from e
         finally:
-            engine.call_log.days = engine.options.log_days
+            engine.history.days = engine.options.log_days
 
     @api("PUT", "/settings/schedules", needs="management")
     async def stop_schedules(request):

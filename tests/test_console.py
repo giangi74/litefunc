@@ -1491,7 +1491,7 @@ def test_options_of_the_server(client, app, data):
     status = client.get("/api/status").json()
     assert (status["name"], status["functions_url"]) == ("Produzione", "https://functions.example.com")
     engine = app.routes[-1].endpoint
-    assert (engine.slots, engine.executor.concurrent, engine.call_log.days) == (7, 2, 90)
+    assert (engine.slots, engine.executor.concurrent, engine.history.days) == (7, 2, 90)
 
 
 @pytest.mark.parametrize("wrong, code", [
@@ -1533,7 +1533,7 @@ def test_a_log_that_cannot_be_shortened(client, app, monkeypatch):
     def locked(days):
         raise sqlite3.OperationalError("database is locked")
 
-    monkeypatch.setattr(app.routes[-1].endpoint.call_log, "keep", locked)
+    monkeypatch.setattr(app.routes[-1].endpoint.history, "keep", locked)
     assert "database is locked" in error(client.put("/api/settings", json=VALUES | {"name": "x"}), 500)["message"]
     assert client.get("/api/settings").json()["values"] == VALUES | {"log_days": 365}
 
@@ -1547,13 +1547,13 @@ def test_a_shortened_log_goes_on_as_the_saved_options_say(client, app, monkeypat
 
     monkeypatch.setattr("litefunc.options._replace", full)
     error(client.put("/api/settings", json=VALUES | {"log_days": 30}), 500)
-    assert client.get("/api/settings").json()["values"]["log_days"] == app.routes[-1].endpoint.call_log.days == 365
+    assert client.get("/api/settings").json()["values"]["log_days"] == app.routes[-1].endpoint.history.days == 365
 
 
 def test_schedules_stopped_while_the_log_is_shortened_stay_so(client, app, monkeypatch):
     client.put("/api/settings", json=VALUES | {"log_days": 365})
     engine = app.routes[-1].endpoint
-    monkeypatch.setattr(engine.call_log, "keep", lambda days: engine.set_options(replace(engine.options, schedules_stopped="2026-12-27T10:00:00Z")))
+    monkeypatch.setattr(engine.history, "keep", lambda days: engine.set_options(replace(engine.options, schedules_stopped="2026-12-27T10:00:00Z")))
     assert client.put("/api/settings", json=VALUES | {"log_days": 30}).status_code == 204
     found = client.get("/api/settings").json()
     assert (found["stopped"], found["values"]["log_days"]) == ("2026-12-27T10:00:00Z", 30)

@@ -1,3 +1,4 @@
+import errno
 import json
 import os
 import textwrap
@@ -9,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 from starlette.testclient import TestClient
 
+from litefunc import call_log
 from litefunc.deployments import activate, create_deployment, create_version
 from litefunc.functions import publish
 from litefunc.i18n import DEFAULT, language
@@ -65,6 +67,25 @@ def sandboxed():
     if not os.environ.get("LITEFUNC_FILTERS"):
         pytest.skip("the sandbox is in the image")
     assert isolation().active, isolation()
+
+
+@pytest.fixture
+def log_takes(monkeypatch):
+    """From the call on, the files of the calls refuse the rows beyond this number, as with a full disk. With None, they take them all again."""
+    limit = None
+
+    def limited(file, mode):
+        rows = sum(bool(line) for other in file.parent.glob("*.jsonl") for line in other.read_bytes().splitlines())
+        if limit is not None and rows >= limit:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return open(file, mode)
+
+    def _takes(rows):
+        nonlocal limit
+        limit = rows
+
+    monkeypatch.setattr(call_log, "open", limited, raising=False)
+    return _takes
 
 
 @pytest.fixture

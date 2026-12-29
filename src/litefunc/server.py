@@ -23,7 +23,7 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from litefunc.call_log import CallLog
+from litefunc.call_log import CallLog, Spool
 from litefunc.chains import Step, parse_chain
 from litefunc.deployments import Release, active_release, answers_anyone
 from litefunc.drafts import version_folder
@@ -192,7 +192,8 @@ class Engine:
             self.options_error = str(e)
             print(t("options.unreadable", reason=e), file=sys.stderr)
         self.executor = Executor(environments, self.options.concurrent)
-        self.call_log = CallLog(data / "calls.db", self.options.log_days)
+        self.call_log = Spool(self.data / "engines/main/calls")  # where the calls are written
+        self.history = CallLog(data / "calls.db", self.options.log_days)  # where they are read
         self.monitor = Monitor(self.data, environments)
         self.tokens = Tokens(self.data)
         self.slots = self.options.concurrent + self.options.waiting
@@ -205,7 +206,7 @@ class Engine:
         write_options(self.data, options, self.initial)
         self.slots += options.concurrent + options.waiting - self.options.concurrent - self.options.waiting
         self.executor.limit(options.concurrent)
-        self.call_log.days = options.log_days
+        self.history.days = options.log_days
         self.options, self.options_error = options, None
 
     async def __call__(self, scope, receive, send):

@@ -25,10 +25,12 @@ def read(engine, expires: str | None) -> dict:
     if engine.call_log.waiting or engine.call_log.refused_at > now - WINDOW:  # an outcome, or the counts, would be wrong
         raise EngineError(500, t("metrics.no_log"))
     try:
-        deployments, functions, schedules = _in_service(engine.data, engine.call_log, engine.call_log.finished(now - WINDOW))
+        deployments, functions, schedules = _in_service(engine.data, engine.history, engine.history.finished(now - WINDOW))
     except sqlite3.Error as e:
         traceback.print_exc()
         raise EngineError(500, t("metrics.no_log")) from e
+    if engine.history.behind:
+        raise EngineError(500, t("metrics.no_log"))
     if engine.options.schedules_stopped is not None:
         for schedule in schedules:
             schedule["paused"] = True
