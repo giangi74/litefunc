@@ -10,11 +10,15 @@ Funzioni Python leggere sul proprio server, o sul proprio computer. Ogni funzion
 
 ### Avvio
 
-Serve Docker. Su Linux, se il tuo utente non ha numero 1000 (lo dice `id -u`), prima scrivi i suoi numeri nel file `.env`, accanto a `compose.yaml`. Servono a ogni `docker compose up`, anche a quelli che farai dopo:
+Serve Docker. Su Linux guarda anche il numero del tuo utente, con `id -u`:
 
-```bash
-printf 'LITEFUNC_UID=%s\nLITEFUNC_GID=%s\n' "$(id -u)" "$(id -g)" >> .env
-```
+- **1000**: non devi fare altro.
+- **0**, cioè root: come root LiteFunc non può isolare le funzioni. Lascia che giri come utente 1000, senza scrivere `.env`, e dai a lui la cartella dei dati: `sudo chown -R 1000:1000 data`.
+- **Un altro numero**: scrivi i numeri del tuo utente nel file `.env`, accanto a `compose.yaml`. Servono a ogni `docker compose up`, anche a quelli che farai dopo:
+
+  ```bash
+  printf 'LITEFUNC_UID=%s\nLITEFUNC_GID=%s\n' "$(id -u)" "$(id -g)" >> .env
+  ```
 
 Poi avvia:
 
@@ -164,7 +168,7 @@ Quel blocco però non vale per un sito che ha un `log` con delle impostazioni su
    sudo install -d -o 1000 -g 1000 /srv/litefunc/data /srv/litefunc/environments
    ```
 
-   Se hai già un LiteFunc con la sua cartella `data/`, copia lì il contenuto e dallo all'utente 1000. Prima però ferma il vecchio: una copia fatta mentre gira può restare a metà, e con tutti e due accesi ogni orario parte due volte. Se è una versione senza isolamento delle funzioni, prima di fermarla segui i passi 1, 2 e 3 [per chi arriva da lì](#se-arrivi-da-una-versione-senza-isolamento-delle-funzioni). Dalla sua cartella, se è sullo stesso server:
+   Se hai già un LiteFunc con la sua cartella `data/`, copia lì il contenuto e dallo all'utente 1000. Prima però ferma il vecchio: una copia fatta mentre gira può restare a metà, e con tutti e due accesi ogni orario parte due volte. Se è una versione senza isolamento delle funzioni, prima di fermarla segui i primi quattro passi [per chi arriva da lì](#se-arrivi-da-una-versione-senza-isolamento-delle-funzioni). Dalla sua cartella, se è sullo stesso server:
 
    ```bash
    docker compose stop
@@ -195,16 +199,16 @@ Quel blocco però non vale per un sito che ha un `log` con delle impostazioni su
 
    `host_network` dà il nome `local` all'indirizzo 127.0.0.1, che il job usa per la porta. `volumes` permette ai job di usare cartelle del server: vale per tutti i job, non solo per questo. `gc` serve solo se l'immagine non è in un registro: senza, Nomad la cancella pochi minuti dopo che il job si è fermato, e poi non la ritrova. Anche questo vale per tutti i job: le immagini vecchie, di qualunque job, restano sul server finché non le cancelli a mano.
 
-3. Costruisci l'immagine sul server, con un'etichetta precisa, per esempio la data. Non `latest`: Nomad cercherebbe ogni volta di scaricarla.
+3. Costruisci l'immagine sul server, con un'etichetta precisa, per esempio la data. Non `latest`: Nomad cercherebbe ogni volta di scaricarla. `--pull` prende le immagini di partenza più recenti, anche se il server ne ha già di vecchie.
 
    ```bash
-   docker build --target service -t litefunc:2026-12-29 .
+   docker build --pull --target service -t litefunc:2026-12-29 .
    ```
 
    L'immagine va fatta per il processore del server. Da un Mac con processore Apple, per un server Intel o AMD, si aggiunge `--platform linux/amd64`, e poi la si copia:
 
    ```bash
-   docker build --platform linux/amd64 --target service -t litefunc:2026-12-29 .
+   docker build --pull --platform linux/amd64 --target service -t litefunc:2026-12-29 .
    docker save litefunc:2026-12-29 | ssh server docker load
    ```
 
@@ -403,7 +407,7 @@ Uno zip contiene codice che verrà eseguito: carica solo quelli di cui ti fidi.
 
 #### Se arrivi da una versione senza isolamento delle funzioni
 
-Finora una funzione poteva scrivere ovunque nei dati di LiteFunc, e leggere quelli degli altri progetti. Ora no. I primi tre passi si fanno con la versione di prima ancora accesa:
+Finora una funzione poteva scrivere ovunque nei dati di LiteFunc, e leggere quelli degli altri progetti. Ora no. I primi quattro passi si fanno con la versione di prima ancora accesa:
 
 1. Fai un backup, come prima di ogni aggiornamento: i passi sono nella guida, alla voce [Fare un backup](http://localhost:8080/console/guide/it.html#backup).
 2. Cerca le funzioni che scrivono accanto al proprio codice, o in altre cartelle di LiteFunc: dopo l'aggiornamento riceveranno un errore, «Read-only file system» oppure «No such file or directory». Questo comando elenca ciò che quelle pubblicate hanno già scritto accanto al codice:
@@ -416,19 +420,28 @@ Finora una funzione poteva scrivere ovunque nei dati di LiteFunc, e leggere quel
    - I dati che devono restare da una chiamata all'altra, come un contatore, un CSV o un piccolo database SQLite, vanno altrove, per esempio in un database. Con `tempfile` la funzione non darebbe errore, ma li perderebbe alla fine di ogni chiamata.
 
    Ciò che una funzione ha già scritto è nella cartella della sua versione pubblicata, `data/projects/<progetto>/functions/<funzione>/versions/<numero>/`. Pubblicare copia la bozza, non quella cartella: porta i dati nel posto nuovo prima di mettere in servizio la funzione cambiata.
+
+   Cerca anche le funzioni che leggono fuori dalla propria cartella. Non troveranno più:
+
+   - codice o dati presi da `/data`, per esempio dalla cartella di un'altra funzione: mettine una copia nella bozza di ognuna;
+   - una cartella del server che hai aggiunto ai `volumes` di `compose.yaml`: spostala sotto `/usr` del container, per esempio in `/usr/share/listini`. Le funzioni di ogni progetto la possono leggere, ma non scriverci;
+   - programmi che hai aggiunto all'immagine fuori da `/usr`, per esempio in `/opt`: installali sotto `/usr`.
 3. Cerca i collegamenti: `find data -type l`. Cancella quelli che non hai messo tu. Pubblicando si copia ciò a cui un collegamento porta, quindi uno lasciato da una funzione potrebbe mettere le variabili di un altro progetto dentro una versione pubblicata. Al posto dei tuoi verso file esterni metti una copia del file: nella bozza una funzione non li legge più.
-4. Scarica il codice della versione nuova nella cartella di LiteFunc, per esempio con `git pull`. Se avevi modificato `compose.yaml`, riporta le modifiche in quello nuovo: `security_opt` ha tre voci, che servono tutte.
-5. Costruisci l'immagine nuova, svuota il volume delle librerie, perché finora ogni funzione poteva scriverci, e avvia:
+4. Pubblica di nuovo le funzioni che hai cambiato e mettile in servizio, con una nuova versione dei deployment che le usano. Finché non lo fai risponde la versione pubblicata prima, che dopo l'aggiornamento darebbe errore. Solo quelle che ora cercano qualcosa sotto `/usr` vanno messe in servizio dopo il passo 6.
+5. Scarica il codice della versione nuova nella cartella di LiteFunc, per esempio con `git pull`. Se avevi modificato `compose.yaml` o `Dockerfile`, riporta le modifiche in quelli nuovi, con le cartelle e i programmi per le funzioni sotto `/usr`. In `compose.yaml` `security_opt` ha tre voci, che servono tutte.
+
+   Se avviavi LiteFunc con `LITEFUNC_UID=… LITEFUNC_GID=…` davanti al comando, scrivi quei numeri in `.env`, come in [Avvio](#avvio). Senza, il passo 6 lo avvia come utente 1000: se quell'utente non può scrivere nei tuoi dati, LiteFunc si ferma con `unable to open database file`. Se i numeri erano 0, cioè root, non scriverli: nel passo 6 aggiungi `sudo chown -R 1000:1000 data &&` prima di `docker compose up`.
+6. Costruisci l'immagine nuova, svuota il volume delle librerie, perché finora ogni funzione poteva scriverci, e avvia:
 
    ```bash
-   docker compose build &&
+   docker compose build --pull &&
      docker compose rm --stop --force &&
      docker volume rm --force litefunc_environments &&
      docker compose up -d --wait
    ```
 
-   Se la costruzione non riesce, gli altri comandi non partono e la versione di prima resta accesa.
-6. Guarda il **Monitor**: l'isolamento deve essere **Attivo**.
+   `--pull` prende l'immagine di Python più recente, anche se il server ne ha già una vecchia. Se la costruzione non riesce, gli altri comandi non partono e la versione di prima resta accesa.
+7. Guarda il **Monitor**: l'isolamento deve essere **Attivo**.
 
 Le librerie si installano di nuovo da sole alla prima chiamata di ogni funzione, che sarà più lenta e ha bisogno di Internet. Se non svuoti il volume, quelle di prima restano sul disco senza servire a niente, finché non premi **Elimina le librerie non usate**.
 
@@ -458,12 +471,13 @@ Si caricano ancora anche gli zip di allora. Le loro variabili non vengono carica
 
 - L'isolamento separa i file e i segreti dei progetti, ma non basta per eseguire codice di sconosciuti: un difetto di Linux o di `bubblewrap`, il programma che crea i container delle funzioni, lo aggira. Per crearli, inoltre, `compose.yaml` allenta due protezioni di Docker: quali, e che cosa resta, è nella guida. Se il Monitor dice **Non attivo**, una funzione arriva a tutto: ai segreti di tutti i progetti, e a crearsi un token che può fare tutto.
 - Una libreria che esegue del codice mentre si installa può cambiare le librerie di tutto il suo progetto, anche quelle delle versioni pubblicate.
+- Una funzione vede i nomi dei progetti e delle funzioni in esecuzione, e i programmi che avviano con tutto ciò che è scritto nel comando. Una password scritta lì, per esempio `mysqldump -pPASSWORD`, si legge da ogni progetto, anche se la prendi da una variabile. Il programma deve leggerla da sé, da una variabile d'ambiente o da un file temporaneo.
 - Dentro una funzione `psutil.Process()` e `/proc/<os.getpid()>` danno errore o leggono un altro processo; `/proc/self` funziona. I programmi a 32 bit non partono.
 - Una risposta non può superare la memoria della funzione, e mai 512 MB; un messaggio d'errore, 8 MB.
 - Se `data/` è su un altro disco, collegalo prima di eliminare le librerie non usate: se al suo posto c'è una cartella vuota si eliminano anche quelle in uso, e si installano di nuovo alla prima chiamata.
 - `live` e `prova` nello stesso progetto condividono bozze e gruppi di variabili, e chi ha `deploy` su uno solo dei due legge comunque tutto il progetto, compresi i log dell'altro. Per tenerli separati del tutto servono due progetti.
 - `read` mostra log e test salvati: se una funzione scrive un segreto nel log, si legge. Mostra anche ciò che si è pubblicato attraverso un collegamento messo a mano nella bozza verso un file esterno, perché pubblicare ne copia il contenuto. Gli zip con dei collegamenti sono rifiutati.
-- I permessi seguono il nome del progetto: se lo elimini e ne crei un altro uguale, i token di prima valgono anche per quello.
+- I permessi seguono il nome del progetto: se lo elimini e ne crei un altro uguale, i token di prima valgono anche per quello. Lo stesso vale per le librerie, che restano sul disco finché non premi **Elimina le librerie non usate**. Se hai eliminato il progetto per una libreria dannosa, dai a quello nuovo un altro nome: il pulsante lascia le librerie installate nell'ultima ora, e una dannosa può cambiare la propria data per restare.
 - Non resta traccia di quale token ha fatto che cosa.
 - Prima di tornare a una versione precedente di LiteFunc revoca i token con `monitor`: quella considera rovinato l'intero file dei token, e non funziona più nessuno. Poi, a servizio fermo, cancella `data/schedules.json`: altrimenti, quando passi di nuovo a una versione recente, le partenze a orario avvenute nel frattempo risultano perse. Le versioni fino alla 0.6.5 non leggono `data/settings.json`: cancellano subito dal log le chiamate più vecchie di 30 giorni e fanno partire gli orari che avevi sospeso tutti insieme. Se torni a una versione senza isolamento delle funzioni, rimetti anche il suo `compose.yaml`: quella non applica da sé il filtro di Docker, e con le voci di `security_opt` di adesso resterebbe senza.
 - Chi ruba un token di gestione ha tutta la console: per questo è meglio che scada.
@@ -535,11 +549,15 @@ Lightweight Python functions on your own server, or on your own computer. Each f
 
 ### Getting started
 
-You need Docker. On Linux, if your user is not number 1000 (`id -u` tells you), first write its numbers in the file `.env`, next to `compose.yaml`. Every `docker compose up` needs them, also those you will run later:
+You need Docker. On Linux also look at the number of your user, with `id -u`:
 
-```bash
-printf 'LITEFUNC_UID=%s\nLITEFUNC_GID=%s\n' "$(id -u)" "$(id -g)" >> .env
-```
+- **1000**: there is nothing else to do.
+- **0**, that is root: as root LiteFunc cannot isolate the functions. Let it run as user 1000, without writing `.env`, and give that user the data folder: `sudo chown -R 1000:1000 data`.
+- **Another number**: write the numbers of your user in the file `.env`, next to `compose.yaml`. Every `docker compose up` needs them, also those you will run later:
+
+  ```bash
+  printf 'LITEFUNC_UID=%s\nLITEFUNC_GID=%s\n' "$(id -u)" "$(id -g)" >> .env
+  ```
 
 Then start it:
 
@@ -689,7 +707,7 @@ That block, though, does not apply to a site that has a `log` with settings of i
    sudo install -d -o 1000 -g 1000 /srv/litefunc/data /srv/litefunc/environments
    ```
 
-   If you already have a LiteFunc with its `data/` folder, copy its content there and give it to user 1000. But first stop the old one: a copy made while it runs can be half written, and with both running every schedule starts twice. If it is a release without function isolation, before stopping it follow steps 1, 2 and 3 [for those who come from there](#if-you-come-from-a-release-without-function-isolation). From its folder, if it is on the same server:
+   If you already have a LiteFunc with its `data/` folder, copy its content there and give it to user 1000. But first stop the old one: a copy made while it runs can be half written, and with both running every schedule starts twice. If it is a release without function isolation, before stopping it follow the first four steps [for those who come from there](#if-you-come-from-a-release-without-function-isolation). From its folder, if it is on the same server:
 
    ```bash
    docker compose stop
@@ -720,16 +738,16 @@ That block, though, does not apply to a site that has a `log` with settings of i
 
    `host_network` gives the name `local` to the address 127.0.0.1, which the job uses for the port. `volumes` lets the jobs use folders of the server: it applies to every job, not only to this one. `gc` is needed only if the image is not in a registry: without it Nomad deletes the image a few minutes after the job has stopped, and then does not find it again. This too applies to every job: the old images, of any job, stay on the server until you delete them by hand.
 
-3. Build the image on the server, with an exact tag, for example the date. Not `latest`: Nomad would try to download it every time.
+3. Build the image on the server, with an exact tag, for example the date. Not `latest`: Nomad would try to download it every time. `--pull` takes the latest images to start from, even if the server already has old ones.
 
    ```bash
-   docker build --target service -t litefunc:2026-12-29 .
+   docker build --pull --target service -t litefunc:2026-12-29 .
    ```
 
    The image must be made for the processor of the server. From a Mac with an Apple processor, for an Intel or AMD server, add `--platform linux/amd64`, and then copy it:
 
    ```bash
-   docker build --platform linux/amd64 --target service -t litefunc:2026-12-29 .
+   docker build --pull --platform linux/amd64 --target service -t litefunc:2026-12-29 .
    docker save litefunc:2026-12-29 | ssh server docker load
    ```
 
@@ -928,7 +946,7 @@ A zip contains code that will run: upload only those you trust.
 
 #### If you come from a release without function isolation
 
-Until now a function could write anywhere in the data of LiteFunc, and read those of the other projects. Now it cannot. The first three steps are done with the earlier release still running:
+Until now a function could write anywhere in the data of LiteFunc, and read those of the other projects. Now it cannot. The first four steps are done with the earlier release still running:
 
 1. Make a backup, as before every update: the steps are in the guide, under [Make a backup](http://localhost:8080/console/guide/en.html#backup).
 2. Look for the functions that write next to their own code, or in other folders of LiteFunc: after the update they will get an error, “Read-only file system” or “No such file or directory”. This command lists what the published ones have already written next to their code:
@@ -941,19 +959,28 @@ Until now a function could write anywhere in the data of LiteFunc, and read thos
    - Data that must stay from one call to the next, such as a counter, a CSV or a small SQLite database, goes elsewhere, for example to a database. With `tempfile` the function would give no error, but would lose it at the end of every call.
 
    What a function has already written is in the folder of its published version, `data/projects/<project>/functions/<function>/versions/<number>/`. Publishing copies the draft, not that folder: take the data to its new place before you put the changed function in service.
+
+   Also look for the functions that read outside their own folder. They will no longer find:
+
+   - code or data taken from `/data`, for example from the folder of another function: put a copy in the draft of each one;
+   - a folder of the server that you added to the `volumes` of `compose.yaml`: move it under `/usr` of the container, for example to `/usr/share/pricelists`. The functions of every project can read it, but not write in it;
+   - programs that you added to the image outside `/usr`, for example in `/opt`: install them under `/usr`.
 3. Look for links: `find data -type l`. Delete those that you did not put there. Publishing copies what a link leads to, so one left by a function could put the variables of another project inside a published version. In place of your own links to files outside put a copy of the file: in the draft a function can no longer read them.
-4. Fetch the code of the new release in the folder of LiteFunc, for example with `git pull`. If you had changed `compose.yaml`, bring your changes into the new one: `security_opt` has three entries, and all of them are needed.
-5. Build the new image, empty the volume of the libraries, because until now every function could write in it, and start:
+4. Publish again the functions that you changed and put them in service, with a new version of the deployments that use them. Until you do, the version published earlier answers, and after the update it would give an error. Only those that now look for something under `/usr` are put in service after step 6.
+5. Fetch the code of the new release in the folder of LiteFunc, for example with `git pull`. If you had changed `compose.yaml` or `Dockerfile`, bring your changes into the new ones, with the folders and the programs for the functions under `/usr`. In `compose.yaml` `security_opt` has three entries, and all of them are needed.
+
+   If you started LiteFunc with `LITEFUNC_UID=… LITEFUNC_GID=…` before the command, write those numbers in `.env`, as in [Getting started](#getting-started). Without them step 6 starts it as user 1000: if that user cannot write in your data, LiteFunc stops with `unable to open database file`. If the numbers were 0, that is root, do not write them: in step 6 add `sudo chown -R 1000:1000 data &&` before `docker compose up`.
+6. Build the new image, empty the volume of the libraries, because until now every function could write in it, and start:
 
    ```bash
-   docker compose build &&
+   docker compose build --pull &&
      docker compose rm --stop --force &&
      docker volume rm --force litefunc_environments &&
      docker compose up -d --wait
    ```
 
-   If the build fails, the other commands do not run and the earlier release stays on.
-6. Look at the **Monitor**: the isolation must be **Active**.
+   `--pull` takes the latest image of Python, even if the server already has an old one. If the build fails, the other commands do not run and the earlier release stays on.
+7. Look at the **Monitor**: the isolation must be **Active**.
 
 The libraries are installed again by themselves at the first call of each function, which will be slower and needs the Internet. If you do not empty the volume, the earlier ones stay on the disk without being of any use, until you press **Delete unused libraries**.
 
@@ -983,12 +1010,13 @@ Zips of that time can still be uploaded. Their variables are not uploaded; the p
 
 - The isolation separates the files and the secrets of the projects, but it is not enough to run code written by strangers: a flaw in Linux or in `bubblewrap`, the program that creates the containers of the functions, gets around it. To create them, moreover, `compose.yaml` loosens two protections of Docker: which ones, and what stays, is in the guide. If the Monitor says **Not active**, a function gets to everything: to the secrets of all the projects, and to creating a token that can do everything.
 - A library that runs code while it is installed can change the libraries of its whole project, those of the published versions included.
+- A function sees the names of the projects and functions that are running, and the programs they start with everything written in the command. A password written there, for example `mysqldump -pPASSWORD`, can be read from every project, even if you take it from a variable. The program must read it by itself, from an environment variable or from a temporary file.
 - Inside a function `psutil.Process()` and `/proc/<os.getpid()>` give an error or read another process; `/proc/self` works. 32-bit programs do not start.
 - A response cannot be larger than the memory of the function, and never more than 512 MB; an error message, 8 MB.
 - If `data/` is on another disk, connect it before deleting the unused libraries: if there is an empty folder in its place those in use are deleted too, and are installed again at the first call.
 - `live` and `prova` in the same project share drafts and groups of variables, and whoever has `deploy` on just one of them still reads the whole project, the logs of the other included. To keep them fully apart you need two projects.
 - `read` shows logs and saved tests: if a function writes a secret to the log, it can be read. It also shows what was published through a link put by hand in the draft to a file outside, because publishing copies its content. Zips with links are refused.
-- Permissions follow the name of the project: if you delete it and create another one with the same name, the earlier tokens apply to that one too.
+- Permissions follow the name of the project: if you delete it and create another one with the same name, the earlier tokens apply to that one too. The same goes for the libraries, which stay on the disk until you press **Delete unused libraries**. If you deleted the project because of a harmful library, give the new one another name: the button leaves the libraries installed in the last hour, and a harmful one can change its own date in order to stay.
 - There is no trace of which token did what.
 - Before going back to an earlier version of LiteFunc revoke the tokens with `monitor`: that version takes the whole token file as damaged, and none of them works. Then, with the service stopped, delete `data/schedules.json`: otherwise, when you go forward again, the scheduled starts that happened in the meantime are taken for missed. Versions up to 0.6.5 do not read `data/settings.json`: they delete at once from the log the calls older than 30 days, and start the schedules that you had suspended all together. If you go back to a release without function isolation, also put back its `compose.yaml`: that release does not apply Docker's filter by itself, and with the present entries of `security_opt` it would have none.
 - Whoever steals a management token has the whole console: this is why it had better expire.

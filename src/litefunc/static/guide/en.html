@@ -350,7 +350,7 @@ steps:
   <tbody>
     <tr><td>“LiteFunc is running outside Docker.”</td><td>The boxes exist only in the container: start LiteFunc with Docker, as the README explains. Without Docker is fine for development, with your own code.</td></tr>
     <tr><td>“Ubuntu forbids nested containers: a setting of the server has to be changed.”</td><td>This happens from Ubuntu 23.10 on. The commands are below.</td></tr>
-    <tr><td>“Docker does not allow nested containers: check security_opt in compose.yaml or in the Nomad job.”</td><td>All three entries of <code>security_opt</code> written below are needed. If they are already there, what is wrong is in the message that the Monitor writes below. If the check did not finish in time, just restart LiteFunc.</td></tr>
+    <tr><td>“Docker does not allow nested containers: check security_opt in compose.yaml or in the Nomad job.”</td><td>All three entries of <code>security_opt</code> written below are needed. If they are already there, what is wrong is in the message that the Monitor writes below. “setting up uid map: Operation not permitted” means that LiteFunc runs as root: what to do is below. If the check did not finish in time, just restart LiteFunc.</td></tr>
   </tbody>
 </table>
 <p>Nested containers, that is one inside another, are the boxes. <strong>On Ubuntu</strong> you allow them like this, from the terminal of the server:</p>
@@ -360,7 +360,13 @@ sudo sysctl --system</code></pre>
 <p>It applies to the whole server, also after a restart: from then on every program, not only LiteFunc, can create containers without being an administrator. On Debian it is not needed.</p>
 <p><strong>In <code>compose.yaml</code></strong>, in the service <code>litefunc</code>, the line is this one. With Nomad the three entries are the same, in the job:</p>
 <pre><code>security_opt: ["no-new-privileges:true", "seccomp=unconfined", "apparmor=unconfined"]</code></pre>
-<p>After changing something in the server or in the container restart LiteFunc, or the Monitor goes on saying what it said before. In its folder:</p>
+<p><strong>If LiteFunc runs as root</strong>, that is as user 0, the boxes do not start. It happens if the file <code>.env</code>, or what you write before the command that starts it, has <code>LITEFUNC_UID=0</code>: remove <code>LITEFUNC_UID</code> and <code>LITEFUNC_GID</code>, so that it runs as user 1000. Then give that user the data and remove the libraries installed by root, which are installed again by themselves. In the folder of LiteFunc:</p>
+<pre><code>docker compose rm --stop --force
+sudo chown -R 1000:1000 data
+docker volume rm --force litefunc_environments
+docker compose up -d --wait</code></pre>
+<p>With Nomad the number of the user is in <code>user</code>, in the job, and the two folders of the server must belong to it.</p>
+<p>After changing something else in the server or in the container restart LiteFunc, or the Monitor goes on saying what it said before. In its folder:</p>
 <pre><code>docker compose up -d --wait --force-recreate</code></pre>
 
 <h3>What is loosened in the container</h3>
@@ -372,7 +378,7 @@ sudo sysctl --system</code></pre>
     <tr><td><code>apparmor=<wbr>unconfined</code></td><td>A second check, found on Debian and Ubuntu, which forbids the same operations.</td></tr>
   </tbody>
 </table>
-<p>The third entry, <code>no-new-privileges:true</code>, is a protection instead, and stays. LiteFunc is always an ordinary user, without privileges. A program started by hand in the container, for example with <code>docker compose exec litefunc sh</code>, runs without a filter: but whoever can do that already controls Docker.</p>
+<p>The third entry, <code>no-new-privileges:true</code>, is a protection instead, and stays. LiteFunc must run as an ordinary user, not as root, and has no privileges. A program started by hand in the container, for example with <code>docker compose exec litefunc sh</code>, runs without a filter: but whoever can do that already controls Docker.</p>
 <p>In practice the projects are much more separate from each other, and the container is a little less protected towards the server. To take advantage of it, somebody would need a flaw in Linux or in <code>bubblewrap</code>, the program that creates the boxes.</p>
 
 <h3>What remains possible</h3>
@@ -381,8 +387,9 @@ sudo sysctl --system</code></pre>
   <li><strong>The password of the console.</strong> From inside a function LiteFunc can be reached on <code>localhost</code>. Until somebody has chosen the password a function can choose it, and get everything: choose it at once. Afterwards a function can try to guess it, and there is no limit to the attempts: choose a long one.</li>
   <li><strong>The pages.</strong> A function can serve a page with a <code>Content-Security-Policy</code> of its own, that is decide by itself what its scripts can do. If you open it from <code>localhost</code> while you are logged in to the console, those scripts use the console on your behalf.</li>
   <li><strong>The same project.</strong> Whoever has <code>write</code> on a project can change all its functions. And a library that runs code while it is installed can change the libraries of that whole project, those of the versions already published included.</li>
+  <li><strong>A deleted project.</strong> Its libraries stay on the disk, and a new project with the same name would use them. If you deleted it because a library was harmful, give the new one another name. <a href="/console/guide/en.html#server">Delete unused libraries</a> is not enough: it leaves those installed in the last hour, and a harmful library can change its own date in order to stay.</li>
   <li><strong>The resources.</strong> Network, CPU, memory, disk and slots for the calls are shared: a function can slow everything down, or fill the disk.</li>
-  <li><strong>The names.</strong> A function can read the names of the projects and functions running at that moment, and how many files they keep open. It cannot read their variables, memory and files.</li>
+  <li><strong>The names and the commands.</strong> A function can read the names of the projects and functions running at that moment, and how many files they keep open. It cannot read their variables, memory and files. But it sees the programs they start, with everything written in the command: a password in <code>mysqldump -pPASSWORD</code> or in <code>curl -u user:PASSWORD</code> can be read from every project, even if you take it from a variable. The program must read it by itself, from an environment variable or from a temporary file.</li>
   <li><strong>The flaws.</strong> A flaw in Linux or in <code>bubblewrap</code> can open the box: keep the server and LiteFunc up to date.</li>
 </ul>
 <p>Where the isolation is not active there is none of this separation: a function gets to the files of all the projects. It also reaches the few processes of the container on which LiteFunc does not set its filter, that is the one that starts all the others and the check that tells Docker whether LiteFunc answers.</p>

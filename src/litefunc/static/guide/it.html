@@ -350,7 +350,7 @@ steps:
   <tbody>
     <tr><td>«LiteFunc gira fuori da Docker.»</td><td>I recinti ci sono solo nel container: avvia LiteFunc con Docker, come spiega il README. Senza Docker va bene per lo sviluppo, con codice tuo.</td></tr>
     <tr><td>«Ubuntu vieta i container annidati: va cambiata un'impostazione del server.»</td><td>Succede da Ubuntu 23.10 in poi. I comandi sono qui sotto.</td></tr>
-    <tr><td>«Docker non permette i container annidati: controlla security_opt in compose.yaml o nel job di Nomad.»</td><td>Servono tutte e tre le voci di <code>security_opt</code> scritte qui sotto. Se ci sono già, che cosa non va è nel messaggio che il Monitor scrive sotto. Se la prova non è finita in tempo, basta riavviare LiteFunc.</td></tr>
+    <tr><td>«Docker non permette i container annidati: controlla security_opt in compose.yaml o nel job di Nomad.»</td><td>Servono tutte e tre le voci di <code>security_opt</code> scritte qui sotto. Se ci sono già, che cosa non va è nel messaggio che il Monitor scrive sotto. «setting up uid map: Operation not permitted» vuol dire che LiteFunc gira come root: che cosa fare è qui sotto. Se la prova non è finita in tempo, basta riavviare LiteFunc.</td></tr>
   </tbody>
 </table>
 <p>I container annidati, cioè uno dentro l'altro, sono i recinti. <strong>Su Ubuntu</strong> si permettono così, dal terminale del server:</p>
@@ -360,7 +360,13 @@ sudo sysctl --system</code></pre>
 <p>Vale per tutto il server, anche dopo un riavvio: da quel momento ogni programma, non solo LiteFunc, può creare container senza essere amministratore. Su Debian non serve.</p>
 <p><strong>In <code>compose.yaml</code></strong>, nel servizio <code>litefunc</code>, la riga è questa. Con Nomad le tre voci sono le stesse, nel job:</p>
 <pre><code>security_opt: ["no-new-privileges:true", "seccomp=unconfined", "apparmor=unconfined"]</code></pre>
-<p>Dopo aver cambiato qualcosa nel server o nel container riavvia LiteFunc, altrimenti il Monitor dice ancora quello di prima. Nella sua cartella:</p>
+<p><strong>Se LiteFunc gira come root</strong>, cioè come utente 0, i recinti non partono. Succede se nel file <code>.env</code>, o davanti al comando con cui lo avvii, c'è <code>LITEFUNC_UID=0</code>: togli <code>LITEFUNC_UID</code> e <code>LITEFUNC_GID</code>, così gira come utente 1000. Poi dai a quell'utente i dati e togli le librerie installate da root, che si installano di nuovo da sole. Nella cartella di LiteFunc:</p>
+<pre><code>docker compose rm --stop --force
+sudo chown -R 1000:1000 data
+docker volume rm --force litefunc_environments
+docker compose up -d --wait</code></pre>
+<p>Con Nomad il numero dell'utente è in <code>user</code>, nel job, e le due cartelle del server devono essere sue.</p>
+<p>Dopo aver cambiato altro nel server o nel container riavvia LiteFunc, altrimenti il Monitor dice ancora quello di prima. Nella sua cartella:</p>
 <pre><code>docker compose up -d --wait --force-recreate</code></pre>
 
 <h3>Che cosa si allenta nel container</h3>
@@ -372,7 +378,7 @@ sudo sysctl --system</code></pre>
     <tr><td><code>apparmor=<wbr>unconfined</code></td><td>Un secondo controllo, presente su Debian e Ubuntu, che vieta le stesse operazioni.</td></tr>
   </tbody>
 </table>
-<p>La terza voce, <code>no-new-privileges:true</code>, è invece una protezione e resta. LiteFunc è sempre un utente normale, senza privilegi. Un programma avviato a mano nel container, per esempio con <code>docker compose exec litefunc sh</code>, gira senza filtro: ma chi può farlo comanda già Docker.</p>
+<p>La terza voce, <code>no-new-privileges:true</code>, è invece una protezione e resta. LiteFunc deve girare come utente normale, non come root, e non ha privilegi. Un programma avviato a mano nel container, per esempio con <code>docker compose exec litefunc sh</code>, gira senza filtro: ma chi può farlo comanda già Docker.</p>
 <p>In pratica i progetti sono molto più separati tra loro, e il container è un po' meno protetto verso il server. Per approfittarne servirebbe un difetto di Linux o di <code>bubblewrap</code>, il programma che crea i recinti.</p>
 
 <h3>Che cosa resta possibile</h3>
@@ -381,8 +387,9 @@ sudo sysctl --system</code></pre>
   <li><strong>La password della console.</strong> Da dentro una funzione si raggiunge LiteFunc su <code>localhost</code>. Finché nessuno ha scelto la password può sceglierla una funzione, e ottenere tutto: sceglila subito. Dopo, una funzione può provare a indovinarla, e i tentativi non hanno un limite: sceglila lunga.</li>
   <li><strong>Le pagine.</strong> Una funzione può servire una pagina con una propria <code>Content-Security-Policy</code>, cioè decidere da sé che cosa possono fare i suoi script. Se la apri da <code>localhost</code> mentre sei entrato nella console, quegli script usano la console a tuo nome.</li>
   <li><strong>Lo stesso progetto.</strong> Chi ha <code>write</code> su un progetto può cambiarne tutte le funzioni. E una libreria che esegue del codice mentre si installa può cambiare le librerie di tutto quel progetto, anche quelle delle versioni già pubblicate.</li>
+  <li><strong>Un progetto eliminato.</strong> Le sue librerie restano sul disco, e un progetto nuovo con lo stesso nome le userebbe. Se lo hai eliminato perché una libreria era dannosa, dai a quello nuovo un altro nome. <a href="/console/guide/it.html#server">Elimina le librerie non usate</a> non basta: lascia quelle installate nell'ultima ora, e una libreria dannosa può cambiare la propria data per restare.</li>
   <li><strong>Le risorse.</strong> Rete, CPU, memoria, disco e posti per le chiamate sono in comune: una funzione può rallentare tutto, o riempire il disco.</li>
-  <li><strong>I nomi.</strong> Una funzione può leggere come si chiamano i progetti e le funzioni in esecuzione in quel momento, e quanti file tengono aperti. Non può leggerne le variabili, la memoria e i file.</li>
+  <li><strong>I nomi e i comandi.</strong> Una funzione può leggere come si chiamano i progetti e le funzioni in esecuzione in quel momento, e quanti file tengono aperti. Non può leggerne le variabili, la memoria e i file. Vede però i programmi che avviano, con tutto ciò che è scritto nel comando: una password in <code>mysqldump -pPASSWORD</code> o in <code>curl -u utente:PASSWORD</code> si legge da ogni progetto, anche se la prendi da una variabile. Il programma deve leggerla da sé, da una variabile d'ambiente o da un file temporaneo.</li>
   <li><strong>I difetti.</strong> Un difetto di Linux o di <code>bubblewrap</code> può aprire il recinto: tieni aggiornati il server e LiteFunc.</li>
 </ul>
 <p>Dove l'isolamento non è attivo non c'è nessuna di queste separazioni: una funzione arriva ai file di tutti i progetti. Raggiunge anche i pochi processi del container a cui LiteFunc non mette il suo filtro, cioè quello che avvia tutti gli altri e il controllo che dice a Docker se LiteFunc risponde.</p>
