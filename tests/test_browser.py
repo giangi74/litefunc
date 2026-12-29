@@ -6090,7 +6090,10 @@ def test_every_permission_is_explained(service, locale):
     assert page.evaluate("[...document.querySelectorAll('#token-grants thead th, #token-grants + dl dt')].every(name => !name.translate)")
     guide = html.unescape((STATIC / f"guide/{locale[:2]}.html").read_text(encoding="utf-8"))
     told = dict(re.findall(r"<tr><td><code>(\w+)</code></td><td>(.*?)</td>", guide))
-    everything = {"it-IT": "arriva a tutto", "en-US": "get to everything"}[locale]
+    everything = {
+        "it-IT": "solo in quel progetto se l'isolamento delle funzioni è attivo, altrimenti arriva a tutto",
+        "en-US": "only in that project if function isolation is active, otherwise they get to everything",
+    }[locale]
     for name, text in zip(names, meaning.locator("dd").all_inner_texts(), strict=True):
         assert text.startswith(told[name]) and (everything in text) == (name in ("secrets", "write")), name
     assert meaning.evaluate("list => list.scrollWidth <= list.clientWidth && document.documentElement.scrollWidth <= innerWidth")
@@ -6103,7 +6106,7 @@ def test_strong_permissions_warn(console):
     expect(warning).to_be_hidden()
     for permission in ("secrets", "write"):
         grant(console, permission, "p").check()
-        expect(warning).to_have_text("Con secrets o write si può arrivare a tutto, anche agli altri progetti.")
+        expect(warning).to_have_text("Con secrets o write si può eseguire codice: se l'isolamento delle funzioni non è attivo, il token arriva anche agli altri progetti.")
         grant(console, permission, "p").uncheck()
         expect(warning).to_be_hidden()
     console.check("#token-management")
