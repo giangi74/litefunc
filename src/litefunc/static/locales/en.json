@@ -170,6 +170,8 @@
   "cli.token_name": "<name>",
   "cli.token_created": "token {id} “{name}” created, it expires on {expires}. The secret is shown only now",
   "cli.no_filter": "LiteFunc does not start: it cannot apply the security filter ({reason})",
+  "isolation.timeout": "The isolation check did not finish in time: restart LiteFunc to run it again.",
+  "isolation.visible": "The test container started, but a file that had to stay hidden was visible from inside it.",
   "template.json.log": "greeting %s",
   "template.json.greeting": "Hello",
   "template.json.about": "Checks the data it receives and answers in JSON.",

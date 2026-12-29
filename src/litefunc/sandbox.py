@@ -6,18 +6,18 @@ import subprocess
 import tempfile
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
 
-from litefunc.i18n import t
+from litefunc.i18n import DEFAULT, LANGUAGES, t
 
 FILTERS = Path(os.environ["LITEFUNC_FILTERS"]) if os.environ.get("LITEFUNC_FILTERS") else None  # only in the image
 UBUNTU = Path("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")  # at 1, Ubuntu forbids the box
 TIME_LIMIT = 30  # seconds for the check of the box, which takes a few milliseconds
 
 BOX = """
---unshare-user --unshare-all --share-net --die-with-parent --clearenv
+--unshare-user --unshare-all --share-net --die-with-parent --new-session --clearenv
 --ro-bind /usr /usr --ro-bind /etc /etc --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin --symlink usr/sbin /sbin
 --ro-bind /proc /proc --dev /dev --size 67108864 --tmpfs /dev/shm --remount-ro /dev
 """.split()
@@ -50,12 +50,18 @@ def confine() -> None:
 class Isolation:
     active: bool
     reason: str | None = None  # "outside", "ubuntu" or "refused"
-    detail: str = ""  # what bwrap said when it refused
+    detail: str = ""  # what bwrap said when it refused, or what went wrong with the check
+
+
+def isolation() -> Isolation:
+    """Whether the box works on this server. The check runs once; its words are in the language of whoever asks."""
+    found = _check()
+    return replace(found, detail=t(found.detail)) if found.detail in LANGUAGES[DEFAULT] else found
 
 
 @cache
-def isolation() -> Isolation:
-    """Whether the box works on this server: a command in it must read a file, and not find another one that exists."""
+def _check() -> Isolation:
+    """A command in the box must read a file, and not find another one that exists. `detail` can be the key of a text."""
     if FILTERS is None or not shutil.which("bwrap"):
         return Isolation(False, "outside")
     try:
@@ -69,8 +75,11 @@ def isolation() -> Isolation:
                 done = subprocess.run(command, **options, capture_output=True, stdin=subprocess.DEVNULL, timeout=TIME_LIMIT)
         if done.returncode == 0:
             return Isolation(True)
-        detail = done.stderr.decode(errors="replace")
-    except (OSError, subprocess.TimeoutExpired) as e:
+        # bwrap always says why it fails: 1 without a word means that the other file was there
+        detail = "isolation.visible" if done.returncode == 1 and not done.stderr else done.stderr.decode(errors="replace")
+    except subprocess.TimeoutExpired:
+        detail = "isolation.timeout"
+    except OSError as e:
         detail = str(e)
     try:
         ubuntu = UBUNTU.read_text().strip() == "1"

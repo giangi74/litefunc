@@ -5,12 +5,15 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
+from functools import cache
 from pathlib import Path
 
 import pytest
 
 from litefunc import sandbox
+from litefunc.i18n import LANGUAGES, language
 
 linux = pytest.mark.skipif(sys.platform != "linux", reason="Linux only")
 
@@ -115,11 +118,10 @@ FORBIDDEN_ANYWAY = {
 
 @pytest.fixture
 def folders(tmp_path):
-    """What a function sees, with its code inside a folder that it can write, and another project with a secret."""
-    for name in ("exchange/code", "tmp", "other"):
+    """What a function sees, with its code inside a folder that it can write."""
+    for name in ("exchange/code", "tmp"):
         (tmp_path / name).mkdir(parents=True)
     (tmp_path / "exchange/code/handler.py").write_text("the code")
-    (tmp_path / "other/v.env").write_text("the secret")
     return tmp_path
 
 
@@ -135,24 +137,33 @@ def run_boxed(folders, *command, env=None):
 
 
 @pytest.fixture
-def victim(folders):
-    """A process of another project, with a secret in its variables and in a file that it keeps open."""
-    with (folders / "other/v.env").open() as secret:
-        options = {"env": {"KEY": "the secret"}, "cwd": folders / "other", "pass_fds": [secret.fileno()]}
+def secret(sandboxed):
+    """A file of another project. Not in /tmp, which the box covers with its own even if it shows all the rest."""
+    with tempfile.TemporaryDirectory(dir="/environments") as folder:
+        file = Path(folder) / "v.env"
+        file.write_text("the secret")
+        yield file
+
+
+@pytest.fixture
+def victim(secret):
+    """A process of the other project, with a secret in its variables and in a file that it keeps open."""
+    with secret.open() as file:
+        options = {"env": {"KEY": "the secret"}, "cwd": secret.parent, "pass_fds": [file.fileno()]}
         with subprocess.Popen([shutil.which("sleep"), "60"], **options) as process:
-            process.descriptor = secret.fileno()
+            process.descriptor = file.fileno()
             yield process
             process.kill()
 
 
-def attempt(statement, folders, victim):
+def attempt(statement, secret, victim):
     """The code that tries a statement, and says whether it was refused."""
     return f"""
 import ctypes, os, resource, signal
 from pathlib import Path
 
 libc = ctypes.CDLL(None, use_errno=True)
-secret, victim, descriptor = Path({str(folders / "other/v.env")!r}), {victim.pid}, {victim.descriptor}
+secret, victim, descriptor = Path({str(secret)!r}), {victim.pid}, {victim.descriptor}
 
 def call(function, *arguments):
     if function(*arguments) == -1:
@@ -168,21 +179,33 @@ else:
 
 
 @pytest.mark.parametrize("statement", [*FORBIDDEN.values(), *FORBIDDEN_ANYWAY.values()], ids=[*FORBIDDEN, *FORBIDDEN_ANYWAY])
-def test_forbidden(statement, sandboxed, folders, victim):
-    code = attempt(statement, folders, victim)
+def test_forbidden(statement, folders, secret, victim):
+    code = attempt(statement, secret, victim)
     done = run_boxed(folders, sys.executable, "-c", code)
     assert done.stdout.startswith("refused"), done
-    assert (folders / "other/v.env").read_text() == "the secret" and victim.poll() is None
+    assert secret.read_text() == "the secret" and victim.poll() is None
     if statement in FORBIDDEN.values():  # without the box it is possible, or the test would prove nothing
         done = subprocess.run([sys.executable, "-c", code], cwd=folders / "exchange/code", capture_output=True, text=True, timeout=60)
         assert "done" in done.stdout, done
 
 
+def test_the_box_shows_nothing_else(sandboxed, folders):
+    expected = {"bin", "dev", "etc", "lib", "lib64", "proc", "sbin", "tmp", "usr", Path(sys.prefix).parts[1], folders.parts[1]}
+    done = run_boxed(folders, sys.executable, "-c", "import os; print(*os.listdir('/'))")
+    assert set(done.stdout.split()) == expected, done
+
+
+def test_a_session_of_its_own(sandboxed, folders):
+    done = run_boxed(folders, sys.executable, "-c", "import os; print(os.getsid(0))")
+    assert done.stdout == "1\n", done  # 0 is a session outside the box: its terminal would be open to the function
+
+
 @pytest.mark.skipif("x32 unshare" not in SYSCALLS, reason="a format of Intel and AMD")
-def test_x32_calls_are_refused(sandboxed, folders, victim):
-    code = attempt(f"call(libc.syscall, {SYSCALLS.get('x32 unshare')}, {NEW_USER})", folders, victim)
+def test_x32_calls_are_refused(folders, secret, victim):
+    code = attempt(f"call(libc.syscall, {SYSCALLS.get('x32 unshare')}, {NEW_USER})", secret, victim)
     done = run_boxed(folders, sys.executable, "-c", code)
-    assert done.stdout.startswith("refused") or done.returncode == 128 + signal.SIGSYS, done
+    # by the filter: a kernel without this format refuses too, but with ENOSYS
+    assert done.stdout.startswith(f"refused [Errno {errno.EPERM}]") or done.returncode == 128 + signal.SIGSYS, done
 
 
 def test_allowed(sandboxed, folders):
@@ -223,7 +246,12 @@ def test_nothing_is_left_running(killed, sandboxed, folders):
         return found
 
     child = [sys.executable, "-c", "import time; time.sleep(60)", marker]
-    code = f"import subprocess; subprocess.Popen({child}, start_new_session=True); print('started', flush=True); input()"
+    code = f"""
+import subprocess
+subprocess.Popen({child}, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+print("started", flush=True)
+input()
+"""
     with box(folders)(sys.executable, "-c", code) as (command, options):
         with subprocess.Popen(command, **options, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
             assert process.stdout.readline() == b"started\n" and left()
@@ -281,7 +309,8 @@ def test_without_isolation_the_command_stays_as_it_is(folders, monkeypatch):
 
 @pytest.fixture
 def bwrap(tmp_path, monkeypatch):
-    """Puts a script in place of bwrap, with a filter that nobody reads."""
+    """Puts a script in place of bwrap, with a filter that nobody reads. The check runs every time."""
+    monkeypatch.setattr(sandbox, "_check", sandbox._check.__wrapped__)
     monkeypatch.setattr(sandbox, "FILTERS", tmp_path)
     monkeypatch.setattr(sandbox, "UBUNTU", tmp_path / "ubuntu")
     (tmp_path / "function.bpf").touch()
@@ -297,28 +326,33 @@ def bwrap(tmp_path, monkeypatch):
 
 def test_outside_the_image(tmp_path, monkeypatch, bwrap):
     monkeypatch.setenv("PATH", str(tmp_path / "bin"))
-    assert sandbox.isolation.__wrapped__() == sandbox.Isolation(False, "outside")
+    assert sandbox.isolation() == sandbox.Isolation(False, "outside")
     bwrap("exit 1")
     monkeypatch.setattr(sandbox, "FILTERS", None)
-    assert sandbox.isolation.__wrapped__() == sandbox.Isolation(False, "outside")
+    assert sandbox.isolation() == sandbox.Isolation(False, "outside")
 
 
 @linux
 def test_reasons(tmp_path, monkeypatch, bwrap):
     bwrap("echo 'bwrap: not allowed' >&2; exit 1")
-    assert sandbox.isolation.__wrapped__() == sandbox.Isolation(False, "refused", "bwrap: not allowed")
+    assert sandbox.isolation() == sandbox.Isolation(False, "refused", "bwrap: not allowed")
     (tmp_path / "ubuntu").write_text("0\n")
-    assert sandbox.isolation.__wrapped__().reason == "refused"
+    assert sandbox.isolation().reason == "refused"
     (tmp_path / "ubuntu").write_text("1\n")
-    assert sandbox.isolation.__wrapped__() == sandbox.Isolation(False, "ubuntu", "bwrap: not allowed")
+    assert sandbox.isolation() == sandbox.Isolation(False, "ubuntu", "bwrap: not allowed")
     (tmp_path / "ubuntu").unlink()
     bwrap("yes | head -c 1000000 >&2; exit 1")
-    assert len(sandbox.isolation.__wrapped__().detail) < 1000
-    bwrap('shift 4; exec "$@"')  # it starts the command, but separates nothing
-    assert sandbox.isolation.__wrapped__() == sandbox.Isolation(False, "refused")
+    assert len(sandbox.isolation().detail) < 1000
+    bwrap("kill -9 $$")
+    assert sandbox.isolation() == sandbox.Isolation(False, "refused")
     (tmp_path / "function.bpf").unlink()
-    assert "function.bpf" in sandbox.isolation.__wrapped__().detail
+    assert "function.bpf" in sandbox.isolation().detail
     (tmp_path / "function.bpf").touch()
     monkeypatch.setattr(sandbox, "TIME_LIMIT", 0.2)
-    bwrap("exec sleep 60")
-    assert sandbox.isolation.__wrapped__().reason == "refused"
+    check = sandbox._check
+    for script, key in {"exec sleep 60": "isolation.timeout", 'shift 4; exec "$@"': "isolation.visible"}.items():  # the last hides nothing
+        bwrap(script)
+        monkeypatch.setattr(sandbox, "_check", cache(check))  # it runs once, for readers of every language
+        for code in LANGUAGES:
+            language.set(code)
+            assert sandbox.isolation() == sandbox.Isolation(False, "refused", LANGUAGES[code][key])
