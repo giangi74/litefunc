@@ -3745,6 +3745,7 @@ def test_chain_says_what_is_in_service(chain, deploy):
 def uses(page):
     """The list of the deployments with what is open, opened if it was not."""
     menu = page.locator("#service-menu")
+    page.wait_for_selector("#tabs [role=tab]")  # until the function is open, drawing the page closes the menu
     if not menu.is_visible():
         page.click(".uses-button")
         expect(menu).to_have_attribute("style", re.compile("top"))  # it is in its place
@@ -4340,6 +4341,7 @@ def test_put_in_service_where_nothing_is_active(console, project, data, make):
     create_version(data, "fermo", {"functions": {"beta": "0002"}, "chains": {}, "variables": None})
     (data / "deployments/fermo/versions/0003.yaml").write_text("functions: [")
     console.reload()
+    console.wait_for_selector("#tabs [role=tab]")
     console.click("#service .put-in")
     console.click("#service-menu >> text=in fermo")
     expect(console.locator("#compose-title")).to_have_text("Nuova versione di «fermo»")
