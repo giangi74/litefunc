@@ -107,6 +107,7 @@ FORBIDDEN = {
     "unshare": f"call(libc.unshare, {NEW_USER})",
     "clone": f"call(libc.syscall, {SYSCALLS.get('clone')}, {NEW_USER} | signal.SIGCHLD, 0, 0, 0, 0)",
 }
+YAMA = Path("/proc/sys/kernel/yama/ptrace_scope")  # above 0, as on Ubuntu, Linux refuses the memory of the others even without the box
 # outside the box only root can do these
 FORBIDDEN_ANYWAY = {
     "write in /": "Path('/x').write_text('')",
@@ -184,7 +185,8 @@ def test_forbidden(statement, folders, secret, victim):
     done = run_boxed(folders, sys.executable, "-c", code)
     assert done.stdout.startswith("refused"), done
     assert secret.read_text() == "the secret" and victim.poll() is None
-    if statement in FORBIDDEN.values():  # without the box it is possible, or the test would prove nothing
+    refused_anyway = statement == FORBIDDEN["mem of a process"] and YAMA.exists() and YAMA.read_text().strip() != "0"
+    if statement in FORBIDDEN.values() and not refused_anyway:  # without the box it is possible, or the test would prove nothing
         done = subprocess.run([sys.executable, "-c", code], cwd=folders / "exchange/code", capture_output=True, text=True, timeout=60)
         assert "done" in done.stdout, done
 
