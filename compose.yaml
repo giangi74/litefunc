@@ -1,6 +1,8 @@
 name: litefunc
 services:
   litefunc:
+    # downloaded ready-made; with --build it is made from this folder instead
+    image: ghcr.io/giangi74/litefunc:latest
     build:
       context: .
       target: service

@@ -621,6 +621,13 @@ docker compose up -d --wait</code></pre>
   <li>If you restored on a new server, stop LiteFunc on the old one: otherwise the scheduled functions start on both.</li>
 </ul>
 
+<h3>Update LiteFunc</h3>
+<p>After the backup, from the terminal of the server, in the folder of LiteFunc:</p>
+<pre><code>git pull &amp;&amp;
+  docker compose pull &amp;&amp;
+  docker compose up -d --wait</code></pre>
+<p>Docker downloads the new image, ready-made, then LiteFunc starts again: for a few seconds it does not answer. If something cannot be downloaded, the earlier version stays on. At the end check the version at the bottom of the menu, and that the Monitor says that the isolation is <b>Active</b>. The steps for those who come from an old version, for those who changed the code and for Nomad are in the README.</p>
+
 <h2 id="api">Control LiteFunc from a program</h2>
 <p>What you do in the console can also be done by a program, if it has a token with the right permissions. The addresses start with <code>/api</code>, and the token is sent as for a function, in the <code>X-LiteFunc-Token</code> header:</p>
 <pre><code>curl -H "X-LiteFunc-Token: $LITEFUNC_TOKEN" \

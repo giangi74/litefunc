@@ -33,6 +33,8 @@ USER 1000:1000
 CMD ["pytest", "-q", "-p", "no:cacheprovider", "--ignore=tests/test_browser.py"]
 
 FROM base AS service
+# GitHub shows the image next to the repository
+LABEL org.opencontainers.image.source=https://github.com/giangi74/litefunc
 ENV LITEFUNC_DATA=/data LITEFUNC_ENVIRONMENTS=/environments LITEFUNC_HOST=0.0.0.0
 USER 1000:1000
 CMD ["litefunc", "serve"]

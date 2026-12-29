@@ -16,7 +16,14 @@ Funzioni Python leggere sul proprio server, o sul proprio computer. Ogni funzion
 
 ### Avvio
 
-Serve Docker. Su Linux guarda anche il numero del tuo utente, con `id -u`:
+Servono Docker e Git. Scarica il progetto:
+
+```bash
+git clone https://github.com/giangi74/litefunc.git
+cd litefunc
+```
+
+Su Linux guarda anche il numero del tuo utente, con `id -u`:
 
 - **1000**: non devi fare altro.
 - **0**, cioè root: come root LiteFunc non può isolare le funzioni. Lascia che giri come utente 1000, senza scrivere `.env`, e dai a lui la cartella dei dati: `sudo chown -R 1000:1000 data`.
@@ -29,8 +36,10 @@ Serve Docker. Su Linux guarda anche il numero del tuo utente, con `id -u`:
 Poi avvia:
 
 ```bash
-docker compose up -d --build --wait
+docker compose up -d --wait
 ```
+
+La prima volta Docker scarica l'immagine già pronta, per processori Intel, AMD e ARM. Se hai modificato il codice, aggiungi `--build`: l'immagine si costruisce da questa cartella.
 
 Apri <http://localhost:8080/console> e scegli la password. Si cambia nella pagina **Impostazioni e manutenzione**; se l'hai dimenticata, cancella `data/console.json` e ricarica la pagina.
 
@@ -251,16 +260,15 @@ Con nginx e Apache la barra dopo `hello`, alla fine dell'indirizzo, serve. I cer
        volumes {
          enabled = true
        }
-       gc {
-         image = false
-       }
      }
    }
    ```
 
-   `host_network` dà il nome `local` all'indirizzo 127.0.0.1, che il job usa per la porta. `volumes` permette ai job di usare cartelle del server: vale per tutti i job, non solo per questo. `gc` serve solo se l'immagine non è in un registro: senza, Nomad la cancella pochi minuti dopo che il job si è fermato, e poi non la ritrova. Anche questo vale per tutti i job: le immagini vecchie, di qualunque job, restano sul server finché non le cancelli a mano.
+   `host_network` dà il nome `local` all'indirizzo 127.0.0.1, che il job usa per la porta. `volumes` permette ai job di usare cartelle del server: vale per tutti i job, non solo per questo.
 
-3. Costruisci l'immagine sul server, con un'etichetta precisa, per esempio la data. Non `latest`: Nomad cercherebbe ogni volta di scaricarla. `--pull` prende le immagini di partenza più recenti, anche se il server ne ha già di vecchie.
+3. Scegli l'immagine, in `image`. Quella già pronta è `ghcr.io/giangi74/litefunc`, per processori Intel, AMD e ARM: Nomad la scarica da solo. Dopo i due punti scrivi il numero di una [versione pubblicata](https://github.com/giangi74/litefunc/pkgs/container/litefunc), non `latest`: Nomad la scaricherebbe di nuovo a ogni avvio, e la versione potrebbe cambiare senza che tu lo chieda.
+
+   Se hai modificato il codice o il `Dockerfile`, costruiscila tu sul server, con un'etichetta precisa, per esempio la data, e scrivi quella in `image`. `--pull` prende le immagini di partenza più recenti, anche se il server ne ha già di vecchie.
 
    ```bash
    docker build --pull --target service -t litefunc:2026-12-29 .
@@ -272,6 +280,8 @@ Con nginx e Apache la barra dopo `hello`, alla fine dell'indirizzo, serve. I cer
    docker build --pull --platform linux/amd64 --target service -t litefunc:2026-12-29 .
    docker save litefunc:2026-12-29 | ssh server docker load
    ```
+
+   Nomad cancella un'immagine pochi minuti dopo che il job si è fermato, e una costruita da te non la ritroverebbe. Aggiungi quindi `gc { image = false }` accanto a `volumes`, nella configurazione del passo 2. Vale per tutti i job: le immagini vecchie, di qualunque job, restano sul server finché non le cancelli a mano.
 
 4. Metti i tuoi valori in `litefunc.nomad.hcl` e avvialo con `nomad job run litefunc.nomad.hcl`.
 5. Scegli subito la password. La console con la password si apre solo da `localhost`: da un altro computer ci arrivi con `ssh -L 8080:localhost:8080 server`, poi apri <http://localhost:8080/console>. Guarda anche che il Monitor dica **Attivo**.
@@ -292,7 +302,7 @@ I dati sono nella prima delle due cartelle, qui `/srv/litefunc/data`, invece che
 
 **Riavviarlo**, per esempio dopo aver cambiato un'impostazione del server. Serve `nomad job restart`: `nomad job run` di un job che non è cambiato non riavvia niente.
 
-**Aggiornarlo.** Fai un backup, costruisci l'immagine con un'etichetta nuova, scrivila in `image` e lancia `nomad job run litefunc.nomad.hcl`: la vecchia si ferma, poi parte la nuova. L'immagine di prima resta sul server: cancellala con `docker rmi` quando non ti serve più.
+**Aggiornarlo.** Fai un backup, scrivi in `image` il numero della versione nuova e lancia `nomad job run litefunc.nomad.hcl`: la vecchia si ferma, poi parte la nuova. Se l'immagine la costruisci tu, dalle ogni volta un'etichetta nuova; quella di prima resta sul server: cancellala con `docker rmi` quando non ti serve più.
 
 Se cambi il job, lascia queste cose come sono:
 
@@ -466,6 +476,18 @@ Uno zip contiene codice che verrà eseguito: carica solo quelli di cui ti fidi.
 
 ### Aggiornamenti
 
+Fai un backup, come dice la guida alla voce [Fare un backup](http://localhost:8080/console/guide/it.html#backup). Poi, nella cartella di LiteFunc:
+
+```bash
+git pull &&
+  docker compose pull &&
+  docker compose up -d --wait
+```
+
+`git pull` aggiorna anche `compose.yaml`, che a volte cambia insieme all'immagine. Se qualcosa non si scarica, gli altri comandi non partono e la versione di prima resta accesa. Se hai modificato il codice o il `Dockerfile`, al posto di `docker compose pull` usa `docker compose build --pull`. Con Nomad vedi [Con Nomad](#con-nomad).
+
+Per restare su una versione precisa, in `compose.yaml` scrivi il suo numero al posto di `latest`. L'elenco è nella [pagina delle immagini](https://github.com/giangi74/litefunc/pkgs/container/litefunc).
+
 #### Se arrivi da una versione senza isolamento delle funzioni
 
 Finora una funzione poteva scrivere ovunque nei dati di LiteFunc, e leggere quelli degli altri progetti. Ora no. I primi quattro passi si fanno con la versione di prima ancora accesa:
@@ -492,16 +514,16 @@ Finora una funzione poteva scrivere ovunque nei dati di LiteFunc, e leggere quel
 5. Scarica il codice della versione nuova nella cartella di LiteFunc, per esempio con `git pull`. Se avevi modificato `compose.yaml` o `Dockerfile`, riporta le modifiche in quelli nuovi, con le cartelle e i programmi per le funzioni sotto `/usr`. In `compose.yaml` `security_opt` ha tre voci, che servono tutte.
 
    Se avviavi LiteFunc con `LITEFUNC_UID=… LITEFUNC_GID=…` davanti al comando, scrivi quei numeri in `.env`, come in [Avvio](#avvio). Senza, il passo 6 lo avvia come utente 1000: se quell'utente non può scrivere nei tuoi dati, LiteFunc si ferma con `unable to open database file`. Se i numeri erano 0, cioè root, non scriverli: nel passo 6 aggiungi `sudo chown -R 1000:1000 data &&` prima di `docker compose up`.
-6. Costruisci l'immagine nuova, svuota il volume delle librerie, perché finora ogni funzione poteva scriverci, e avvia:
+6. Scarica l'immagine nuova, svuota il volume delle librerie, perché finora ogni funzione poteva scriverci, e avvia:
 
    ```bash
-   docker compose build --pull &&
+   docker compose pull &&
      docker compose rm --stop --force &&
      docker volume rm --force litefunc_environments &&
      docker compose up -d --wait
    ```
 
-   `--pull` prende l'immagine di Python più recente, anche se il server ne ha già una vecchia. Se la costruzione non riesce, gli altri comandi non partono e la versione di prima resta accesa.
+   Se l'immagine non si scarica, gli altri comandi non partono e la versione di prima resta accesa. Se hai modificato il `Dockerfile`, al posto di `docker compose pull` usa `docker compose build --pull`.
 7. Guarda il **Monitor**: l'isolamento deve essere **Attivo**.
 
 Le librerie si installano di nuovo da sole alla prima chiamata di ogni funzione, che sarà più lenta e ha bisogno di Internet. Se non svuoti il volume, quelle di prima restano sul disco senza servire a niente, finché non premi **Elimina le librerie non usate**.
@@ -552,7 +574,7 @@ Si caricano ancora anche gli zip di allora. Le loro variabili non vengono carica
 - Una funzione a orario presente in due deployment attivi, o su due istanze, parte in ognuno: per fermarne uno c'è **Sospendi**.
 - Cambiare un valore in un gruppo di variabili cambia subito i deployment che lo usano, e dalla console non si torna al valore di prima.
 - Gli aggiornamenti di sicurezza delle librerie non arrivano da soli: bisogna pubblicare di nuovo la funzione e aggiornare il deployment.
-- La versione di Python e i programmi di sistema sono quelli del container, uguali per tutti: ricostruire l'immagine può cambiarli anche per i deployment esistenti.
+- La versione di Python e i programmi di sistema sono quelli del container, uguali per tutti: un'immagine nuova può cambiarli anche per i deployment esistenti.
 - LiteFunc non controlla che davanti ci sia HTTPS, né che il proxy segua la regola indicata in [Da un altro computer](#da-un-altro-computer).
 - Senza token le API rispondono solo da `localhost`, a chi è entrato con la password, e rifiutano le richieste che partono da altre pagine web, comprese quelle su altre porte di `localhost`. Le funzioni pubbliche invece si possono chiamare da qualsiasi pagina, con un collegamento o un modulo; lo script di un sito con un altro indirizzo, di norma, non può leggerne la risposta.
 - Le pagine HTML prodotte dalle funzioni sono limitate con `Content-Security-Policy: sandbox`, perché da `localhost` condividono l'indirizzo con la console: i loro script non possono usarla. Una funzione che serve un'applicazione web completa può indicare la propria `Content-Security-Policy`, ma allora, aperta da `localhost`, i suoi script possono usare la console a nome di chi è entrato. Da fuori no, se le funzioni hanno un nome tutto loro.
@@ -602,6 +624,15 @@ La versione, in fondo al menu della console, sta solo in `pyproject.toml`. Prima
 - cresce il secondo numero (0.3 → 0.4) quando arriva una novità o cambia qualcosa di esistente: `uv version --bump minor`;
 - cresce il terzo (0.3.0 → 0.3.1) per sole correzioni: `uv version --bump patch`.
 
+Dopo il commit, un tag con lo stesso numero pubblica l'immagine:
+
+```bash
+git tag -a v0.10.0 -m "LiteFunc 0.10.0"
+git push origin main v0.10.0
+```
+
+GitHub lancia i test nel container, su Intel/AMD e su ARM, e solo se passano tutti mette l'immagine in `ghcr.io/giangi74/litefunc`, con il numero e come `latest`. I test nel browser restano da fare sul computer. Per provare senza pubblicare, nella pagina **Actions** di GitHub scegli **Image** e premi **Run workflow**. Il lavoro è descritto in `.github/workflows/image.yml`.
+
 La 1.0 arriverà quando `event`, `context`, `function.yaml` e il formato degli zip saranno stabili: da lì, cresce il primo numero ogni volta che una funzione già scritta potrebbe smettere di andare. Questo numero non c'entra con le versioni delle funzioni pubblicate.
 
 ### Licenza
@@ -614,7 +645,14 @@ Lightweight Python functions on your own server, or on your own computer. Each f
 
 ### Getting started
 
-You need Docker. On Linux also look at the number of your user, with `id -u`:
+You need Docker and Git. Download the project:
+
+```bash
+git clone https://github.com/giangi74/litefunc.git
+cd litefunc
+```
+
+On Linux also look at the number of your user, with `id -u`:
 
 - **1000**: there is nothing else to do.
 - **0**, that is root: as root LiteFunc cannot isolate the functions. Let it run as user 1000, without writing `.env`, and give that user the data folder: `sudo chown -R 1000:1000 data`.
@@ -627,8 +665,10 @@ You need Docker. On Linux also look at the number of your user, with `id -u`:
 Then start it:
 
 ```bash
-docker compose up -d --build --wait
+docker compose up -d --wait
 ```
+
+The first time, Docker downloads the ready-made image, for Intel, AMD and ARM processors. If you changed the code, add `--build`: the image is built from this folder.
 
 Open <http://localhost:8080/console> and choose the password. You change it in the **Settings and maintenance** page; if you have forgotten it, delete `data/console.json` and reload the page.
 
@@ -849,16 +889,15 @@ With nginx and Apache the slash after `hello`, at the end of the address, is nee
        volumes {
          enabled = true
        }
-       gc {
-         image = false
-       }
      }
    }
    ```
 
-   `host_network` gives the name `local` to the address 127.0.0.1, which the job uses for the port. `volumes` lets the jobs use folders of the server: it applies to every job, not only to this one. `gc` is needed only if the image is not in a registry: without it Nomad deletes the image a few minutes after the job has stopped, and then does not find it again. This too applies to every job: the old images, of any job, stay on the server until you delete them by hand.
+   `host_network` gives the name `local` to the address 127.0.0.1, which the job uses for the port. `volumes` lets the jobs use folders of the server: it applies to every job, not only to this one.
 
-3. Build the image on the server, with an exact tag, for example the date. Not `latest`: Nomad would try to download it every time. `--pull` takes the latest images to start from, even if the server already has old ones.
+3. Choose the image, in `image`. The ready-made one is `ghcr.io/giangi74/litefunc`, for Intel, AMD and ARM processors: Nomad downloads it by itself. After the colon write the number of a [published version](https://github.com/giangi74/litefunc/pkgs/container/litefunc), not `latest`: Nomad would download it again at every start, and the version could change without you asking.
+
+   If you changed the code or the `Dockerfile`, build it yourself on the server, with an exact tag, for example the date, and write that one in `image`. `--pull` takes the latest images to start from, even if the server already has old ones.
 
    ```bash
    docker build --pull --target service -t litefunc:2026-12-29 .
@@ -870,6 +909,8 @@ With nginx and Apache the slash after `hello`, at the end of the address, is nee
    docker build --pull --platform linux/amd64 --target service -t litefunc:2026-12-29 .
    docker save litefunc:2026-12-29 | ssh server docker load
    ```
+
+   Nomad deletes an image a few minutes after the job has stopped, and would not find again one that you built. So add `gc { image = false }` next to `volumes`, in the configuration of step 2. It applies to every job: the old images, of any job, stay on the server until you delete them by hand.
 
 4. Put your values in `litefunc.nomad.hcl` and start it with `nomad job run litefunc.nomad.hcl`.
 5. Choose the password at once. The console with the password opens only from `localhost`: from another computer you get there with `ssh -L 8080:localhost:8080 server`, then open <http://localhost:8080/console>. Check also that the Monitor says **Active**.
@@ -890,7 +931,7 @@ The data is in the first of the two folders, here `/srv/litefunc/data`, instead 
 
 **Restarting it**, for example after changing a setting of the server. You need `nomad job restart`: `nomad job run` on a job that has not changed restarts nothing.
 
-**Updating it.** Make a backup, build the image with a new tag, write it in `image` and run `nomad job run litefunc.nomad.hcl`: the old one stops, then the new one starts. The earlier image stays on the server: delete it with `docker rmi` when you no longer need it.
+**Updating it.** Make a backup, write the number of the new version in `image` and run `nomad job run litefunc.nomad.hcl`: the old one stops, then the new one starts. If you build the image yourself, give it a new tag every time; the earlier one stays on the server: delete it with `docker rmi` when you no longer need it.
 
 If you change the job, leave these things as they are:
 
@@ -1064,6 +1105,18 @@ A zip contains code that will run: upload only those you trust.
 
 ### Updates
 
+Make a backup, as the guide says under [Make a backup](http://localhost:8080/console/guide/en.html#backup). Then, in the folder of LiteFunc:
+
+```bash
+git pull &&
+  docker compose pull &&
+  docker compose up -d --wait
+```
+
+`git pull` also updates `compose.yaml`, which sometimes changes together with the image. If something cannot be downloaded, the other commands do not run and the earlier version stays on. If you changed the code or the `Dockerfile`, use `docker compose build --pull` in place of `docker compose pull`. With Nomad see [With Nomad](#with-nomad).
+
+To stay on an exact version, write its number in place of `latest` in `compose.yaml`. The list is in the [page of the images](https://github.com/giangi74/litefunc/pkgs/container/litefunc).
+
 #### If you come from a release without function isolation
 
 Until now a function could write anywhere in the data of LiteFunc, and read those of the other projects. Now it cannot. The first four steps are done with the earlier release still running:
@@ -1090,16 +1143,16 @@ Until now a function could write anywhere in the data of LiteFunc, and read thos
 5. Fetch the code of the new release in the folder of LiteFunc, for example with `git pull`. If you had changed `compose.yaml` or `Dockerfile`, bring your changes into the new ones, with the folders and the programs for the functions under `/usr`. In `compose.yaml` `security_opt` has three entries, and all of them are needed.
 
    If you started LiteFunc with `LITEFUNC_UID=… LITEFUNC_GID=…` before the command, write those numbers in `.env`, as in [Getting started](#getting-started). Without them step 6 starts it as user 1000: if that user cannot write in your data, LiteFunc stops with `unable to open database file`. If the numbers were 0, that is root, do not write them: in step 6 add `sudo chown -R 1000:1000 data &&` before `docker compose up`.
-6. Build the new image, empty the volume of the libraries, because until now every function could write in it, and start:
+6. Download the new image, empty the volume of the libraries, because until now every function could write in it, and start:
 
    ```bash
-   docker compose build --pull &&
+   docker compose pull &&
      docker compose rm --stop --force &&
      docker volume rm --force litefunc_environments &&
      docker compose up -d --wait
    ```
 
-   `--pull` takes the latest image of Python, even if the server already has an old one. If the build fails, the other commands do not run and the earlier release stays on.
+   If the image cannot be downloaded, the other commands do not run and the earlier release stays on. If you changed the `Dockerfile`, use `docker compose build --pull` in place of `docker compose pull`.
 7. Look at the **Monitor**: the isolation must be **Active**.
 
 The libraries are installed again by themselves at the first call of each function, which will be slower and needs the Internet. If you do not empty the volume, the earlier ones stay on the disk without being of any use, until you press **Delete unused libraries**.
@@ -1150,7 +1203,7 @@ Zips of that time can still be uploaded. Their variables are not uploaded; the p
 - A scheduled function that is in two active deployments, or on two instances, starts in each: to stop one there is **Suspend**.
 - Changing a value in a group of variables immediately changes the deployments that use it, and the console cannot go back to the earlier value.
 - Security updates of the libraries do not arrive by themselves: you have to publish the function again and update the deployment.
-- The version of Python and the system programs are those of the container, the same for everyone: building the image again can change them for existing deployments too.
+- The version of Python and the system programs are those of the container, the same for everyone: a new image can change them for existing deployments too.
 - LiteFunc does not check that there is HTTPS in front of it, nor that the proxy follows the rule given in [From another computer](#from-another-computer).
 - Without a token the API answers only from `localhost`, to whoever logged in with the password, and rejects requests coming from other web pages, including those on other `localhost` ports. Public functions, instead, can be called from any page, with a link or a form; the script of a site with another address normally cannot read their answer.
 - HTML pages produced by functions are restricted with `Content-Security-Policy: sandbox`, because from `localhost` they share their address with the console: their scripts cannot use it. A function that serves a complete web app can set its own `Content-Security-Policy`, but then, when opened from `localhost`, its scripts can use the console on behalf of whoever is logged in. From outside they cannot, if the functions have a name of their own.
@@ -1199,6 +1252,15 @@ The version, at the bottom of the console menu, is only in `pyproject.toml`. Bef
 
 - the second number grows (0.3 → 0.4) when there is something new or something existing changes: `uv version --bump minor`;
 - the third one grows (0.3.0 → 0.3.1) for fixes only: `uv version --bump patch`.
+
+After the commit, a tag with the same number publishes the image:
+
+```bash
+git tag -a v0.10.0 -m "LiteFunc 0.10.0"
+git push origin main v0.10.0
+```
+
+GitHub runs the tests in the container, on Intel/AMD and on ARM, and only if they all pass it puts the image in `ghcr.io/giangi74/litefunc`, under the number and as `latest`. The browser tests are still to be run on the computer. To try without publishing, in the **Actions** page of GitHub choose **Image** and press **Run workflow**. The job is described in `.github/workflows/image.yml`.
 
 1.0 will come when `event`, `context`, `function.yaml` and the zip format are stable: from then on, the first number grows whenever a function already written could stop working. This number has nothing to do with the versions of the published functions.
 

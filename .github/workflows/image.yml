@@ -1,0 +1,72 @@
+name: Image
+
+# A tag such as v0.10.0 runs the tests and publishes the image. Started by hand, it only runs the tests.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  build:
+    # one computer for each processor: the seccomp filters are different, so the tests must run on both
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check that the tag is the version in pyproject.toml
+        if: github.event_name == 'push'
+        run: grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" pyproject.toml
+
+      - name: Allow nested containers, as the guide says for Ubuntu
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Test
+        run: |
+          docker build --pull --target test -t litefunc-test .
+          docker run --rm --init --cap-drop ALL --security-opt no-new-privileges:true --security-opt seccomp=unconfined \
+            --security-opt apparmor=unconfined litefunc-test
+
+      - name: Publish the image for this processor
+        if: github.event_name == 'push'
+        env:
+          TOKEN: ${{ github.token }}
+          TAG: ${{ matrix.arch }}
+        run: |
+          docker build --target service -t "$IMAGE:${GITHUB_REF_NAME#v}-$TAG" .
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:${GITHUB_REF_NAME#v}-$TAG"
+
+  # only when both processors passed the tests
+  publish:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      # shortcut: latest is always the last tag pushed, choose it by number if an old version ever gets a fix
+      - name: Join them under the version and latest
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          image="$IMAGE:${GITHUB_REF_NAME#v}"
+          docker buildx imagetools create -t "$image" -t "$IMAGE:latest" "$image-amd64" "$image-arm64"

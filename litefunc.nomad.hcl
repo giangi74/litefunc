@@ -42,7 +42,7 @@ job "litefunc" {
 
       config {
         # an exact tag: with latest, Nomad would try to download it every time
-        image = "litefunc:2026-12-29"
+        image = "ghcr.io/giangi74/litefunc:0.10.0"
         ports = ["http"]
         # the folders of the server come before the colon
         volumes = [
