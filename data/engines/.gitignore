@@ -1,0 +1,3 @@
+# what the engine writes: Git keeps only the folder, which must be there before the data are given to it read-only
+*
+!.gitignore

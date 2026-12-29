@@ -16,6 +16,7 @@ data/.tmp-*
 data/tokens.*
 data/.environments
 data/deployments
+data/engines/main
 data/projects/*/variables
 data/projects/*/functions/*/versions
 data/projects/*/functions/*/active

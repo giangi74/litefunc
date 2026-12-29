@@ -1,26 +1,47 @@
 name: litefunc
+
+# what the two programs have in common
+x-common: &common
+  # downloaded ready-made; with --build it is made from this folder instead
+  image: ghcr.io/giangi74/litefunc:latest
+  build:
+    context: .
+    target: service
+  # on Linux it must match the owner of the data folder
+  user: "${LITEFUNC_UID:-1000}:${LITEFUNC_GID:-1000}"
+  init: true
+  cap_drop: [ALL]
+  # bubblewrap needs what Docker's seccomp and AppArmor forbid: LiteFunc applies the seccomp filter by itself, as it starts
+  security_opt: ["no-new-privileges:true", "seccomp=unconfined", "apparmor=unconfined"]
+  restart: unless-stopped
+
 services:
+  # the engine: it answers the calls and starts the schedules, whatever the console does
   litefunc:
-    # downloaded ready-made; with --build it is made from this folder instead
-    image: ghcr.io/giangi74/litefunc:latest
-    build:
-      context: .
-      target: service
+    <<: *common
     # this computer only: from outside, through a proxy with HTTPS (see README)
     ports: ["127.0.0.1:8080:8080"]
+    volumes:
+      # it only reads the data, and writes in its own folder
+      - ./data:/data:ro
+      - ./data/engines:/data/engines
+      - environments:/environments
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as r; r.urlopen('http://localhost:8080/health', timeout=3)"]
+      interval: 30s
+      start_period: 20s
+      start_interval: 1s
+
+  console:
+    <<: *common
+    command: [litefunc, console]
+    ports: ["127.0.0.1:8081:8081"]
     environment: { LITEFUNC_FUNCTIONS_URL: "${LITEFUNC_FUNCTIONS_URL:-}" }
     volumes:
       - ./data:/data
       - environments:/environments
-    # on Linux it must match the owner of the data folder
-    user: "${LITEFUNC_UID:-1000}:${LITEFUNC_GID:-1000}"
-    init: true
-    cap_drop: [ALL]
-    # bubblewrap needs what Docker's seccomp and AppArmor forbid: LiteFunc applies the seccomp filter by itself, as it starts
-    security_opt: ["no-new-privileges:true", "seccomp=unconfined", "apparmor=unconfined"]
-    restart: unless-stopped
     healthcheck:
-      test: [CMD, python, -c, "import urllib.request as r; r.urlopen('http://localhost:8080/health', timeout=3)"]
+      test: [CMD, python, -c, "import urllib.request as r; r.urlopen('http://localhost:8081/health', timeout=3)"]
       interval: 30s
       start_period: 20s
       start_interval: 1s
