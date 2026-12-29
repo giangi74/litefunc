@@ -3,13 +3,12 @@ import os
 import time
 
 import pytest
-from conftest import Caller, tick
+from conftest import Caller, create_app, tick
 
 from litefunc import monitor, sandbox
 from litefunc.i18n import LANGUAGES
 from litefunc.monitor import Monitor
 from litefunc.sandbox import Isolation
-from litefunc.server import create_app
 from litefunc.state import STALE, engine_folder, read_state, silent_since
 
 MB = 1024 * 1024

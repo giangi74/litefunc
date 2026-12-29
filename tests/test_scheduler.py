@@ -242,6 +242,7 @@ def test_turns(monkeypatch, capsys, tmp_path):
     class NoEngine:
         data = tmp_path
         options = Options()
+        refresh = staticmethod(lambda: None)
         call_log = Spool(tmp_path / "calls")
 
     with pytest.raises(asyncio.CancelledError):
@@ -667,6 +668,14 @@ def test_a_run_that_ends_during_a_turn(play, deploy, data, monkeypatch):
 def options(data, **chosen):
     data.mkdir(exist_ok=True)
     (data / "settings.json").write_text(json.dumps(chosen))
+
+
+def test_the_schedules_stop_when_the_file_says_so(data, environments, deploy, monkeypatch):
+    """The console writes it, and it is another program."""
+    deploy("report", OK, at(("* * * * *", {})))
+    state(data, T)
+    rows = restarted(data, environments, T, monkeypatch, turns=3, meanwhile=lambda turns: turns == 1 and options(data, schedules_stopped="2026-12-27T10:00:00Z"))
+    assert [row["status"] for row in rows] == [200]
 
 
 def test_with_every_schedule_stopped_nothing_starts(data, environments, deploy, monkeypatch):

@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import httpx2
 import pytest
-from conftest import Caller, call_token
+from conftest import Caller, call_token, create_app
 from starlette.testclient import TestClient
 
 from litefunc import drafts
@@ -26,7 +26,6 @@ from litefunc.functions import EngineError, publish, read_settings
 from litefunc.call_log import CallLog, Spool
 from litefunc.projects import create_group, group_file
 from litefunc.schedules import Retry
-from litefunc.server import create_app
 from litefunc.tokens import PERMISSIONS, TOKEN_HEADER, Tokens
 
 BASE = "http://localhost:8080"
@@ -704,7 +703,7 @@ def test_broken_call_log_does_not_change_the_response(client, deploy, data, caps
     assert client.get("/d/f").text == "1"
     assert capsys.readouterr().err == ""  # the engine does not even open it
     with pytest.raises(sqlite3.OperationalError):
-        client.app.routes[-1].endpoint.history.recent()
+        client.app.state.console.history.recent()
     assert "registro" in capsys.readouterr().err
 
 

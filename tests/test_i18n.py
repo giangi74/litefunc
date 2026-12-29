@@ -7,15 +7,13 @@ from pathlib import Path
 import httpx2
 import pytest
 import yaml
-from conftest import Caller, call_token
+from conftest import Caller, call_token, create_app
 from starlette.routing import Match
 from starlette.testclient import TestClient
 
 import litefunc
 from litefunc import drafts, main
-from litefunc.deployments import RESERVED
 from litefunc.i18n import LANGUAGES, choose_language, language, t
-from litefunc.server import create_app
 from litefunc.tokens import PERMISSIONS, TOKEN_HEADER
 
 BASE = "http://localhost:8080"
@@ -252,12 +250,6 @@ def test_the_proxies_are_the_same_in_both_languages():
     italian = blocks[0][1]
     assert "header X-LiteFunc-Token *" in italian
     assert italian.startswith("{\n\tlog {") and "request>headers>X-Litefunc-Token delete" in italian  # or Caddy writes the tokens in clear
-
-
-@pytest.mark.parametrize("code", LANGUAGES)
-def test_reserved_names_are_announced(code):
-    for text in (LANGUAGES[code]["new_deployment.text"], guide(code, "")):
-        assert set(re.findall(r"[“«>](\w+)[”»<]", text)) >= RESERVED
 
 
 def test_guide_is_readable_before_login(data, environments):

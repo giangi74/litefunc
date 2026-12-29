@@ -3,11 +3,11 @@ import json
 
 import httpx2
 import pytest
-from conftest import Caller, call_token
+from conftest import Caller, call_token, create_app
 
 from litefunc.i18n import LANGUAGES
 from litefunc.options import Options, read_options, write_options
-from litefunc.server import Engine, create_app
+from litefunc.server import Engine
 from litefunc.tokens import TOKEN_HEADER
 
 BASE = "http://localhost:8080"
@@ -67,6 +67,39 @@ def test_saving_repairs_a_damaged_file(data, environments):
     engine.set_options(engine.options)
     assert engine.options_error is None
     assert Engine(data, environments, 4, 20).options.schedules_stopped == ""  # they start again only when someone says so
+
+
+def test_a_file_damaged_while_running(data, environments, capsys):
+    engine = Engine(data, environments, 4, 20)
+    write(data, {"concurrent": 2})
+    engine.refresh()
+    assert engine.options == Options(concurrent=2) and engine.executor.concurrent == 2
+    write(data, "{")
+    engine.refresh()
+    engine.refresh()
+    assert engine.options == Options(concurrent=2) and engine.options_error
+    assert len(capsys.readouterr().err.splitlines()) == 1  # not one at each call
+    write(data, {"concurrent": 3})
+    engine.refresh()
+    assert engine.options == Options(concurrent=3) and engine.options_error is None
+    (data / "settings.json").unlink()
+    engine.refresh()
+    assert engine.options == Options()
+
+
+def test_the_console_does_not_undo_a_change_by_hand(data, environments):
+    client = Caller(create_app(data, environments), data, base_url=BASE)
+    client.log_in()
+    assert client.get("/api/settings").json()["values"]["log_days"] == 30
+    write(data, {"log_days": 90, "name": "by hand"})
+    assert client.put("/api/settings/schedules").status_code == 204
+    found = json.loads((data / "settings.json").read_text())
+    assert found.pop("schedules_stopped") and found == {"log_days": 90, "name": "by hand"}
+    assert client.get("/api/settings").json()["values"]["name"] == client.get("/api/status").json()["name"] == "by hand"
+    write(data, "{")
+    for method in ("PUT", "DELETE"):  # what is in there can still be put right by hand: only who saves writes it again
+        assert client.request(method, "/api/settings/schedules").status_code == 409
+    assert (data / "settings.json").read_text() == "{"
 
 
 def test_what_cannot_be_written_does_not_apply(data, environments, monkeypatch):

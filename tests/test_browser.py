@@ -15,7 +15,7 @@ from datetime import date, timedelta
 import pytest
 import uvicorn
 import yaml
-from conftest import call_token, management_token, tick
+from conftest import call_token, create_app, management_token, tick
 
 from litefunc import main, monitor, sandbox
 from litefunc.call_log import CallLog
@@ -29,7 +29,6 @@ from litefunc.i18n import t
 from litefunc.projects import create_group, group_file
 from litefunc.sandbox import Isolation
 from litefunc.schedules import Retry, Time, next_run
-from litefunc.server import create_app
 from litefunc.state import engine_folder
 from litefunc.tokens import PERMISSIONS, TOKEN_HEADER, Tokens
 
@@ -59,11 +58,12 @@ def service(browser, data, project, environments, make):
     make("alfa", "def handler(event, context):\n    return 'ciao'\n", "timeout: 30\nmemory: 512\n", "# librerie\n")
     started = []
 
-    def start(host="localhost", locale="it-IT", functions_url=None):
+    def start(host="localhost", locale="it-IT", functions_url=""):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
-        app = create_app(data, environments, functions_url=functions_url)
+        # here the functions answer at the same address
+        app = create_app(data, environments, functions_url=f"http://{host}:{port}" if functions_url == "" else functions_url)
         server = uvicorn.Server(uvicorn.Config(app, port=port, log_level="error"))
         thread = threading.Thread(target=server.run)
         thread.start()
@@ -2881,10 +2881,11 @@ def test_deployment_from_creation_to_rollback(console, project, calls):
     console.click("#compose-create")  # no function chosen
     expect(console.locator("#compose-error")).to_contain_text("almeno una funzione")
     expect(console.locator("#compose-name")).to_have_value("negozio")
-    console.fill("#compose-name", "api")
+    console.fill("#compose-name", "occupato")
+    create_deployment(console.data, "p", "occupato", {"functions": {"alfa": "0001"}, "chains": {}, "variables": None})
     include(console, "alfa", "0001")
     console.click("#compose-create")
-    expect(console.locator("#compose-error")).to_contain_text("riservato")
+    expect(console.locator("#compose-error")).to_contain_text("esiste già")
     expect(console.locator("[data-function=alfa]")).to_have_value("0001")
     console.fill("#compose-name", "negozio")
     created(console, "0001")
@@ -6513,7 +6514,7 @@ def test_nothing_works_without_the_token(outside, data, project):
 def test_functions_address(service, data, project, functions_url):
     page = service(functions_url=functions_url)
     log_in(page)
-    address = f"{'https://functions.example.com' if functions_url else page.base}/negozio/"
+    address = f"{'https://functions.example.com' if functions_url else 'http://localhost:8080'}/negozio/"
     publish(project, "alfa")
     create_deployment(data, "p", "negozio", {"functions": {"alfa": "0001"}, "chains": {}, "variables": None})
     page.goto(f"{page.base}/console#/p/deployments/negozio")

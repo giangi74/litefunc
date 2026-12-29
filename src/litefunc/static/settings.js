@@ -2,7 +2,7 @@
  * The page with the options of the whole service, and its maintenance: the schedules, the libraries nobody uses.
  * This module and console.js import each other: use what is imported only inside functions.
  */
-import { $, action, api, ask, canLeavePage, editForm, el, errorText, formatNumber, formatSize, holdFocus, icon, queued, readServer, setAddress, showPage, t, toast } from "./console.js";
+import { $, action, api, ask, canLeavePage, editForm, el, errorText, formatNumber, formatSize, holdFocus, icon, queued, readServer, setAddress, showPage, t, toast, usualOrigin } from "./console.js";
 import { createdOn } from "./deployments.js";
 
 const FIELDS = { name: "name", language: "language", functions_url: "url", concurrent: "concurrent", waiting: "waiting", log_days: "log" };
@@ -32,7 +32,7 @@ let options = null; // the values in the form, as last read from the service
 function showOptions(found) {
   options = found.values;
   fillOptions();
-  $("server-url").placeholder = found.initial_url ?? location.origin;
+  $("server-url").placeholder = found.initial_url ?? usualOrigin();
   showState(found);
   editForm(null);
 }

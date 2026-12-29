@@ -6,17 +6,21 @@ import textwrap
 import threading
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from functools import cached_property
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
 from litefunc import call_log
+from litefunc.console import Endpoint, create_console
 from litefunc.deployments import activate, create_deployment, create_version
 from litefunc.functions import publish
 from litefunc.i18n import DEFAULT, language
 from litefunc.sandbox import isolation
+from litefunc.server import create_engine
 from litefunc.tokens import TOKEN_HEADER, Tokens
 
 
@@ -28,6 +32,21 @@ def call_token(data) -> str:
 def management_token(data, name="console") -> str:
     """The secret of a new token that can do everything, like the one the console asks for."""
     return Tokens(data).create(name, "management", {}, None)[1]
+
+
+def create_app(data, environments, concurrent=4, waiting=20, functions_url=None) -> Starlette:
+    """Engine and console behind one address, as a proxy that looks at the paths would do. The state is already on the disk."""
+    engine, console = create_engine(data, environments, concurrent, waiting), create_console(data, environments, functions_url)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        async with engine.router.lifespan_context(engine), console.router.lifespan_context(console):
+            await app.routes[-1].endpoint.tick()
+            yield
+
+    app = Starlette(routes=[*console.routes, *engine.routes], lifespan=lifespan)
+    app.state.console = next(route.endpoint.engine for route in app.routes if isinstance(getattr(route, "endpoint", None), Endpoint))
+    return app
 
 
 def tick(app) -> None:

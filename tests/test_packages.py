@@ -7,7 +7,7 @@ import tracemalloc
 import zipfile
 
 import pytest
-from conftest import Caller
+from conftest import Caller, create_app
 from starlette.testclient import TestClient
 
 from litefunc import drafts, packages
@@ -16,7 +16,7 @@ from litefunc.executor import Outcome
 from litefunc.functions import is_valid_name, publish
 from litefunc.i18n import LANGUAGES, language
 from litefunc.projects import create_group, group_file
-from litefunc.server import GROUP_HEADER, create_app
+from litefunc.server import GROUP_HEADER
 
 BASE = "http://localhost:8080"
 HANDLER = "def handler(event, context):\n    print('=riga')\n    return context.env.get('KEY', 'none')\n"

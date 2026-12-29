@@ -3,7 +3,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from conftest import Caller
+from conftest import Caller, create_app
 from starlette.testclient import TestClient
 
 from litefunc.call_log import CallLog
@@ -12,7 +12,6 @@ from litefunc.deployments import activate
 from litefunc.executor import Executor
 from litefunc.functions import EngineError
 from litefunc.projects import create_group, group_file
-from litefunc.server import create_app
 
 BASE = "http://localhost:8080"
 

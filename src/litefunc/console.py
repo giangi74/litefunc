@@ -1,6 +1,7 @@
 """Web console: static files, login and the API to edit, run and publish functions."""
 
 import ast
+import asyncio
 import json
 import math
 import re
@@ -9,12 +10,13 @@ import tempfile
 import time
 import traceback
 import warnings
-from collections.abc import Awaitable, Callable
-from contextlib import suppress
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager, suppress
 from dataclasses import asdict, replace
 from importlib import metadata
 from pathlib import Path
 
+from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect, Request
 from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
@@ -61,6 +63,7 @@ from litefunc.functions import (
 )
 from litefunc.i18n import DEFAULT, LANGUAGES, choose_language, language, t
 from litefunc.libraries import clean, unused
+from litefunc.monitor import EVERY
 from litefunc.options import LOG_DAYS
 from litefunc.overview import (
     activation,
@@ -84,7 +87,7 @@ from litefunc.projects import (
 )
 from litefunc.sandbox import Isolation, isolation
 from litefunc.schedules import next_run
-from litefunc.server import GROUP_HEADER, VERSIONS_HEADER, Engine, error_response, save_body
+from litefunc.server import GROUP_HEADER, VERSIONS_HEADER, Engine, error_response, health, save_body
 from litefunc.state import in_force, read_state, silent_since
 from litefunc.tokens import TOKEN_HEADER, Token
 
@@ -123,6 +126,7 @@ class Endpoint:
         await response(scope, receive, send)
 
     async def respond(self, request: Request) -> Response:
+        self.engine.refresh()  # someone may have changed the file by hand: what is shown, or saved, starts from there
         language.set(choose_language(request.headers.get("accept-language", ""), self.engine.options.language or DEFAULT))
         try:
             self.authorize(request)
@@ -814,15 +818,19 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         finally:
             engine.history.days = engine.options.log_days
 
+    def check_options() -> None:
+        if engine.options_error:  # the file may hold what can still be put right by hand: only who saves writes it again
+            raise EngineError(409, t("options.save_first"))
+
     @api("PUT", "/settings/schedules", needs="management")
     async def stop_schedules(request):
+        check_options()
         if engine.options.schedules_stopped is None:
             engine.set_options(replace(engine.options, schedules_stopped=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
 
     @api("DELETE", "/settings/schedules", needs="management")
     async def start_schedules(request):
-        if engine.options_error:  # the file may hold what can still be put right by hand: only who saves writes it again
-            raise EngineError(409, t("options.save_first"))
+        check_options()
         engine.set_options(replace(engine.options, schedules_stopped=None))
 
     @api("GET", "/libraries/unused", needs="management")
@@ -857,7 +865,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     async def unknown(request):
         raise EngineError(404, t("address.not_found"))
 
-    # Not an operation, and after all of them: without it, these addresses would reach the engine as those of a function
+    # Not an operation, and after all of them: the same answer as the operations, also for what does not exist
     routes.append(Route("/api/{path:path}", Endpoint(unknown, engine, "", "anyone")))
 
     async def page(request):
@@ -869,3 +877,22 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     routes += [Route("/console", page), Route("/console/", to_page), Route("/", to_page)]
     routes += [Mount("/console", ConsoleFiles(directory=STATIC, check_dir=False))]
     return routes
+
+
+def create_console(data: Path, environments: Path, functions_url: str | None = None) -> Starlette:
+    """The page and its API: all that is not needed to answer the calls. It knows of the engine only what is in the files."""
+    engine = Engine(data, environments, 4, 20, console=True)  # the options it starts from are those of `create_engine`
+
+    async def collect() -> None:
+        """The files of the engine do not wait for someone who looks at the log."""
+        while True:
+            await run_in_threadpool(engine.history.collect)
+            await asyncio.sleep(EVERY)
+
+    @asynccontextmanager
+    async def lifespan(app: Starlette) -> AsyncIterator[None]:
+        task = asyncio.create_task(collect())
+        yield
+        task.cancel()
+
+    return Starlette(routes=[Route("/health", health), *console_routes(engine, functions_url)], lifespan=lifespan)

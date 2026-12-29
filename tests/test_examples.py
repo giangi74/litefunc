@@ -5,12 +5,11 @@ import sys
 from pathlib import Path
 
 import pytest
-from conftest import Caller
+from conftest import Caller, create_app
 from starlette.testclient import TestClient
 
 from litefunc import main, sandbox
 from litefunc.projects import create_group, group_file
-from litefunc.server import create_app
 
 EXAMPLES = Path(__file__).parent.parent / "data/projects/examples/functions"
 

@@ -9,7 +9,7 @@ from unittest.mock import ANY
 
 import pytest
 import yaml
-from conftest import Caller, tick
+from conftest import Caller, create_app, tick
 from starlette.testclient import TestClient
 from test_monitor import MB, cgroup, leave  # noqa: F401  (cgroup is a fixture)
 
@@ -19,7 +19,6 @@ from litefunc.deployments import activate, create_deployment, delete_deployment,
 from litefunc.executor import Outcome
 from litefunc.functions import publish
 from litefunc.projects import create_group
-from litefunc.server import create_app
 from litefunc.tokens import TOKEN_HEADER, Tokens
 
 BASE = "http://localhost:8080"
@@ -178,7 +177,7 @@ def test_a_healthy_service(client, data, project, make, write_chain, deploy):
     assert found["schedules"] == [{"deployment": "d", "name": "report", "number": 1, "paused": False, "last": None, "status": None}]
     assert all(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", found[key]) for key in ("token_expires", "schedules_checked"))
 
-    log = client.app.routes[-1].endpoint.history
+    log = client.app.state.console.history
     log.add("s", "report", "0001", 1_800_000_000, outcome(500), project="p", deployment="d", schedule=1)
     [row] = metrics_of(client.app, data)["schedules"]
     assert (row["last"], row["status"]) == ("2027-01-15T08:00:00Z", 500)
@@ -348,7 +347,7 @@ def test_deployment_without_active_version(client, data, deploy):
 
 def test_unreadable_log(client, data, deploy):
     deploy("f")
-    client.app.routes[-1].endpoint.history.db.execute("DROP TABLE calls")
+    client.app.state.console.history.db.execute("DROP TABLE calls")
     r = reader(client.app, data).get("/api/metrics")
     assert r.status_code == 500
     assert r.json() == {"error": {"code": 500, "message": "Il registro delle chiamate non si legge."}}
@@ -392,11 +391,11 @@ def test_a_refused_outcome_of_a_schedule_is_seen(client, data, deploy, monkeypat
 def test_a_log_that_cannot_grow(client, data, deploy):
     """Small writes still work, the rows do not fit."""
     deploy("f")
-    engine = client.app.routes[-1].endpoint
-    pages = engine.history.db.execute("PRAGMA page_count").fetchone()[0]
-    engine.history.db.execute(f"PRAGMA max_page_count = {pages}")
+    log = client.app.state.console.history
+    pages = log.db.execute("PRAGMA page_count").fetchone()[0]
+    log.db.execute(f"PRAGMA max_page_count = {pages}")
     big = Outcome(200, None, {}, b"", None, "x" * 100_000, 5)
-    engine.call_log.add("big", "f", "0001", time.time(), big, project="p", deployment="d")
+    client.app.routes[-1].endpoint.call_log.add("big", "f", "0001", time.time(), big, project="p", deployment="d")
     assert reader(client.app, data).get("/api/metrics").status_code == 500
 
 
@@ -458,7 +457,7 @@ def test_nothing_private_comes_out_of_a_damaged_key(client, data, deploy, part, 
 @pytest.mark.parametrize("column, schedule", [("status", None), ("duration_ms", None), ("status", 1), ("start", 1)])
 def test_nothing_private_comes_out_of_the_log(client, data, deploy, column, schedule):
     deploy("f", yaml=DAILY)
-    log = client.app.routes[-1].endpoint.history
+    log = client.app.state.console.history
     log.add("x", "f", "0001", time.time(), outcome(), project="p", deployment="d", schedule=schedule)
     log.db.execute(f"UPDATE calls SET {column} = 'SECRET-log'")
     r = reader(client.app, data).get("/api/metrics")

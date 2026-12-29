@@ -46,6 +46,7 @@ SANDBOX = "sandbox allow-scripts allow-forms allow-modals allow-popups allow-dow
 IGNORED = {"content-length", "transfer-encoding", "connection"}
 # how the console says what to use in a trial: a group of variables, and versions such as "one=0001, two=0003"
 GROUP_HEADER, VERSIONS_HEADER = "x-litefunc-variables", "x-litefunc-versions"
+TRIALS, TRIALS_WAITING = 2, 20  # places of the console, which take none from the calls
 MAX_QUOTE = 500  # characters of a function's response repeated in an error
 
 type Target = tuple[str, str, Path, Settings, dict[str, str]]  # name, version, folder, settings, variables
@@ -182,11 +183,26 @@ def error_response(code: int, message: str, **details) -> Response:
     return JSONResponse({"error": {"code": code, "message": message} | details}, code)
 
 
+def _mark(file: Path) -> object:
+    """Changes when the file does."""
+    try:
+        found = file.stat()
+    except OSError as e:
+        return e.errno
+    return found.st_mtime_ns, found.st_size, found.st_ino
+
+
 class Engine:
-    def __init__(self, data: Path, environments: Path, concurrent: int, waiting: int):
-        self.data = data.resolve()
+    """
+    Runs the functions. The one that answers the calls and starts the schedules never opens the database of the log, nor
+    writes among the data out of its own folder. The console has another one for its trials, with a few places of their own.
+    """
+
+    def __init__(self, data: Path, environments: Path, concurrent: int, waiting: int, console: bool = False):
+        self.data, self.console = data.resolve(), console
         self.initial = Options(concurrent=concurrent, waiting=waiting)
         self.options_error = None  # why the file of the options cannot be read
+        self.options_mark = _mark(self.data / "settings.json")  # before reading it: a change that comes meanwhile is seen later
         try:
             self.options = read_options(self.data, self.initial)
         except ValueError as e:
@@ -194,12 +210,15 @@ class Engine:
             self.options = replace(self.initial, schedules_stopped="", log_days=max(LOG_DAYS))
             self.options_error = str(e)
             print(t("options.unreadable", reason=e), file=sys.stderr)
-        self.executor = Executor(environments, self.options.concurrent)
-        self.call_log = Spool(engine_folder(self.data) / "calls")  # where the calls are written
-        self.history = CallLog(data / "calls.db", self.options.log_days)  # where they are read
+        concurrent, waiting = (TRIALS, TRIALS_WAITING) if console else (self.options.concurrent, self.options.waiting)
+        self.executor = Executor(environments, concurrent)
+        if console:
+            self.call_log = self.history = CallLog(data / "calls.db", self.options.log_days)
+        else:
+            self.call_log = Spool(engine_folder(self.data) / "calls")
         self.monitor = Monitor(self.data, environments)
         self.tokens = Tokens(self.data)
-        self.slots = self.options.concurrent + self.options.waiting
+        self.slots = concurrent + waiting
         # when each call without a place was refused. shortcut: in memory, and only the latest; enough for a few minutes
         self.refused: deque[float] = deque(maxlen=100_000)
         self.state_saved = True  # false while the state cannot be written
@@ -208,14 +227,31 @@ class Engine:
     def set_options(self, options: Options) -> None:
         """From now on, without a restart. OSError if they cannot be saved: then nothing changes."""
         write_options(self.data, options, self.initial)
-        self.slots += options.concurrent + options.waiting - self.options.concurrent - self.options.waiting
-        self.executor.limit(options.concurrent)
-        self.history.days = options.log_days
+        self.refresh()
+
+    def refresh(self) -> None:
+        """Reads the options again if their file has changed: the other program may have saved them. If it cannot, those of before stay."""
+        mark = _mark(self.data / "settings.json")
+        if mark == self.options_mark:
+            return
+        self.options_mark = mark
+        try:
+            options = read_options(self.data, self.initial)
+        except ValueError as e:
+            self.options_error = str(e)
+            print(t("options.kept", reason=e), file=sys.stderr)
+            return
+        if self.console:
+            self.history.days = options.log_days
+        else:
+            self.slots += options.concurrent + options.waiting - self.options.concurrent - self.options.waiting
+            self.executor.limit(options.concurrent)
         self.options, self.options_error = options, None
 
     async def tick(self) -> None:
         """Leaves on the disk how the engine is, for the console. Whatever goes wrong, the calls go on."""
         try:
+            self.refresh()
             self.monitor.sample()
             now = time.time()
             state = {
@@ -240,7 +276,7 @@ class Engine:
         deployment, _, rest = scope["path"].removeprefix("/").partition("/")
         name, slash, rest = rest.partition("/")
         request = Request(scope, receive)
-
+        self.refresh()
         response = await self.handle(request, lambda: active_release(self.data, deployment), name, slash + rest, check=True)
         await response(scope, receive, send)
 
@@ -504,22 +540,17 @@ async def health(request: Request) -> Response:
     return JSONResponse({"ok": True})
 
 
-def create_app(
-    data: Path, environments: Path, concurrent: int = 4, waiting: int = 20, functions_url: str | None = None
-) -> Starlette:
-    from litefunc.console import console_routes  # it needs this module
-
+def create_engine(data: Path, environments: Path, concurrent: int = 4, waiting: int = 20) -> Starlette:
+    """The program that answers the calls and starts the schedules. The console is another one: see `create_console`."""
     engine = Engine(data, environments, concurrent, waiting)
 
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:
         scheduler = Scheduler(engine)
-        await engine.tick()
         tasks = [asyncio.create_task(work) for work in (engine.leave_state(), scheduler.run())]
         yield
         for task in tasks:
             task.cancel()
         await scheduler.stop()
 
-    routes = [Route("/health", health), *console_routes(engine, functions_url), Route("/{path:path}", engine)]
-    return Starlette(routes=routes, lifespan=lifespan)
+    return Starlette(routes=[Route("/health", health), Route("/{path:path}", engine)], lifespan=lifespan)

@@ -111,7 +111,7 @@ def test_wrong_parts_are_refused(data, change, expected):
 
 
 def test_names_of_deployments(data):
-    for name in ("api", "console", "health", "../x", "", "A"):
+    for name in ("../x", "", "A"):
         fails(422, create_deployment, data, "p", name, parts())
     create_project(data, "q")
     create_deployment(data, "p", "shop", parts())

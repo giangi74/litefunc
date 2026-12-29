@@ -11,7 +11,7 @@ import { connectTokens, forgetSecret, showNewToken, showTokens } from "./tokens.
 export {
   $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, contentsText, defaultTest, diffFile, dotted, editForm, el, errorText, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, holdFocus, icon, isChain, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
   nameInput, nameOf, newerPart, noResult, notIsolated, offerToSave, openForm, parsePairs, part, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
-  setAddress, showPage, stoppedPart, t, toast, variablesChip, versionChip,
+  setAddress, showPage, stoppedPart, t, toast, usualOrigin, variablesChip, versionChip,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -153,8 +153,9 @@ const TOKEN_HEADER = "X-LiteFunc-Token";
 let functionsUrl = null;
 let serverName = "";
 
-/** Where the functions answer, as whoever installed the service says, or else at the address of the page. */
-const functionsOrigin = () => functionsUrl?.replace(/\/$/, "") || location.origin;
+/** Where the functions answer, as whoever installed the service says, or else on this computer at the usual port of the engine. */
+const functionsOrigin = () => functionsUrl?.replace(/\/$/, "") || usualOrigin();
+const usualOrigin = () => `${location.protocol}//${location.hostname}:8080`;
 
 /** The headers that say who is asking. Nothing is sent without a token: the login asks for one. */
 function credentials(token) {

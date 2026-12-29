@@ -9,7 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from conftest import Caller, management_token
+from conftest import Caller, create_app, management_token
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
@@ -20,7 +20,7 @@ from litefunc.executor import Outcome
 from litefunc.functions import publish
 from litefunc.projects import create_group, delete_project, group_file
 from litefunc.sandbox import Isolation
-from litefunc.server import GROUP_HEADER, VERSIONS_HEADER, create_app
+from litefunc.server import GROUP_HEADER, VERSIONS_HEADER
 from litefunc.tokens import ON_PROJECTS, PERMISSIONS, TOKEN_HEADER, Tokens
 
 VERSION = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text())["project"]["version"]
@@ -120,7 +120,7 @@ def test_functions_url_from_the_environment(data, monkeypatch, value, shown):
         monkeypatch.delenv("LITEFUNC_FUNCTIONS_URL", raising=False)
     else:
         monkeypatch.setenv("LITEFUNC_FUNCTIONS_URL", value)
-    main(["serve"])
+    main(["console"])
     assert TestClient(apps[0], base_url=BASE, headers={TOKEN_HEADER: management_token(data)}).get("/api/status").json()["functions_url"] == shown
 
 
@@ -130,12 +130,13 @@ def test_functions_url_from_the_environment(data, monkeypatch, value, shown):
     (Isolation(False, "refused", "bwrap: no\nsecond line\n"), "Attenzione: le funzioni non sono isolate. "
      "Docker non permette i container annidati: controlla security_opt in compose.yaml o nel job di Nomad. (bwrap: no second line)\n"),
 ])  # fmt: skip
-def test_serve_says_that_the_functions_are_not_isolated(data, monkeypatch, capsys, found, line):
+@pytest.mark.parametrize("command", ["serve", "console"])
+def test_both_say_that_the_functions_are_not_isolated(data, monkeypatch, capsys, command, found, line):
     checked = []
     monkeypatch.setattr(sandbox, "check", lambda: checked.append(True) or found)
     monkeypatch.setattr("uvicorn.run", lambda app, **options: checked.append("server"))
     monkeypatch.setenv("LITEFUNC_DATA", str(data))
-    main(["serve"])
+    main([command])
     assert checked == [True, "server"] and capsys.readouterr().err == line  # the check is not left to the first call
 
 
@@ -626,7 +627,7 @@ def test_deployment_cycle(client, make, project):
 def test_wrong_deployments(client, deploy):
     deploy("f")
     good = {"name": "shop", "functions": {"f": "0001"}, "chains": {}, "variables": None}
-    for change, code in (({"name": "api"}, 422), ({"name": "d"}, 409), ({"functions": {}}, 422), ({"functions": {"f": 1}}, 422), ({"functions": []}, 400),
+    for change, code in (({"name": "../api"}, 422), ({"name": "d"}, 409), ({"functions": {}}, 422), ({"functions": {"f": 1}}, 422), ({"functions": []}, 400),
                          ({"variables": "x"}, 422), ({"chains": {"c": "steps: [{function: g}]"}}, 422)):  # fmt: skip
         error(client.post(f"{P}/deployments", json=good | change), code)
     del good["variables"]
@@ -1491,7 +1492,8 @@ def test_options_of_the_server(client, app, data):
     status = client.get("/api/status").json()
     assert (status["name"], status["functions_url"]) == ("Produzione", "https://functions.example.com")
     engine = app.routes[-1].endpoint
-    assert (engine.slots, engine.executor.concurrent, engine.history.days) == (7, 2, 90)
+    engine.refresh()
+    assert (engine.slots, engine.executor.concurrent, app.state.console.history.days) == (7, 2, 90)
 
 
 @pytest.mark.parametrize("wrong, code", [
@@ -1533,7 +1535,7 @@ def test_a_log_that_cannot_be_shortened(client, app, monkeypatch):
     def locked(days):
         raise sqlite3.OperationalError("database is locked")
 
-    monkeypatch.setattr(app.routes[-1].endpoint.history, "keep", locked)
+    monkeypatch.setattr(app.state.console.history, "keep", locked)
     assert "database is locked" in error(client.put("/api/settings", json=VALUES | {"name": "x"}), 500)["message"]
     assert client.get("/api/settings").json()["values"] == VALUES | {"log_days": 365}
 
@@ -1547,12 +1549,12 @@ def test_a_shortened_log_goes_on_as_the_saved_options_say(client, app, monkeypat
 
     monkeypatch.setattr("litefunc.options._replace", full)
     error(client.put("/api/settings", json=VALUES | {"log_days": 30}), 500)
-    assert client.get("/api/settings").json()["values"]["log_days"] == app.routes[-1].endpoint.history.days == 365
+    assert client.get("/api/settings").json()["values"]["log_days"] == app.state.console.history.days == 365
 
 
 def test_schedules_stopped_while_the_log_is_shortened_stay_so(client, app, monkeypatch):
     client.put("/api/settings", json=VALUES | {"log_days": 365})
-    engine = app.routes[-1].endpoint
+    engine = app.state.console
     monkeypatch.setattr(engine.history, "keep", lambda days: engine.set_options(replace(engine.options, schedules_stopped="2026-12-27T10:00:00Z")))
     assert client.put("/api/settings", json=VALUES | {"log_days": 30}).status_code == 204
     found = client.get("/api/settings").json()

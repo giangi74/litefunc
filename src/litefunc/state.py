@@ -1,10 +1,14 @@
 """What the engine leaves on the disk for the console, which reads it without asking the engine anything."""
 
+import fcntl
 import json
+import sys
 import time
 from pathlib import Path
+from typing import TextIO
 
 from litefunc.deployments import _replace
+from litefunc.i18n import t
 
 STALE = 30  # seconds: the engine writes its state every ten
 FIELDS = {
@@ -16,6 +20,23 @@ FIELDS = {
 def engine_folder(data: Path) -> Path:
     """The only one where the engine writes. More engines would have one each."""
     return data / "engines/main"
+
+
+def hold(data: Path) -> TextIO | None:
+    """
+    To be kept as long as the engine runs: with two on the same data every schedule would start twice. It goes with the
+    process, however it ends. SystemExit if another one has it.
+    """
+    try:
+        engine_folder(data).mkdir(parents=True, exist_ok=True)
+        file = (engine_folder(data) / "lock").open("w")
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit(t("cli.engine_running", folder=engine_folder(data))) from None
+    except OSError as e:  # some network disks have no locks: answering the calls comes first
+        print(t("cli.no_lock", folder=engine_folder(data), reason=e.strerror), file=sys.stderr)
+        return None
+    return file
 
 
 def write_state(data: Path, values: dict) -> None:

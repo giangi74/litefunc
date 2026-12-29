@@ -19,7 +19,6 @@ from litefunc.i18n import t
 from litefunc.projects import project_folder, read_group
 from litefunc.schedules import Schedule
 
-RESERVED = {"api", "console", "health"}  # the other addresses of the service
 
 
 @dataclass(frozen=True)
@@ -169,8 +168,6 @@ def create_deployment(data: Path, project: str, name: str, parts: dict) -> str:
     """`parts` holds "functions" (name: version), "chains" (name: text) and "variables" (a group, or None)."""
     if not is_valid_name(name):
         raise EngineError(422, t("name.invalid"))
-    if name in RESERVED:
-        raise EngineError(422, t("deployment.reserved", name=name))
     folder = data / "deployments" / name
     if folder.exists():
         raise EngineError(409, t("deployment.exists", name=name))

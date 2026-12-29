@@ -204,6 +204,7 @@ class Scheduler:
             traceback.print_exc()
         while True:
             await next_minute()
+            self.engine.refresh()
             self._speak()
             now = time.time()
             if now <= max(last, floor):
