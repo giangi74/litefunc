@@ -4450,6 +4450,7 @@ def test_the_menu_stays_in_the_window(console, project, data, scheme):
         console.set_viewport_size({"width": width, "height": height})
         console.goto(f"{console.base}/console#/p/functions/{'w' * 63}/code")
         console.reload()
+        console.wait_for_selector(".view-line")  # until the function is open, drawing the page closes the menu
         console.click("#service .put-in")
         expect(console.locator("#service-menu button")).to_have_count(31)
         expect(console.locator("#service-menu")).to_have_attribute("style", re.compile("top"))
