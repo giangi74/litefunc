@@ -886,7 +886,10 @@ def create_console(data: Path, environments: Path, functions_url: str | None = N
     async def collect() -> None:
         """The files of the engine do not wait for someone who looks at the log."""
         while True:
-            await run_in_threadpool(engine.history.collect)
+            try:
+                await run_in_threadpool(engine.history.collect)
+            except Exception:  # nobody waits for this task: if it ended, nobody would know
+                traceback.print_exc()
             await asyncio.sleep(EVERY)
 
     @asynccontextmanager

@@ -462,7 +462,7 @@
   "monitor.caption": "Si aggiorna ogni 10 secondi",
   "monitor.unavailable": "CPU e memoria si possono misurare solo nel container Docker.",
   "engine.silent": "Il motore non dà segni di vita",
-  "engine.silent_since": "L'ultimo è di {date}. Finché è fermo le funzioni non rispondono e gli orari non partono.",
+  "engine.silent_since": "L'ultimo è di {date}. Se è fermo, le funzioni non rispondono e gli orari non partono. Se invece rispondono, non riesce a scrivere in data/engines.",
   "engine.never": "Non ha ancora scritto il suo stato in data/engines. Non è ancora partito, oppure usa un'altra cartella dei dati.",
   "monitor.cpu": "CPU",
   "monitor.memory": "Memoria",

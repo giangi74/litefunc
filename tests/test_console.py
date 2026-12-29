@@ -1622,3 +1622,20 @@ def test_unused_libraries_of_a_project_that_cannot_be_reached(client, data, tmp_
     (data / "projects/q").symlink_to(tmp_path / "not mounted")
     answer = client.get("/api/libraries/unused")
     assert answer.status_code == 500 and "disco" in answer.json()["error"]["message"]
+
+
+def test_the_console_goes_on_collecting_after_an_error(data, environments, monkeypatch, capsys):
+    """Nobody looks at that task: if it ended, the files of the engine would pile up until someone opens the log."""
+    turns = []
+
+    def collect(log):
+        turns.append(1)
+        raise ZeroDivisionError
+
+    monkeypatch.setattr(CallLog, "collect", collect)
+    monkeypatch.setattr(console, "EVERY", 0.01)
+    with TestClient(console.create_console(data, environments)):
+        until = time.monotonic() + 5
+        while len(turns) < 3 and time.monotonic() < until:
+            time.sleep(0.01)
+    assert len(turns) >= 3 and "ZeroDivisionError" in capsys.readouterr().err

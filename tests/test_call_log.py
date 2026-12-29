@@ -265,6 +265,18 @@ def test_a_line_that_makes_no_sense_is_skipped(spool, tmp_path, capsys):
     assert len(capsys.readouterr().err.splitlines()) == 7
 
 
+@pytest.mark.parametrize("damaged", ['{"id": "\\ud800", "start": NOW}', '{"id": "x", "start": NOW, "log": "\\ud800"}', "[" * 200_000, '{"id": "x", "start": NOW}'])
+def test_a_damaged_line_does_not_stop_those_after_it(spool, tmp_path, damaged):
+    """It would stop them for ever: the position goes on only when what comes before has been written."""
+    one(spool, "a")
+    [file] = spool.folder.iterdir()
+    with file.open("a") as f:
+        f.write(damaged.replace("NOW", str(time.time())) + "\n")
+    one(spool, "b")
+    log = CallLog(tmp_path / "calls.db")
+    assert {"a", "b"} <= set(ids(log)) and not log.behind
+
+
 def test_collected_files_go_away(spool, tmp_path, monkeypatch, capsys):
     log, now, true = CallLog(tmp_path / "calls.db"), time.time(), time.time
     for hours in (2, 1, 0):

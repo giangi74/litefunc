@@ -44,10 +44,11 @@ def _row(
 
 
 def _parse(line: bytes) -> dict | None:
-    """The row of a line, or nothing if it makes no sense: the engine may have ended while it wrote it."""
+    """The row of a line, or nothing if it makes no sense: the engine may have ended while it wrote it, or the disk is damaged."""
     try:
         row = dict.fromkeys(COLUMNS) | {"test": 0, "attempt": 1} | json.loads(line)
-    except (ValueError, TypeError):
+        json.dumps(row, ensure_ascii=False).encode()  # half of a character is valid JSON, but SQLite refuses it
+    except (ValueError, TypeError, RecursionError):
         return None
     fine = isinstance(row["id"], str) and isinstance(row["start"], int | float)
     return row if fine and all(v is None or isinstance(v, str | float) or isinstance(v, int) and abs(v) < 2**63 for v in row.values()) else None

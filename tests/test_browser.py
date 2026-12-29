@@ -1258,6 +1258,7 @@ def test_a_stopped_engine_is_seen(cgroup, console, monkeypatch):
     console.click("#open-home")
     home = console.locator("#home-page").get_by_role("note").filter(has_text="Il motore non dà segni di vita")
     expect(home).to_contain_text(time.strftime("%H:%M", time.localtime(last)))
+    expect(home).to_contain_text("Se invece rispondono")  # it answers also when it cannot write its state
     home.get_by_role("link", name="Monitor").click()
     notice = console.locator("#monitor").get_by_role("note").filter(has_text="Il motore non dà segni di vita")
     expect(notice).to_be_visible()
