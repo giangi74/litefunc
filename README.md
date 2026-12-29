@@ -598,6 +598,10 @@ La versione, in fondo al menu della console, sta solo in `pyproject.toml`. Prima
 
 La 1.0 arriverà quando `event`, `context`, `function.yaml` e il formato degli zip saranno stabili: da lì, cresce il primo numero ogni volta che una funzione già scritta potrebbe smettere di andare. Questo numero non c'entra con le versioni delle funzioni pubblicate.
 
+### Licenza
+
+LiteFunc ha la licenza [MIT](LICENSE). Fa eccezione `docker/seccomp.json`, che viene da [moby/profiles](https://github.com/moby/profiles) e ha la licenza [Apache 2.0](docker/LICENSE.seccomp).
+
 ## English
 
 Lightweight Python functions on your own server, or on your own computer. Each function is a folder with Python code; the engine runs it in a separate process for every HTTP call, or at the times you choose. A web console lets you write, try and publish functions, gathered in projects. A deployment decides which versions answer, and you can go back at any time. A function answers whoever has a token, or anyone if you declare it public. The console and the error messages are in Italian and English.
@@ -1191,3 +1195,7 @@ The version, at the bottom of the console menu, is only in `pyproject.toml`. Bef
 - the third one grows (0.3.0 → 0.3.1) for fixes only: `uv version --bump patch`.
 
 1.0 will come when `event`, `context`, `function.yaml` and the zip format are stable: from then on, the first number grows whenever a function already written could stop working. This number has nothing to do with the versions of the published functions.
+
+### License
+
+LiteFunc is under the [MIT](LICENSE) license. The exception is `docker/seccomp.json`, which comes from [moby/profiles](https://github.com/moby/profiles) and is under the [Apache 2.0](docker/LICENSE.seccomp) license.

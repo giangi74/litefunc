@@ -3,6 +3,7 @@ name = "litefunc"
 version = "0.9.0"
 description = "Lightweight Python functions on your own server"
 readme = "README.md"
+license = "MIT"
 authors = [
     { name = "Gian Andrea Casavecchia" }
 ]
