@@ -26,6 +26,7 @@ RUN install -d -m 777 /environments
 
 FROM base AS test
 RUN uv sync --no-cache --locked
+COPY CHANGELOG.md ./
 COPY tests tests
 COPY data data
 USER 1000:1000

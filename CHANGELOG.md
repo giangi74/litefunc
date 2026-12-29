@@ -6,6 +6,27 @@
 
 Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò che cambia per chi aggiorna.
 
+### Da pubblicare
+
+- **Attenzione:** motore e console sono due programmi. Il motore risponde alle chiamate e fa partire gli orari, sulla porta 8080. La console, con le API, è sulla 8081.
+- Se la console si ferma o è occupata, il motore continua a rispondere. Le chiamate di quel momento arrivano nel registro quando la console riparte.
+- Il motore legge soltanto i dati: scrive solo in `data/engines`.
+- Ogni deployment ha la sua coda: se uno riceve troppe chiamate, gli altri non vengono più rifiutati. L'ultimo posto libero non va mai a chi ha già tutti gli altri.
+- Le prove dalla console hanno posti loro, e non ne tolgono alle chiamate.
+- La Home e il Monitor avvisano se il motore è fermo. Il modello per Zabbix ha un avviso in più.
+- Un deployment si può chiamare anche `api`, `console` o `health`.
+- Un secondo motore sugli stessi dati non parte, e dice perché.
+- Una modifica fatta a mano in `data/settings.json` vale subito, senza riavviare.
+
+Da fare a mano, se arrivi dalla 0.11.0:
+
+1. Usa il nuovo `compose.yaml`, o il nuovo job di Nomad: ci sono tutti e due i programmi. Con Nomad crea prima la cartella `engines` dentro quella dei dati, dell'utente 1000.
+2. Nel proxy manda il nome della console alla porta 8081. Quello delle funzioni resta sulla 8080: togli da lì la regola `@reserved`, che nasconderebbe un deployment chiamato `api`.
+3. Negli script che usano le API senza passare dal proxy, cambia la porta in 8081.
+4. Lancia `litefunc token create` e `litefunc publish` nel container `console`, non più in `litefunc`.
+5. In Zabbix importa di nuovo il modello e controlla i due indirizzi nelle macro.
+6. Se vuoi, cancella `data/schedules.json`: non serve più.
+
 ### 0.11.0 (29-12-2026)
 
 - **Attenzione:** la console si apre solo con un token di gestione. La password non esiste più.
@@ -76,6 +97,27 @@ Numero assegnato dopo: allora questo punto non aveva una versione sua.
 ## English
 
 Up to 0.11.0 this is a summary, written afterwards. **Warning** marks what changes for those who update.
+
+### To be released
+
+- **Warning:** engine and console are two programs. The engine answers the calls and starts the schedules, on port 8080. The console, with the API, is on 8081.
+- If the console stops or is busy, the engine goes on answering. The calls of that time get to the log when the console starts again.
+- The engine only reads the data: it writes only in `data/engines`.
+- Every deployment has its own queue: if one gets too many calls, those of the others are no longer refused. The last free place never goes to who already has all the others.
+- The trials from the console have places of their own, and take none from the calls.
+- The Home and the Monitor say when the engine is stopped. The template for Zabbix has one more alert.
+- A deployment can also be called `api`, `console` or `health`.
+- A second engine on the same data does not start, and says why.
+- A change made by hand in `data/settings.json` applies at once, without a restart.
+
+To be done by hand, if you come from 0.11.0:
+
+1. Use the new `compose.yaml`, or the new Nomad job: both programs are there. With Nomad, first create the folder `engines` inside that of the data, for user 1000.
+2. In the proxy send the name of the console to port 8081. That of the functions stays on 8080: remove from there the rule `@reserved`, which would hide a deployment called `api`.
+3. In the scripts that use the API without going through the proxy, change the port to 8081.
+4. Run `litefunc token create` and `litefunc publish` in the container `console`, no longer in `litefunc`.
+5. In Zabbix import the template again and check the two addresses in the macros.
+6. If you like, delete `data/schedules.json`: it is no longer needed.
 
 ### 0.11.0 (2026-12-29)
 

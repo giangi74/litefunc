@@ -39,17 +39,19 @@ Poi avvia:
 docker compose up -d --wait
 ```
 
+Partono due programmi. Il **motore**, sulla porta 8080, risponde alle chiamate e fa partire gli orari. La **console**, sulla 8081, è la pagina da cui si lavora. Il motore non dipende dalla console: se lei si ferma, o è occupata, le funzioni rispondono lo stesso.
+
 La prima volta Docker scarica l'immagine già pronta, per processori Intel, AMD e ARM. Se hai modificato il codice, aggiungi `--build`: l'immagine si costruisce da questa cartella.
 
 Crea la tua chiave per entrare, un token di gestione:
 
 ```bash
-docker compose exec litefunc litefunc token create portatile
+docker compose exec console litefunc token create portatile
 ```
 
-Può fare tutto e dura 90 giorni. Il segreto, che inizia con `lf_`, si vede solo adesso: copialo, apri <http://localhost:8080/console> e incollalo lì. Il comando si può ripetere quando si vuole, per esempio se il token è perso o scaduto.
+Può fare tutto e dura 90 giorni. Il segreto, che inizia con `lf_`, si vede solo adesso: copialo, apri <http://localhost:8081/console> e incollalo lì. Il comando si può ripetere quando si vuole, per esempio se il token è perso o scaduto.
 
-Lancialo proprio così: `docker compose exec` usa l'utente del servizio. Creato da un altro utente, per esempio root, il file dei token non è leggibile dal servizio, e chi presenta un token riceve 500 finché `data/tokens.json` e `data/tokens.lock` non tornano dell'utente giusto.
+Lancialo proprio così: `docker compose exec` usa l'utente del servizio, e nel container del motore i dati si possono solo leggere. Creato da un altro utente, per esempio root, il file dei token non è leggibile dal servizio, e chi presenta un token riceve 500 finché `data/tokens.json` e `data/tokens.lock` non tornano dell'utente giusto.
 
 Apri poi **Monitor**: alla voce **Isolamento delle funzioni** deve dire **Attivo**. Vuol dire che ogni funzione vede solo i propri file, e non i segreti degli altri progetti. Su Ubuntu, dalla versione 23.10, serve prima un'impostazione del server. Quale, e che cosa fare negli altri casi, è nella guida, alla voce **Isolamento delle funzioni**.
 
@@ -116,7 +118,7 @@ Con un token si può comandare tutto LiteFunc anche da uno script, per esempio p
 
 ### Da un altro computer
 
-`compose.yaml` apre la porta 8080 solo sul computer su cui gira LiteFunc. Per arrivarci da fuori serve un proxy, cioè un programma sullo stesso server che riceve le richieste da Internet, si occupa di HTTPS e le passa a LiteFunc. Questa è la configurazione per [Caddy](https://caddyserver.com), che ottiene da sé i certificati, provata con la versione 2.11:
+`compose.yaml` apre le porte 8080 e 8081 solo sul computer su cui gira LiteFunc. Per arrivarci da fuori serve un proxy, cioè un programma sullo stesso server che riceve le richieste da Internet, si occupa di HTTPS e le passa a LiteFunc. Questa è la configurazione per [Caddy](https://caddyserver.com), che ottiene da sé i certificati, provata con la versione 2.11:
 
 ```caddyfile
 {
@@ -134,29 +136,27 @@ litefunc.example.com {
 		header X-LiteFunc-Token *
 	}
 	handle @console {
-		reverse_proxy localhost:8080
+		reverse_proxy localhost:8081
 	}
 	handle @token {
-		reverse_proxy localhost:8080
+		reverse_proxy localhost:8081
 	}
 	respond 404
 }
 
 functions.example.com {
-	@reserved path / /api /api/* /console /console/* /health
-	respond @reserved 404
 	reverse_proxy localhost:8080
 }
 ```
 
-1. Scegli due nomi e falli puntare al server: uno per la console e le API, uno per le funzioni. Con uno solo, una pagina prodotta da una funzione avrebbe lo stesso indirizzo della console e, se la funzione indica una propria `Content-Security-Policy`, potrebbe prendere il tuo token.
+1. Scegli due nomi e falli puntare al server: uno per la console e le API, che va alla porta 8081, uno per le funzioni, che va alla 8080. Con uno solo, una pagina prodotta da una funzione avrebbe lo stesso indirizzo della console e, se la funzione indica una propria `Content-Security-Policy`, potrebbe prendere il tuo token. Inoltre i deployment chiamati `api` o `console` non risponderebbero.
 2. Metti la configurazione nel `Caddyfile`, con i tuoi nomi al posto di `litefunc.example.com` e `functions.example.com`, e ricarica Caddy. Le porte 80 e 443 del server devono essere aperte.
 3. Avvia LiteFunc con `LITEFUNC_FUNCTIONS_URL=https://functions.example.com`, sulla stessa riga del comando di avvio o nel file `.env` accanto a `compose.yaml`. È facoltativo: dice solo quale indirizzo la console mostra e copia per le funzioni, non chi può chiamarle. Si può scrivere anche dopo, in **Impostazioni e manutenzione**.
 4. Apri `https://litefunc.example.com/console` ed entra con un token di gestione, come quello creato all'avvio. La pagina lo ricorda finché non chiudi la scheda; **Esci** lo dimentica, ma non lo revoca.
 
 **Senza un token le API non rispondono**, da qualunque indirizzo arrivi la richiesta. La regola `header X-LiteFunc-Token *` è una difesa in più: ferma quelle richieste già nel proxy.
 
-**Con un altro proxy** servono le stesse cose: HTTPS, due nomi e, in quello delle funzioni, il rifiuto di `/api` e `/console` come fa `@reserved`. Controlla poi che i log non contengano quell'intestazione.
+**Con un altro proxy** servono le stesse cose: HTTPS e due nomi, quello della console verso la porta 8081 e quello delle funzioni verso la 8080. Controlla poi che i log non contengano quell'intestazione.
 
 **I token nei log di Caddy.** Il primo blocco li tiene fuori. Senza, Caddy li scrive in chiaro: a ogni richiesta se accendi `log`, e anche da solo quando LiteFunc non risponde. Il blocco deve stare all'inizio, e può essercene uno solo: se il tuo `Caddyfile` ne ha già uno, aggiungi lì la parte `log`, o solo `format filter` se un `log` c'è già.
 
@@ -220,7 +220,7 @@ Con **Apache**, che deve avere i moduli `ssl`, `proxy` e `proxy_http`:
 Con nginx e Apache la barra dopo `hello`, alla fine dell'indirizzo, serve. I certificati si ottengono a parte, per esempio con [Certbot](https://certbot.eff.org); Caddy invece fa da sé.
 
 - **Il percorso.** `https://hello.example.com/2026` arriva alla funzione con `event.path` uguale a `/2026`. Con il solo nome vale `/`, e non è vuoto.
-- **Token, console e API.** Una funzione protetta continua a chiedere il token. Da questi nomi si arriva solo a quella funzione, mai alla console o alle API: la regola `@reserved` qui non serve.
+- **Token, console e API.** Una funzione protetta continua a chiedere il token. Da questi nomi si arriva solo a quella funzione, mai alla console o alle API.
 - **Le catene** non accettano nulla dopo il nome, neanche una barra. Con Caddy scrivi `rewrite * /demo/nome-catena`. Con nginx scrivi `location = /` e togli la barra alla fine di `proxy_pass`. Con Apache, al posto di `ProxyPass`, metti `ProxyPassMatch "^/()$" "http://127.0.0.1:8080/demo/nome-catena$1"`: senza le parentesi vuote e `$1` Apache aggiunge la barra.
 - **I nomi che non conosce.** Caddy risponde solo ai nomi elencati. nginx e Apache danno gli altri al primo sito che trovano, che può essere quello di una funzione: se vuoi rifiutarli, mettine prima uno che non passa nulla a LiteFunc. Con nginx basta `server { listen 443 ssl default_server; ssl_reject_handshake on; }`.
 - **I limiti di nginx.** Senza `client_max_body_size` rifiuta le richieste sopra 1 MB: `20m` è il limite iniziale di una funzione, alzalo se il suo `max_request` è più alto. Aspetta una risposta per 60 secondi: per una funzione più lenta aggiungi `proxy_read_timeout`. Con Apache l'attesa si cambia con `ProxyTimeout`.
@@ -228,15 +228,15 @@ Con nginx e Apache la barra dopo `hello`, alla fine dell'indirizzo, serve. I cer
 
 ### Con Nomad
 
-[Nomad](https://developer.hashicorp.com/nomad) avvia container su uno o più server. `litefunc.nomad.hcl` è un job di esempio, che fa ciò che `compose.yaml` fa con Docker. Il nome del server, l'immagine, la cartella dei dati, l'indirizzo e la memoria sono esempi: metti i tuoi.
+[Nomad](https://developer.hashicorp.com/nomad) avvia container su uno o più server. `litefunc.nomad.hcl` è un job di esempio, che fa ciò che `compose.yaml` fa con Docker. Il job ha due task, `litefunc` per il motore e `console`. Il nome del server, l'immagine, la cartella dei dati, l'indirizzo e la memoria sono esempi: metti i tuoi.
 
-1. Sul server crea la cartella dei dati. Deve essere dell'utente 1000, quello con cui gira il container.
+1. Sul server crea la cartella dei dati e, al suo interno, `engines`, l'unica in cui il motore scrive. Devono essere dell'utente 1000, quello con cui girano i container.
 
    ```bash
-   sudo install -d -o 1000 -g 1000 /srv/litefunc/data
+   sudo install -d -o 1000 -g 1000 /srv/litefunc/data /srv/litefunc/data/engines
    ```
 
-   Se hai già un LiteFunc con la sua cartella `data/`, copia lì il contenuto e dallo all'utente 1000. Prima però ferma il vecchio: una copia fatta mentre gira può restare a metà, e con tutti e due accesi ogni orario parte due volte. Se è una versione senza isolamento delle funzioni, prima di fermarla segui i primi quattro passi [per chi arriva da lì](#se-arrivi-da-una-versione-senza-isolamento-delle-funzioni). Dalla sua cartella, se è sullo stesso server:
+   Se hai già un LiteFunc con la sua cartella `data/`, copia lì il contenuto e dallo all'utente 1000. Prima però ferma il vecchio: una copia fatta mentre gira può restare a metà, e con tutti e due accesi ogni orario parte due volte. Dalla sua cartella, se è sullo stesso server:
 
    ```bash
    docker compose stop
@@ -262,9 +262,9 @@ Con nginx e Apache la barra dopo `hello`, alla fine dell'indirizzo, serve. I cer
    }
    ```
 
-   `host_network` dà il nome `local` all'indirizzo 127.0.0.1, che il job usa per la porta. `volumes` permette ai job di usare cartelle del server: vale per tutti i job, non solo per questo.
+   `host_network` dà il nome `local` all'indirizzo 127.0.0.1, che il job usa per le porte. `volumes` permette ai job di usare cartelle del server: vale per tutti i job, non solo per questo.
 
-3. Scegli l'immagine, in `image`. Quella già pronta è `ghcr.io/giangi74/litefunc`, per processori Intel, AMD e ARM: Nomad la scarica da solo. Dopo i due punti scrivi il numero di una [versione pubblicata](https://github.com/giangi74/litefunc/pkgs/container/litefunc), non `latest`: Nomad la scaricherebbe di nuovo a ogni avvio, e la versione potrebbe cambiare senza che tu lo chieda.
+3. Scegli l'immagine, in `image`, la stessa per i due task. Quella già pronta è `ghcr.io/giangi74/litefunc`, per processori Intel, AMD e ARM: Nomad la scarica da solo. Dopo i due punti scrivi il numero di una [versione pubblicata](https://github.com/giangi74/litefunc/pkgs/container/litefunc), non `latest`: Nomad la scaricherebbe di nuovo a ogni avvio, e la versione potrebbe cambiare senza che tu lo chieda.
 
    Se hai modificato il codice o il `Dockerfile`, costruiscila tu sul server, con un'etichetta precisa, per esempio la data, e scrivi quella in `image`. `--pull` prende le immagini di partenza più recenti, anche se il server ne ha già di vecchie.
 
@@ -282,42 +282,45 @@ Con nginx e Apache la barra dopo `hello`, alla fine dell'indirizzo, serve. I cer
    Nomad cancella un'immagine pochi minuti dopo che il job si è fermato, e una costruita da te non la ritroverebbe. Aggiungi quindi `gc { image = false }` accanto a `volumes`, nella configurazione del passo 2. Vale per tutti i job: le immagini vecchie, di qualunque job, restano sul server finché non le cancelli a mano.
 
 4. Metti i tuoi valori in `litefunc.nomad.hcl` e avvialo con `nomad job run litefunc.nomad.hcl`.
-5. Crea un token con `nomad alloc exec -job litefunc litefunc token create portatile`, ed entra con quello nella console. Prima di avere un proxy ci arrivi da un altro computer con `ssh -L 8080:localhost:8080 server`, poi apri <http://localhost:8080/console>. Guarda anche che il Monitor dica **Attivo**.
+5. Crea un token con `nomad alloc exec -task console -job litefunc litefunc token create portatile`, ed entra con quello nella console. Prima di avere un proxy ci arrivi da un altro computer con `ssh -L 8081:localhost:8081 server`, poi apri <http://localhost:8081/console>. Guarda anche che il Monitor dica **Attivo**.
 
 Al posto dei comandi di Docker che trovi qui e nella guida:
 
 | Con Docker | Con Nomad |
 | --- | --- |
-| `docker compose exec litefunc litefunc …` | `nomad alloc exec -job litefunc litefunc …` |
-| `docker compose logs litefunc` | `nomad alloc logs -stderr -job litefunc` |
+| `docker compose exec console litefunc …` | `nomad alloc exec -task console -job litefunc litefunc …` |
+| `docker compose logs litefunc`, per il motore | `nomad alloc logs -stderr -task litefunc -job litefunc` |
+| `docker compose logs console` | `nomad alloc logs -stderr -task console -job litefunc` |
 | `docker compose up -d --wait --force-recreate`, per riavviare | `nomad job restart -yes litefunc` |
 | `docker compose stop` | `nomad job stop litefunc`, poi aspetta come spiegato qui sotto |
 | `docker compose start`, `docker compose up -d --wait` | `nomad job start litefunc` |
 
 I dati sono in `/srv/litefunc/data`, o nella cartella che hai scelto, invece che in `data/`. Le librerie delle funzioni sono in `alloc/data`, una cartella che Nomad crea per il job sul disco del server. Un aggiornamento o un riavvio sullo stesso server le lascia dove sono. Dopo `nomad job stop`, o su un altro server, si installano di nuovo da sole alla prima chiamata di ogni funzione, che sarà più lenta e ha bisogno di Internet.
 
-**Fermarlo**, per esempio per un backup o un ripristino. `nomad job stop` torna prima che il container sia finito: LiteFunc si è fermato quando `nomad job status litefunc`, sotto **Allocations**, dice `complete`. Possono volerci alcuni secondi, e `dead (stopped)`, che compare subito, non basta. Se poi `nomad job start` non trova più il job, usa `nomad job run litefunc.nomad.hcl`.
+**Fermarlo**, per esempio per un backup o un ripristino. `nomad job stop` torna prima che i container siano finiti: LiteFunc si è fermato quando `nomad job status litefunc`, sotto **Allocations**, dice `complete`. Possono volerci alcuni secondi, e `dead (stopped)`, che compare subito, non basta. Se poi `nomad job start` non trova più il job, usa `nomad job run litefunc.nomad.hcl`.
 
 **Riavviarlo**, per esempio dopo aver cambiato un'impostazione del server. Serve `nomad job restart`: `nomad job run` di un job che non è cambiato non riavvia niente.
 
-**Aggiornarlo.** Fai un backup, scrivi in `image` il numero della versione nuova e lancia `nomad job run litefunc.nomad.hcl`: la vecchia si ferma, poi parte la nuova. Se l'immagine la costruisci tu, dalle ogni volta un'etichetta nuova; quella di prima resta sul server: cancellala con `docker rmi` quando non ti serve più.
+**Aggiornarlo.** Fai un backup, scrivi nelle due righe `image` il numero della versione nuova e lancia `nomad job run litefunc.nomad.hcl`: la vecchia si ferma, poi parte la nuova. Se l'immagine la costruisci tu, dalle ogni volta un'etichetta nuova; quella di prima resta sul server: cancellala con `docker rmi` quando non ti serve più.
 
 Se cambi il job, lascia queste cose come sono:
 
-- **Una copia sola**, `count = 1`, e nessun `canary`. Dati e registro sono file: con due copie insieme ogni orario partirebbe due volte. Così un aggiornamento ferma la vecchia prima di avviare la nuova. Se una seconda parte lo stesso con quella cartella dei dati, si ferma dopo pochi secondi con `database is locked`.
+- **Una copia sola**, `count = 1`, e nessun `canary`. Dati e registro sono file: con due copie insieme ogni orario partirebbe due volte. Così un aggiornamento ferma la vecchia prima di avviare la nuova. Se una seconda parte lo stesso con quella cartella dei dati, il suo motore si ferma e dice che ce n'è già un altro.
 - **Sempre lo stesso server**, quello con la cartella dei dati: lo dice `constraint`.
-- **La porta solo su un indirizzo locale.** Da fuori si passa da un proxy con HTTPS sullo stesso server, come in [Da un altro computer](#da-un-altro-computer).
+- **`restart`**, con `mode = "delay"`: Nomad riavvia da solo il programma che si è fermato. Con la regola di norma, dopo qualche tentativo fermerebbe anche l'altro.
+- **`/data:ro`** nel motore: legge soltanto i dati, e scrive in `engines`.
+- **Le porte solo su un indirizzo locale.** Da fuori si passa da un proxy con HTTPS sullo stesso server, come in [Da un altro computer](#da-un-altro-computer).
 - **`security_opt`, `cap_drop` e `user`**, uguali a `compose.yaml`: senza le tre voci di `security_opt` le funzioni non sono isolate.
 - **`init`**: senza, i processi finiti si accumulano a ogni chiamata.
 - **`kill_timeout`** più lungo dei 5 secondi che LiteFunc lascia alle chiamate in corso.
-- **`memory`** vale per tutto LiteFunc, funzioni comprese: deve bastare per quelle che girano insieme. All'inizio sono 4, ognuna con 512 MB se non hai cambiato le sue impostazioni. Se il server non ha tutta quella memoria libera il job non parte, e Nomad dice `Dimension "memory" exhausted`.
+- **`memory`** vale per ogni programma, funzioni comprese. Al motore deve bastare per quelle che girano insieme: all'inizio sono 4, ognuna con 512 MB se non hai cambiato le sue impostazioni. Alla console per le prove, al massimo due insieme. Se il server non ha tutta quella memoria libera il job non parte, e Nomad dice `Dimension "memory" exhausted`.
 
 ### Console
 
 L'icona **Guida** (?), in basso a sinistra, spiega le basi passo per passo, comprese le altre icone. Nel menu a sinistra c'è in alto ciò che riguarda il progetto aperto; in basso, sotto **Server**, le pagine che valgono per tutti: Monitor, Token, Modelli, Impostazioni e manutenzione. Il menu si può ridurre a una colonna di icone; passando il mouse su un'icona se ne legge il nome.
 
 - **Home** è la pagina che si apre per prima: per ogni progetto mostra i deployment in servizio, il contenuto e le chiamate con gli errori delle ultime 24 ore. Senza progetti dice da dove cominciare.
-- **Prova** salva ed esegue la bozza, con il gruppo di variabili scelto accanto al test, che si salva insieme a lui: ciò che risponde a chi chiama non cambia.
+- **Prova** salva ed esegue la bozza, con il gruppo di variabili scelto accanto al test, che si salva insieme a lui: ciò che risponde a chi chiama non cambia. Le prove girano nella console, due alla volta, e non tolgono posti alle chiamate.
 - **Pubblica** crea una versione numerata di codice, file, impostazioni e librerie. Per usarla, va inclusa in un deployment.
 - **Metti in servizio**, nella pagina di una funzione pubblicata o di una catena che non è in nessun deployment, la mette in uno che scegli o crei lì. Risponde solo dopo la conferma.
 - **Metti in** *nome del deployment*, nell'elenco dei deployment che si apre in alto nella pagina di una funzione o di una catena, compare quando lì risponde ancora la versione di prima. Prepara una versione del deployment uguale a quella attiva, ma aggiornata, e apre la pagina per attivarla: fino alla conferma, per chi chiama non cambia nulla.
@@ -332,16 +335,16 @@ L'icona **Guida** (?), in basso a sinistra, spiega le basi passo per passo, comp
 - **Elimina** cancella per sempre ciò che è aperto; per una funzione o una catena è in **Altro**. Ciò che è in uso non si può eliminare: una funzione usata da una catena o da un deployment, un gruppo di variabili usato da un deployment, un progetto che ha dei deployment. Le chiamate già registrate restano fino a 30 giorni, o quanto hai scelto, anche se crei un'altra funzione con lo stesso nome.
 - I **tag**, facoltativi, si scrivono nella scheda Impostazioni e filtrano la lista delle funzioni. Valgono appena salvati, senza pubblicare.
 - **Dashboard** mostra chiamate, errori e durate delle ultime 24 ore o degli ultimi 7 o 30 giorni, per le funzioni e le catene del progetto in ogni deployment. Non contiene le chiamate rifiutate prima di partire, per esempio per un metodo non ammesso. Ogni nuovo tentativo dopo un errore conta come una chiamata.
-- **Monitor** mostra CPU e memoria usate dal container nell'ultima ora, funzioni comprese, lo spazio su disco e se l'isolamento delle funzioni è attivo. I grafici ripartono a ogni riavvio; senza Docker non ci sono, e le funzioni non sono isolate.
+- **Monitor** mostra CPU e memoria usate dal motore nell'ultima ora, funzioni comprese, lo spazio su disco e se l'isolamento delle funzioni è attivo. I grafici ripartono a ogni riavvio; senza Docker non ci sono, e le funzioni non sono isolate.
 - **Token** elenca i token, con i permessi e la scadenza, ne crea di nuovi e li revoca.
 - **Modelli** elenca le funzioni già pronte da cui partire: otto di LiteFunc, per esempio per mandare un'email, ricevere un webhook, controllare un sito a orario o leggere un CSV, e le tue. **Salva come modello**, in **Altro** nella pagina di una funzione, ne aggiunge una, senza versioni né valori delle variabili. Solo un token di gestione aggiunge ed elimina i modelli; chi può creare funzioni li può usare e leggere.
-- **Impostazioni e manutenzione** riguarda tutto il server: nome, lingua dei messaggi, quante chiamate insieme e in coda (all'inizio 4 e 20) e per quanto conservare il log (30 giorni, 90 o un anno). Da lì si sospendono tutti gli orari insieme e si eliminano le librerie che nessuna funzione usa più. Vale subito, senza riavvio.
+- **Impostazioni e manutenzione** riguarda tutto il server: nome, lingua dei messaggi, quante chiamate insieme (all'inizio 4), quante in coda per ogni deployment (20) e per quanto conservare il log (30 giorni, 90 o un anno). Da lì si sospendono tutti gli orari insieme e si eliminano le librerie che nessuna funzione usa più. Vale subito, senza riavvio.
 - La scheda **Log** mostra per ogni chiamata il numero, la durata, il tempo di CPU e il picco di memoria. Con **Solo errori** cerca gli ultimi 100 errori in tutto il registro. Il picco è quello del processo più grande, non la somma; per una catena è quello del passo più pesante, mentre la CPU è la somma dei passi. Un trattino indica un valore sconosciuto: chiamate precedenti a questa novità, o processi terminati di colpo.
 - Le bozze sono file normali: si possono modificare anche con un altro editor. Se un file cambia mentre è aperto nella console con modifiche non salvate, un avviso chiede quale copia tenere.
 - `Ctrl`/`Cmd`+`S` salva, `Ctrl`/`Cmd`+`Invio` prova.
 - La lingua è quella del browser, se è italiano o inglese; si cambia dal menu in basso a sinistra.
 
-Dal terminale si pubblica con `docker compose exec litefunc litefunc publish <progetto>/<funzione>`. I deployment si creano e si attivano dalla console, oppure da uno script con un token.
+Dal terminale si pubblica con `docker compose exec console litefunc publish <progetto>/<funzione>`. I deployment si creano e si attivano dalla console, oppure da uno script con un token.
 
 ### Funzioni
 
@@ -364,11 +367,12 @@ data/
     versions/<numero>.yaml funzioni, catene e gruppo di variabili di ogni versione
   templates/<nome>/        i tuoi modelli: draft/, tests/ e info.json con la descrizione
   tokens.json              nomi, permessi e impronte dei token
-  schedules.json           ultimo controllo degli orari ed esecuzioni in corso
   settings.json            impostazioni del server cambiate dalla console
+  calls.db                 registro delle chiamate, scritto dalla console
+  engines/main/            ciò che scrive il motore: il suo stato, gli orari e le chiamate da portare nel registro
 ```
 
-I nomi usano lettere minuscole, cifre e trattini. Per i deployment `api`, `console` e `health` sono riservati. Git tiene bozze, test, catene e modelli; variabili, versioni, deployment e token restano solo su questo computer: per conservarli fai un backup della cartella `data/`. I passi, anche per ripristinarlo, sono nella guida, alla voce **Fare un backup**.
+I nomi usano lettere minuscole, cifre e trattini. Git tiene bozze, test, catene e modelli; variabili, versioni, deployment e token restano solo su questo computer: per conservarli fai un backup della cartella `data/`. I passi, anche per ripristinarlo, sono nella guida, alla voce **Fare un backup**.
 
 ```python
 from litefunc import Response
@@ -474,7 +478,7 @@ Uno zip contiene codice che verrà eseguito: carica solo quelli di cui ti fidi.
 
 ### Aggiornamenti
 
-Fai un backup, come dice la guida alla voce [Fare un backup](http://localhost:8080/console/guide/it.html#backup). Poi, nella cartella di LiteFunc:
+Leggi in [`CHANGELOG.md`](CHANGELOG.md) che cosa cambia e che cosa va fatto a mano. Fai un backup, come dice la guida alla voce [Fare un backup](http://localhost:8081/console/guide/it.html#backup). Poi, nella cartella di LiteFunc:
 
 ```bash
 git pull &&
@@ -485,72 +489,6 @@ git pull &&
 `git pull` aggiorna anche `compose.yaml`, che a volte cambia insieme all'immagine. Se qualcosa non si scarica, gli altri comandi non partono e la versione di prima resta accesa. Se hai modificato il codice o il `Dockerfile`, al posto di `docker compose pull` usa `docker compose build --pull`. Con Nomad vedi [Con Nomad](#con-nomad).
 
 Per restare su una versione precisa, in `compose.yaml` scrivi il suo numero al posto di `latest`. L'elenco è nella [pagina delle immagini](https://github.com/giangi74/litefunc/pkgs/container/litefunc).
-
-#### Se arrivi da una versione senza isolamento delle funzioni
-
-Finora una funzione poteva scrivere ovunque nei dati di LiteFunc, e leggere quelli degli altri progetti. Ora no. I primi quattro passi si fanno con la versione di prima ancora accesa:
-
-1. Fai un backup, come prima di ogni aggiornamento: i passi sono nella guida, alla voce [Fare un backup](http://localhost:8080/console/guide/it.html#backup).
-2. Cerca le funzioni che scrivono accanto al proprio codice, o in altre cartelle di LiteFunc: dopo l'aggiornamento riceveranno un errore, «Read-only file system» oppure «No such file or directory». Questo comando elenca ciò che quelle pubblicate hanno già scritto accanto al codice:
-
-   ```bash
-   docker compose exec litefunc find /data/projects -path '*/versions/*/*' -type f -perm -u+w
-   ```
-
-   - I file di appoggio, che servono solo durante la chiamata, vanno scritti con `tempfile`.
-   - I dati che devono restare da una chiamata all'altra, come un contatore, un CSV o un piccolo database SQLite, vanno altrove, per esempio in un database. Con `tempfile` la funzione non darebbe errore, ma li perderebbe alla fine di ogni chiamata.
-
-   Ciò che una funzione ha già scritto è nella cartella della sua versione pubblicata, `data/projects/<progetto>/functions/<funzione>/versions/<numero>/`. Pubblicare copia la bozza, non quella cartella: porta i dati nel posto nuovo prima di mettere in servizio la funzione cambiata.
-
-   Cerca anche le funzioni che leggono fuori dalla propria cartella. Non troveranno più:
-
-   - codice o dati presi da `/data`, per esempio dalla cartella di un'altra funzione: mettine una copia nella bozza di ognuna;
-   - una cartella del server che hai aggiunto ai `volumes` di `compose.yaml`: spostala sotto `/usr` del container, per esempio in `/usr/share/listini`. Le funzioni di ogni progetto la possono leggere, ma non scriverci;
-   - programmi che hai aggiunto all'immagine fuori da `/usr`, per esempio in `/opt`: installali sotto `/usr`.
-3. Cerca i collegamenti: `find data -type l`. Cancella quelli che non hai messo tu. Pubblicando si copia ciò a cui un collegamento porta, quindi uno lasciato da una funzione potrebbe mettere le variabili di un altro progetto dentro una versione pubblicata. Al posto dei tuoi verso file esterni metti una copia del file: nella bozza una funzione non li legge più.
-4. Pubblica di nuovo le funzioni che hai cambiato e mettile in servizio, con una nuova versione dei deployment che le usano. Finché non lo fai risponde la versione pubblicata prima, che dopo l'aggiornamento darebbe errore. Solo quelle che ora cercano qualcosa sotto `/usr` vanno messe in servizio dopo il passo 6.
-5. Scarica il codice della versione nuova nella cartella di LiteFunc, per esempio con `git pull`. Se avevi modificato `compose.yaml` o `Dockerfile`, riporta le modifiche in quelli nuovi, con le cartelle e i programmi per le funzioni sotto `/usr`. In `compose.yaml` `security_opt` ha tre voci, che servono tutte.
-
-   Se avviavi LiteFunc con `LITEFUNC_UID=… LITEFUNC_GID=…` davanti al comando, scrivi quei numeri in `.env`, come in [Avvio](#avvio). Senza, il passo 6 lo avvia come utente 1000: se quell'utente non può scrivere nei tuoi dati, LiteFunc si ferma con `unable to open database file`. Se i numeri erano 0, cioè root, non scriverli: nel passo 6 aggiungi `sudo chown -R 1000:1000 data &&` prima di `docker compose up`.
-6. Scarica l'immagine nuova, svuota il volume delle librerie, perché finora ogni funzione poteva scriverci, e avvia:
-
-   ```bash
-   docker compose pull &&
-     docker compose rm --stop --force &&
-     docker volume rm --force litefunc_environments &&
-     docker compose up -d --wait
-   ```
-
-   Se l'immagine non si scarica, gli altri comandi non partono e la versione di prima resta accesa. Se hai modificato il `Dockerfile`, al posto di `docker compose pull` usa `docker compose build --pull`.
-7. Guarda il **Monitor**: l'isolamento deve essere **Attivo**.
-
-Le librerie si installano di nuovo da sole alla prima chiamata di ogni funzione, che sarà più lenta e ha bisogno di Internet. Se non svuoti il volume, quelle di prima restano sul disco senza servire a niente, finché non premi **Elimina le librerie non usate**.
-
-#### Se entravi con la password
-
-Dalla 0.11.0 la password della console non esiste più: si entra solo con un token di gestione, anche da `localhost`. Se non ne hai uno, dopo l'aggiornamento crealo dal terminale del server con `litefunc token create`, come al primo avvio. Funzioni, orari e token che hai già non cambiano. Il file `data/console.json` non serve più: puoi cancellarlo.
-
-#### Se arrivi da una versione senza token
-
-**Dopo l'aggiornamento i deployment che hai già rispondono 401 a chi chiama senza token**, anche da `localhost`. Per ognuno scegli:
-
-- crea un token con `call` su quel deployment e fallo mandare a chi chiama, nell'intestazione `X-LiteFunc-Token`;
-- oppure, se deve rispondere a chiunque, rendi pubblica la funzione o la catena e mettila in servizio con una nuova versione del deployment. Le scelte iniziali sono quelle di adesso, quindi vanno cambiate: per una funzione, che prima va pubblicata, scegli la versione appena nata; per una catena scegli **attuale del progetto**. Poi attiva la nuova versione.
-
-Le funzioni a orario continuano a partire.
-
-#### Se hai dati di una versione senza progetti
-
-`data/functions` e `data/chains` non vengono più letti: all'avvio il terminale lo ricorda. Nulla viene cancellato né spostato da solo. A servizio fermo, dopo aver copiato `data/` altrove:
-
-1. crea `data/projects/<progetto>/` e spostaci dentro le cartelle `functions` e `chains`;
-2. copia il contenuto di ogni `variables.env` in un gruppo, cioè in `data/projects/<progetto>/variables/<gruppo>.env`, poi cancella i `variables.env` e i file `active` rimasti nelle funzioni;
-3. riavvia, crea un deployment con le versioni che vuoi e attivalo;
-4. aggiorna chi chiama: gli indirizzi `/<funzione>` e `/chains/<nome>` non rispondono più.
-
-Le versioni pubblicate allora non hanno l'elenco completo delle librerie: se `requirements.txt` non dice la versione esatta, quando l'ambiente viene ricreato può arrivarne una più recente. Per fissarle, pubblica di nuovo.
-
-Si caricano ancora anche gli zip di allora. Le loro variabili non vengono caricate; l'anteprima ne elenca i nomi.
 
 ### Limiti da conoscere
 
@@ -565,10 +503,10 @@ Si caricano ancora anche gli zip di allora. Le loro variabili non vengono carica
 - I permessi seguono il nome del progetto: se lo elimini e ne crei un altro uguale, i token di prima valgono anche per quello. Lo stesso vale per le librerie, che restano sul disco finché non premi **Elimina le librerie non usate**. Se hai eliminato il progetto per una libreria dannosa, dai a quello nuovo un altro nome: il pulsante lascia le librerie installate nell'ultima ora, e una dannosa può cambiare la propria data per restare.
 - Non resta traccia di quale token ha fatto che cosa.
 - Fino alla 0.10.0 la console si apriva con una password. Se torni a una di quelle versioni e non l'avevi scelta, sceglila subito: può farlo chiunque arrivi alla porta di LiteFunc.
-- Prima di tornare a una versione precedente di LiteFunc revoca i token con `monitor`: quella considera rovinato l'intero file dei token, e non funziona più nessuno. Poi, a servizio fermo, cancella `data/schedules.json`: altrimenti, quando passi di nuovo a una versione recente, le partenze a orario avvenute nel frattempo risultano perse. Le versioni fino alla 0.6.5 non leggono `data/settings.json`: cancellano subito dal log le chiamate più vecchie di 30 giorni e fanno partire gli orari che avevi sospeso tutti insieme. Se torni a una versione senza isolamento delle funzioni, rimetti anche il suo `compose.yaml`: quella non applica da sé il filtro di Docker, e con le voci di `security_opt` di adesso resterebbe senza.
+- Prima di tornare a una versione precedente di LiteFunc revoca i token con `monitor`: quella considera rovinato l'intero file dei token, e non funziona più nessuno. Poi, a servizio fermo, cancella `schedules.json` in `data/engines/main` e, se c'è, in `data`: altrimenti, quando passi di nuovo a una versione recente, le partenze a orario avvenute nel frattempo risultano perse. Le versioni fino alla 0.6.5 non leggono `data/settings.json`: cancellano subito dal log le chiamate più vecchie di 30 giorni e fanno partire gli orari che avevi sospeso tutti insieme. Fino alla 0.11.0 c'è un programma solo: rimetti anche il `compose.yaml` di quella versione. Quelle senza isolamento delle funzioni, inoltre, non applicano da sé il filtro di Docker, e con le voci di `security_opt` di adesso resterebbero senza.
 - Chi ruba un token di gestione ha tutta la console: per questo è meglio che scada.
-- Una funzione pubblica può essere chiamata da chiunque quante volte vuole, e usa gli stessi posti e la stessa coda delle altre, orari compresi: può rallentare tutto. Un limite alle richieste si mette nel proxy.
-- Rete, CPU, memoria, disco, posti per le chiamate e coda sono in comune: una funzione, o un deployment molto carico, può rallentare tutti gli altri o riempire il disco.
+- Una funzione pubblica può essere chiamata da chiunque quante volte vuole, e riempie la coda del suo deployment: chi chiama le altre funzioni dello stesso deployment può ricevere 503. Un limite alle richieste si mette nel proxy.
+- Rete, CPU, memoria e disco sono in comune: una funzione, o un deployment molto carico, può rallentare tutti gli altri o riempire il disco. I posti per le chiamate sono in comune tranne uno: se i deployment attivi sono più di uno, nessuno può prenderli tutti. Con un posto solo questa riserva non c'è.
 - Le funzioni a orario usano gli stessi posti delle chiamate: molte nello stesso minuto fanno aspettare chi chiama. Nessuna viene rifiutata perché il servizio è occupato.
 - Se il servizio è spento all'ora di una partenza, quella partenza non si recupera, ma quando riparte il log lo dice. Se la precedente dello stesso orario è ancora in corso, si salta e il log lo dice.
 - Le chiamate che aspettano un nuovo tentativo lasciano il posto alle altre, e non c'è un limite a quante possono aspettare.
@@ -579,8 +517,9 @@ Si caricano ancora anche gli zip di allora. Le loro variabili non vengono carica
 - La versione di Python e i programmi di sistema sono quelli del container, uguali per tutti: un'immagine nuova può cambiarli anche per i deployment esistenti.
 - LiteFunc non controlla che davanti ci sia HTTPS: senza, i token viaggiano in chiaro.
 - Le funzioni pubbliche si possono chiamare da qualsiasi pagina, con un collegamento o un modulo; lo script di un sito con un altro indirizzo, di norma, non può leggerne la risposta.
-- Le pagine HTML prodotte dalle funzioni sono limitate con `Content-Security-Policy: sandbox`, perché da `localhost`, o con un nome solo, condividono l'indirizzo con la console: così i loro script non arrivano al tuo token. Una funzione che serve un'applicazione web completa può indicare la propria `Content-Security-Policy`, ma allora, a quell'indirizzo, i suoi script possono prenderlo. Se le funzioni hanno un nome tutto loro, no.
+- Le pagine HTML prodotte dalle funzioni sono limitate con `Content-Security-Policy: sandbox`, perché in una prova, o con un nome solo per tutti e due i programmi, condividono l'indirizzo con la console: così i loro script non arrivano al tuo token. Una funzione che serve un'applicazione web completa può indicare la propria `Content-Security-Policy`, ma allora, a quell'indirizzo, i suoi script possono prenderlo. Se le funzioni hanno un nome tutto loro, può succedere solo in una prova.
 - Il limite di memoria vale per ogni processo, non per la somma dei processi figli, e solo su Linux (quindi sempre nel container).
+- Se la console è ferma le chiamate non si perdono: aspettano in `data/engines` e arrivano nel registro quando riparte.
 - Il registro (`data/calls.db`) conserva 30 giorni di esiti, consumi e log, o di più se lo scegli. Non contiene richieste e risposte, salvo ciò che la funzione stessa scrive nel log o in un messaggio d'errore. Le richieste di esempio salvate dalla console restano invece in `tests/`, file compresi.
 
 ### Lingue
@@ -605,7 +544,8 @@ Per usare la console senza Docker serve l'editor Monaco, che l'immagine Docker s
 ```bash
 mkdir -p src/litefunc/static/monaco
 curl -fsSL https://registry.npmjs.org/monaco-editor/-/monaco-editor-0.58.0.tgz | tar xz -C src/litefunc/static/monaco --strip-components=1 package/min package/LICENSE package/ThirdPartyNotices.txt
-uv run litefunc serve
+uv run litefunc serve      # il motore, porta 8080
+uv run litefunc console    # la console, porta 8081, in un altro terminale
 ```
 
 Con l'editor e Google Chrome installati, `uv run pytest` prova la console anche in un browser vero; altrimenti salta quei test.
@@ -626,7 +566,7 @@ La versione, in fondo al menu della console, sta solo in `pyproject.toml`. Prima
 - cresce il secondo numero (0.3 → 0.4) quando arriva una novità o cambia qualcosa di esistente: `uv version --bump minor`;
 - cresce il terzo (0.3.0 → 0.3.1) per sole correzioni: `uv version --bump patch`.
 
-Dopo il commit, un tag con lo stesso numero pubblica l'immagine:
+Lo stesso numero va in `litefunc.nomad.hcl`, e in `CHANGELOG.md` al posto di «Da pubblicare», con la data. Dopo il commit, un tag con lo stesso numero pubblica l'immagine:
 
 ```bash
 git tag -a v0.10.0 -m "LiteFunc 0.10.0"
@@ -670,17 +610,19 @@ Then start it:
 docker compose up -d --wait
 ```
 
+Two programs start. The **engine**, on port 8080, answers the calls and starts the schedules. The **console**, on 8081, is the page you work from. The engine does not depend on the console: if that stops, or is busy, the functions answer all the same.
+
 The first time, Docker downloads the ready-made image, for Intel, AMD and ARM processors. If you changed the code, add `--build`: the image is built from this folder.
 
 Create your key to get in, a management token:
 
 ```bash
-docker compose exec litefunc litefunc token create laptop
+docker compose exec console litefunc token create laptop
 ```
 
-It can do everything and lasts 90 days. The secret, which starts with `lf_`, is shown only now: copy it, open <http://localhost:8080/console> and paste it there. You can run the command again whenever you like, for example if the token is lost or has expired.
+It can do everything and lasts 90 days. The secret, which starts with `lf_`, is shown only now: copy it, open <http://localhost:8081/console> and paste it there. You can run the command again whenever you like, for example if the token is lost or has expired.
 
-Run it exactly like this: `docker compose exec` uses the user of the service. If another user creates it, for example root, the service cannot read the file of the tokens, and whoever sends a token gets 500 until `data/tokens.json` and `data/tokens.lock` belong to the right user again.
+Run it exactly like this: `docker compose exec` uses the user of the service, and in the container of the engine the data can only be read. If another user creates it, for example root, the service cannot read the file of the tokens, and whoever sends a token gets 500 until `data/tokens.json` and `data/tokens.lock` belong to the right user again.
 
 Then open **Monitor**: under **Function isolation** it must say **Active**. It means that each function sees only its own files, and not the secrets of the other projects. On Ubuntu, from version 23.10, a setting of the server is needed first. Which one, and what to do in the other cases, is in the guide, under **Function isolation**.
 
@@ -747,7 +689,7 @@ With a token you can also control all of LiteFunc from a script, for example to 
 
 ### From another computer
 
-`compose.yaml` opens port 8080 only on the computer where LiteFunc runs. To get there from outside you need a proxy, that is a program on the same server that receives the requests from the Internet, takes care of HTTPS and passes them to LiteFunc. This is the configuration for [Caddy](https://caddyserver.com), which gets the certificates by itself, tried with version 2.11:
+`compose.yaml` opens ports 8080 and 8081 only on the computer where LiteFunc runs. To get there from outside you need a proxy, that is a program on the same server that receives the requests from the Internet, takes care of HTTPS and passes them to LiteFunc. This is the configuration for [Caddy](https://caddyserver.com), which gets the certificates by itself, tried with version 2.11:
 
 ```caddyfile
 {
@@ -765,29 +707,27 @@ litefunc.example.com {
 		header X-LiteFunc-Token *
 	}
 	handle @console {
-		reverse_proxy localhost:8080
+		reverse_proxy localhost:8081
 	}
 	handle @token {
-		reverse_proxy localhost:8080
+		reverse_proxy localhost:8081
 	}
 	respond 404
 }
 
 functions.example.com {
-	@reserved path / /api /api/* /console /console/* /health
-	respond @reserved 404
 	reverse_proxy localhost:8080
 }
 ```
 
-1. Choose two names and make them point to the server: one for the console and the API, one for the functions. With only one, a page produced by a function would have the same address as the console and, if the function sets a `Content-Security-Policy` of its own, could take its token.
+1. Choose two names and make them point to the server: one for the console and the API, which goes to port 8081, one for the functions, which goes to 8080. With only one, a page produced by a function would have the same address as the console and, if the function sets a `Content-Security-Policy` of its own, could take its token. Besides, the deployments called `api` or `console` would not answer.
 2. Put the configuration in the `Caddyfile`, with your names in place of `litefunc.example.com` and `functions.example.com`, and reload Caddy. Ports 80 and 443 of the server must be open.
 3. Start LiteFunc with `LITEFUNC_FUNCTIONS_URL=https://functions.example.com`, on the same line as the start command or in the `.env` file next to `compose.yaml`. It is optional: it only says which address the console shows and copies for the functions, not who can call them. You can also write it later, in **Settings and maintenance**.
 4. Open `https://litefunc.example.com/console`. Log in with a management token, such as the one created at the start. The page remembers it until you close the tab; **Log out** forgets it, but does not revoke it.
 
 **Without a token the API does not answer**, whatever address the request comes from. The rule `header X-LiteFunc-Token *` is one more defence: it already stops those requests in the proxy.
 
-**With another proxy** you need the same things: HTTPS, two names and, in that of the functions, the refusal of `/api` and `/console` as `@reserved` does. Then check that the logs do not contain that header.
+**With another proxy** you need the same things: HTTPS and two names, that of the console to port 8081 and that of the functions to 8080. Then check that the logs do not contain that header.
 
 **The tokens in the logs of Caddy.** The first block keeps them out. Without it Caddy writes them in clear: at every request if you turn on `log`, and also by itself when LiteFunc does not answer. The block must be at the beginning, and there can be only one: if your `Caddyfile` already has one, add the `log` part there, or only `format filter` if there is a `log` already.
 
@@ -851,7 +791,7 @@ With **Apache**, which must have the modules `ssl`, `proxy` and `proxy_http`:
 With nginx and Apache the slash after `hello`, at the end of the address, is needed. The certificates are obtained separately, for example with [Certbot](https://certbot.eff.org); Caddy, instead, does it by itself.
 
 - **The path.** `https://hello.example.com/2026` gets to the function with `event.path` equal to `/2026`. With the name alone it is `/`, and not empty.
-- **Tokens, console and API.** A protected function still asks for the token. These names lead only to that function, never to the console or the API: the `@reserved` rule is not needed here.
+- **Tokens, console and API.** A protected function still asks for the token. These names lead only to that function, never to the console or the API.
 - **Chains** accept nothing after the name, not even a slash. With Caddy write `rewrite * /demo/chain-name`. With nginx write `location = /` and remove the slash at the end of `proxy_pass`. With Apache, in place of `ProxyPass`, put `ProxyPassMatch "^/()$" "http://127.0.0.1:8080/demo/chain-name$1"`: without the empty parentheses and `$1` Apache adds the slash.
 - **The names it does not know.** Caddy answers only to the names listed. nginx and Apache give the others to the first site they find, which can be that of a function: if you want to refuse them, put before it one that passes nothing to LiteFunc. With nginx `server { listen 443 ssl default_server; ssl_reject_handshake on; }` is enough.
 - **The limits of nginx.** Without `client_max_body_size` it refuses requests above 1 MB: `20m` is the initial limit of a function, raise it if its `max_request` is higher. It waits 60 seconds for an answer: for a slower function add `proxy_read_timeout`. With Apache the wait is changed with `ProxyTimeout`.
@@ -859,15 +799,15 @@ With nginx and Apache the slash after `hello`, at the end of the address, is nee
 
 ### With Nomad
 
-[Nomad](https://developer.hashicorp.com/nomad) starts containers on one or more servers. `litefunc.nomad.hcl` is an example job, which does what `compose.yaml` does with Docker. The name of the server, the image, the folder of the data, the address and the memory are examples: put your own.
+[Nomad](https://developer.hashicorp.com/nomad) starts containers on one or more servers. `litefunc.nomad.hcl` is an example job, which does what `compose.yaml` does with Docker. The job has two tasks, `litefunc` for the engine and `console`. The name of the server, the image, the folder of the data, the address and the memory are examples: put your own.
 
-1. On the server create the folder of the data. It must belong to user 1000, the one the container runs as.
+1. On the server create the folder of the data and, inside it, `engines`, the only one the engine writes in. They must belong to user 1000, the one the containers run as.
 
    ```bash
-   sudo install -d -o 1000 -g 1000 /srv/litefunc/data
+   sudo install -d -o 1000 -g 1000 /srv/litefunc/data /srv/litefunc/data/engines
    ```
 
-   If you already have a LiteFunc with its `data/` folder, copy its content there and give it to user 1000. But first stop the old one: a copy made while it runs can be half written, and with both running every schedule starts twice. If it is a release without function isolation, before stopping it follow the first four steps [for those who come from there](#if-you-come-from-a-release-without-function-isolation). From its folder, if it is on the same server:
+   If you already have a LiteFunc with its `data/` folder, copy its content there and give it to user 1000. But first stop the old one: a copy made while it runs can be half written, and with both running every schedule starts twice. From its folder, if it is on the same server:
 
    ```bash
    docker compose stop
@@ -893,9 +833,9 @@ With nginx and Apache the slash after `hello`, at the end of the address, is nee
    }
    ```
 
-   `host_network` gives the name `local` to the address 127.0.0.1, which the job uses for the port. `volumes` lets the jobs use folders of the server: it applies to every job, not only to this one.
+   `host_network` gives the name `local` to the address 127.0.0.1, which the job uses for the ports. `volumes` lets the jobs use folders of the server: it applies to every job, not only to this one.
 
-3. Choose the image, in `image`. The ready-made one is `ghcr.io/giangi74/litefunc`, for Intel, AMD and ARM processors: Nomad downloads it by itself. After the colon write the number of a [published version](https://github.com/giangi74/litefunc/pkgs/container/litefunc), not `latest`: Nomad would download it again at every start, and the version could change without you asking.
+3. Choose the image, in `image`, the same for the two tasks. The ready-made one is `ghcr.io/giangi74/litefunc`, for Intel, AMD and ARM processors: Nomad downloads it by itself. After the colon write the number of a [published version](https://github.com/giangi74/litefunc/pkgs/container/litefunc), not `latest`: Nomad would download it again at every start, and the version could change without you asking.
 
    If you changed the code or the `Dockerfile`, build it yourself on the server, with an exact tag, for example the date, and write that one in `image`. `--pull` takes the latest images to start from, even if the server already has old ones.
 
@@ -913,42 +853,45 @@ With nginx and Apache the slash after `hello`, at the end of the address, is nee
    Nomad deletes an image a few minutes after the job has stopped, and would not find again one that you built. So add `gc { image = false }` next to `volumes`, in the configuration of step 2. It applies to every job: the old images, of any job, stay on the server until you delete them by hand.
 
 4. Put your values in `litefunc.nomad.hcl` and start it with `nomad job run litefunc.nomad.hcl`.
-5. Create a token with `nomad alloc exec -job litefunc litefunc token create laptop`, and log in to the console with it. Until you have a proxy, from another computer you get there with `ssh -L 8080:localhost:8080 server`, then open <http://localhost:8080/console>. Check also that the Monitor says **Active**.
+5. Create a token with `nomad alloc exec -task console -job litefunc litefunc token create laptop`, and log in to the console with it. Until you have a proxy, from another computer you get there with `ssh -L 8081:localhost:8081 server`, then open <http://localhost:8081/console>. Check also that the Monitor says **Active**.
 
 In place of the Docker commands that you find here and in the guide:
 
 | With Docker | With Nomad |
 | --- | --- |
-| `docker compose exec litefunc litefunc …` | `nomad alloc exec -job litefunc litefunc …` |
-| `docker compose logs litefunc` | `nomad alloc logs -stderr -job litefunc` |
+| `docker compose exec console litefunc …` | `nomad alloc exec -task console -job litefunc litefunc …` |
+| `docker compose logs litefunc`, for the engine | `nomad alloc logs -stderr -task litefunc -job litefunc` |
+| `docker compose logs console` | `nomad alloc logs -stderr -task console -job litefunc` |
 | `docker compose up -d --wait --force-recreate`, to restart | `nomad job restart -yes litefunc` |
 | `docker compose stop` | `nomad job stop litefunc`, then wait as explained below |
 | `docker compose start`, `docker compose up -d --wait` | `nomad job start litefunc` |
 
 The data is in `/srv/litefunc/data`, or in the folder you chose, instead of `data/`. The libraries of the functions are in `alloc/data`, a folder that Nomad makes for the job on the disk of the server. An update or a restart on the same server leaves them where they are. After `nomad job stop`, or on another server, they are installed again by themselves at the first call of each function, which will be slower and needs the Internet.
 
-**Stopping it**, for example for a backup or to restore one. `nomad job stop` comes back before the container has ended: LiteFunc has stopped when `nomad job status litefunc`, under **Allocations**, says `complete`. It can take some seconds, and `dead (stopped)`, which appears at once, is not enough. If `nomad job start` then no longer finds the job, use `nomad job run litefunc.nomad.hcl`.
+**Stopping it**, for example for a backup or to restore one. `nomad job stop` comes back before the containers have ended: LiteFunc has stopped when `nomad job status litefunc`, under **Allocations**, says `complete`. It can take some seconds, and `dead (stopped)`, which appears at once, is not enough. If `nomad job start` then no longer finds the job, use `nomad job run litefunc.nomad.hcl`.
 
 **Restarting it**, for example after changing a setting of the server. You need `nomad job restart`: `nomad job run` on a job that has not changed restarts nothing.
 
-**Updating it.** Make a backup, write the number of the new version in `image` and run `nomad job run litefunc.nomad.hcl`: the old one stops, then the new one starts. If you build the image yourself, give it a new tag every time; the earlier one stays on the server: delete it with `docker rmi` when you no longer need it.
+**Updating it.** Make a backup, write the number of the new version in the two `image` lines and run `nomad job run litefunc.nomad.hcl`: the old one stops, then the new one starts. If you build the image yourself, give it a new tag every time; the earlier one stays on the server: delete it with `docker rmi` when you no longer need it.
 
 If you change the job, leave these things as they are:
 
-- **A single copy**, `count = 1`, and no `canary`. Data and log are files: with two copies together every schedule would start twice. This way an update stops the old one before starting the new one. If a second one starts anyway with that data folder, it stops after a few seconds with `database is locked`.
+- **A single copy**, `count = 1`, and no `canary`. Data and log are files: with two copies together every schedule would start twice. This way an update stops the old one before starting the new one. If a second one starts anyway with that data folder, its engine stops and says that there is already another one.
 - **Always the same server**, the one with the folder of the data: `constraint` says so.
-- **The port only on a local address.** From outside you go through a proxy with HTTPS on the same server, as in [From another computer](#from-another-computer).
+- **`restart`**, with `mode = "delay"`: Nomad starts again by itself the program that stopped. With its usual rule, after a few attempts it would stop the other one too.
+- **`/data:ro`** in the engine: it only reads the data, and writes in `engines`.
+- **The ports only on a local address.** From outside you go through a proxy with HTTPS on the same server, as in [From another computer](#from-another-computer).
 - **`security_opt`, `cap_drop` and `user`**, the same as in `compose.yaml`: without the three entries of `security_opt` the functions are not isolated.
 - **`init`**: without it, the processes that ended pile up at every call.
 - **`kill_timeout`** longer than the 5 seconds that LiteFunc gives to the calls in progress.
-- **`memory`** is for the whole of LiteFunc, functions included: it must be enough for those that run together. At first they are 4, each with 512 MB if you have not changed its settings. If the server does not have all that memory free the job does not start, and Nomad says `Dimension "memory" exhausted`.
+- **`memory`** is for each program, functions included. For the engine it must be enough for those that run together: at first they are 4, each with 512 MB if you have not changed its settings. For the console, for the trials, at most two together. If the server does not have all that memory free the job does not start, and Nomad says `Dimension "memory" exhausted`.
 
 ### Console
 
 The **Guide** icon (?), at the bottom left, explains the basics step by step, the other icons included. In the menu on the left, what concerns the open project is at the top; at the bottom, under **Server**, there are the pages that apply to all of them: Monitor, Tokens, Templates, Settings and maintenance. The menu can be reduced to a column of icons; move the mouse over an icon to read its name.
 
 - **Home** is the page that opens first: for each project it shows the deployments in service, the contents and the calls with the errors of the last 24 hours. Without projects it says where to start.
-- **Run** saves and runs the draft, with the group of variables chosen next to the test, which is saved with it: what callers get does not change.
+- **Run** saves and runs the draft, with the group of variables chosen next to the test, which is saved with it: what callers get does not change. The trials run in the console, two at a time, and take no places from the calls.
 - **Publish** creates a numbered version of code, files, settings and libraries. To use it, include it in a deployment.
 - **Put in service**, in the page of a published function or of a chain that is in no deployment, puts it in one that you choose or create there. It answers only after you confirm.
 - **Put in** *name of the deployment*, in the list of the deployments that opens at the top of the page of a function or a chain, appears when the earlier version still answers there. It prepares a version of the deployment equal to the active one, but updated, and opens the page to activate it: until you confirm, nothing changes for callers.
@@ -963,16 +906,16 @@ The **Guide** icon (?), at the bottom left, explains the basics step by step, th
 - **Delete** removes what is open for good; for a function or a chain it is in **More**. What is in use cannot be deleted: a function used by a chain or by a deployment, a group of variables used by a deployment, a project that has deployments. Calls already logged stay for up to 30 days, or as long as you have chosen, even if you create another function with the same name.
 - **Tags**, optional, are written in the Settings tab and filter the list of functions. They apply as soon as you save, without publishing.
 - **Dashboard** shows calls, errors and durations of the last 24 hours, 7 or 30 days, for the functions and the chains of the project in each deployment. It does not include calls rejected before starting, for example because of a method that is not allowed. Every new attempt after an error counts as a call.
-- **Monitor** shows the CPU and memory used by the container in the last hour, functions included, the disk space and whether function isolation is active. The charts start again at every restart; without Docker there are none, and the functions are not isolated.
+- **Monitor** shows the CPU and memory used by the engine in the last hour, functions included, the disk space and whether function isolation is active. The charts start again at every restart; without Docker there are none, and the functions are not isolated.
 - **Tokens** lists the tokens, with their permissions and expiry, creates new ones and revokes them.
 - **Templates** lists the ready-made functions you can start from: eight from LiteFunc, for example to send an email, receive a webhook, check a site on a schedule or read a CSV, and yours. **Save as template**, under **More** in the page of a function, adds one, without versions or values of the variables. Only a management token adds and deletes templates; whoever can create functions can use and read them.
-- **Settings and maintenance** is about the whole server: name, language of the messages, how many calls together and in the queue (at first 4 and 20) and how long to keep the log (30 days, 90 or one year). From there you suspend every schedule at once and delete the libraries that no function uses any more. It applies at once, without a restart.
+- **Settings and maintenance** is about the whole server: name, language of the messages, how many calls together (at first 4), how many in the queue for each deployment (20) and how long to keep the log (30 days, 90 or one year). From there you suspend every schedule at once and delete the libraries that no function uses any more. It applies at once, without a restart.
 - The **Log** tab shows the number, the duration, the CPU time and the memory peak of each call. With **Errors only** it looks for the latest 100 errors in the whole log. The peak is that of the largest process, not the sum; for a chain it is that of the heaviest step, while the CPU is the sum of the steps. A dash means that the value is unknown: calls made before this feature, or processes that ended abruptly.
 - Drafts are ordinary files: you can edit them with another editor too. If a file changes while it is open in the console with unsaved edits, a dialog asks which copy to keep.
 - `Ctrl`/`Cmd`+`S` saves, `Ctrl`/`Cmd`+`Enter` runs.
 - The language is the one of the browser, if it is Italian or English; change it from the menu at the bottom left.
 
-From the terminal, publish with `docker compose exec litefunc litefunc publish <project>/<function>`. Deployments are created and activated from the console, or from a script with a token.
+From the terminal, publish with `docker compose exec console litefunc publish <project>/<function>`. Deployments are created and activated from the console, or from a script with a token.
 
 ### Functions
 
@@ -995,11 +938,12 @@ data/
     versions/<number>.yaml functions, chains and group of variables of each version
   templates/<name>/        your templates: draft/, tests/ and info.json with the description
   tokens.json              names, permissions and hashes of the tokens
-  schedules.json           last check of the schedules and runs in progress
   settings.json            settings of the server changed in the console
+  calls.db                 log of the calls, written by the console
+  engines/main/            what the engine writes: its state, the schedules and the calls to take to the log
 ```
 
-Names use lowercase letters, digits and hyphens. For deployments `api`, `console` and `health` are reserved. Git keeps drafts, tests, chains and templates; variables, versions, deployments and tokens stay only on this computer: to keep them, make a backup of the `data/` folder. The steps, also to restore it, are in the guide, under **Make a backup**.
+Names use lowercase letters, digits and hyphens. Git keeps drafts, tests, chains and templates; variables, versions, deployments and tokens stay only on this computer: to keep them, make a backup of the `data/` folder. The steps, also to restore it, are in the guide, under **Make a backup**.
 
 ```python
 from litefunc import Response
@@ -1105,7 +1049,7 @@ A zip contains code that will run: upload only those you trust.
 
 ### Updates
 
-Make a backup, as the guide says under [Make a backup](http://localhost:8080/console/guide/en.html#backup). Then, in the folder of LiteFunc:
+Read in [`CHANGELOG.md`](CHANGELOG.md) what changes and what must be done by hand. Make a backup, as the guide says under [Make a backup](http://localhost:8081/console/guide/en.html#backup). Then, in the folder of LiteFunc:
 
 ```bash
 git pull &&
@@ -1116,72 +1060,6 @@ git pull &&
 `git pull` also updates `compose.yaml`, which sometimes changes together with the image. If something cannot be downloaded, the other commands do not run and the earlier version stays on. If you changed the code or the `Dockerfile`, use `docker compose build --pull` in place of `docker compose pull`. With Nomad see [With Nomad](#with-nomad).
 
 To stay on an exact version, write its number in place of `latest` in `compose.yaml`. The list is in the [page of the images](https://github.com/giangi74/litefunc/pkgs/container/litefunc).
-
-#### If you come from a release without function isolation
-
-Until now a function could write anywhere in the data of LiteFunc, and read those of the other projects. Now it cannot. The first four steps are done with the earlier release still running:
-
-1. Make a backup, as before every update: the steps are in the guide, under [Make a backup](http://localhost:8080/console/guide/en.html#backup).
-2. Look for the functions that write next to their own code, or in other folders of LiteFunc: after the update they will get an error, “Read-only file system” or “No such file or directory”. This command lists what the published ones have already written next to their code:
-
-   ```bash
-   docker compose exec litefunc find /data/projects -path '*/versions/*/*' -type f -perm -u+w
-   ```
-
-   - Scratch files, needed only during the call, are written with `tempfile`.
-   - Data that must stay from one call to the next, such as a counter, a CSV or a small SQLite database, goes elsewhere, for example to a database. With `tempfile` the function would give no error, but would lose it at the end of every call.
-
-   What a function has already written is in the folder of its published version, `data/projects/<project>/functions/<function>/versions/<number>/`. Publishing copies the draft, not that folder: take the data to its new place before you put the changed function in service.
-
-   Also look for the functions that read outside their own folder. They will no longer find:
-
-   - code or data taken from `/data`, for example from the folder of another function: put a copy in the draft of each one;
-   - a folder of the server that you added to the `volumes` of `compose.yaml`: move it under `/usr` of the container, for example to `/usr/share/pricelists`. The functions of every project can read it, but not write in it;
-   - programs that you added to the image outside `/usr`, for example in `/opt`: install them under `/usr`.
-3. Look for links: `find data -type l`. Delete those that you did not put there. Publishing copies what a link leads to, so one left by a function could put the variables of another project inside a published version. In place of your own links to files outside put a copy of the file: in the draft a function can no longer read them.
-4. Publish again the functions that you changed and put them in service, with a new version of the deployments that use them. Until you do, the version published earlier answers, and after the update it would give an error. Only those that now look for something under `/usr` are put in service after step 6.
-5. Fetch the code of the new release in the folder of LiteFunc, for example with `git pull`. If you had changed `compose.yaml` or `Dockerfile`, bring your changes into the new ones, with the folders and the programs for the functions under `/usr`. In `compose.yaml` `security_opt` has three entries, and all of them are needed.
-
-   If you started LiteFunc with `LITEFUNC_UID=… LITEFUNC_GID=…` before the command, write those numbers in `.env`, as in [Getting started](#getting-started). Without them step 6 starts it as user 1000: if that user cannot write in your data, LiteFunc stops with `unable to open database file`. If the numbers were 0, that is root, do not write them: in step 6 add `sudo chown -R 1000:1000 data &&` before `docker compose up`.
-6. Download the new image, empty the volume of the libraries, because until now every function could write in it, and start:
-
-   ```bash
-   docker compose pull &&
-     docker compose rm --stop --force &&
-     docker volume rm --force litefunc_environments &&
-     docker compose up -d --wait
-   ```
-
-   If the image cannot be downloaded, the other commands do not run and the earlier release stays on. If you changed the `Dockerfile`, use `docker compose build --pull` in place of `docker compose pull`.
-7. Look at the **Monitor**: the isolation must be **Active**.
-
-The libraries are installed again by themselves at the first call of each function, which will be slower and needs the Internet. If you do not empty the volume, the earlier ones stay on the disk without being of any use, until you press **Delete unused libraries**.
-
-#### If you used to log in with the password
-
-From 0.11.0 the password of the console no longer exists: you log in only with a management token, even from `localhost`. If you have none, after the update create it from the terminal of the server with `litefunc token create`, as at the first start. The functions, the schedules and the tokens you already have do not change. The file `data/console.json` is no longer needed: you can delete it.
-
-#### If you come from a release without tokens
-
-**After the update the deployments you already have answer 401 to whoever calls without a token**, even from `localhost`. For each of them choose:
-
-- create a token with `call` on that deployment and have the callers send it, in the `X-LiteFunc-Token` header;
-- or, if it must answer anyone, make the function or the chain public and put it in service with a new version of the deployment. The initial choices are the present ones, so change them: for a function, which must be published first, choose the version just created; for a chain choose **current in the project**. Then activate the new version.
-
-Scheduled functions keep starting.
-
-#### If you have data from a release without projects
-
-`data/functions` and `data/chains` are no longer read: the terminal says so at start. Nothing is deleted or moved by itself. With the service stopped, after copying `data/` elsewhere:
-
-1. create `data/projects/<project>/` and move the folders `functions` and `chains` into it;
-2. copy the content of each `variables.env` into a group, that is `data/projects/<project>/variables/<group>.env`, then delete the `variables.env` and `active` files left in the functions;
-3. start again, create a deployment with the versions you want and activate it;
-4. update whoever calls: the addresses `/<function>` and `/chains/<name>` no longer answer.
-
-Versions published back then do not have the full list of libraries: if `requirements.txt` does not give the exact version, a newer one may arrive when the environment is created again. To pin them, publish again.
-
-Zips of that time can still be uploaded. Their variables are not uploaded; the preview lists their names.
 
 ### Known limits
 
@@ -1196,10 +1074,10 @@ Zips of that time can still be uploaded. Their variables are not uploaded; the p
 - Permissions follow the name of the project: if you delete it and create another one with the same name, the earlier tokens apply to that one too. The same goes for the libraries, which stay on the disk until you press **Delete unused libraries**. If you deleted the project because of a harmful library, give the new one another name: the button leaves the libraries installed in the last hour, and a harmful one can change its own date in order to stay.
 - There is no trace of which token did what.
 - Up to 0.10.0 the console opened with a password. If you go back to one of those versions and had not chosen it, choose it at once: anyone who gets to the port of LiteFunc can do it.
-- Before going back to an earlier version of LiteFunc revoke the tokens with `monitor`: that version takes the whole token file as damaged, and none of them works. Then, with the service stopped, delete `data/schedules.json`: otherwise, when you go forward again, the scheduled starts that happened in the meantime are taken for missed. Versions up to 0.6.5 do not read `data/settings.json`: they delete at once from the log the calls older than 30 days, and start the schedules that you had suspended all together. If you go back to a release without function isolation, also put back its `compose.yaml`: that release does not apply Docker's filter by itself, and with the present entries of `security_opt` it would have none.
+- Before going back to an earlier version of LiteFunc revoke the tokens with `monitor`: that version takes the whole token file as damaged, and none of them works. Then, with the service stopped, delete `schedules.json` in `data/engines/main` and, if it is there, in `data`: otherwise, when you go forward again, the scheduled starts that happened in the meantime are taken for missed. Versions up to 0.6.5 do not read `data/settings.json`: they delete at once from the log the calls older than 30 days, and start the schedules that you had suspended all together. Up to 0.11.0 there is a single program: also put back the `compose.yaml` of that release. Those without function isolation, besides, do not apply Docker's filter by themselves, and with the present entries of `security_opt` they would have none.
 - Whoever steals a management token has the whole console: this is why it had better expire.
-- A public function can be called by anyone as many times as they like, and uses the same slots and the same queue as the others, schedules included: it can slow everything down. A limit to the requests goes in the proxy.
-- Network, CPU, memory, disk, slots for the calls and queue are shared: a function, or a very busy deployment, can slow down all the others or fill the disk.
+- A public function can be called by anyone as many times as they like, and fills the queue of its deployment: who calls the other functions of the same deployment can get 503. A limit to the requests goes in the proxy.
+- Network, CPU, memory and disk are shared: a function, or a very busy deployment, can slow down all the others or fill the disk. The places for the calls are shared except one: if more than one deployment is active, none can take them all. With a single place there is no such reserve.
 - Scheduled functions use the same slots as the calls: many in the same minute make callers wait. None is refused because the service is busy.
 - If the service is off when a function should start, that start is not made up for, but when it starts again the log says so. If the previous one of the same time is still in progress, it is skipped and the log says so.
 - Calls waiting for a new attempt leave their place to the others, and there is no limit on how many can wait.
@@ -1210,8 +1088,9 @@ Zips of that time can still be uploaded. Their variables are not uploaded; the p
 - The version of Python and the system programs are those of the container, the same for everyone: a new image can change them for existing deployments too.
 - LiteFunc does not check that there is HTTPS in front of it: without it, the tokens travel in clear.
 - Public functions can be called from any page, with a link or a form; the script of a site with another address normally cannot read their answer.
-- HTML pages produced by functions are restricted with `Content-Security-Policy: sandbox`, because from `localhost`, or with a single name, they share their address with the console: this way their scripts do not get to your token. A function that serves a complete web app can set its own `Content-Security-Policy`, but then, at that address, its scripts can take it. If the functions have a name of their own, they cannot.
+- HTML pages produced by functions are restricted with `Content-Security-Policy: sandbox`, because in a trial, or with a single name for both programs, they share their address with the console: this way their scripts do not get to your token. A function that serves a complete web app can set its own `Content-Security-Policy`, but then, at that address, its scripts can take it. If the functions have a name of their own, it can happen only in a trial.
 - The memory limit applies to each process, not to the sum of its children, and only on Linux (so always in the container).
+- If the console is stopped the calls are not lost: they wait in `data/engines` and get to the log when it starts again.
 - The call log (`data/calls.db`) keeps 30 days of outcomes, usage and messages, or more if you choose so. It does not contain requests and responses, except what the function itself writes to the log or to an error message. Sample requests saved by the console do stay in `tests/`, files included.
 
 ### Languages
@@ -1236,7 +1115,8 @@ To use the console without Docker you need the Monaco editor, which the Docker i
 ```bash
 mkdir -p src/litefunc/static/monaco
 curl -fsSL https://registry.npmjs.org/monaco-editor/-/monaco-editor-0.58.0.tgz | tar xz -C src/litefunc/static/monaco --strip-components=1 package/min package/LICENSE package/ThirdPartyNotices.txt
-uv run litefunc serve
+uv run litefunc serve      # the engine, port 8080
+uv run litefunc console    # the console, port 8081, in another terminal
 ```
 
 With the editor and Google Chrome installed, `uv run pytest` also tests the console in a real browser; otherwise it skips those tests.
@@ -1257,7 +1137,7 @@ The version, at the bottom of the console menu, is only in `pyproject.toml`. Bef
 - the second number grows (0.3 → 0.4) when there is something new or something existing changes: `uv version --bump minor`;
 - the third one grows (0.3.0 → 0.3.1) for fixes only: `uv version --bump patch`.
 
-After the commit, a tag with the same number publishes the image:
+The same number goes in `litefunc.nomad.hcl`, and in `CHANGELOG.md` in place of “To be released”, with the date. After the commit, a tag with the same number publishes the image:
 
 ```bash
 git tag -a v0.10.0 -m "LiteFunc 0.10.0"

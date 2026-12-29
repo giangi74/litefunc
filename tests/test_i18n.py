@@ -18,7 +18,8 @@ from litefunc.tokens import PERMISSIONS, TOKEN_HEADER
 
 BASE = "http://localhost:8080"
 PACKAGE = Path(litefunc.__file__).parent
-README = (Path(__file__).parent.parent / "README.md").read_text(encoding="utf-8")
+ROOT = Path(__file__).parent.parent
+README = (ROOT / "README.md").read_text(encoding="utf-8")
 EN = {"accept-language": "en-GB,en;q=0.9,it;q=0.5"}
 
 
@@ -259,3 +260,21 @@ def test_guide_is_readable_before_login(data, environments):
         assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
         module = f"/console/guide/module-{texts['guide.file']}"
         assert f'href="{module}"' in r.text and anonymous.get(module).status_code == 200
+
+
+def test_release_notes_in_both_languages():
+    """The same releases, and as many things to know in each."""
+    italian, english = re.split(r"^## English$", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), flags=re.M)
+
+    def outline(text):
+        parts = re.split(r"^### ", text, flags=re.M)[1:]
+        return [(re.findall(r"^\d+\.\d+\.\d+", part), len(re.findall(r"^(?:-|\d+\.) ", part, flags=re.M))) for part in parts]
+
+    assert outline(italian) == outline(english) and len(outline(italian)) > 10
+
+
+@pytest.mark.parametrize("code", LANGUAGES)
+def test_guide_knows_the_two_programs(code):
+    text = guide(code, "")
+    assert "localhost:8081/console" in text and "data/engines" in text
+    assert "compose exec litefunc litefunc" not in text  # the engine cannot write the tokens
