@@ -45,10 +45,10 @@ class CallLog:
         self.waiting: deque[tuple] = deque(maxlen=1000)
         self.refused_at = 0.0  # when a row was last refused. shortcut: in memory, save it if restarts must remember it
         file.parent.mkdir(parents=True, exist_ok=True)
-        # default journal: WAL is not reliable on Docker shared folders
-        # no cache: two threads that ask the same question would share its statement, and mix their values and their rows
-        self.db = sqlite3.connect(file, check_same_thread=False, autocommit=True, cached_statements=0)
-        self.db.row_factory = sqlite3.Row
+        # unix-excl: one lock for writing, kept until the end. The default turns one for reading into it, which some NFS servers refuse
+        self.address = f"{file.absolute().as_uri()}?vfs=unix-excl"
+        self.opening = threading.Lock()
+        self._open(timeout=5)
         self.writing = threading.Lock()  # how many rows have changed belongs to the connection: two threads would mix them
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS calls (
@@ -66,6 +66,27 @@ class CallLog:
             CREATE INDEX IF NOT EXISTS calls_errors ON calls (start) WHERE status >= 400;
             CREATE INDEX IF NOT EXISTS calls_schedule ON calls (project, deployment, function, schedule, start) WHERE schedule IS NOT NULL;
         """)
+
+    def _open(self, timeout: float) -> None:
+        # default journal: WAL is not reliable on Docker shared folders
+        # no cache: two threads that ask the same question would share its statement, and mix their values and their rows
+        self.db = sqlite3.connect(self.address, timeout=timeout, uri=True, check_same_thread=False, autocommit=True, cached_statements=0)
+        self.db.row_factory = sqlite3.Row
+
+    def _execute(self, sql: str, values: tuple | dict = ()) -> sqlite3.Cursor:
+        """If the disk gives an error, opens the file again and retries once: on NFS a lock that is lost comes back only this way."""
+        db = self.db
+        try:
+            return db.execute(sql, values)
+        except (sqlite3.OperationalError, sqlite3.ProgrammingError) as e:
+            # ProgrammingError: closed by another thread, or by an earlier attempt that could not open the file
+            if isinstance(e, sqlite3.OperationalError) and not getattr(e, "sqlite_errorname", "").startswith("SQLITE_IOERR"):
+                raise
+        with self.opening:
+            if self.db is db:
+                db.close()  # before opening: SQLite keeps the lost lock as long as one connection is open
+                self._open(timeout=0)  # if another copy has the file, the calls must not wait for it
+        return self.db.execute(sql, values)
 
     def add(
         self, id: str, function: str, version: str, start: float, outcome: Outcome, *,
@@ -92,7 +113,7 @@ class CallLog:
         try:
             with self.writing:
                 # DO UPDATE changes nothing in a row that is already there, but counts it, unlike DO NOTHING
-                inserted = self.db.execute(
+                inserted = self._execute(
                     f"INSERT INTO calls ({SUMMARY}, log, ended) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                     " ON CONFLICT (id) DO UPDATE SET id = id",
                     row,
@@ -100,7 +121,7 @@ class CallLog:
                 written = inserted.rowcount == 1
                 if not written:  # a reading in another thread can clear the error of the connection before Python sees it
                     raise sqlite3.OperationalError("the row was not written")
-                self.db.execute("DELETE FROM calls WHERE start < ?", (time.time() - self.days * 86400,))
+                self._execute("DELETE FROM calls WHERE start < ?", (time.time() - self.days * 86400,))
         except sqlite3.Error as e:  # the function has already run: the caller must get the response
             if not written:
                 self.refused_at = time.time()
@@ -116,7 +137,7 @@ class CallLog:
         if days < self.days:
             limit = time.time() - days * 86400
             with self.writing:
-                self.db.execute("DELETE FROM calls WHERE start < ?", (limit,))
+                self._execute("DELETE FROM calls WHERE start < ?", (limit,))
             if self._ask("SELECT count(*) FROM calls WHERE start < ?", (limit,)).fetchone()[0]:  # the error was cleared: see `_insert`
                 raise sqlite3.OperationalError("the rows were not deleted")
             self._compact()
@@ -127,7 +148,7 @@ class CallLog:
         for _ in range(10):
             try:
                 with self.writing:
-                    self.db.execute("VACUUM")
+                    self._execute("VACUUM")
                 if not self._ask("PRAGMA freelist_count", ()).fetchone()[0]:
                     return
                 reason = "SQL statements in progress"
@@ -140,7 +161,7 @@ class CallLog:
 
     def _ask(self, question: str, values: tuple) -> sqlite3.Cursor:
         """For the monitoring, where a file that does not answer must not look like one without rows."""
-        rows = self.db.execute(question, values)
+        rows = self._execute(question, values)
         if rows.description is None:  # the error was there, but another thread has cleared it: see `_insert`
             raise sqlite3.OperationalError("the log did not answer")
         return rows
@@ -153,7 +174,7 @@ class CallLog:
         only the outcomes from 400 on: they may be few and old, and have their own index.
         """
         failed = "status >= 400 AND" if errors else ""  # as in the index, or SQLite does not use it
-        rows = self.db.execute(
+        rows = self._execute(
             f"SELECT {SUMMARY} FROM calls WHERE {failed} (:function IS NULL OR function = :function)"
             " AND (:project IS NULL OR project = :project)"
             " AND (:deployment IS NULL OR (deployment = :deployment AND NOT test)) ORDER BY start DESC LIMIT :limit",
@@ -163,7 +184,7 @@ class CallLog:
 
     def all(self, function: str, project: str | None = None) -> Iterator[dict]:
         """Every call kept in the log, oldest first, with its messages. One at a time: together they may not fit in memory."""
-        ids = self.db.execute(
+        ids = self._execute(
             "SELECT id FROM calls WHERE function = :function AND (:project IS NULL OR project = :project) ORDER BY start",
             {"function": function, "project": project},
         ).fetchall()
@@ -181,7 +202,7 @@ class CallLog:
         durations, errors, last = defaultdict(list), defaultdict(int), {}
         timeline = [{"calls": 0, "errors": 0} for _ in edges]
         # shortcut: reads every call of the period, fine up to some 100,000; beyond that, let SQL group them
-        rows = self.db.execute(
+        rows = self._execute(
             "SELECT function, deployment, test, start, duration_ms, status FROM calls"
             " WHERE start >= ? AND project = ? AND (? OR NOT test) ORDER BY start",
             (edges[0], project, tests),
@@ -221,7 +242,7 @@ class CallLog:
 
     def trials(self, deployment: str, version: str, since: float) -> dict[str, dict]:
         """The last trial of each function and chain in this version of a deployment."""
-        rows = self.db.execute(  # with MAX, SQLite takes the other columns from the same row
+        rows = self._execute(  # with MAX, SQLite takes the other columns from the same row
             "SELECT function, MAX(start), status FROM calls"
             " WHERE deployment = ? AND deployment_version = ? AND test AND start >= ? GROUP BY function",
             (deployment, version, since),
@@ -262,5 +283,5 @@ class CallLog:
         return tuple(row) if row else None
 
     def get(self, id: str) -> dict | None:
-        row = self.db.execute("SELECT * FROM calls WHERE id = ?", (id,)).fetchone()
+        row = self._execute("SELECT * FROM calls WHERE id = ?", (id,)).fetchone()
         return dict(row) if row else None

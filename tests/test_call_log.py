@@ -1,3 +1,6 @@
+import sqlite3
+import subprocess
+import sys
 import threading
 import time
 
@@ -143,3 +146,57 @@ def test_recent_errors(tmp_path):
     assert found(project="p", deployment="live") == ["chain", "old"]
     assert found(limit=1) == ["elsewhere"] and found(function="g") == []
     assert len(log.recent("f", project="p")) == 100 and "old" not in [call["id"] for call in log.recent("f", project="p")]
+
+
+def test_one_lock_kept_from_the_start(tmp_path):
+    """Some NFS servers refuse to turn a lock for reading into one for writing, as SQLite does at every row."""
+    file = tmp_path / "a folder?#%" / "calls.db"
+    log = CallLog(file)
+    other = "import sqlite3, sys; sqlite3.connect(sys.argv[1], timeout=0).execute('SELECT * FROM calls')"
+
+    def read():
+        return subprocess.run([sys.executable, "-c", other, str(file)], capture_output=True, text=True).stderr
+
+    assert "database is locked" in read()
+    log.db.close()
+    assert read() == ""
+
+
+class Lost:
+    """The connection after the NFS server has forgotten its lock: every use is an error, until the file is opened again."""
+
+    def __init__(self, db):
+        self.close = db.close
+
+    def execute(self, *_):
+        error = sqlite3.OperationalError("disk I/O error")
+        error.sqlite_errorname = "SQLITE_IOERR_READ"
+        raise error
+
+
+def test_the_log_opens_again_if_the_lock_is_lost(tmp_path):
+    log, done = CallLog(tmp_path / "calls.db"), Outcome(200, None, {}, b"", None, "", 1)
+    log.add("before", "f", "0001", time.time() - 9, done)
+    log.db = Lost(log.db)
+    assert ids(log) == ["before"]
+    log.db = Lost(log.db)
+    log.add("after", "f", "0001", time.time(), done)
+    assert ids(log) == ["after", "before"] and log.refused_at == 0
+
+
+def test_a_lock_taken_by_another_copy(tmp_path):
+    """The calls must not wait for it, and the log starts again by itself when the other copy ends."""
+    log, done = CallLog(tmp_path / "calls.db"), Outcome(200, None, {}, b"", None, "", 1)
+    log.db.close()
+    other = "import sys, pathlib, litefunc.call_log as c; log = c.CallLog(pathlib.Path(sys.argv[1])); print(flush=True); input()"
+    with subprocess.Popen([sys.executable, "-c", other, str(tmp_path / "calls.db")], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as copy:
+        copy.stdout.readline()
+        log.db = Lost(log.db)
+        begun = time.monotonic()
+        log.add("lost", "f", "0001", time.time(), done)
+        assert log.refused_at and time.monotonic() - begun < 1
+        with pytest.raises(sqlite3.OperationalError, match="database is locked"):
+            log.recent()
+        copy.communicate(b"\n")
+    log.add("after", "f", "0001", time.time(), done)
+    assert ids(log) == ["after"]

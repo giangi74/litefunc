@@ -230,12 +230,12 @@ Con nginx e Apache la barra dopo `hello`, alla fine dell'indirizzo, serve. I cer
 
 ### Con Nomad
 
-[Nomad](https://developer.hashicorp.com/nomad) avvia container su uno o più server. `litefunc.nomad.hcl` è un job di esempio, che fa ciò che `compose.yaml` fa con Docker. Il nome del server, l'immagine, le due cartelle, l'indirizzo e la memoria sono esempi: metti i tuoi.
+[Nomad](https://developer.hashicorp.com/nomad) avvia container su uno o più server. `litefunc.nomad.hcl` è un job di esempio, che fa ciò che `compose.yaml` fa con Docker. Il nome del server, l'immagine, la cartella dei dati, l'indirizzo e la memoria sono esempi: metti i tuoi.
 
-1. Sul server crea le due cartelle, una per i dati e una per le librerie. Devono essere dell'utente 1000, quello con cui gira il container.
+1. Sul server crea la cartella dei dati. Deve essere dell'utente 1000, quello con cui gira il container.
 
    ```bash
-   sudo install -d -o 1000 -g 1000 /srv/litefunc/data /srv/litefunc/environments
+   sudo install -d -o 1000 -g 1000 /srv/litefunc/data
    ```
 
    Se hai già un LiteFunc con la sua cartella `data/`, copia lì il contenuto e dallo all'utente 1000. Prima però ferma il vecchio: una copia fatta mentre gira può restare a metà, e con tutti e due accesi ogni orario parte due volte. Se è una versione senza isolamento delle funzioni, prima di fermarla segui i primi quattro passi [per chi arriva da lì](#se-arrivi-da-una-versione-senza-isolamento-delle-funzioni). Dalla sua cartella, se è sullo stesso server:
@@ -296,7 +296,7 @@ Al posto dei comandi di Docker che trovi qui e nella guida:
 | `docker compose stop` | `nomad job stop litefunc`, poi aspetta come spiegato qui sotto |
 | `docker compose start`, `docker compose up -d --wait` | `nomad job start litefunc` |
 
-I dati sono nella prima delle due cartelle, qui `/srv/litefunc/data`, invece che in `data/`.
+I dati sono in `/srv/litefunc/data`, o nella cartella che hai scelto, invece che in `data/`. Le librerie delle funzioni sono in `alloc/data`, una cartella che Nomad crea per il job sul disco del server. Un aggiornamento o un riavvio sullo stesso server le lascia dove sono. Dopo `nomad job stop`, o su un altro server, si installano di nuovo da sole alla prima chiamata di ogni funzione, che sarà più lenta e ha bisogno di Internet.
 
 **Fermarlo**, per esempio per un backup o un ripristino. `nomad job stop` torna prima che il container sia finito: LiteFunc si è fermato quando `nomad job status litefunc`, sotto **Allocations**, dice `complete`. Possono volerci alcuni secondi, e `dead (stopped)`, che compare subito, non basta. Se poi `nomad job start` non trova più il job, usa `nomad job run litefunc.nomad.hcl`.
 
@@ -306,8 +306,8 @@ I dati sono nella prima delle due cartelle, qui `/srv/litefunc/data`, invece che
 
 Se cambi il job, lascia queste cose come sono:
 
-- **Una copia sola**, `count = 1`, e nessun `canary`. Dati e registro sono file: con due copie insieme ogni orario partirebbe due volte. Così un aggiornamento ferma la vecchia prima di avviare la nuova.
-- **Sempre lo stesso server**, quello con le due cartelle: lo dice `constraint`.
+- **Una copia sola**, `count = 1`, e nessun `canary`. Dati e registro sono file: con due copie insieme ogni orario partirebbe due volte. Così un aggiornamento ferma la vecchia prima di avviare la nuova. Se una seconda parte lo stesso con quella cartella dei dati, si ferma dopo pochi secondi con `database is locked`.
+- **Sempre lo stesso server**, quello con la cartella dei dati: lo dice `constraint`.
 - **La porta solo su un indirizzo locale.** Da fuori si passa da un proxy con HTTPS sullo stesso server, come in [Da un altro computer](#da-un-altro-computer).
 - **`security_opt`, `cap_drop` e `user`**, uguali a `compose.yaml`: senza le tre voci di `security_opt` le funzioni non sono isolate.
 - **`init`**: senza, i processi finiti si accumulano a ogni chiamata.
@@ -859,12 +859,12 @@ With nginx and Apache the slash after `hello`, at the end of the address, is nee
 
 ### With Nomad
 
-[Nomad](https://developer.hashicorp.com/nomad) starts containers on one or more servers. `litefunc.nomad.hcl` is an example job, which does what `compose.yaml` does with Docker. The name of the server, the image, the two folders, the address and the memory are examples: put your own.
+[Nomad](https://developer.hashicorp.com/nomad) starts containers on one or more servers. `litefunc.nomad.hcl` is an example job, which does what `compose.yaml` does with Docker. The name of the server, the image, the folder of the data, the address and the memory are examples: put your own.
 
-1. On the server create the two folders, one for the data and one for the libraries. They must belong to user 1000, the one the container runs as.
+1. On the server create the folder of the data. It must belong to user 1000, the one the container runs as.
 
    ```bash
-   sudo install -d -o 1000 -g 1000 /srv/litefunc/data /srv/litefunc/environments
+   sudo install -d -o 1000 -g 1000 /srv/litefunc/data
    ```
 
    If you already have a LiteFunc with its `data/` folder, copy its content there and give it to user 1000. But first stop the old one: a copy made while it runs can be half written, and with both running every schedule starts twice. If it is a release without function isolation, before stopping it follow the first four steps [for those who come from there](#if-you-come-from-a-release-without-function-isolation). From its folder, if it is on the same server:
@@ -925,7 +925,7 @@ In place of the Docker commands that you find here and in the guide:
 | `docker compose stop` | `nomad job stop litefunc`, then wait as explained below |
 | `docker compose start`, `docker compose up -d --wait` | `nomad job start litefunc` |
 
-The data is in the first of the two folders, here `/srv/litefunc/data`, instead of `data/`.
+The data is in `/srv/litefunc/data`, or in the folder you chose, instead of `data/`. The libraries of the functions are in `alloc/data`, a folder that Nomad makes for the job on the disk of the server. An update or a restart on the same server leaves them where they are. After `nomad job stop`, or on another server, they are installed again by themselves at the first call of each function, which will be slower and needs the Internet.
 
 **Stopping it**, for example for a backup or to restore one. `nomad job stop` comes back before the container has ended: LiteFunc has stopped when `nomad job status litefunc`, under **Allocations**, says `complete`. It can take some seconds, and `dead (stopped)`, which appears at once, is not enough. If `nomad job start` then no longer finds the job, use `nomad job run litefunc.nomad.hcl`.
 
@@ -935,8 +935,8 @@ The data is in the first of the two folders, here `/srv/litefunc/data`, instead 
 
 If you change the job, leave these things as they are:
 
-- **A single copy**, `count = 1`, and no `canary`. Data and log are files: with two copies together every schedule would start twice. This way an update stops the old one before starting the new one.
-- **Always the same server**, the one with the two folders: `constraint` says so.
+- **A single copy**, `count = 1`, and no `canary`. Data and log are files: with two copies together every schedule would start twice. This way an update stops the old one before starting the new one. If a second one starts anyway with that data folder, it stops after a few seconds with `database is locked`.
+- **Always the same server**, the one with the folder of the data: `constraint` says so.
 - **The port only on a local address.** From outside you go through a proxy with HTTPS on the same server, as in [From another computer](#from-another-computer).
 - **`security_opt`, `cap_drop` and `user`**, the same as in `compose.yaml`: without the three entries of `security_opt` the functions are not isolated.
 - **`init`**: without it, the processes that ended pile up at every call.

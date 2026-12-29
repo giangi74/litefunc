@@ -367,7 +367,7 @@ sudo sysctl --system</code></pre>
 sudo chown -R 1000:1000 data
 docker volume rm --force litefunc_environments
 docker compose up -d --wait</code></pre>
-<p>Con Nomad il numero dell'utente è in <code>user</code>, nel job, e le due cartelle del server devono essere sue.</p>
+<p>Con Nomad il numero dell'utente è in <code>user</code>, nel job, e la cartella dei dati sul server deve essere sua.</p>
 <p>Dopo aver cambiato altro nel server o nel container riavvia LiteFunc, altrimenti il Monitor dice ancora quello di prima. Nella sua cartella:</p>
 <pre><code>docker compose up -d --wait --force-recreate</code></pre>
 
@@ -761,6 +761,7 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td>500, il file dei token non si legge</td><td>Nessun token funziona finché non si sistema <code>data/tokens.json</code>. Se è rovinato, rimetti una copia, oppure cancellalo e crea dei token nuovi. Se «Permission denied», è di un altro utente del computer: succede se <code>litefunc token create</code> è stato lanciato da un utente diverso da quello del servizio.</td></tr>
     <tr><td>503, troppe chiamate in attesa</td><td>Riprova tra poco. Se succede spesso, rendi più veloci le funzioni lente o, se la memoria basta, aumenta le <b>Chiamate contemporanee</b> in <a href="/console/guide/it.html#server">Impostazioni e manutenzione</a>.</td></tr>
     <tr><td>All'apertura la console dice che il servizio non risponde</td><td>LiteFunc è fermo o non si raggiunge. Sul server, nella sua cartella, lo avvii con <code>docker compose up -d --wait</code>. Poi premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg> <b>Riprova</b>.</td></tr>
+    <tr><td>LiteFunc non parte, e nei messaggi del container c'è «database is locked»</td><td>Un'altra copia di LiteFunc sta usando la stessa cartella dei dati: ferma quella che non ti serve. Se la cartella è in rete e il server di prima si è spento di colpo, il blocco può restare per qualche minuto: aspetta e riavvia. Se invece LiteFunc è acceso e il messaggio torna a ogni chiamata, un'altra copia ha preso il registro mentre mancava la rete: fermane una. Le funzioni rispondono, ma le chiamate non vengono registrate finché l'altra copia è accesa.</td></tr>
     <tr><td>La console dice che <code>data/settings.json</code> non si legge</td><td>Le funzioni rispondono, con le impostazioni iniziali, ma nessun orario parte. Controlla i valori in <a href="/console/guide/it.html#server">Impostazioni e manutenzione</a> e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva</b>: il file si scrive di nuovo. Poi premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Riprendi gli orari</b>.</td></tr>
     <tr><td>504, tempo scaduto</td><td>Aumenta <b>Tempo massimo (secondi)</b>, pubblica e aggiorna il deployment, oppure rendi la funzione più veloce.</td></tr>
     <tr><td>Zabbix non riceve i dati di LiteFunc</td><td>Il motivo e il rimedio sono in <a href="/console/guide/it.html#zabbix">Collegare Zabbix</a>, alla voce <strong>Se i dati non arrivano</strong>.</td></tr>

@@ -367,7 +367,7 @@ sudo sysctl --system</code></pre>
 sudo chown -R 1000:1000 data
 docker volume rm --force litefunc_environments
 docker compose up -d --wait</code></pre>
-<p>With Nomad the number of the user is in <code>user</code>, in the job, and the two folders of the server must belong to it.</p>
+<p>With Nomad the number of the user is in <code>user</code>, in the job, and the folder of the data on the server must belong to it.</p>
 <p>After changing something else in the server or in the container restart LiteFunc, or the Monitor goes on saying what it said before. In its folder:</p>
 <pre><code>docker compose up -d --wait --force-recreate</code></pre>
 
@@ -761,6 +761,7 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td>500, the file of the tokens cannot be read</td><td>No token works until <code>data/tokens.json</code> is fixed. If it is damaged, put a copy back, or delete it and create new tokens. If it says “Permission denied”, it belongs to another user of the computer: this happens if <code>litefunc token create</code> was run by a user other than the one of the service.</td></tr>
     <tr><td>503, too many calls waiting</td><td>Try again in a while. If it happens often, make the slow functions faster or, if there is enough memory, raise <b>Calls that run together</b> in <a href="/console/guide/en.html#server">Settings and maintenance</a>.</td></tr>
     <tr><td>When it opens, the console says that the service does not answer</td><td>LiteFunc is stopped or cannot be reached. On the server, in its folder, start it with <code>docker compose up -d --wait</code>. Then press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg> <b>Try again</b>.</td></tr>
+    <tr><td>LiteFunc does not start, and the messages of the container say “database is locked”</td><td>Another copy of LiteFunc is using the same data folder: stop the one you do not need. If the folder is on the network and the earlier server went off suddenly, the lock can stay for a few minutes: wait, then restart. If instead LiteFunc is on and the message comes back at every call, another copy has taken the log while the network was down: stop one of them. The functions answer, but the calls are not logged as long as the other copy is on.</td></tr>
     <tr><td>The console says that <code>data/settings.json</code> cannot be read</td><td>The functions answer, with the initial settings, but no schedule starts. Check the values in <a href="/console/guide/en.html#server">Settings and maintenance</a> and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save</b>: the file is written again. Then press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Resume the schedules</b>.</td></tr>
     <tr><td>504, time is up</td><td>Increase <b>Timeout (seconds)</b>, publish and update the deployment, or make the function faster.</td></tr>
     <tr><td>Zabbix does not get the data of LiteFunc</td><td>The reason and the remedy are in <a href="/console/guide/en.html#zabbix">Connect Zabbix</a>, under <strong>If the data does not arrive</strong>.</td></tr>

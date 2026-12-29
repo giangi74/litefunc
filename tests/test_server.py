@@ -599,7 +599,8 @@ def test_a_waiting_caller_does_not_hold_up_the_stop(deploy, data, environments):
                 time.sleep(0.05)
         with caller:
             caller.sendall(f"GET /d/f HTTP/1.1\r\nhost: localhost:{port}\r\n{TOKEN_HEADER}: {call_token(data)}\r\n\r\n".encode())
-            while not CallLog(data / "calls.db").recent():
+            log = f"{(data / 'calls.db').as_uri()}?immutable=1"  # without locks: the service keeps its own
+            while not sqlite3.connect(log, uri=True).execute("SELECT id FROM calls").fetchall():
                 time.sleep(0.05)
             service.terminate()
             service.wait(8)
