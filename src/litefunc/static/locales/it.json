@@ -178,6 +178,7 @@
   "isolation.on": "Attivo",
   "isolation.on_detail": "ogni funzione vede solo i suoi file",
   "isolation.off": "Non attivo",
+  "isolation.missing": "Le funzioni non sono isolate",
   "isolation.risk": "Una funzione può leggere i segreti degli altri progetti.",
   "isolation.outside": "LiteFunc gira fuori da Docker.",
   "isolation.ubuntu": "Ubuntu vieta i container annidati: va cambiata un'impostazione del server.",

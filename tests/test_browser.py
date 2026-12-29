@@ -1218,6 +1218,28 @@ def test_monitor_says_whether_the_functions_are_isolated(console, monkeypatch, f
     assert console.evaluate("[...document.querySelectorAll('#monitor .content, html')].every((n) => n.scrollWidth <= n.clientWidth)")
 
 
+@pytest.mark.parametrize("found, shown", [
+    (Isolation(True), None),
+    (Isolation(False, "outside"), "LiteFunc gira fuori da Docker."),
+    (Isolation(False, "ubuntu", "bwrap: setting up uid map"), "Ubuntu vieta i container annidati"),
+    (Isolation(False, "refused", "bwrap: no"), "controlla security_opt"),
+], ids=["active", "outside", "ubuntu", "refused"])  # fmt: skip
+def test_home_warns_when_the_functions_are_not_isolated(console, monkeypatch, found, shown):
+    monkeypatch.setattr(sandbox, "_check", lambda: found)
+    console.set_viewport_size({"width": 520, "height": 800})
+    console.click("#open-monitor")
+    console.click("#open-home")
+    expect(console.locator("#home-list")).to_be_visible()
+    warning = console.get_by_role("note").filter(has_text="Le funzioni non sono isolate")
+    if found.active:
+        return expect(warning).to_have_count(0)
+    expect(warning).to_contain_text("Una funzione può leggere i segreti degli altri progetti.")
+    expect(warning).to_contain_text(shown)
+    assert console.evaluate("[...document.querySelectorAll('#home-page .content, html')].every((n) => n.scrollWidth <= n.clientWidth)")
+    warning.get_by_role("link", name="Monitor").click()
+    expect(console.locator("#isolation-state")).to_have_text("Non attivo")
+
+
 def test_why_of_the_isolation(console, monkeypatch):
     monkeypatch.setattr(sandbox, "_check", lambda: Isolation(True))
     console.click("#open-monitor")
@@ -5364,7 +5386,7 @@ def test_every_place_is_a_link(console, shop, calls):
     inside = ["#/p/chains/festa", "#/p/deployments/shop", "#/p/functions/alfa", "#/p/functions/beta", "#/p/functions/gamma", "#/p/variables/prod", "#/p/variables/prova"]
     for opener, page, places in (
         (None, "#sidebar", ["#/", "#/p", "#/p/dashboard", "#/p/new-deployment", *inside, "#monitor", "#settings", "#templates", "#tokens"]),
-        ("#open-home", "#home-page", ["#/p", "#/p/deployments/shop"]),
+        ("#open-home", "#home-page", ["#/p", "#/p/deployments/shop", "#monitor"]),  # the last one in the warning: here nothing is isolated
         ("#open-project", "#project-page", inside),
         ("#open-dashboard", "#dashboard", ["#/p/functions/alfa/log"]),
         ("#functions >> text=alfa", "#work", ["#/p/deployments/shop"]),
