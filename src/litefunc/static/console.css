@@ -272,6 +272,10 @@ a.chip:hover { border-color: var(--kind); background: var(--bg); box-shadow: 0 0
 .report tr:has(button, a:where(.place)):hover { background: var(--hover); }
 .report th { position: relative; } /* not sticky; and what is unseen in it must not lengthen the page */
 .report td { vertical-align: baseline; white-space: nowrap; }
+@media (max-width: 600px) { /* or the table of the disk makes the page scroll sideways */
+  #disk td { white-space: normal; }
+  #monitor :is(th, td) { padding-inline: 4px; }
+}
 .report figure { margin: 0; }
 .report figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 24px; }
 .key::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
@@ -351,6 +355,16 @@ a.link:hover { background: none; text-decoration: underline; }
   .variables-list .removed td { padding: 4px 8px; }
 }
 .report dd.limit { color: var(--muted); font-size: inherit; font-weight: inherit; }
+.figures { display: flex; flex-wrap: wrap; gap: 20px 48px; align-items: flex-start; }
+#isolation { max-width: 420px; }
+.why { color: var(--muted); }
+.why .icon { width: 15px; height: 15px; vertical-align: -3px; }
+.report dd.guard { display: flex; align-items: center; gap: 8px; }
+.guard .icon { width: 20px; height: 20px; }
+.guard.on .icon { color: var(--accent); }
+.report dd.guard.off { color: var(--error); }
+#isolation-how { color: LinkText; }
+#isolation-said { display: block; margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .chart svg { width: 100%; height: 100%; overflow: visible; }
 .chart path { fill: none; stroke: var(--chart-calls); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .chart path.area { fill: var(--chart-calls); fill-opacity: .1; stroke: none; }

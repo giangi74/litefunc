@@ -37,6 +37,7 @@
   <li><a href="#zip">Scaricare e caricare zip</a></li>
   <li><a href="#dashboard">Dashboard</a></li>
   <li><a href="#monitor">Monitor</a></li>
+  <li><a href="#isolation">Isolamento delle funzioni</a></li>
   <li><a href="#tokens">I token</a></li>
   <li><a href="#zabbix">Collegare Zabbix</a></li>
   <li><a href="#server">Impostazioni e manutenzione</a></li>
@@ -49,7 +50,7 @@
 <p>Il menu è a sinistra. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#menu"/></svg> lo riduce a una colonna di icone, per lasciare più spazio all'editor, e lo riapre. Da ridotto, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#chains"/></svg> e <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#variables"/></svg> lo riaprono sui deployment, sulle funzioni, sulle catene o sulle variabili. Il browser ricorda come l'hai lasciato.</p>
 <p>In alto c'è ciò che riguarda il progetto aperto. In basso, sotto una linea, la sezione <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#settings"/></svg> <b>Server</b> raccoglie le pagine che valgono per tutti i progetti:</p>
 <ul>
-  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>: quanta CPU, memoria e disco usa LiteFunc. Vedi <a href="/console/guide/it.html#monitor">Monitor</a>.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>: quanta CPU, memoria e disco usa LiteFunc, e se le funzioni sono isolate. Vedi <a href="/console/guide/it.html#monitor">Monitor</a>.</li>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Token</b>: crea e revoca le chiavi che servono a un programma, o a te da un altro computer, per usare LiteFunc. Vedi <a href="/console/guide/it.html#tokens">I token</a>.</li>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg> <b>Modelli</b>: elenca le funzioni già pronte da cui partire. Vedi <a href="/console/guide/it.html#templates">Modelli</a>.</li>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#settings"/></svg> <b>Impostazioni e manutenzione</b>: riguarda tutto il server. Vedi <a href="/console/guide/it.html#server">Impostazioni e manutenzione</a>.</li>
@@ -230,6 +231,11 @@ def handler(event, context):
 <p>In <b>Librerie, una per riga</b> scrivi per esempio <code>requests==2.32.5</code>. Vengono installate alla prima prova o alla pubblicazione: serve Internet e può volerci un po'.</p>
 <p>Durante le prove la versione si può omettere. Per pubblicare serve quella esatta, con <code>==</code>: se manca, l'errore suggerisce la riga da scrivere. Insieme alla versione della funzione la console conserva anche l'elenco delle librerie che quelle portano con sé, così una versione usa sempre le stesse.</p>
 <p>Nello stesso deployment due funzioni possono usare versioni diverse della stessa libreria: ognuna ha le sue.</p>
+<p>Ogni progetto scarica e conserva le proprie librerie, così nessuno può toccare quelle di un altro. Due progetti che usano pandas lo scaricano, e lo tengono sul disco, due volte.</p>
+<p>Una libreria che hai scritto tu va messa nella bozza come file già pronto, di quelli che finiscono in <code>.whl</code>: lo crea <code>uv build --wheel</code>, lanciato nella cartella della libreria. Se lo metti in una cartella <code>wheels</code>, accanto a <code>handler.py</code>, le righe da scrivere sono queste:</p>
+<pre><code>--find-links wheels
+mialibreria==1.0</code></pre>
+<p>Una cartella di sorgenti, come <code>./mialibreria</code>, non si installa: di solito per farlo bisogna scriverci dentro, e lì si può solo leggere.</p>
 
 <h2 id="variables">Variabili e password</h2>
 <p>Password e chiavi non vanno nel codice. Accanto a <b>Variabili</b> premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuovo gruppo di variabili</b>. Nella scheda <b>Elenco</b> ogni variabile ha un nome, un valore e, se vuoi, una descrizione di a che cosa serve; <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Aggiungi variabile</b> aggiunge una riga. Poi premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva</b>. Puoi avere più gruppi, per esempio <code>produzione</code> e <code>prova</code>. Nel codice si leggono così:</p>
@@ -317,7 +323,96 @@ steps:
 <p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg> <b>Dashboard</b>, in alto a sinistra, mostra chiamate, errori e durate del progetto nelle ultime 24 ore o negli ultimi 7 o 30 giorni. Un clic su una riga apre il log di quella funzione. Se una funzione è in più deployment, ha una riga per ciascuno. Le prove non sono contate, a meno di scegliere <b>Includi le prove</b>. Le partenze a orario sono contate, e ogni nuovo tentativo conta come una chiamata: un errore poi risolto resta un errore.</p>
 
 <h2 id="monitor">Monitor</h2>
-<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>, sotto <b>Server</b> in basso a sinistra, mostra la CPU e la memoria usate da LiteFunc nell'ultima ora, funzioni comprese, e lo spazio su disco di progetti e deployment, registro e librerie. Vale per tutti i progetti insieme. Si aggiorna da solo; per ricalcolare lo spazio premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg> <b>Aggiorna</b>. I grafici ripartono da zero a ogni riavvio.</p>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>, sotto <b>Server</b> in basso a sinistra, mostra la CPU e la memoria usate da LiteFunc nell'ultima ora, funzioni comprese, e lo spazio su disco di progetti e deployment, registro e librerie. In alto dice anche se l'<a href="/console/guide/it.html#isolation">isolamento delle funzioni</a> è attivo. Vale per tutti i progetti insieme. Si aggiorna da solo; per ricalcolare lo spazio premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg> <b>Aggiorna</b>. I grafici ripartono da zero a ogni riavvio; fuori da Docker non ci sono.</p>
+
+<h2 id="isolation">Isolamento delle funzioni</h2>
+<p>A ogni chiamata la funzione gira in un piccolo container tutto suo, creato dentro quello di LiteFunc: qui lo chiamiamo recinto. Dentro c'è solo ciò che le serve. Quando la chiamata finisce il recinto sparisce, con tutto ciò che la funzione ha lasciato acceso. Anche le librerie si installano in un recinto, perché alcune eseguono del codice mentre si installano.</p>
+
+<h3>Che cosa vede una funzione</h3>
+<table>
+  <thead><tr><th>Che cosa</th><th>Che cosa può farne</th></tr></thead>
+  <tbody>
+    <tr><td>Il suo codice e i file che lo accompagnano</td><td>Solo leggerli.</td></tr>
+    <tr><td>Le sue librerie</td><td>Solo leggerle.</td></tr>
+    <tr><td>Le variabili del gruppo in uso</td><td>Leggerle.</td></tr>
+    <tr><td>La richiesta e i file ricevuti</td><td>Leggerli. A fine chiamata spariscono.</td></tr>
+    <tr><td>I file temporanei</td><td>Leggerli e scriverli. Li vede solo quella chiamata, e alla fine spariscono.</td></tr>
+    <tr><td>I programmi e le impostazioni di sistema del container, in <code>/usr</code> ed <code>/etc</code></td><td>Usarli, senza cambiarli.</td></tr>
+    <tr><td>La rete</td><td>Usarla come fa LiteFunc: Internet, gli altri servizi che il server raggiunge, LiteFunc stesso.</td></tr>
+  </tbody>
+</table>
+<p>Il resto non è vietato: non c'è. Una funzione non trova gli altri progetti, le altre funzioni del suo progetto, i token, la password della console e il registro delle chiamate. In una catena ogni passo vede solo i propri file.</p>
+
+<h3>Sapere se è attivo</h3>
+<p>Apri <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>: in alto, alla voce <b>Isolamento delle funzioni</b>, leggi <b>Attivo</b> o <b>Non attivo</b>. LiteFunc lo scopre con una prova vera, che fa una volta sola, quando parte. Se non è attivo le funzioni girano lo stesso, ma senza recinto: ognuna può leggere i segreti degli altri progetti. Lo dicono anche i messaggi del container. Nel Monitor trovi il motivo:</p>
+<table>
+  <thead><tr><th>Che cosa leggi</th><th>Che cosa fare</th></tr></thead>
+  <tbody>
+    <tr><td>«LiteFunc gira fuori da Docker.»</td><td>I recinti ci sono solo nel container: avvia LiteFunc con Docker, come spiega il README. Senza Docker va bene per lo sviluppo, con codice tuo.</td></tr>
+    <tr><td>«Ubuntu vieta i container annidati: va cambiata un'impostazione del server.»</td><td>Succede da Ubuntu 23.10 in poi. I comandi sono qui sotto.</td></tr>
+    <tr><td>«Docker non permette i container annidati: controlla security_opt in compose.yaml o nel job di Nomad.»</td><td>Servono tutte e tre le voci di <code>security_opt</code> scritte qui sotto. Se ci sono già, che cosa non va è nel messaggio che il Monitor scrive sotto. «setting up uid map: Operation not permitted» vuol dire che LiteFunc gira come root: che cosa fare è qui sotto. Se la prova non è finita in tempo, basta riavviare LiteFunc.</td></tr>
+  </tbody>
+</table>
+<p>I container annidati, cioè uno dentro l'altro, sono i recinti. <strong>Su Ubuntu</strong> si permettono così, dal terminale del server:</p>
+<pre><code>echo 'kernel.apparmor_restrict_unprivileged_userns=0' |
+  sudo tee /etc/sysctl.d/60-litefunc.conf
+sudo sysctl --system</code></pre>
+<p>Vale per tutto il server, anche dopo un riavvio: da quel momento ogni programma, non solo LiteFunc, può creare container senza essere amministratore. Su Debian non serve.</p>
+<p><strong>In <code>compose.yaml</code></strong>, nel servizio <code>litefunc</code>, la riga è questa. Con Nomad le tre voci sono le stesse, nel job:</p>
+<pre><code>security_opt: ["no-new-privileges:true", "seccomp=unconfined", "apparmor=unconfined"]</code></pre>
+<p><strong>Se LiteFunc gira come root</strong>, cioè come utente 0, i recinti non partono. Succede se nel file <code>.env</code>, o davanti al comando con cui lo avvii, c'è <code>LITEFUNC_UID=0</code>: togli <code>LITEFUNC_UID</code> e <code>LITEFUNC_GID</code>, così gira come utente 1000. Poi dai a quell'utente i dati e togli le librerie installate da root, che si installano di nuovo da sole. Nella cartella di LiteFunc:</p>
+<pre><code>docker compose rm --stop --force
+sudo chown -R 1000:1000 data
+docker volume rm --force litefunc_environments
+docker compose up -d --wait</code></pre>
+<p>Con Nomad il numero dell'utente è in <code>user</code>, nel job, e le due cartelle del server devono essere sue.</p>
+<p>Dopo aver cambiato altro nel server o nel container riavvia LiteFunc, altrimenti il Monitor dice ancora quello di prima. Nella sua cartella:</p>
+<pre><code>docker compose up -d --wait --force-recreate</code></pre>
+
+<h3>Che cosa si allenta nel container</h3>
+<p>Di norma Docker non lascia che un container ne crei altri. Per permettere i recinti, due voci di <code>security_opt</code> tolgono una protezione al container di LiteFunc:</p>
+<table>
+  <thead><tr><th>Voce</th><th>Che cosa toglie</th></tr></thead>
+  <tbody>
+    <tr><td><code>seccomp=unconfined</code></td><td>Il filtro di Docker, cioè l'elenco di ciò che un programma può chiedere a Linux. LiteFunc ne mette uno suo appena parte: è lo stesso elenco, più le cinque richieste che servono a creare i recinti. Dentro un recinto vale l'elenco normale, senza aggiunte. Se LiteFunc non riesce a mettere il filtro, non parte.</td></tr>
+    <tr><td><code>apparmor=<wbr>unconfined</code></td><td>Un secondo controllo, presente su Debian e Ubuntu, che vieta le stesse operazioni.</td></tr>
+  </tbody>
+</table>
+<p>La terza voce, <code>no-new-privileges:true</code>, è invece una protezione e resta. LiteFunc deve girare come utente normale, non come root, e non ha privilegi. Un programma avviato a mano nel container, per esempio con <code>docker compose exec litefunc sh</code>, gira senza filtro: ma chi può farlo comanda già Docker.</p>
+<p>In pratica i progetti sono molto più separati tra loro, e il container è un po' meno protetto verso il server. Per approfittarne servirebbe un difetto di Linux o di <code>bubblewrap</code>, il programma che crea i recinti.</p>
+
+<h3>Che cosa resta possibile</h3>
+<p>Il recinto separa i file e i segreti dei progetti. Non basta per eseguire codice di sconosciuti:</p>
+<ul>
+  <li><strong>La password della console.</strong> Da dentro una funzione si raggiunge LiteFunc su <code>localhost</code>. Finché nessuno ha scelto la password può sceglierla una funzione, e ottenere tutto: sceglila subito. Dopo, una funzione può provare a indovinarla, e i tentativi non hanno un limite: sceglila lunga.</li>
+  <li><strong>Le pagine.</strong> Una funzione può servire una pagina con una propria <code>Content-Security-Policy</code>, cioè decidere da sé che cosa possono fare i suoi script. Se la apri da <code>localhost</code> mentre sei entrato nella console, quegli script usano la console a tuo nome.</li>
+  <li><strong>Lo stesso progetto.</strong> Chi ha <code>write</code> su un progetto può cambiarne tutte le funzioni. E una libreria che esegue del codice mentre si installa può cambiare le librerie di tutto quel progetto, anche quelle delle versioni già pubblicate.</li>
+  <li><strong>Un progetto eliminato.</strong> Le sue librerie restano sul disco, e un progetto nuovo con lo stesso nome le userebbe. Se lo hai eliminato perché una libreria era dannosa, dai a quello nuovo un altro nome. <a href="/console/guide/it.html#server">Elimina le librerie non usate</a> non basta: lascia quelle installate nell'ultima ora, e una libreria dannosa può cambiare la propria data per restare.</li>
+  <li><strong>Le risorse.</strong> Rete, CPU, memoria, disco e posti per le chiamate sono in comune: una funzione può rallentare tutto, o riempire il disco.</li>
+  <li><strong>I nomi e i comandi.</strong> Una funzione può leggere come si chiamano i progetti e le funzioni in esecuzione in quel momento, e quanti file tengono aperti. Non può leggerne le variabili, la memoria e i file. Vede però i programmi che avviano, con tutto ciò che è scritto nel comando: una password in <code>mysqldump -pPASSWORD</code> o in <code>curl -u utente:PASSWORD</code> si legge da ogni progetto, anche se la prendi da una variabile. Il programma deve leggerla da sé, da una variabile d'ambiente o da un file temporaneo.</li>
+  <li><strong>I difetti.</strong> Un difetto di Linux o di <code>bubblewrap</code> può aprire il recinto: tieni aggiornati il server e LiteFunc.</li>
+</ul>
+<p>Dove l'isolamento non è attivo non c'è nessuna di queste separazioni: una funzione arriva ai file di tutti i progetti. Raggiunge anche i pochi processi del container a cui LiteFunc non mette il suo filtro, cioè quello che avvia tutti gli altri e il controllo che dice a Docker se LiteFunc risponde.</p>
+
+<h3>Che cosa cambia per chi scrive funzioni</h3>
+<p>Si scrive solo nei file temporanei, con <code>tempfile</code>. Accanto al codice l'errore è «Read-only file system». I file temporanei spariscono a fine chiamata, e non c'è una cartella per conservare dati: ciò che deve restare va mandato altrove, per esempio a un database.</p>
+<pre><code class="python">import tempfile
+from pathlib import Path
+
+
+def handler(event, context):
+    with tempfile.TemporaryDirectory() as folder:
+        report = Path(folder, "report.csv")
+        report.write_text("nome;quantità\nmele;3\n")
+        return report.read_text()
+</code></pre>
+<ul>
+  <li>Un collegamento messo a mano nella bozza verso un file esterno non si legge: al suo posto metti una copia del file.</li>
+  <li>Una libreria tua va messa accanto al codice come file già pronto: vedi <a href="/console/guide/it.html#libraries">Librerie</a>.</li>
+  <li>Una risposta non può superare la memoria della funzione, e mai 512 MB. Un messaggio d'errore non può superare 8 MB.</li>
+  <li>Processi figli, thread e <code>multiprocessing</code> funzionano. I programmi a 32 bit no.</li>
+  <li>Nel recinto i processi hanno numeri propri, ma <code>/proc</code>, dove Linux li descrive, è quello di tutto il container. Per questo <code>psutil.Process()</code> e <code>/proc/&lt;os.getpid()&gt;</code> danno errore, o leggono un altro processo. <code>/proc/self</code> funziona.</li>
+</ul>
 
 <h2 id="tokens">I token</h2>
 <p>Un token è una chiave per chi non usa la password della console: un sito che chiama le funzioni, uno script che le pubblica, tu stesso da un altro computer. Ognuno ha i suoi permessi e la sua scadenza, e si può revocare senza toccare gli altri.</p>
@@ -337,12 +432,16 @@ steps:
     <tr><td><code>call</code></td><td>Chiamare le funzioni e le catene in servizio, e nient'altro.</td><td>Sì. Chi lo ha vede solo ciò che le funzioni rispondono, e i loro errori.</td></tr>
     <tr><td><code>read</code></td><td>Leggere codice, test, versioni, deployment, log e statistiche. Mai i valori delle variabili.</td><td>Sì. Ma se una funzione scrive una password nel log, si legge.</td></tr>
     <tr><td><code>deploy</code></td><td>Pubblicare la bozza che c'è già; creare, provare e attivare versioni dei deployment; sospendere e riprendere.</td><td>Sì, ma esegue il codice scritto da altri con le variabili del deployment. Se quel codice le restituisce o le scrive nel log, si leggono.</td></tr>
-    <tr><td><code>secrets</code></td><td>Leggere e modificare i gruppi di variabili.</td><td><strong>No.</strong> Chi cambia le variabili può far eseguire comandi: arriva a tutto.</td></tr>
-    <tr><td><code>write</code></td><td>Modificare, provare ed eliminare funzioni, catene e test; caricare zip; eliminare deployment.</td><td><strong>No.</strong> Chi scrive il codice può eseguirlo: arriva a tutto.</td></tr>
+    <tr><td><code>secrets</code></td><td>Leggere e modificare i gruppi di variabili.</td><td>Sì, se l'<a href="/console/guide/it.html#isolation">isolamento</a> è attivo. Chi cambia le variabili può far eseguire comandi, ma solo dentro quel progetto.</td></tr>
+    <tr><td><code>write</code></td><td>Modificare, provare ed eliminare funzioni, catene e test; caricare zip; eliminare deployment.</td><td>Sì, se l'<a href="/console/guide/it.html#isolation">isolamento</a> è attivo. Chi scrive il codice può eseguirlo, e così legge anche le variabili di quel progetto.</td></tr>
     <tr><td><code>monitor</code></td><td>Leggere lo stato di LiteFunc per un sistema di monitoraggio, e nient'altro. Solo su tutti i progetti.</td><td>Sì. Chi lo ha vede i nomi di progetti, deployment, funzioni e catene.</td></tr>
   </tbody>
 </table>
-<p>Attenzione: «a tutto» vuol dire anche alle password degli altri progetti, e a crearsi un token senza limiti. <code>secrets</code> e <code>write</code> proteggono dagli errori, non da chi vuole fare danni, anche se li dai su un progetto solo. Dalli a chi daresti la password della console.</p>
+<p>Attenzione: <code>secrets</code> e <code>write</code> permettono di eseguire codice. Prima di darli guarda <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>. Se l'isolamento non è attivo, quel codice arriva a tutto: anche alle password degli altri progetti, e a crearsi un token senza limiti. In quel caso dalli solo a chi daresti la password della console. Se è attivo resta nel progetto, ma può ancora uscirne in due modi:</p>
+<ul>
+  <li>Dalla password della console. Finché nessuno l'ha scelta può farlo una funzione, e dopo può provare a indovinarla: sceglila subito, e lunga.</li>
+  <li>Da una pagina con una propria <code>Content-Security-Policy</code>. Se la apri da <code>localhost</code> mentre sei entrato nella console, i suoi script la usano a tuo nome.</li>
+</ul>
 <p>Creare e revocare token, aggiungere o eliminare <a href="/console/guide/it.html#templates">modelli</a> e usare <a href="/console/guide/it.html#server">Impostazioni e manutenzione</a>, lo può fare solo un token di <b>Tipo</b> «Gestione».</p>
 <p><code>deploy</code>, <code>secrets</code> e <code>write</code> comprendono <code>read</code> sul progetto. <code>call</code> va sempre scelto a parte: nessun altro permesso lo comprende. Chi ha <code>read</code> su tutti i progetti, anche attraverso uno degli altri tre, può leggere lo stato senza avere <code>monitor</code>.</p>
 
@@ -489,7 +588,8 @@ networks:
 
 <h3>Liberare spazio dalle librerie</h3>
 <p>Quando cambi le librerie di una funzione, quelle di prima restano sul disco. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Elimina le librerie non usate</b> toglie quelle che non servono a nessuna versione, bozza o bozza messa da parte, e i resti di operazioni interrotte. Accanto leggi quanto spazio si libera. Le funzioni continuano a rispondere. Se una libreria servirà di nuovo, LiteFunc la scaricherà: in quel momento serve Internet.</p>
-<p>Le librerie installate nell'ultima ora restano, perché possono servire a una pubblicazione in corso. Senza Docker, i file che <code>uv</code> conserva per tutto il computer non si toccano, e lo spazio liberato può essere poco.</p>
+<p>Le librerie installate nell'ultima ora restano, perché possono servire a una pubblicazione in corso.</p>
+<p>Se <code>data/</code> è su un altro disco, prima controlla che sia collegato. Se LiteFunc non trova i progetti si ferma con un errore e non elimina nulla. Ma se al loro posto trova una cartella vuota crede che le librerie non servano a nessuno, ed elimina anche quelle in uso: si installano di nuovo alla prima chiamata.</p>
 
 <h2 id="backup">Fare un backup</h2>
 <p>Tutto ciò che crei è nella cartella <code>data/</code> del server: progetti, versioni, deployment, variabili, token, modelli, password della console, impostazioni e registro delle chiamate. Per fare un backup si copia quella cartella a servizio fermo, così nessun file cambia a metà della copia. Dal terminale del server, nella cartella di LiteFunc:</p>
@@ -587,7 +687,7 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td><code>GET /api/deployments/live</code></td><td>Lo stato di un deployment: la versione attiva, che cosa contiene ognuna, che cosa non può rispondere e le chiamate delle ultime 24 ore.</td><td><code>read</code></td></tr>
     <tr><td><code>GET /api/deployments/live/<wbr>calls</code><br><code>GET /api/projects/shop/<wbr>functions/orders/<wbr>calls</code><br><code>GET /api/projects/shop/<wbr>chains/invoices/<wbr>calls</code></td><td>Le ultime 100 chiamate di un deployment, di una funzione o di una catena. Con <code>?errors=1</code> alla fine, gli ultimi 100 errori, cioè gli esiti da 400 in su, cercati in tutto il registro.</td><td><code>read</code></td></tr>
     <tr><td><code>GET /api/calls/…</code></td><td>Una chiamata con il suo log. Al posto dei puntini va il suo numero, che chi chiama riceve in <code>x-call-id</code>.</td><td><code>read</code></td></tr>
-    <tr><td><code>GET /api/monitor</code><br><code>GET /api/monitor/disk</code></td><td>CPU e memoria dell'ultima ora; spazio su disco.</td><td><code>read</code> su tutti i progetti</td></tr>
+    <tr><td><code>GET /api/monitor</code><br><code>GET /api/monitor/disk</code></td><td>CPU e memoria dell'ultima ora e, in <code>isolation</code>, se l'<a href="/console/guide/it.html#isolation">isolamento delle funzioni</a> è attivo (<code>active</code>) e, se no, perché (<code>reason</code> e <code>detail</code>); spazio su disco.</td><td><code>read</code> su tutti i progetti</td></tr>
     <tr><td><code>GET /api/metrics</code></td><td>Lo stato di LiteFunc in una richiesta sola, per un sistema di monitoraggio: che cosa è in servizio e se può rispondere, le chiamate degli ultimi cinque minuti, gli orari, la coda e il disco.</td><td><code>monitor</code> su tutti i progetti</td></tr>
     <tr><td><code>GET /api/tokens</code></td><td>Elenca i token, senza i segreti.</td><td>un token di gestione</td></tr>
     <tr><td><code>POST /api/tokens</code></td><td>Crea un token: <code>{"name": "ci", "type": "client", "permissions": {"shop/prova": ["deploy"]}, "expires": "2030-12-31"}</code>. Il segreto è in <code>token</code>. Tutti i progetti si scrivono <code>*</code>; senza scadenza, <code>null</code>. Una data da sola vale fino alla fine di quel giorno in UTC: in Italia l'elenco mostra quello dopo. Un token di gestione ha <code>type</code> <code>management</code> e <code>permissions</code> vuoto.</td><td>un token di gestione</td></tr>
@@ -645,6 +745,10 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td>413, richiesta troppo grande</td><td>Aumenta <b>Richiesta massima (MB)</b>, pubblica e aggiorna il deployment.</td></tr>
     <tr><td>422, dati non validi</td><td>La richiesta non è quella che la funzione si aspetta: leggi il messaggio.</td></tr>
     <tr><td>500, errore nel codice</td><td>Fai una prova con gli stessi dati: <b>Errori</b> indica il file e la riga. Chi chiama senza token vede solo un messaggio generico e il numero della chiamata: cercalo nel <b>Log</b>.</td></tr>
+    <tr><td>500, «Read-only file system»</td><td>La funzione prova a scrivere accanto al suo codice, o in un'altra cartella che può solo leggere. Usa <code>tempfile</code>: l'esempio è in <a href="/console/guide/it.html#isolation">Isolamento delle funzioni</a>.</td></tr>
+    <tr><td>500, librerie non installate, con «Read-only file system»</td><td>Una libreria è accanto al codice come cartella di sorgenti: mettila come file <code>.whl</code>. Come si fa è in <a href="/console/guide/it.html#libraries">Librerie</a>.</td></tr>
+    <tr><td>500, la funzione ha lasciato un risultato che non si può leggere</td><td>La risposta è troppo grande: il massimo è la memoria della funzione, e mai più di 512 MB. Oppure la funzione, o un processo che ha lasciato acceso, ha scritto nella cartella che LiteFunc usa per la chiamata: per i tuoi file usa solo <code>tempfile</code>.</td></tr>
+    <tr><td>500, il processo è terminato senza un risultato (codice 137)</td><td>Il sistema ha fermato la funzione, di solito perché era finita la memoria del server o del container. Guarda <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>: abbassa le <b>Chiamate contemporanee</b> in <a href="/console/guide/it.html#server">Impostazioni e manutenzione</a>, o aumenta la memoria.</td></tr>
     <tr><td>500, il file dei token non si legge</td><td>Nessun token funziona finché non si sistema <code>data/tokens.json</code>. Se è rovinato, rimetti una copia, oppure cancellalo e crea dei token nuovi. Se «Permission denied», è di un altro utente del computer: succede se <code>litefunc token create</code> è stato lanciato da un utente diverso da quello del servizio.</td></tr>
     <tr><td>503, troppe chiamate in attesa</td><td>Riprova tra poco. Se succede spesso, rendi più veloci le funzioni lente o, se la memoria basta, aumenta le <b>Chiamate contemporanee</b> in <a href="/console/guide/it.html#server">Impostazioni e manutenzione</a>.</td></tr>
     <tr><td>All'apertura la console dice che il servizio non risponde</td><td>LiteFunc è fermo o non si raggiunge. Sul server, nella sua cartella, lo avvii con <code>docker compose up -d --wait</code>. Poi premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg> <b>Riprova</b>.</td></tr>

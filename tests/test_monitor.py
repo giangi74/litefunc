@@ -3,8 +3,10 @@ import os
 import pytest
 from starlette.testclient import TestClient
 
-from litefunc import monitor
+from litefunc import monitor, sandbox
+from litefunc.i18n import LANGUAGES
 from litefunc.monitor import Monitor
+from litefunc.sandbox import Isolation
 from litefunc.server import create_app
 
 MB = 1024 * 1024
@@ -90,6 +92,15 @@ def test_disk(data, make, tmp_path):
     assert 200_000 <= m.disk()[2]["used"] < 300_000
 
 
+def test_the_libraries_can_be_on_another_disk(data, tmp_path):
+    """Through a link chosen by whoever installs LiteFunc. Those inside are not followed."""
+    (tmp_path / "disk").mkdir()
+    (tmp_path / "disk/lib").write_bytes(os.urandom(200_000))
+    (tmp_path / "environments").symlink_to(tmp_path / "disk")
+    assert Monitor(data, tmp_path / "environments").disk()[2]["used"] >= 200_000
+    assert monitor._size(tmp_path / "environments") < 200_000
+
+
 def test_service_samples_while_it_runs(cgroup, data, environments, monkeypatch):
     monkeypatch.setattr(monitor, "EVERY", 0.01)
     with TestClient(create_app(data, environments), base_url="http://localhost:8080") as client:
@@ -101,3 +112,12 @@ def test_service_samples_while_it_runs(cgroup, data, environments, monkeypatch):
         else:
             pytest.fail("no samples")
         assert [d["name"] for d in client.get("/api/monitor/disk").json()] == ["functions", "log", "libraries"]
+
+
+def test_says_whether_the_functions_are_isolated(data, environments, monkeypatch):
+    monkeypatch.setattr(sandbox, "_check", lambda: Isolation(False, "refused", "isolation.timeout"))
+    with TestClient(create_app(data, environments), base_url="http://localhost:8080") as client:
+        client.post("/api/password", json={"password": "una password lunga"})
+        found = client.get("/api/monitor", headers={"accept-language": "en"}).json()
+        assert found.pop("isolation") == {"active": False, "reason": "refused", "detail": LANGUAGES["en"]["isolation.timeout"]}
+        assert set(found) == {"available", "samples", "cores", "memory_limit"}

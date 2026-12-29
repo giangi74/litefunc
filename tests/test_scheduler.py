@@ -1,8 +1,6 @@
 import asyncio
 import errno
 import json
-import os
-import signal
 import sqlite3
 import threading
 import time
@@ -251,25 +249,27 @@ def test_turns(monkeypatch, capsys, tmp_path):
     assert "disk" in capsys.readouterr().err
 
 
-def test_stop_is_in_the_log(play, deploy, data, tmp_path):
-    pid = tmp_path / "pid"
+def test_stop_is_in_the_log(play, deploy, data, outside):
     deploy("long", f"""
-        import os, time
+        import time
         def handler(event, context):
-            open({str(pid)!r}, "w").write(str(os.getpid()))
-            time.sleep(30)
+            for _ in range(300):
+                {outside.ask("'alive'")}
+                time.sleep(0.1)
     """, SEVEN)  # fmt: skip
 
     async def stop(engine):
-        while not (pid.exists() and pid.read_text()):
+        while not outside.messages:
             await asyncio.sleep(0.05)
         await engine.stop()
 
     [row] = play((T - 60, T), before_waiting=stop)
     assert row["status"] == 503 and "interrotta" in row["error"]
     assert saved(data)["running"] == []  # or there would be another row when it starts again
-    with pytest.raises(ProcessLookupError):
-        os.kill(int(pid.read_text()), signal.SIG_DFL)
+    time.sleep(0.2)  # what was said just before the end may still be on its way
+    said = len(outside.messages)
+    time.sleep(0.5)
+    assert len(outside.messages) == said  # the function is not running any more
 
 
 def test_stop_before_a_run_has_begun_is_in_the_log(play, deploy, data):
@@ -521,16 +521,24 @@ def test_a_row_refused_at_the_start_is_written_at_the_first_turn(data, environme
     assert sorted((row["schedule"], row["status"], "Interrotta" in row["error"]) for row in rows) == [(1, 503, False), (2, 503, False), (2, 503, True)]
 
 
-def test_a_row_written_late_does_not_hide_a_good_run(data, environments, deploy, monkeypatch):
+def test_a_row_written_late_does_not_hide_a_good_run(data, environments, deploy, monkeypatch, outside):
     deploy("report", f"""
-        import sqlite3
-        def handler(event, context):  # frees the disk: its own row could be written before the one that waits
-            sqlite3.connect({str(data / "calls.db")!r}).execute("DROP TRIGGER full")
+        def handler(event, context):  # the disk is freed while it runs: its own row could be written before the one that waits
+            {outside.ask("'running'")}
             return 1
     """, at(("1 7 * * *", {})))  # fmt: skip
     state(data, T - 86400)
     log_takes(data, 0)
     found = []
+    outside.open.clear()
+
+    def free_the_disk():
+        while not outside.messages:
+            time.sleep(0.01)
+        log_takes(data, None)
+        outside.open.set()
+
+    threading.Thread(target=free_the_disk, daemon=True).start()
 
     def look(turns):
         found.append([row["status"] for row in CallLog(data / "calls.db").recent()])

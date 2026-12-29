@@ -5,6 +5,7 @@ from litefunc.functions import (
     Settings,
     function_folder,
     parse_variables,
+    project_of,
     read_settings,
     publish,
 )
@@ -48,6 +49,14 @@ def test_schedule_and_retry(make):
     assert first.params == {"code": "042", "on": "yes", "day": "2026-12-28", "many": ["1", "b"]} and second.params == {}
     assert settings.retry == Retry(3, 0.5, "doubling")
     assert read_settings(make("g", yaml="schedule:\nretry: null\n")) == Settings()
+
+
+@pytest.mark.parametrize("value", ["2026-02-30", "2026-12-28 25:00:00", "="])
+def test_unquoted_parameters_are_text(make, value):
+    """YAML gives them a type of their own, and cannot always read them."""
+    yaml = f"timeout: 5\nschedule: {{ timezone: UTC, times: [{{ cron: '0 7 * * *', params: {{ a: {value} }} }}] }}"
+    settings = read_settings(make("f", yaml=yaml))
+    assert (settings.timeout, settings.schedule.times[0].params) == (5, {"a": value})
 
 
 ONE = "{ cron: '0 7 * * *' }"
@@ -193,3 +202,19 @@ def test_public_setting(make):
     for wrong in ('"true"', "1", "null", "[true]"):
         with pytest.raises(ValueError, match="public"):
             read_settings(make("f", yaml=f"public: {wrong}"))
+
+
+NAMES = [("p", "f"), ("functions", "functions"), ("draft", "draft"), ("stash", "stash"), ("versions", "versions"), ("functions", "versions"), ("p", "stash")]
+
+
+@pytest.mark.parametrize("project, function", NAMES)
+def test_project_of(project, function, data):
+    folder = data / "projects" / project / "functions" / function
+    for part in ("draft", "versions/0001", "stash/stash-0123456789ab/draft"):
+        assert project_of(folder / part) == project, part
+
+
+@pytest.mark.parametrize("folder", ["", "p", "p/functions/f", "p/chains/f/draft", "p/functions/f/tests/0001", "p/functions/f/stash/stash-01", "f/draft"])
+def test_project_of_another_folder(folder, data):
+    with pytest.raises(ValueError):
+        project_of(data / "projects" / folder)

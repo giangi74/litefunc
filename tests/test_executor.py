@@ -1,4 +1,5 @@
 import asyncio
+import fcntl
 import json
 import os
 import shutil
@@ -9,6 +10,7 @@ import time
 import pytest
 
 from litefunc import executor as executor_module
+from litefunc import sandbox
 from litefunc.environments import prepare
 from litefunc.executor import ADAPTER, Executor, FunctionRequest
 from litefunc.functions import EngineError, Settings, read_settings
@@ -16,15 +18,18 @@ from litefunc.functions import EngineError, Settings, read_settings
 
 @pytest.fixture
 def run(make, environments, tmp_path):
-    def _run(code, body=b"", yaml="", requirements="", env=None, **fields):
+    def _run(code, body=b"", yaml="", requirements="", env=None, attachments=(), executor=None, **fields):
         folder = make("f", code, yaml, requirements)
         exchange = tmp_path / "exchange"
         shutil.rmtree(exchange, ignore_errors=True)
         exchange.mkdir()
         (exchange / "body").write_bytes(body)
+        (exchange / "files").mkdir()
+        for number, content in enumerate(attachments):
+            (exchange / "files" / str(number)).write_bytes(content)
         request = FunctionRequest(**{"method": "POST", "path": "", "params": {}, "headers": {}, "files": {}} | fields)
         return asyncio.run(
-            Executor(environments).run(folder, read_settings(folder), env or {}, request, exchange)
+            (executor or Executor(environments)).run(folder, read_settings(folder), env or {}, request, exchange)
         )
 
     return _run
@@ -127,9 +132,7 @@ def test_response_with_invalid_status(run, status):
     assert e.status == 500 and "stato" in e.error
 
 
-def test_event(run, tmp_path):
-    attachment = tmp_path / "attachment"
-    attachment.write_bytes(b"data")
+def test_event(run):
     body = '{"a": "è"}'.encode() + b"\r\n"
     e = run(
         """
@@ -145,9 +148,10 @@ def test_event(run, tmp_path):
         params={"p": ["1", "2"]},
         headers={"x-a": "v"},
         files={
-            "doc": {"path": str(attachment), "name": "d.txt", "type": "text/plain"},
-            "two": [{"path": str(attachment), "name": n, "type": None} for n in "xy"],
+            "doc": {"path": "files/0", "name": "d.txt", "type": "text/plain"},
+            "two": [{"path": "files/0", "name": n, "type": None} for n in "xy"],
         },
+        attachments=[b"data"],
     )
     import json
 
@@ -407,21 +411,25 @@ def test_exit_without_result(run):
     assert e.status == 500 and "3" in e.error
 
 
-def test_child_left_running(run):
+def test_child_left_running(run, tmp_path):
     start = time.monotonic()
+    # the child keeps a lock while it lives: in the sandbox its number means nothing outside
     e = run("""
-        import subprocess
-        def handler(event, context): return subprocess.Popen(["sleep", "60"]).pid
+        import fcntl, os, subprocess, sys
+        def handler(event, context):
+            alive = os.open(os.path.join(sys.argv[1], "alive"), os.O_CREAT | os.O_RDWR)
+            fcntl.flock(alive, fcntl.LOCK_EX)
+            subprocess.Popen(["sleep", "60"], pass_fds=[alive])
     """)
-    assert e.status == 200 and time.monotonic() - start < 5
-    pid = int(e.body)
-    for _ in range(50):  # the kill is asynchronous
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return
-        time.sleep(0.05)
-    pytest.fail("il processo figlio è again attivo")
+    assert e.status == 204 and time.monotonic() - start < 5, e.error
+    with (tmp_path / "exchange/alive").open() as alive:
+        for _ in range(50):  # the kill is asynchronous
+            try:
+                fcntl.flock(alive, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return
+            except BlockingIOError:
+                time.sleep(0.05)
+    pytest.fail("il processo figlio è ancora attivo")
 
 
 @pytest.mark.parametrize(
@@ -506,6 +514,18 @@ def test_separate_libraries(make, environments):
     assert list(two.parent.parent.glob("lib/python*/site-packages/six-1.17.0*"))
 
 
+def test_a_project_can_be_a_link(data, project, make, tmp_path):
+    """For example to another disk: its libraries are under the name that it has here."""
+    make("f")
+    (data / "projects/q").symlink_to(project.rename(tmp_path / "elsewhere"))
+    folder, exchange = data / "projects/q/functions/f/draft", tmp_path / "exchange"
+    (exchange / "files").mkdir(parents=True)
+    (exchange / "body").touch()
+    executor = Executor(tmp_path / "env")
+    e = asyncio.run(executor.run(folder, read_settings(folder), {}, FunctionRequest("POST", "", {}, {}, {}), exchange))
+    assert e.body == b"1" and os.listdir(tmp_path / "env") == ["q"]
+
+
 def test_missing_requirement(make, environments):
     draft = make("f", requirements="six==0.0.0.1")
     for _ in range(2):  # the second attempt must not find a half-built environment
@@ -565,9 +585,203 @@ def test_cpu_and_memory_after_a_timeout(run):
     assert e.status == 504 and 500 < e.cpu_ms < 3000 and e.memory > 150_000_000
 
 
+# the function chooses the names of its processes, which Linux cuts at 15 bytes, also in the middle of a letter
+@pytest.mark.skipif(sys.platform != "linux", reason="read from /proc")
+@pytest.mark.parametrize("name", ["elaborazione-pù", ") 1 (\nx", "\rVmHWM:", "\rVmHWM: 9999999"])
+def test_a_name_of_a_process_does_not_spoil_a_timeout(run, name):
+    e = run(f"""
+        import os, subprocess, tempfile
+        def handler(event, context):
+            program = os.path.join(tempfile.gettempdir(), {name!r})
+            os.symlink("/bin/sleep", program)
+            subprocess.run([program, "60"])
+    """, yaml="timeout: 1")
+    assert e.status == 504 and e.cpu_ms > 0 and 0 < e.memory < 1 << 30, e
+
+
 def test_unknown_cpu_and_memory(run):
     e = run("import os\ndef handler(event, context): os._exit(3)")
     assert (e.status, e.cpu_ms, e.memory) == (500, None, None)
+
+
+# ---------- the sandbox ----------
+
+
+def test_other_projects_are_not_there(run, data, sandboxed):
+    others = data / "projects/q/variables/v.env", data / "tokens.json", data / "projects/q"
+    others[0].parent.mkdir(parents=True)
+    for file in others[:2]:
+        file.write_text("KEY=fake")
+    e = run(f"""
+        import os
+        def handler(event, context):
+            found = []
+            for path in {[str(path) for path in others]!r}:
+                try:
+                    os.stat(path)
+                except FileNotFoundError:
+                    continue
+                found.append(path)
+            return [found, os.listdir({str(data / "projects")!r})]  # what leads to its own code is there, and nothing else
+    """)
+    assert json.loads(e.body) == [[], ["p"]], e.error
+
+
+def test_a_version_cannot_change_itself(run, sandboxed):
+    e = run("def handler(event, context): open(__file__, 'a')")
+    assert e.status == 500 and "Read-only file system" in e.error, e.log
+
+
+def test_other_libraries_cannot_be_changed(run, sandboxed):
+    e = run("import os, sys\ndef handler(event, context): open(os.path.join(sys.prefix, 'x'), 'w')")
+    assert e.status == 500 and "Read-only file system" in e.error, e.log
+
+
+def test_temporary_files(run):
+    code = """
+        import os, tempfile
+        def handler(event, context):
+            folders = [tempfile.gettempdir(), os.environ["HOME"], *(["/tmp"] if event.text else [])]
+            files = [os.path.join(folder, "x") for folder in folders]
+            found = [file for file in files if os.path.exists(file)]
+            for file in files:
+                open(file, "w").close()
+            return found
+    """
+    body = b"/tmp too" if os.environ.get("LITEFUNC_FILTERS") else b""  # outside the sandbox /tmp is that of the computer
+    for _ in range(2):
+        e = run(code, body)
+        assert (e.status, e.body) == (200, b"[]"), e.error
+
+
+def test_variables_reach_only_the_function(run, sandboxed):
+    e = run("""
+        import os
+        from pathlib import Path
+        def handler(event, context):
+            lines = []
+            for file in Path("/proc").glob("[0-9]*/cmdline"):
+                try:
+                    lines.append(file.read_bytes())
+                except OSError:  # ended meanwhile
+                    pass
+            return [os.environ["KEY"], any(b"bwrap" in line for line in lines), any(b"the value" in line for line in lines)]
+    """, env={"KEY": "the value"})
+    assert json.loads(e.body) == ["the value", True, False], e.error
+
+
+def test_null_character_in_a_variable(run, environments, outside):
+    executor = Executor(environments, concurrent=1)
+    code = f"def handler(event, context): return {outside.ask("'ran'")}"
+    with pytest.raises(ValueError):
+        run(code, env={"A": "x\0--bind\0/\0/all"}, executor=executor)
+    assert outside.messages == [] and (executor.running, executor.slots.locked()) == (0, False)
+
+
+def test_sandbox_that_does_not_start(run, environments, outside, monkeypatch, tmp_path, sandboxed):
+    executor = Executor(environments, concurrent=1)
+    code = f"def handler(event, context): return {outside.ask("'ran'")}"
+    (tmp_path / "function.bpf").write_bytes(b"x")
+    with monkeypatch.context() as patch:  # after the check of `sandboxed`, which stays kept
+        patch.setattr(sandbox, "FILTERS", tmp_path)
+        e = run(code, executor=executor)
+    assert e.status == 500 and "bwrap" in e.log and outside.messages == [], e
+    assert (executor.running, executor.slots.locked()) == (0, False)
+    e = run(code, executor=executor)
+    assert (e.status, e.body) == (200, b"1"), e.error
+
+
+# ---------- what the function leaves in the exchange folder ----------
+
+TAMPERED = "la funzione ha lasciato un risultato che non si può leggere"
+
+# what the adapter would have written, then what the test puts in its place
+BY_HAND = """
+import os, sys
+def handler(event, context):
+    os.chdir(sys.argv[1])
+    with open("result", "w") as f:
+        f.write("x")
+    with open("result.json", "w") as f:
+        f.write('{{"status": 200, "type": null, "headers": {{}}, "stop": false}}')
+    {change}
+    os._exit(0)
+"""
+
+
+@pytest.fixture
+def secret(tmp_path):
+    file = tmp_path / "secret.env"
+    file.write_text("KEY=fake")
+    return file
+
+
+@pytest.mark.parametrize("name", ["result", "result.json", "error.json", "usage.json"])
+@pytest.mark.parametrize("trick", ["link", "fifo", "huge"])
+def test_answer_that_is_not_a_plain_file(run, secret, name, trick):
+    change = {
+        "link": f"os.symlink({str(secret)!r}, {name!r})",
+        "fifo": f"os.mkfifo({name!r})",
+        "huge": f"open({name!r}, 'w').close(); os.truncate({name!r}, 1 << 40)",
+    }[trick]
+    e = run(BY_HAND.format(change=f"if os.path.exists({name!r}): os.remove({name!r})\n    {change}"))
+    assert (e.status, e.error) == (500, TAMPERED), e.log
+    assert b"fake" not in e.body
+
+
+@pytest.mark.parametrize("name, text", [
+    *(("result.json", text) for text in (
+        '[]', '{}', '{"status": "200"}', '{"status": 200, "type": 5, "headers": {}, "stop": false}', '[' * 100_000, 'x',
+        '{"status": 99, "type": null, "headers": {}, "stop": false}',
+        '{"status": 200, "type": null, "headers": {"a": 1}, "stop": false}',
+        '{"status": 200, "type": null, "headers": {}, "stop": 0}',
+        '{"status": 200, "type": null, "headers": {}, "stop": false, "log": ""}',
+        '{"status": ' + "9" * 5000 + '}',
+    )),
+    ("error.json", '{"status": true, "message": "m", "chosen": false}'),
+    ("error.json", '{"status": 200, "message": "m", "chosen": false}'),
+    ("error.json", '{"status": 500, "message": null, "chosen": false}'),
+    ("usage.json", '{"cpu_ms": "1", "memory": 1}'),
+    ("usage.json", '{"cpu_ms": 1, "memory": 9223372036854775808}'),
+    ("usage.json", '{}'),
+    ("usage.json", f'{{"cpu_ms": {2**40 + 1}, "memory": 1}}'),
+    ("usage.json", f'{{"cpu_ms": 1, "memory": {2**40 + 1}}}'),
+])  # fmt: skip
+def test_answer_written_by_hand(run, name, text):
+    e = run(BY_HAND.format(change=f"with open({name!r}, 'w') as f:\n        f.write({text!r})"))
+    assert (e.status, e.error) == (500, TAMPERED), e.log
+
+
+@pytest.mark.parametrize("change", ["os.remove('result')", "open('result.json', 'wb').write(b'\\xff')"])
+def test_answer_half_written(run, change):
+    e = run(BY_HAND.format(change=change))
+    assert (e.status, e.error) == (500, TAMPERED), e.log
+
+
+# the author of the function writes its settings: a large memory must not raise what the service reads
+@pytest.mark.parametrize("memory, size", [(4096, (512 << 20) + 1), (128, (128 << 20) + 1)])
+def test_result_too_big(run, memory, size):
+    e = run(BY_HAND.format(change=f"os.truncate('result', {size})"), yaml=f"memory: {memory}")
+    assert (e.status, e.error) == (500, TAMPERED), e.log
+
+
+def test_big_honest_result(run):
+    e = run("def handler(event, context): return b'x' * 10_000_000")
+    assert (e.status, len(e.body)) == (200, 10_000_000), e.error
+
+
+def test_log_replaced_by_a_link(run, secret):
+    e = run(f"""
+        import os, sys
+        def handler(event, context):
+            print("printed before")
+            log = os.path.join(sys.argv[1], "log.txt")
+            os.remove(log)
+            os.symlink({str(secret)!r}, log)
+            return 1
+    """)
+    assert (e.status, e.body) == (200, b"1"), e.error
+    assert "printed before" in e.log and "fake" not in e.log
 
 
 # ---------- how many run together ----------
@@ -577,7 +791,7 @@ def watch(executor, monkeypatch):
     """Replaces the functions with waits. Returns what is running, in the order of arrival, and how to end one."""
     running, ends = [], {}
 
-    async def _start(python, folder, settings, env, exchange):
+    async def _start(python, folder, settings, env, exchange, log):
         name = exchange.name
         running.append(name)
         ends[name] = asyncio.Event()
@@ -612,7 +826,6 @@ def together(tmp_path, monkeypatch):
                 for name in names:
                     exchange = tmp_path / name
                     exchange.mkdir()
-                    (exchange / "log.txt").touch()
                     tasks.append(asyncio.create_task(executor.run(tmp_path, Settings(), {}, FunctionRequest("GET", "", {}, {}, {}), exchange)))
                 await settle()
 

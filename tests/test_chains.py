@@ -1,5 +1,6 @@
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from conftest import Caller
@@ -95,6 +96,24 @@ def test_read_errors(project, write_chain):
 
 
 # ---------- calls ----------
+
+
+def test_the_largest_usage_a_step_can_declare(client, deploy, data, write_chain):
+    write_chain("c", "f", "f")
+    deploy("f", """
+import os, sys
+def handler(event, context):
+    os.chdir(sys.argv[1])
+    open("result", "w").close()
+    with open("result.json", "w") as f:
+        f.write('{"status": 200, "type": null, "headers": {}, "stop": false}')
+    with open("usage.json", "w") as f:
+        f.write('{"cpu_ms": %d, "memory": %d}' % (2**40, 2**40))
+    os._exit(0)
+""")
+    assert client.post("/d/c").status_code == 200
+    [row] = [row for row in CallLog(data / "calls.db").recent() if row["function"] == "chains/c"]
+    assert (row["status"], row["cpu_ms"]) == (200, 2**41)
 
 
 @pytest.fixture
@@ -194,25 +213,25 @@ def test_a_step_without_output(client, deploy, data, write_chain):
     ("import time\ndef handler(e, c): time.sleep(20)", "timeout: 0.5", 504, "tempo"),
 ])  # fmt: skip
 @pytest.mark.parametrize("position", [1, 2])
-def test_error_names_the_step(client, deploy, data, tmp_path, code, yaml, status, message, position, write_chain):
+def test_error_names_the_step(client, deploy, data, outside, code, yaml, status, message, position, write_chain):
     deploy("good", "def handler(e, c): return 'ok'")
     deploy("bad", code, yaml)
-    deploy("last", f"def handler(e, c): open({str(tmp_path / 'ran')!r}, 'w')")
+    deploy("last", f"def handler(e, c): {outside.ask("'ran'")}")
     write_chain("c", *["good"] * (position - 1), "bad", "last")
     deploy()
     e = error(client.post("/d/c"), status, chain="c", function="bad", step=position)
     assert message in e["message"]
-    assert not (tmp_path / "ran").exists()
+    assert outside.messages == []
     [row] = CallLog(data / "calls.db").recent("chains/c")
     assert (row["status"], row["id"]) == (status, e["call"]) and row["error"]
     assert "gone" not in row["error"]  # the log never holds the content of responses
 
 
 @pytest.mark.parametrize("damage", ["removed", "broken"])
-def test_nothing_runs_if_a_later_step_cannot(client, deploy, project, tmp_path, damage, write_chain):
+def test_nothing_runs_if_a_later_step_cannot(client, deploy, project, tmp_path, outside, damage, write_chain):
     write_chain("c", "first", "second")
     make_second = project / "functions/second/versions/0001"
-    deploy_first = f"def handler(e, c): open({str(tmp_path / 'ran')!r}, 'w')"
+    deploy_first = f"def handler(e, c): {outside.ask("'ran'")}"
     write_chain("c", "first")
     deploy("first", deploy_first)
     write_chain("c", "first", "second")
@@ -224,20 +243,29 @@ def test_nothing_runs_if_a_later_step_cannot(client, deploy, project, tmp_path, 
         (make_second / "function.yaml").write_text("timeout: x")
     r = client.post("/d/c")
     error(r, 500, deployment="d", chain="c", function="second", step=2)
-    assert not (tmp_path / "ran").exists() and "allow" not in r.headers
+    assert outside.messages == [] and "allow" not in r.headers
+
+
+def test_a_step_sees_only_its_own_folder(client, write_chain, deploy, sandboxed):
+    deploy("first")
+    deploy("second", "import os, sys\ndef handler(e, c): return os.path.exists(os.path.join(sys.argv[1], '../1/body'))")
+    write_chain("c", "first", "second")
+    deploy()
+    r = client.post("/d/c", content=b"original")
+    assert (r.status_code, r.json()) == (200, False), r.text
 
 
 STOP = "from litefunc import Stop\ndef handler(e, c): return Stop({'orders': 0}"
 
 
-def test_a_step_can_close_the_chain(client, deploy, data, tmp_path, write_chain):
+def test_a_step_can_close_the_chain(client, deploy, data, outside, write_chain):
     deploy("check", STOP + ", headers={'X-Own': '1'})")
-    deploy("last", f"def handler(e, c): open({str(tmp_path / 'ran')!r}, 'w')")
+    deploy("last", f"def handler(e, c): {outside.ask("'ran'")}")
     write_chain("c", "check", "last", "last")
     deploy()
     r = client.post("/d/c")
     assert (r.status_code, r.json(), r.headers["x-own"]) == (200, {"orders": 0}, "1")
-    assert r.headers["x-version"] == "0001, 0001, 0001" and not (tmp_path / "ran").exists()
+    assert r.headers["x-version"] == "0001, 0001, 0001" and outside.messages == []
     calls = CallLog(data / "calls.db")
     [row] = calls.recent("chains/c")
     assert (row["status"], row["error"]) == (200, None)
@@ -327,14 +355,21 @@ def test_waiting_slots_are_released(data, environments, deploy, write_chain):
             error(client.post("/d/c"), 500)
 
 
-def test_version_activated_while_running(data, client, deploy, write_chain):
+def test_version_activated_while_running(data, client, deploy, outside, write_chain):
     """The first step activates another version of the deployment: this call keeps the old one."""
     deploy("second", "def handler(e, c): return 'old'")
     write_chain("c", "first", "second")
-    before = deploy("first", f"def handler(e, c): open({str(data / 'deployments/d/active')!r}, 'w').write('0003')")
+    before = deploy("first", f"def handler(e, c): {outside.ask("'first'")}")
     assert deploy("second", "def handler(e, c): return 'new'") == "0003"
     activate(data, "d", before)
-    r = client.post("/d/c")
+    outside.open.clear()
+    with ThreadPoolExecutor(1) as pool:
+        call = pool.submit(client.post, "/d/c")
+        while not outside.messages and not call.done():
+            time.sleep(0.01)
+        activate(data, "d", "0003")
+        outside.open.set()
+        r = call.result()
     assert (r.text, r.headers["x-version"], r.headers["x-deployment"]) == ("old", "0001, 0001", "d/0002")
     assert client.get("/d/second").text == "new"
 

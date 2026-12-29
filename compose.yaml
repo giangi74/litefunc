@@ -14,7 +14,8 @@ services:
     user: "${LITEFUNC_UID:-1000}:${LITEFUNC_GID:-1000}"
     init: true
     cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+    # bubblewrap needs what Docker's seccomp and AppArmor forbid: LiteFunc applies the seccomp filter by itself, as it starts
+    security_opt: ["no-new-privileges:true", "seccomp=unconfined", "apparmor=unconfined"]
     restart: unless-stopped
     healthcheck:
       test: [CMD, python, -c, "import urllib.request as r; r.urlopen('http://localhost:8080/health', timeout=3)"]

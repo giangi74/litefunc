@@ -16,7 +16,7 @@ import uvicorn
 import yaml
 from conftest import call_token
 
-from litefunc import main, monitor
+from litefunc import main, monitor, sandbox
 from litefunc.call_log import CallLog
 from litefunc.chains import Step, read_chain
 from litefunc.console import STATIC
@@ -26,6 +26,7 @@ from litefunc.executor import Outcome
 from litefunc.functions import parse_variables, publish, read_settings
 from litefunc.i18n import t
 from litefunc.projects import create_group, group_file
+from litefunc.sandbox import Isolation
 from litefunc.schedules import Retry, Time, next_run
 from litefunc.server import create_app
 from litefunc.tokens import PERMISSIONS, TOKEN_HEADER, Tokens
@@ -1190,6 +1191,46 @@ def test_monitor_outside_a_container(console, monkeypatch):
     expect(console.locator("#disk tr")).to_have_count(3)
     expect(console.locator("#monitor")).to_contain_text("solo nel container")
     expect(console.locator("#memory-chart")).to_be_hidden()
+
+
+@pytest.mark.parametrize("found, state, shown", [
+    (Isolation(True), "Attivo", "ogni funzione vede solo i suoi file"),
+    (Isolation(False, "outside"), "Non attivo", "LiteFunc gira fuori da Docker."),
+    (Isolation(False, "ubuntu", "bwrap: setting up uid map"), "Non attivo", "Ubuntu vieta i container annidati"),
+    (Isolation(False, "refused", "bwrap: <b>no</b> " + "x" * 300), "Non attivo", "controlla security_opt"),
+], ids=["active", "outside", "ubuntu", "refused"])  # fmt: skip
+def test_monitor_says_whether_the_functions_are_isolated(console, monkeypatch, found, state, shown):
+    monkeypatch.setattr(sandbox, "_check", lambda: found)
+    console.set_viewport_size({"width": 520, "height": 800})
+    console.goto(f"{console.base}/console#monitor")
+    block = console.locator("#isolation")
+    expect(console.locator("#disk tr")).to_have_count(3)  # the widest thing on the page
+    expect(console.locator("#isolation-state")).to_have_text(state)  # visible also here, without cgroup
+    expect(console.locator("#isolation-state use")).to_have_attribute("href", re.compile("#confirm" if found.active else "#warning"))
+    expect(block).to_contain_text(shown)
+    expect(block.get_by_text("Una funzione può leggere i segreti degli altri progetti.")).to_have_count(0 if found.active else 1)
+    expect(block.get_by_role("link", name="Come si fa")).to_have_count(1 if found.reason == "ubuntu" else 0)
+    said = console.locator("#isolation-said")
+    if found.reason == "refused":
+        expect(said).to_have_text(found.detail)  # as text, not as HTML
+    else:
+        expect(said).to_be_hidden()
+    assert console.evaluate("[...document.querySelectorAll('#monitor .content, html')].every((n) => n.scrollWidth <= n.clientWidth)")
+
+
+def test_why_of_the_isolation(console, monkeypatch):
+    monkeypatch.setattr(sandbox, "_check", lambda: Isolation(True))
+    console.click("#open-monitor")
+    why = console.locator("#isolation .why")
+    expect(why).to_have_attribute("href", "/console/guide/it.html#isolation")
+    expect(why).to_have_accessible_name(re.compile("^Ogni funzione gira in un piccolo container"))
+    why.hover()
+    expect(console.locator("#tooltip")).to_contain_text("non i segreti degli altri progetti")
+    console.mouse.move(0, 0)
+    console.locator("#refresh-monitor").focus()
+    console.keyboard.press("Tab")
+    expect(why).to_be_focused()
+    expect(console.locator("#tooltip")).to_contain_text("non i segreti degli altri progetti")
 
 
 def test_empty_dashboard(console):
@@ -6049,7 +6090,10 @@ def test_every_permission_is_explained(service, locale):
     assert page.evaluate("[...document.querySelectorAll('#token-grants thead th, #token-grants + dl dt')].every(name => !name.translate)")
     guide = html.unescape((STATIC / f"guide/{locale[:2]}.html").read_text(encoding="utf-8"))
     told = dict(re.findall(r"<tr><td><code>(\w+)</code></td><td>(.*?)</td>", guide))
-    everything = {"it-IT": "arriva a tutto", "en-US": "get to everything"}[locale]
+    everything = {
+        "it-IT": "solo in quel progetto se l'isolamento delle funzioni è attivo, altrimenti arriva a tutto",
+        "en-US": "only in that project if function isolation is active, otherwise they get to everything",
+    }[locale]
     for name, text in zip(names, meaning.locator("dd").all_inner_texts(), strict=True):
         assert text.startswith(told[name]) and (everything in text) == (name in ("secrets", "write")), name
     assert meaning.evaluate("list => list.scrollWidth <= list.clientWidth && document.documentElement.scrollWidth <= innerWidth")
@@ -6062,7 +6106,7 @@ def test_strong_permissions_warn(console):
     expect(warning).to_be_hidden()
     for permission in ("secrets", "write"):
         grant(console, permission, "p").check()
-        expect(warning).to_have_text("Con secrets o write si può arrivare a tutto, anche agli altri progetti.")
+        expect(warning).to_have_text("Con secrets o write si può eseguire codice: se l'isolamento delle funzioni non è attivo, il token arriva anche agli altri progetti.")
         grant(console, permission, "p").uncheck()
         expect(warning).to_be_hidden()
     console.check("#token-management")

@@ -8,7 +8,7 @@ import pytest
 from conftest import Caller
 from starlette.testclient import TestClient
 
-from litefunc import main
+from litefunc import main, sandbox
 from litefunc.projects import create_group, group_file
 from litefunc.server import create_app
 
@@ -74,6 +74,7 @@ def test_publish_broken_draft(make, data, environments, monkeypatch, capsys):
 def test_serve_warns_about_the_folders_of_earlier_releases(data, monkeypatch, capsys):
     monkeypatch.setenv("LITEFUNC_DATA", str(data))
     monkeypatch.setattr("uvicorn.run", lambda *args, **options: None)
+    monkeypatch.setattr(sandbox, "_check", lambda: sandbox.Isolation(True))  # or outside Docker there is another warning
     (data / "projects").mkdir(parents=True)
     main(["serve"])
     assert capsys.readouterr().err == ""

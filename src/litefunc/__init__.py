@@ -6,11 +6,13 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from litefunc.i18n import choose_language, language, t
+from litefunc.sandbox import confine
 
 
 def main(arguments: list[str] | None = None) -> None:
     system = os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or ""
     language.set(choose_language(system))
+    confine()  # before any thread starts: a filter holds only for the thread that sets it, and for what that starts
     parser = argparse.ArgumentParser(prog="litefunc", description=t("cli.description"))
     commands = parser.add_subparsers(dest="command", required=True, metavar="{serve,publish,token}")
     commands.add_parser("serve", help=t("cli.serve"))
@@ -25,6 +27,7 @@ def main(arguments: list[str] | None = None) -> None:
     if choice.command == "serve":
         import uvicorn
 
+        from litefunc.sandbox import isolation
         from litefunc.server import create_app
 
         for old in (data / "functions", data / "chains"):
@@ -37,6 +40,11 @@ def main(arguments: list[str] | None = None) -> None:
         # interrupted and say so in the log
         functions_url = os.environ.get("LITEFUNC_FUNCTIONS_URL") or None  # only shown: it decides nothing
         app = create_app(data, environments, functions_url=functions_url)
+        found = isolation()  # the check now: no call has to wait for it
+        if not found.active:
+            detail = " ".join(found.detail.split())  # what bwrap says can take more lines
+            reason = t(f"isolation.{found.reason}") + (f" ({detail})" if detail else "")
+            print(t("cli.not_isolated", reason=reason), file=sys.stderr)
         uvicorn.run(app, host=host, port=port, access_log=False, timeout_graceful_shutdown=5)
         return
 

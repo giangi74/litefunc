@@ -4,10 +4,18 @@ ADD --checksum=sha256:253af1cef64c21ada6743ab7b6786116fa00e30a0a42107f860e7a745d
 RUN mkdir /monaco && tar xzf /tmp/monaco.tgz -C /monaco --no-same-owner --strip-components=1 \
     package/min package/LICENSE package/ThirdPartyNotices.txt
 
+# Docker's seccomp list, as the filters that LiteFunc applies by itself
+FROM debian:trixie-slim AS filters
+RUN apt-get update && apt-get install -y --no-install-recommends python3-seccomp
+COPY docker /docker
+RUN mkdir /filters && /usr/bin/python3 -I /docker/filters.py /docker/seccomp.json /filters
+
 FROM python:3.13-slim AS base
+RUN apt-get update && apt-get install -y --no-install-recommends bubblewrap && rm -rf /var/lib/apt/lists/*
+COPY --from=filters /filters /filters
 COPY --from=ghcr.io/astral-sh/uv:0.13.15 /uv /usr/local/bin/uv
 WORKDIR /app
-ENV UV_PYTHON_DOWNLOADS=never PATH=/app/.venv/bin:$PATH
+ENV UV_PYTHON_DOWNLOADS=never PATH=/app/.venv/bin:$PATH LITEFUNC_FILTERS=/filters
 COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --no-cache --locked --no-dev --no-install-project
 COPY src src
@@ -15,7 +23,6 @@ COPY --from=monaco /monaco src/litefunc/static/monaco
 RUN uv sync --no-cache --locked --no-dev
 # writable by anyone: the container user can be changed in compose.yaml
 RUN install -d -m 777 /environments
-ENV UV_CACHE_DIR=/environments/.cache
 
 FROM base AS test
 RUN uv sync --no-cache --locked

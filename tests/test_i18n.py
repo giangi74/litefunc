@@ -189,6 +189,16 @@ def test_the_guide_explains_the_tokens(code):
 
 
 @pytest.mark.parametrize("code", LANGUAGES)
+def test_the_guide_explains_the_isolation(code):
+    """The Monitor leads here: how to tell whether it is active, what remains possible, how a function writes a file."""
+    text = guide(code, "")
+    ids = re.findall(r'<h2 id="([^"]+)"', text)
+    assert ids[ids.index("monitor") + 1] == "isolation" and 'href="#isolation"' in text
+    names = ["security_opt", "kernel.apparmor_restrict_unprivileged_userns=0", "Content-Security-Policy", "tempfile"]
+    assert [n for n in names if n not in guide_section(code, "isolation")] == []
+
+
+@pytest.mark.parametrize("code", LANGUAGES)
 def test_the_guide_lists_the_templates(code):
     text = guide_section(code, "templates")
     titles = [LANGUAGES[code][title] for title, _ in drafts.BUILT_IN.values()]
