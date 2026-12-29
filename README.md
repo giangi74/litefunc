@@ -158,6 +158,61 @@ Quel blocco però non vale per un sito che ha un `log` con delle impostazioni su
 	}
 ```
 
+#### Un nome per ogni funzione
+
+Di norma una funzione si chiama con il nome del deployment e il suo, come `https://functions.example.com/demo/hello`. Per darle un nome tutto suo, come `https://hello.example.com/`, aggiungi un sito al proxy: in LiteFunc non cambia nulla. Il nome può essere diverso da quello della funzione, e deve puntare al server: nel DNS un record `*.example.com` li copre tutti.
+
+Con **Caddy**:
+
+```caddyfile
+hello.example.com {
+	rewrite * /demo/hello{path}
+	reverse_proxy localhost:8080
+}
+```
+
+Se ogni nome è quello della sua funzione, basta un blocco per tutte: elenca i nomi nella prima riga, separati da virgole, e scrivi `rewrite * /demo/{labels.2}{path}`. `{labels.2}` è la terza parola da destra, qui `hello`: con un dominio più lungo, come `hello.shop.example.com`, diventa `{labels.3}`.
+
+Con **nginx**:
+
+```nginx
+server {
+	listen 443 ssl;
+	server_name hello.example.com;
+	ssl_certificate /etc/letsencrypt/live/hello.example.com/fullchain.pem;
+	ssl_certificate_key /etc/letsencrypt/live/hello.example.com/privkey.pem;
+	client_max_body_size 20m;
+
+	location / {
+		proxy_pass http://127.0.0.1:8080/demo/hello/;
+		proxy_set_header Host $host;
+	}
+}
+```
+
+Con **Apache**, che deve avere i moduli `ssl`, `proxy` e `proxy_http`:
+
+```apache
+<VirtualHost *:443>
+	ServerName hello.example.com
+	SSLEngine on
+	SSLCertificateFile /etc/letsencrypt/live/hello.example.com/fullchain.pem
+	SSLCertificateKeyFile /etc/letsencrypt/live/hello.example.com/privkey.pem
+
+	ProxyPreserveHost On
+	ProxyPass / http://127.0.0.1:8080/demo/hello/
+</VirtualHost>
+```
+
+Con nginx e Apache la barra dopo `hello`, alla fine dell'indirizzo, serve. I certificati si ottengono a parte, per esempio con [Certbot](https://certbot.eff.org); Caddy invece fa da sé.
+
+- **Il percorso.** `https://hello.example.com/2026` arriva alla funzione con `event.path` uguale a `/2026`. Con il solo nome vale `/`, e non è vuoto.
+- **Token, console e API.** Una funzione protetta continua a chiedere il token. Da questi nomi si arriva solo a quella funzione, mai alla console o alle API: la regola `@reserved` qui non serve.
+- **Le catene** non accettano nulla dopo il nome, neanche una barra. Con Caddy scrivi `rewrite * /demo/nome-catena`. Con nginx scrivi `location = /` e togli la barra alla fine di `proxy_pass`. Con Apache, al posto di `ProxyPass`, metti `ProxyPassMatch "^/()$" "http://127.0.0.1:8080/demo/nome-catena$1"`: senza le parentesi vuote e `$1` Apache aggiunge la barra.
+- **I nomi che non conosce.** Caddy risponde solo ai nomi elencati. nginx e Apache danno gli altri al primo sito che trovano, che può essere quello di una funzione: se vuoi rifiutarli, mettine prima uno che non passa nulla a LiteFunc. Con nginx basta `server { listen 443 ssl default_server; ssl_reject_handshake on; }`.
+- **I limiti di nginx.** Senza `client_max_body_size` rifiuta le richieste sopra 1 MB: `20m` è il limite iniziale di una funzione, alzalo se il suo `max_request` è più alto. Aspetta una risposta per 60 secondi: per una funzione più lenta aggiungi `proxy_read_timeout`. Con Apache l'attesa si cambia con `ProxyTimeout`.
+- **L'indirizzo lungo** continua a funzionare, ed è quello che la console mostra e copia.
+
 ### Con Nomad
 
 [Nomad](https://developer.hashicorp.com/nomad) avvia container su uno o più server. `litefunc.nomad.hcl` è un job di esempio, che fa ciò che `compose.yaml` fa con Docker. Il nome del server, l'immagine, le due cartelle, l'indirizzo e la memoria sono esempi: metti i tuoi.
@@ -696,6 +751,61 @@ That block, though, does not apply to a site that has a `log` with settings of i
 		}
 	}
 ```
+
+#### A name for each function
+
+Normally a function is called with the name of the deployment and its own, as in `https://functions.example.com/demo/hello`. To give it a name all of its own, such as `https://hello.example.com/`, add a site to the proxy: nothing changes in LiteFunc. The name can be different from that of the function, and must point to the server: in the DNS one `*.example.com` record covers them all.
+
+With **Caddy**:
+
+```caddyfile
+hello.example.com {
+	rewrite * /demo/hello{path}
+	reverse_proxy localhost:8080
+}
+```
+
+If each name is that of its function, one block is enough for all of them: list the names in the first line, separated by commas, and write `rewrite * /demo/{labels.2}{path}`. `{labels.2}` is the third word from the right, here `hello`: with a longer domain, such as `hello.shop.example.com`, it becomes `{labels.3}`.
+
+With **nginx**:
+
+```nginx
+server {
+	listen 443 ssl;
+	server_name hello.example.com;
+	ssl_certificate /etc/letsencrypt/live/hello.example.com/fullchain.pem;
+	ssl_certificate_key /etc/letsencrypt/live/hello.example.com/privkey.pem;
+	client_max_body_size 20m;
+
+	location / {
+		proxy_pass http://127.0.0.1:8080/demo/hello/;
+		proxy_set_header Host $host;
+	}
+}
+```
+
+With **Apache**, which must have the modules `ssl`, `proxy` and `proxy_http`:
+
+```apache
+<VirtualHost *:443>
+	ServerName hello.example.com
+	SSLEngine on
+	SSLCertificateFile /etc/letsencrypt/live/hello.example.com/fullchain.pem
+	SSLCertificateKeyFile /etc/letsencrypt/live/hello.example.com/privkey.pem
+
+	ProxyPreserveHost On
+	ProxyPass / http://127.0.0.1:8080/demo/hello/
+</VirtualHost>
+```
+
+With nginx and Apache the slash after `hello`, at the end of the address, is needed. The certificates are obtained separately, for example with [Certbot](https://certbot.eff.org); Caddy, instead, does it by itself.
+
+- **The path.** `https://hello.example.com/2026` gets to the function with `event.path` equal to `/2026`. With the name alone it is `/`, and not empty.
+- **Tokens, console and API.** A protected function still asks for the token. These names lead only to that function, never to the console or the API: the `@reserved` rule is not needed here.
+- **Chains** accept nothing after the name, not even a slash. With Caddy write `rewrite * /demo/chain-name`. With nginx write `location = /` and remove the slash at the end of `proxy_pass`. With Apache, in place of `ProxyPass`, put `ProxyPassMatch "^/()$" "http://127.0.0.1:8080/demo/chain-name$1"`: without the empty parentheses and `$1` Apache adds the slash.
+- **The names it does not know.** Caddy answers only to the names listed. nginx and Apache give the others to the first site they find, which can be that of a function: if you want to refuse them, put before it one that passes nothing to LiteFunc. With nginx `server { listen 443 ssl default_server; ssl_reject_handshake on; }` is enough.
+- **The limits of nginx.** Without `client_max_body_size` it refuses requests above 1 MB: `20m` is the initial limit of a function, raise it if its `max_request` is higher. It waits 60 seconds for an answer: for a slower function add `proxy_read_timeout`. With Apache the wait is changed with `ProxyTimeout`.
+- **The long address** goes on working, and is the one that the console shows and copies.
 
 ### With Nomad
 
