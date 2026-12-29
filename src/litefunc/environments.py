@@ -121,13 +121,13 @@ def _delete(item: Path) -> None:
 
 def _unlock(folder: Path) -> None:
     """Opens to the service the folders that the code of a library closed."""
-    with suppress(OSError):
+    with suppress(OSError, NotImplementedError):  # NotImplementedError: it is a link
         os.chmod(folder, 0o700, follow_symlinks=False)
         for path, names, _, descriptor in os.fwalk(folder):
             if sys.platform == "linux":  # not by path: that code could still be running, and put a link in the middle of it
                 path = f"/proc/self/fd/{descriptor}"
             for name in names:
-                with suppress(OSError, NotImplementedError):  # NotImplementedError: it is a link
+                with suppress(OSError, NotImplementedError):
                     os.chmod(f"{path}/{name}", 0o700, follow_symlinks=False)
 
 

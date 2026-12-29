@@ -1,6 +1,7 @@
 import asyncio
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -10,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from litefunc.environments import environment_name, prepare, publish_draft, unpinned
+from litefunc.environments import _delete, _unlock, environment_name, prepare, publish_draft, unpinned
 from litefunc.functions import EngineError, project_of, publish
 from litefunc.i18n import t
 from litefunc.libraries import clean
@@ -240,6 +241,33 @@ def test_an_installation_that_replaces_its_environment(sandboxed, make, add_whee
     (draft / "wheels/mylib-1.0.tar.gz").unlink()
     add_wheel(draft, "mylib")
     assert asyncio.run(prepare(tmp_path / "env", draft)).exists()  # it does not spoil the next one
+
+
+def test_first_moved_then_checked(make, add_wheel, tmp_path, monkeypatch):
+    """The code of a library that is still running puts a link in place of the environment an instant before the move."""
+    draft, rename = make("f", requirements=OFFLINE), Path.rename
+    add_wheel(draft, "mylib")
+
+    def swapped(self, target):
+        if self.parent.name == "build":
+            self.symlink_to(rename(self, self.with_name("other")))
+        return rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", swapped)
+    with pytest.raises(EngineError) as e:
+        asyncio.run(prepare(tmp_path / "env", draft))
+    assert e.value.message == t("libraries.replaced") and list((tmp_path / "env/p/ready").iterdir()) == []
+
+
+@pytest.mark.parametrize("operation", [_unlock, _delete])
+def test_a_link_in_place_of_a_folder(tmp_path, monkeypatch, operation):
+    (tmp_path / "folder/inside").mkdir(parents=True)
+    (tmp_path / "folder").chmod(0o750)
+    (tmp_path / "link").symlink_to(tmp_path / "folder")
+    if operation is _delete:  # which finds it only after having looked
+        monkeypatch.setattr(Path, "is_dir", lambda self, follow_symlinks: True)
+    operation(tmp_path / "link")
+    assert (tmp_path / "folder").stat().st_mode & 0o777 == 0o750 and os.listdir(tmp_path / "folder") == ["inside"]
 
 
 def test_an_installation_that_closes_its_folder(sandboxed, data, make, add_wheel, tmp_path):

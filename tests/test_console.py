@@ -1669,3 +1669,9 @@ def test_unused_libraries(client, data, tmp_path, monkeypatch):
     assert client.get("/api/libraries/unused").json() == {"bytes": 12}
     assert client.delete("/api/libraries/unused").status_code == 204
     assert asked == [(data, client.app.routes[-1].endpoint.executor.environments)] * 2
+
+
+def test_unused_libraries_of_a_project_that_cannot_be_reached(client, data, tmp_path):
+    (data / "projects/q").symlink_to(tmp_path / "not mounted")
+    answer = client.get("/api/libraries/unused")
+    assert answer.status_code == 500 and "disco" in answer.json()["error"]["message"]

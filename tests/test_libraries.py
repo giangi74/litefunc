@@ -2,6 +2,7 @@ import asyncio
 import os
 import shutil
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -153,9 +154,9 @@ def test_leftovers_of_what_was_interrupted(data, project, make, folder, home, mo
     draft = make("f")
     leftover = ".tmp-" + "0a" * 16
     places = [home / "ready", home / "build", folder / "deleted/build", data / "projects", project / "functions", project / "functions/f/versions"]
-    old = [place / leftover for place in places]
+    old = [folder / leftover, folder / (".tmp-" + "0b" * 16), *(place / leftover for place in places)]
     for item in old:
-        (item / "inside").mkdir(parents=True)
+        (item / ("ready" if "0b" in item.name else "inside")).mkdir(parents=True)  # the first is the folder of a deleted project
     lock = project / "functions/f/versions" / f"{leftover}.lock"
     lock.touch()
     mine = [draft / ".tmp-note", draft / ".tmp-0a0a", folder / "keep", folder / "0123"]
@@ -224,22 +225,84 @@ def test_what_a_library_left_does_not_stop_the_others(data, install, folder, hom
     assert {item.name for item in (home / "build/cache").iterdir()} <= {".lock"} and unused(data, folder) == 0
 
 
-def test_a_cache_that_cannot_be_emptied_does_not_stop_the_others(data, install, folder, home, monkeypatch):
+@pytest.fixture
+def spoil():
+    """What the code of a library can do so that uv does not empty the cache."""
+
+    def _spoil(home):
+        (home / "build/cache/.lock").unlink()
+        (home / "build/cache/.lock").mkdir()
+
+    return _spoil
+
+
+def test_a_cache_that_uv_cannot_empty(data, install, folder, home, spoil):
+    install("f", "one")
+    spoil(home)
+    asyncio.run(clean(data, folder))
+    assert not (home / "build/cache").exists() and len(names(home)) == 1
+    assert install("f", "two").exists()
+
+
+def test_a_cache_in_use_does_not_stop_the_others(data, install, folder, home, spoil, monkeypatch):
     install("f", "one")
     for name in ("a", "z"):  # of projects that were deleted
         shutil.copytree(home, folder / name, symlinks=True)
-    run = module._uv
-
-    async def _uv(*arguments, home):
-        if home.name == "p":
-            raise EngineError(500, "in use")
-        return await run(*arguments, home=home)
-
-    monkeypatch.setattr("litefunc.libraries._uv", _uv)
+        spoil(folder / name)
+    spoil(home)
+    (home / "build" / (".tmp-" + "0a" * 16)).mkdir()  # an installation in progress
     later(monkeypatch, 2)
-    with pytest.raises(EngineError, match="in use"):
+    with pytest.raises(EngineError):
         asyncio.run(clean(data, folder))
     assert [item.name for item in folder.iterdir()] == ["p"] and cached(home) > 1
+
+
+def test_a_project_created_meanwhile_keeps_its_libraries(data, project, folder, monkeypatch):
+    """With the name of one that was deleted, while the folder of that one goes."""
+    (folder / "q/ready").mkdir(parents=True)
+    delete, new = module._delete, folder / "q/ready/new"
+
+    def _delete(item):
+        new.mkdir(parents=True, exist_ok=True)
+        delete(item)
+
+    monkeypatch.setattr("litefunc.libraries._delete", _delete)
+    asyncio.run(clean(data, folder))
+    assert new.exists() and [item.name for item in folder.iterdir()] == ["q"]
+
+
+# None: there is nothing where the projects should be
+@pytest.mark.parametrize("place", [None, "", "p", "p/functions", "p/functions/f", "p/functions/f/versions", "p/functions/f/stash"])
+def test_what_cannot_be_reached_is_not_deleted(data, install, folder, home, tmp_path, place):
+    """For example through a link to a disk that is not mounted."""
+    environment = install("f", "one")
+    age(environment, 2)
+    before = cached(home)
+    link = data / "projects" / (place or "")
+    link.mkdir(exist_ok=True)
+    link.rename(tmp_path / "disk")
+    if place is not None:
+        link.symlink_to(tmp_path / "not mounted")
+    for action in (lambda: unused(data, folder), lambda: asyncio.run(clean(data, folder))):
+        with pytest.raises(OSError) as e:
+            action()
+        assert e.value.strerror  # the console shows it
+    assert environment.exists() and cached(home) == before
+
+
+@pytest.mark.parametrize("name, stops", [("lost+found", False), ("q", True)])
+def test_a_folder_that_cannot_be_read(data, install, folder, name, stops):
+    """It stops the cleaning only if it is that of a project."""
+    (data / "projects/q").mkdir(parents=True)
+    first = install("f", "one")
+    install("f", "two")
+    age(first, 2)
+    (folder / name).mkdir()
+    (folder / name).chmod(0)
+    with pytest.raises(PermissionError) if stops else nullcontext():
+        asyncio.run(clean(data, folder))
+    (folder / name).chmod(0o700)
+    assert first.exists() == stops
 
 
 def test_in_doubt_nothing_goes(data, project, install, folder, monkeypatch):
@@ -292,8 +355,11 @@ def test_the_room_that_is_announced(data, install, folder):
 
 
 def test_nothing_to_do(data, tmp_path):
-    asyncio.run(clean(data, tmp_path / "none"))
-    assert unused(data, tmp_path / "none") == 0
+    """Before the first project."""
+    (tmp_path / "some/keep").mkdir(parents=True)
+    for folder in (tmp_path / "none", tmp_path / "some"):
+        asyncio.run(clean(data, folder))
+        assert unused(data, folder) == 0
 
 
 def test_a_file_among_the_functions_is_not_an_obstacle(data, project, install, folder):
