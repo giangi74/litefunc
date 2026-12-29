@@ -480,7 +480,7 @@
   "monitor.disk_functions": "Progetti e deployment",
   "monitor.disk_log": "Registro delle chiamate",
   "monitor.disk_libraries": "Librerie",
-  "monitor.note": "CPU e memoria comprendono il servizio e le funzioni in esecuzione, non il resto del computer. La CPU è la media di 10 secondi su tutti i core; un picco di memoria più breve può sfuggire. I grafici ripartono da zero a ogni riavvio. Lo spazio su disco si ricalcola con «Aggiorna».",
+  "monitor.note": "CPU e memoria sono quelle del motore e delle funzioni in esecuzione, non della console né del resto del computer. La CPU è la media di 10 secondi su tutti i core; un picco di memoria più breve può sfuggire. I grafici ripartono da zero a ogni riavvio. Lo spazio su disco si ricalcola con «Aggiorna».",
   "metrics.no_log": "Il registro delle chiamate non si legge.",
   "metrics.engine_silent": "Il motore non dà segni di vita.",
   "tokens.title": "Token",

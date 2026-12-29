@@ -480,7 +480,7 @@
   "monitor.disk_functions": "Projects and deployments",
   "monitor.disk_log": "Call log",
   "monitor.disk_libraries": "Libraries",
-  "monitor.note": "CPU and memory include the service and the functions while they run, not the rest of the computer. The CPU is the average of 10 seconds over all cores; a shorter memory peak can be missed. The charts start again at every restart. Disk space is computed again with “Refresh”.",
+  "monitor.note": "CPU and memory are those of the engine and of the functions while they run, not of the console or the rest of the computer. The CPU is the average of 10 seconds over all cores; a shorter memory peak can be missed. The charts start again at every restart. Disk space is computed again with “Refresh”.",
   "metrics.no_log": "The call log cannot be read.",
   "metrics.engine_silent": "The engine gives no signs of life.",
   "tokens.title": "Tokens",
