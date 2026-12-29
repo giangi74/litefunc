@@ -10,7 +10,7 @@ import { connectTokens, forgetSecret, showNewToken, showTokens } from "./tokens.
 
 export {
   $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, contentsText, defaultTest, diffFile, dotted, editForm, el, errorText, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, holdFocus, icon, isChain, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
-  nameInput, nameOf, newerPart, noResult, offerToSave, openForm, outside, parsePairs, part, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
+  nameInput, nameOf, newerPart, noResult, notIsolated, offerToSave, openForm, outside, parsePairs, part, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
   setAddress, showPage, stoppedPart, t, toast, variablesChip, versionChip,
 };
 
@@ -1280,11 +1280,14 @@ function scheduleMonitor() {
   monitorTimer = setTimeout(action(refreshMonitor), REFRESH * 1000);
 }
 
+/** What can happen when the functions are not isolated, and why they are not. */
+const notIsolated = (reason) => `${t("isolation.risk")} ${t(NOT_ISOLATED[reason])}`;
+
 /** Whether each function runs in its box, and if not why: the message of bwrap goes in as text. */
 function renderIsolation({ active, reason, detail }) {
   $("isolation-state").className = `guard ${active ? "on" : "off"}`;
   redraw($("isolation-state"), icon(active ? "confirm" : "warning"), t(active ? "isolation.on" : "isolation.off"));
-  $("isolation-text").textContent = active ? t("isolation.on_detail") : `${t("isolation.risk")} ${t(NOT_ISOLATED[reason])}`;
+  $("isolation-text").textContent = active ? t("isolation.on_detail") : notIsolated(reason);
   $("isolation-how").hidden = reason !== "ubuntu";
   $("isolation-said").hidden = reason !== "refused" || !detail;
   redraw($("isolation-said"), detail); // left alone while it does not change, or a selection to copy would be lost

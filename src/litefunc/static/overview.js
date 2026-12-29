@@ -1,7 +1,7 @@
 /** The page with all the projects, and the one of a project: what they contain and what is in service. */
 
 import {
-  $, accessSign, address, api, callsText, canLeavePage, chip, contentsText, el, errorText, icon, itemChip, launchIcon, part, project, readServer, serviceChips, setAddress, showPage, stoppedPart, t, variablesChip,
+  $, accessSign, address, api, callsText, canLeavePage, chip, contentsText, el, errorText, icon, itemChip, launchIcon, notIsolated, part, project, readServer, serviceChips, setAddress, showPage, stoppedPart, t, variablesChip,
 } from "./console.js";
 import { createdOn } from "./deployments.js";
 
@@ -74,6 +74,8 @@ export async function showHome() {
   setAddress("/");
   showPage("home-page");
   $("home-error").textContent = failure ? errorText(failure) : "";
+  $("home-isolation").hidden = !server || server.isolation.active;
+  $("home-isolation-text").textContent = $("home-isolation").hidden ? "" : notIsolated(server.isolation.reason);
   $("home-list").hidden = !found.length; // never old data as if they were current
   $("home-start").hidden = Boolean(failure) || found.length > 0;
   $("home-new-project").hidden = !$("home-start").hidden; // the first step has its own

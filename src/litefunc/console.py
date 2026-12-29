@@ -415,6 +415,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         }  # fmt: skip
         if logged_in:
             found |= {"schedules_stopped": engine.options.schedules_stopped, "settings_error": engine.options_error}
+            found["isolation"] = asdict(await run_in_threadpool(isolation))  # the first check takes a while
         return found
 
     @api("GET", "/languages", needs="anyone")

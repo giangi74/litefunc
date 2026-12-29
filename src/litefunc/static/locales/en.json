@@ -178,6 +178,7 @@
   "isolation.on": "Active",
   "isolation.on_detail": "each function sees only its own files",
   "isolation.off": "Not active",
+  "isolation.missing": "Functions are not isolated",
   "isolation.risk": "A function can read the secrets of the other projects.",
   "isolation.outside": "LiteFunc is running outside Docker.",
   "isolation.ubuntu": "Ubuntu forbids nested containers: a setting of the server has to be changed.",

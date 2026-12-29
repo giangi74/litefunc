@@ -6,7 +6,7 @@ import sqlite3
 import stat
 import time
 import tomllib
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
@@ -97,7 +97,7 @@ def test_password(app, anonymous, data):
     r = anonymous.post("/api/password", json={"password": PASSWORD})
     cookie = r.headers["set-cookie"].lower()
     assert r.status_code == 204 and "httponly" in cookie and "samesite=strict" in cookie and "path=/api;" in cookie + ";"
-    assert anonymous.get("/api/status").json() == {"configured": True, "logged_in": True, "version": VERSION, "functions_url": None, "name": "", "schedules_stopped": None, "settings_error": None}
+    assert anonymous.get("/api/status").json() == {"configured": True, "logged_in": True, "version": VERSION, "functions_url": None, "name": "", "schedules_stopped": None, "settings_error": None, "isolation": asdict(sandbox.isolation())}
     file = data / "console.json"
     assert stat.S_IMODE(file.stat().st_mode) == 0o600 and PASSWORD not in file.read_text()
 

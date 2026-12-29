@@ -246,9 +246,11 @@ def test_nothing_says_that_only_this_computer_can_call(code):
         assert not re.search("solo da questo computer|only from this computer|solo dalla console|only from the console", text)
 
 
-def test_the_proxy_is_the_same_in_both_languages():
-    italian, english = re.findall(r"```caddyfile\n(.*?)```", README, re.DOTALL)
-    assert italian == english and "header X-LiteFunc-Token *" in italian
+def test_the_proxies_are_the_same_in_both_languages():
+    blocks = re.findall(r"```(caddyfile|nginx|apache)\n(.*?)```", README, re.DOTALL)
+    assert blocks[:4] == blocks[4:] and [proxy for proxy, _ in blocks[:4]] == ["caddyfile", "caddyfile", "nginx", "apache"]
+    italian = blocks[0][1]
+    assert "header X-LiteFunc-Token *" in italian
     assert italian.startswith("{\n\tlog {") and "request>headers>X-Litefunc-Token delete" in italian  # or Caddy writes the tokens in clear
 
 
