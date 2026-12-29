@@ -1,7 +1,7 @@
 import os
 
 import pytest
-from starlette.testclient import TestClient
+from conftest import Caller
 
 from litefunc import monitor, sandbox
 from litefunc.i18n import LANGUAGES
@@ -103,9 +103,9 @@ def test_the_libraries_can_be_on_another_disk(data, tmp_path):
 
 def test_service_samples_while_it_runs(cgroup, data, environments, monkeypatch):
     monkeypatch.setattr(monitor, "EVERY", 0.01)
-    with TestClient(create_app(data, environments), base_url="http://localhost:8080") as client:
+    with Caller(create_app(data, environments), data, base_url="http://localhost:8080") as client:
         assert client.get("/api/monitor").status_code == client.get("/api/monitor/disk").status_code == 401
-        client.post("/api/password", json={"password": "una password lunga"})
+        client.log_in()
         for _ in range(500):
             if client.get("/api/monitor").json()["samples"]:
                 break
@@ -116,8 +116,8 @@ def test_service_samples_while_it_runs(cgroup, data, environments, monkeypatch):
 
 def test_says_whether_the_functions_are_isolated(data, environments, monkeypatch):
     monkeypatch.setattr(sandbox, "_check", lambda: Isolation(False, "refused", "isolation.timeout"))
-    with TestClient(create_app(data, environments), base_url="http://localhost:8080") as client:
-        client.post("/api/password", json={"password": "una password lunga"})
+    with Caller(create_app(data, environments), data, base_url="http://localhost:8080") as client:
+        client.log_in()
         found = client.get("/api/monitor", headers={"accept-language": "en"}).json()
         assert found.pop("isolation") == {"active": False, "reason": "refused", "detail": LANGUAGES["en"]["isolation.timeout"]}
         assert set(found) == {"available", "samples", "cores", "memory_limit"}

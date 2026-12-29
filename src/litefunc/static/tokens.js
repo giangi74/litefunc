@@ -39,7 +39,6 @@ export async function showTokens() {
   $("tokens-error").textContent = failure ? errorText(failure) : "";
   $("add-token").disabled = Boolean(failure);
   $("token-list").hidden = !found.length;
-  $("no-tokens").hidden = Boolean(failure) || found.length > 0;
   $("token-rows").replaceChildren(...found.map(tokenRow));
 }
 

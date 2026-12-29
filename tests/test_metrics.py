@@ -190,7 +190,7 @@ def test_only_with_the_permission(client, data, deploy):
     r = reader(client.app, data, {"*": ["call"]}).get("/api/metrics")
     assert r.status_code == 403 and "permesso monitor " in r.json()["error"]["message"]
     assert reader(client.app, data, expires=None).get("/api/metrics").json()["token_expires"] is None
-    client.post("/api/password", json={"password": "una password lunga"})
+    client.log_in()
     assert client.get("/api/metrics").json()["token_expires"] is None
 
 

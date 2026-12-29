@@ -127,4 +127,4 @@ def test_language_of_who_does_not_ask_for_one(data, environments):
 
     assert message().startswith("the deployment") and message(**{"accept-language": "xx"}).startswith("the deployment")
     assert message(**{"accept-language": "it"}).startswith("il deployment")
-    assert client.get("/api/projects").json()["error"]["message"] == LANGUAGES["en"]["login.required"]
+    assert client.get("/api/projects").json()["error"]["message"] == LANGUAGES["en"]["token.missing"]

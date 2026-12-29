@@ -13,10 +13,10 @@ from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 from dataclasses import replace
 from pathlib import Path
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl
 
 from starlette.applications import Starlette
-from starlette.datastructures import Headers, UploadFile
+from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException
 from starlette.formparsers import MultiPartException
 from starlette.requests import ClientDisconnect, Request
@@ -36,9 +36,8 @@ from litefunc.projects import project_folder, read_group
 from litefunc.scheduler import Scheduler, Start
 from litefunc.tokens import TOKEN_HEADER, Tokens
 
-LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
-# The console shares this address: without it, a page produced by a function could use the console
-# API with the user's session. A function that serves a whole web app can set its own policy.
+# The console shares this address: without it, a page produced by a function could open the console
+# and take the token of the user. A function that serves a whole web app can set its own policy.
 SANDBOX = "sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads"
 # handled by the server: repeating them would produce an invalid HTTP response
 IGNORED = {"content-length", "transfer-encoding", "connection"}
@@ -47,22 +46,6 @@ GROUP_HEADER, VERSIONS_HEADER = "x-litefunc-variables", "x-litefunc-versions"
 MAX_QUOTE = 500  # characters of a function's response repeated in an error
 
 type Target = tuple[str, str, Path, Settings, dict[str, str]]  # name, version, folder, settings, variables
-
-
-def is_external(headers: Headers) -> bool:
-    """True if the request comes from another web page or uses a non-local host name.
-
-    The Host check stops DNS rebinding: a site whose name is made to point to 127.0.0.1.
-    """
-    host = headers.get("host", "")
-    try:
-        if urlsplit(f"//{host}").hostname not in LOCAL_HOSTS:
-            return True
-    except ValueError:
-        return True
-    if headers.get("origin", f"http://{host}") != f"http://{host}":
-        return True
-    return headers.get("sec-fetch-site", "none") not in ("none", "same-origin")
 
 
 def add_value(values: dict, key: str, value) -> None:
@@ -130,7 +113,7 @@ async def read_request(request: Request, path: str, exchange: Path, max_mb: int,
     files = await read_form(request, exchange, params, max_mb)
     headers = {k: ", ".join(request.headers.getlist(k)) for k in request.headers if k != TOKEN_HEADER}
     if test:
-        for name in ("cookie", GROUP_HEADER, VERSIONS_HEADER):  # the first holds the console session
+        for name in ("cookie", GROUP_HEADER, VERSIONS_HEADER):  # the first belongs to the address of the console, not to the test
             headers.pop(name, None)
     return FunctionRequest(request.method, path, params, headers, files)
 

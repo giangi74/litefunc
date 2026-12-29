@@ -14,7 +14,7 @@ from datetime import date, timedelta
 import pytest
 import uvicorn
 import yaml
-from conftest import call_token
+from conftest import call_token, management_token
 
 from litefunc import main, monitor, sandbox
 from litefunc.call_log import CallLog
@@ -36,7 +36,6 @@ expect = sync_api.expect
 if not (STATIC / "monaco").exists():
     pytest.skip("the Monaco editor is not installed", allow_module_level=True)
 
-PASSWORD = "una password lunga"
 MODULES = ("console.js", "deployments.js", "overview.js", "activation.js", "compose.js", "group.js", "variables.js", "schedule.js", "tokens.js", "templates.js", "settings.js")
 SCRIPTS = "\n".join((STATIC / name).read_text(encoding="utf-8") for name in MODULES)
 
@@ -75,7 +74,7 @@ def service(browser, data, project, environments, make):
         page.on("pageerror", lambda e: errors.append(str(e)))
         # for example something forbidden by the content security policy
         page.on("console", lambda m: errors.append(m.text) if "Content Security Policy" in m.text or "web worker" in m.text else None)
-        page.sent = []
+        page.sent, page.data = [], data
         page.on("request", page.sent.append)
         page.set_default_timeout(8000)
         page.base = f"http://{host}:{port}"
@@ -91,15 +90,20 @@ def service(browser, data, project, environments, make):
 
 
 def log_in(page):
-    page.fill("#password", PASSWORD)
-    page.click("#login-form button")
+    enter(page, management_token(page.data))
     page.wait_for_selector(".view-line")
 
 
+def expire(page):
+    """The token of the page is not valid any more, and the page does not know yet."""
+    for token in Tokens(page.data).list():
+        if token.name == "console":
+            Tokens(page.data).revoke(token.id)
+
+
 def log_in_again(page):
-    """After the session has expired: what was open comes back, and it is not always the editor."""
-    page.fill("#password", PASSWORD)
-    page.click("#login-form button")
+    """After the token has expired: what was open comes back, and it is not always the editor."""
+    enter(page, management_token(page.data))
 
 
 @pytest.fixture
@@ -118,7 +122,7 @@ def outside(service):
 
 @pytest.fixture
 def calls(browser, data):
-    """Calls the functions as another program does: with a token, and without the session of the console."""
+    """Calls the functions as another program does: with a token of its own."""
     context = browser.new_context(extra_http_headers={TOKEN_HEADER: call_token(data)})
     yield context.request
     context.close()
@@ -581,7 +585,7 @@ def test_a_test_changed_elsewhere_is_not_lost(console, project, answer):
 
 def test_nothing_unsaved_is_lost_with_the_session(console, project):
     change_everything(console)
-    console.context.clear_cookies()
+    expire(console)
     console.click("#save")
     log_in_again(console)
     expect_marks(console, "Codice", "Test", "Impostazioni")
@@ -1029,9 +1033,8 @@ def test_language_is_changed_and_remembered(console):
     section(console, "Log")
     console.click("#logout")
     expect(console.locator("#login-form button")).to_have_text("Log in")
-    console.fill("#password", "sbagliata")
-    console.click("#login-form button")
-    expect(console.locator("#login-error")).to_have_text("wrong password")
+    enter(console, "sbagliato")
+    expect(console.locator("#login-error")).to_have_text("unknown or revoked token")
     console.select_option("#login select.language", "it")
     expect(console.locator("#login-form button")).to_have_text("Entra")
 
@@ -1535,7 +1538,7 @@ def test_what_opens_a_deletion_is_red_too(console, shop, scheme):
     create_token(console)
     pages = {
         "/p": ["Elimina progetto"], "/p/deployments/shop/versions": ["Elimina", "Elimina"], "/p/variables/prod": ["Elimina", "", ""],
-        "/p/functions/alfa/code": ["Elimina file"], "tokens": ["Revoca"],
+        "/p/functions/alfa/code": ["Elimina file"], "tokens": ["Revoca", "Revoca"],
     }
     for address, names in pages.items():
         console.evaluate("a => { location.hash = a }", address)
@@ -1672,7 +1675,7 @@ def test_dialog_buttons_have_an_icon():
 
 def test_icons_exist():
     known = set(re.findall(r'<symbol id="([^"]+)"', (STATIC / "icons.svg").read_text()))
-    in_code = set(re.findall(r'\bicon\("([^"]+)"\)', SCRIPTS))
+    in_code = set(re.findall(r'\bicon\((?:\w+ \? )?"([^"]+)"', SCRIPTS))
     pages = [STATIC / "index.html", *(STATIC / "guide").glob("*.html")]
     assert {name for page in pages for name in re.findall(r"icons\.svg#([^\"]+)", page.read_text(encoding="utf-8"))} | in_code == known
 
@@ -2797,7 +2800,7 @@ def test_enter_pressed_twice_deletes_once(console, shop, data):
 def test_the_session_expires_while_a_name_is_sent(console):
     console.click("#new-function")
     console.fill("#dialog-content input", "posta")
-    console.context.clear_cookies()
+    expire(console)
     console.click("#dialog-buttons .primary")
     expect(console.locator("#login")).to_be_visible()
     expect(console.locator("#dialog")).to_be_hidden()
@@ -3222,7 +3225,7 @@ def test_the_version_in_service_wins_over_an_equal_one(console, shop, data):
 def test_the_choices_survive_the_end_of_the_session(console, shop):
     compose(console, "shop")
     include(console, "alfa", "0002")
-    console.context.clear_cookies()
+    expire(console)
     console.click("#compose-create")
     log_in_again(console)
     expect(console.locator("#compose-page")).to_be_visible()
@@ -3558,19 +3561,18 @@ def test_every_page_says_what_it_shows(chain, project, deploy):
 def test_title_comes_back_after_the_session_expires(console):
     console.click("#editor .view-lines")
     console.keyboard.insert_text("mia")
-    console.context.clear_cookies()
+    expire(console)
     console.click("#save")
     expect(console.locator("#login")).to_be_visible()
     expect(console).to_have_title("LiteFunc")
-    console.fill("#password", PASSWORD)
-    console.click("#login-form button")
+    log_in_again(console)
     expect(console).to_have_title("alfa · p – LiteFunc")
     expect(console.locator("#editor .view-lines")).to_contain_text("mia")
 
 
 def test_the_page_says_that_it_is_loading(service):
     page = service()
-    expect(page.locator("#login")).to_be_visible()  # the first start is over: what is held belongs to the second
+    log_in(page)  # the first start is over: what is held belongs to the second
     held = []
     page.route("**/api/status", held.append)
     with page.expect_request("**/api/status"):
@@ -3578,7 +3580,7 @@ def test_the_page_says_that_it_is_loading(service):
     expect(page.locator("#boot")).to_contain_text("Caricamento…")
     expect(page.locator("#boot-retry")).to_be_hidden()
     held[0].continue_()
-    expect(page.locator("#login")).to_be_visible()
+    expect(page.locator("#app")).to_be_visible()
     expect(page.locator("#boot")).to_be_hidden()
 
 
@@ -3590,6 +3592,7 @@ def test_the_page_says_that_it_is_loading(service):
 ])  # fmt: skip
 def test_a_failed_start_can_be_tried_again(service, broken, error):
     page = service()
+    log_in(page)
     page.route(broken, lambda route: route.abort())
     page.reload()
     expect(page.locator("#boot-error")).to_contain_text(error)
@@ -3598,7 +3601,7 @@ def test_a_failed_start_can_be_tried_again(service, broken, error):
     expect(page.locator("#login")).to_be_hidden()
     page.unroute(broken)
     page.keyboard.press("Enter")
-    log_in(page)
+    page.wait_for_selector(".view-line")
 
 
 @pytest.mark.parametrize("broken, answer, error", [
@@ -3608,6 +3611,7 @@ def test_a_failed_start_can_be_tried_again(service, broken, error):
 def test_a_refused_start_says_why(service, broken, answer, error):
     """A proxy answers without a message, maybe before there are any texts."""
     page = service()
+    log_in(page)
     page.route(broken, lambda route: route.fulfill(status=502, **answer))
     page.reload()
     expect(page.locator("#boot-error")).to_have_text(error)
@@ -3621,19 +3625,18 @@ def test_a_late_error_does_not_look_like_a_failed_start(console):
     expect(console.locator("#boot")).to_be_hidden()
 
 
-def test_after_a_wrong_password_it_can_be_written_again(console):
+def test_after_a_wrong_token_it_can_be_written_again(console):
     console.click("#logout")
-    console.fill("#password", "sbagliata")
-    console.click("#login-form button")  # it is disabled for a while, and it would lose the focus
-    expect(console.locator("#login-error")).to_have_text("password errata")
-    expect(console.locator("#password")).to_be_focused()
+    enter(console, "sbagliato")  # the button is disabled for a while, and it would lose the focus
+    expect(console.locator("#login-error")).to_have_text("token sconosciuto o revocato")
+    expect(token_field(console)).to_be_focused()
 
 
 def test_logging_in_is_sent_once(service):
     page = service()
     held = []
-    page.route("**/api/password", held.append)  # the first access chooses the password
-    page.fill("#password", PASSWORD)
+    page.route("**/api/status", held.append)
+    token_field(page).fill(management_token(page.data))
     button = page.locator("#login-form button")
     page.keyboard.press("Enter")
     expect(button).to_be_disabled()
@@ -3643,8 +3646,8 @@ def test_logging_in_is_sent_once(service):
     expect(page.locator("#login-error")).to_have_text("Il servizio non risponde")
     assert len(held) == 1
     expect(button).to_have_text("Entra")
-    expect(page.locator("#password")).to_be_focused()
-    page.unroute("**/api/password")
+    expect(token_field(page)).to_be_focused()
+    page.unroute("**/api/status")
     page.keyboard.press("Enter")
     page.wait_for_selector(".view-line")
 
@@ -4067,10 +4070,9 @@ def test_project_page_after_the_session_expires(console):
     """What was open comes back, not an empty page."""
     console.click("#editor .view-lines")
     console.keyboard.insert_text("mia")
-    console.context.clear_cookies()
+    expire(console)
     console.click("#open-project")
-    console.fill("#password", PASSWORD)
-    console.click("#login-form button")
+    log_in_again(console)
     expect(console).to_have_title("alfa · p – LiteFunc")
     expect(console.locator("#editor .view-lines")).to_contain_text("mia")
     console.click("#open-project")
@@ -5232,7 +5234,7 @@ def test_address_after_the_session_expires(console, make):
     at(console, "/p/functions/beta/code", "work")
     console.click("#functions >> text=alfa")
     at(console, "/p/functions/alfa/code", "work")
-    console.context.clear_cookies()
+    expire(console)
     console.go_back()
     expect(console.locator("#login")).to_be_visible()
     log_in_again(console)
@@ -5241,7 +5243,7 @@ def test_address_after_the_session_expires(console, make):
 
     type_in_editor(console, "da salvare")
     open_settings(console)
-    console.context.clear_cookies()
+    expire(console)
     console.click("#open-monitor")
     expect(console.locator("#login")).to_be_visible()
     write_address(console, "/p/functions/alfa/log")  # nothing happens until the login
@@ -5255,7 +5257,7 @@ def test_address_after_the_session_expires(console, make):
 
     console.click("#open-monitor")
     at(console, "monitor", "monitor")
-    console.context.clear_cookies()
+    expire(console)
     console.click("#open-home")
     expect(console.locator("#login")).to_be_visible()
     log_in_again(console)
@@ -5353,6 +5355,7 @@ def test_links_open_in_another_tab(console, shop, calls, how):
         here, page = console.url, console.locator("main:visible").get_attribute("id")
         with console.context.expect_page() as opened:
             console.click(selector, **how)
+        enter(opened.value, management_token(console.data))  # the token is only in its tab
         expect(opened.value.locator("main:visible")).to_have_id(shown)
         expect(opened.value).to_have_url(f"{console.base}/console#{address}")
         opened.value.close()
@@ -6008,7 +6011,7 @@ def test_secret_leaves_the_document(console, leave):
     if leave == "pagehide":  # the Back button of the browser can bring the page back from its cache
         console.evaluate("dispatchEvent(new PageTransitionEvent('pagehide'))")
     elif leave == "expired session":  # found by what the page does by itself, when the window comes back
-        console.context.clear_cookies()
+        expire(console)
         console.evaluate("dispatchEvent(new Event('focus'))")
         expect(console.locator("#login")).to_be_visible()
     else:
@@ -6072,7 +6075,7 @@ def test_monitor_token_from_the_keyboard(console, data, project):
     console.locator("#token-form button.primary").focus()
     console.keyboard.press("Enter")
     expect(console.locator("#token-created")).to_be_visible()
-    assert [token.permissions for token in Tokens(data).list()] == [{"*": ["monitor"]}]
+    assert [token.permissions for token in Tokens(data).list() if token.name == "zabbix"] == [{"*": ["monitor"]}]
     assert not console.locator("#token-strong").is_visible()
 
 
@@ -6135,7 +6138,7 @@ def test_strong_permissions_warn(console):
     expect(console.locator("#token-permissions")).to_be_hidden()
     create_token(console)  # the boxes that were chosen are not sent
     open_tokens(console)
-    expect(console.locator("#token-rows")).to_contain_text("gestione: può fare tutto")
+    expect(console.locator("#token-rows tr").filter(has_text="ci")).to_contain_text("gestione: può fare tutto")
 
 
 @pytest.mark.parametrize("leave", ["back", "menu"])
@@ -6203,8 +6206,9 @@ def test_expiry_choices(console, choice, shown):
     create_token(console)
     open_tokens(console)
     expected = shown if isinstance(shown, str) else day(shown) if shown else f"{day()[:6]}{date.today().year + 1}"
-    expect(console.locator("#token-rows td").nth(4)).to_have_text(expected)
-    expect(console.locator("#token-rows td").nth(2)).to_have_text("tutti i progetti: call")
+    cells = console.locator("#token-rows tr").filter(has_text="ci").locator("td")
+    expect(cells.nth(4)).to_have_text(expected)
+    expect(cells.nth(2)).to_have_text("tutti i progetti: call")
 
 
 def test_revoke_a_token(browser, console, data):
@@ -6217,16 +6221,15 @@ def test_revoke_a_token(browser, console, data):
     expect(console.locator("#dialog")).to_contain_text("vecchio")
     expect(console.locator("#dialog")).to_contain_text(first.id)
     console.click("#dialog-buttons >> text=Annulla")
-    expect(console.locator("#token-rows tr")).to_have_count(2)
+    expect(console.locator("#token-rows tr")).to_have_count(3)
     button.click()
     console.click("#dialog-buttons >> text=Revoca")
-    expect(console.locator("#token-rows tr")).to_have_count(1)
-    expect(console.locator("#token-rows button")).to_be_focused()
+    expect(console.locator("#token-rows tr")).to_have_count(2)
+    expect(console.locator("#token-rows button:focus")).to_have_count(1)
     assert status_with(browser, console, secret) == 401
-    console.click("#token-rows button")
+    console.get_by_role("button", name="Revoca il token «console»").click()  # the one of this page
     console.click("#dialog-buttons >> text=Revoca")
-    expect(console.locator("#no-tokens")).to_be_visible()
-    expect(console.locator("#add-token")).to_be_focused()
+    expect(token_field(console)).to_be_visible()
 
 
 def test_expired_and_orphan_tokens(console, data):
@@ -6244,7 +6247,7 @@ def test_expired_and_orphan_tokens(console, data):
     expect(orphan.locator("td").nth(2).locator("div")).to_have_text(["sparito: read, write", "p: call"])
     orphan.locator("button").click()
     console.click("#dialog-buttons >> text=Revoca")
-    expect(console.locator("#token-rows tr")).to_have_count(1)
+    expect(console.locator("#token-rows tr")).to_have_count(2)
 
 
 def test_damaged_token_file(console, data):
@@ -6252,8 +6255,6 @@ def test_damaged_token_file(console, data):
     open_tokens(console)
     expect(console.locator("#tokens-error")).to_contain_text(t("token.damaged"))
     expect(console.locator("#add-token")).to_be_disabled()
-    console.click("#open-monitor")
-    expect(console.locator("#disk tr")).to_have_count(3)
 
 
 @pytest.mark.parametrize("address, page", [("tokens", "#tokens"), ("tokens/new", "#new-token")])
@@ -6267,7 +6268,7 @@ def test_token_addresses(console, address, page):
     expect(console.locator(page)).to_be_visible()
 
 
-# ---------- from another computer ----------
+# ---------- the door ----------
 
 
 def token_field(page):
@@ -6292,7 +6293,7 @@ def test_enter_with_a_token(outside, data, monkeypatch, capsys):
     main(["token", "create", "casa"])
     secret = capsys.readouterr().out.strip()
     expect(token_field(outside)).to_have_attribute("type", "password")
-    expect(token_field(outside)).to_have_attribute("autocomplete", "off")
+    expect(token_field(outside)).to_have_attribute("autocomplete", "current-password")
     expect(outside.locator("#login-text")).to_contain_text("litefunc token create")
     enter(outside, f"  {secret} \n")
     outside.wait_for_selector(".view-line")
@@ -6351,7 +6352,7 @@ def test_revoked_while_working(outside, data):
 
 
 @pytest.mark.parametrize("damage", ["tokens.json", "proxy"])
-def test_the_service_does_not_answer_from_outside(outside, data, damage):
+def test_the_service_does_not_answer_at_the_start(outside, data, damage):
     """The page says why, and keeps the token: it works again as soon as the service does."""
     secret = management(data)[1]
     enter(outside, secret)
@@ -6363,12 +6364,11 @@ def test_the_service_does_not_answer_from_outside(outside, data, damage):
     else:
         file.write_text("{")
     outside.reload()
-    expect(token_field(outside)).to_be_visible()
-    expect(outside.locator("#login-error")).to_contain_text("502" if damage == "proxy" else t("token.damaged"))
+    expect(outside.locator("#boot-error")).to_contain_text("502" if damage == "proxy" else t("token.damaged"))
     assert stored_token(outside) == secret
     outside.unroute("**/api/status")
     file.write_text(content)
-    outside.reload()
+    outside.click("#boot-retry")
     outside.wait_for_selector(".view-line")
     expect(outside.locator("#login")).to_be_hidden()
 
@@ -6616,9 +6616,13 @@ def test_options_are_saved_with_the_keyboard(console, data):
     expect(console.locator("#settings")).to_be_visible()
     expect(console.locator("#server-name")).to_have_value("Produzione")
     expect(console.locator("#server-concurrent")).to_have_value("8")
-    console.click("#logout")
+    expire(console)
+    console.click("#open-monitor")
     expect(console.locator("#login-name")).to_have_text("Produzione")
     expect(console).to_have_title("Produzione · LiteFunc")
+    console.reload()
+    expect(token_field(console)).to_be_visible()
+    expect(console.locator("#login-name")).to_be_empty()  # without a token the service does not say it
 
 
 def test_a_wrong_option_is_explained(console, data):
@@ -6651,34 +6655,6 @@ def test_shortening_the_log_asks_first(console, data):
     console.reload()
     expect(console.locator("#server-log")).to_have_value("30")
     assert [row["id"] for row in log.recent()] == ["1"]
-
-
-def test_change_the_password(console):
-    open_settings(console)
-    console.fill("#server-name", "ancora da salvare")
-
-    def change(current, new):
-        console.fill("#current-password", current)
-        console.fill("#new-password", new)
-        console.keyboard.press("Enter")
-
-    change("sbagliata", "una nuova password")
-    expect(console.locator("#password-error")).to_have_text("la password attuale non è giusta")
-    expect(console.locator("#settings")).to_be_visible()
-    change(PASSWORD, "una nuova password")
-    expect(console.locator("#toast")).to_have_text("Password cambiata")
-    expect(console.locator("#password-error")).to_be_empty()
-    expect(console.locator("#current-password")).to_have_value("")
-    expect(console.locator("#server-name")).to_have_value("ancora da salvare")
-    console.click("#open-home")
-    console.click("#dialog-buttons >> text=Scarta")
-    console.click("#logout")
-    console.fill("#password", PASSWORD)
-    console.click("#login-form button")
-    expect(console.locator("#login-error")).to_have_text("password errata")
-    console.fill("#password", "una nuova password")
-    console.click("#login-form button")
-    expect(console.locator("#app")).to_be_visible()
 
 
 LEAVE = ["#open-home", "#open-project", "#open-dashboard", "#open-monitor", "#open-tokens", "#open-templates", "#open-settings", "#functions >> text=alfa", "#variables >> text=prod", "#deployments >> text=shop"]  # fmt: skip
@@ -6733,7 +6709,7 @@ def test_an_edited_form_survives_the_end_of_the_session(console):
     console.reload()  # no function open behind
     open_settings(console)
     console.fill("#server-name", "da salvare")
-    console.context.clear_cookies()
+    expire(console)
     console.click("#save-server")
     log_in_again(console)
     expect(console.locator("#settings")).to_be_visible()
@@ -6879,17 +6855,6 @@ def test_saved_forms_do_not_ask(console):
     expect(console.locator("#home-page")).to_be_visible()
 
 
-def test_with_a_token_the_password_stays(outside, data):
-    enter(outside, management(data)[1])
-    outside.wait_for_selector(".view-line")
-    open_settings(outside)
-    expect(outside.locator("#password-form")).to_be_hidden()
-    expect(outside.locator("#password-token")).to_contain_text("dal computer")
-    outside.fill("#server-name", "Da fuori")
-    outside.click("#save-server")
-    expect(outside.locator("#brand-name")).to_have_text("Da fuori")
-
-
 def test_stopping_every_schedule_is_visible(report, data):
     open_settings(report)
     report.fill("#server-name", "ancora da salvare")
@@ -6985,7 +6950,7 @@ def test_settings_fit_the_window(console):
         assert console.evaluate(sideways) == [], width
         boxes = "[...document.querySelectorAll('#settings :is(input, select, button)')].filter(b => b.checkVisibility()).map(b => b.getBoundingClientRect().toJSON())"
         found = console.evaluate(boxes)
-        assert len(found) == 12
+        assert len(found) == 9
         for i, a in enumerate(found):
             for b in found[i + 1:]:
                 assert a["right"] <= b["left"] or b["right"] <= a["left"] or a["bottom"] <= b["top"] or b["bottom"] <= a["top"], (width, a, b)

@@ -51,13 +51,13 @@
 <p>In alto c'è ciò che riguarda il progetto aperto. In basso, sotto una linea, la sezione <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#settings"/></svg> <b>Server</b> raccoglie le pagine che valgono per tutti i progetti:</p>
 <ul>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>: quanta CPU, memoria e disco usa LiteFunc, e se le funzioni sono isolate. Vedi <a href="/console/guide/it.html#monitor">Monitor</a>.</li>
-  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Token</b>: crea e revoca le chiavi che servono a un programma, o a te da un altro computer, per usare LiteFunc. Vedi <a href="/console/guide/it.html#tokens">I token</a>.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Token</b>: crea e revoca le chiavi con cui si usa LiteFunc: la tua per la console e quelle dei programmi. Vedi <a href="/console/guide/it.html#tokens">I token</a>.</li>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg> <b>Modelli</b>: elenca le funzioni già pronte da cui partire. Vedi <a href="/console/guide/it.html#templates">Modelli</a>.</li>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#settings"/></svg> <b>Impostazioni e manutenzione</b>: riguarda tutto il server. Vedi <a href="/console/guide/it.html#server">Impostazioni e manutenzione</a>.</li>
 </ul>
 <p>Un clic sul titolo di una sezione la chiude o la riapre, e il browser se ne ricorda. <b>Server</b> si apre da sola quando passi a una delle sue pagine.</p>
 <p>Passa il mouse su un'icona, o raggiungila con il tasto <code>Tab</code>, per leggerne il nome. Con il primo <code>Tab</code> trovi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#go"/></svg> <b>Salta al contenuto</b>, che porta alla pagina aperta senza passare dal menu. In questa guida ogni comando ha accanto la sua icona. I pulsanti che salvano, eseguono, pubblicano, attivano o cancellano hanno anche il testo. Nelle pagine e nelle finestre i pulsanti hanno un bordo grigio; quello verde è l'azione principale.</p>
-<p>I pulsanti Indietro e Avanti del browser passano da una pagina all'altra, come in ogni sito; le schede di una stessa pagina non contano. Se così perderesti modifiche non salvate, la console lo chiede prima, come quando usi il menu. Una finestra aperta si chiude, come con <b>Annulla</b>. Ogni pagina ha il suo indirizzo, che puoi tenere fra i segnalibri. Quello della dashboard ricorda anche il periodo e <b>Includi le prove</b>. Per aprire una voce del menu, o un nome, in un'altra scheda fai clic tenendo premuto <code>Ctrl</code>, o <code>Cmd</code> sul Mac: la pagina dove sei resta com'è. Se usi la console da un altro computer, la nuova scheda chiede di nuovo il token.</p>
+<p>I pulsanti Indietro e Avanti del browser passano da una pagina all'altra, come in ogni sito; le schede di una stessa pagina non contano. Se così perderesti modifiche non salvate, la console lo chiede prima, come quando usi il menu. Una finestra aperta si chiude, come con <b>Annulla</b>. Ogni pagina ha il suo indirizzo, che puoi tenere fra i segnalibri. Quello della dashboard ricorda anche il periodo e <b>Includi le prove</b>. Per aprire una voce del menu, o un nome, in un'altra scheda fai clic tenendo premuto <code>Ctrl</code>, o <code>Cmd</code> sul Mac: la pagina dove sei resta com'è. La nuova scheda chiede di nuovo il token, perché ogni scheda ricorda solo il suo.</p>
 <p>Accanto a ogni funzione un'icona dice come parte: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#http"/></svg> con una chiamata HTTP, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#schedule"/></svg> a orario. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#pause"/></svg> accanto a un deployment vuol dire che lì c'è una funzione a orario sospesa.</p>
 <p>Nelle pagine un nome sta in un'etichetta, insieme alla sua versione. Il colore dice che cos'è: verde una funzione, viola una catena, blu un deployment, ocra un gruppo di variabili. Un'etichetta può portare altri segni, e passandoci sopra il mouse ne leggi il significato:</p>
 <ul>
@@ -343,7 +343,7 @@ steps:
     <tr><td>La rete</td><td>Usarla come fa LiteFunc: Internet, gli altri servizi che il server raggiunge, LiteFunc stesso.</td></tr>
   </tbody>
 </table>
-<p>Il resto non è vietato: non c'è. Una funzione non trova gli altri progetti, le altre funzioni del suo progetto, i token, la password della console e il registro delle chiamate. In una catena ogni passo vede solo i propri file.</p>
+<p>Il resto non è vietato: non c'è. Una funzione non trova gli altri progetti, le altre funzioni del suo progetto, i token e il registro delle chiamate. In una catena ogni passo vede solo i propri file.</p>
 
 <h3>Sapere se è attivo</h3>
 <p>Apri <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>: in alto, alla voce <b>Isolamento delle funzioni</b>, leggi <b>Attivo</b> o <b>Non attivo</b>. LiteFunc lo scopre con una prova vera, che fa una volta sola, quando parte. Se non è attivo le funzioni girano lo stesso, ma senza recinto: ognuna può leggere i segreti degli altri progetti. Lo dicono anche un avviso in cima alla Home e i messaggi del container. Nel Monitor trovi il motivo:</p>
@@ -386,8 +386,7 @@ docker compose up -d --wait</code></pre>
 <h3>Che cosa resta possibile</h3>
 <p>Il recinto separa i file e i segreti dei progetti. Non basta per eseguire codice di sconosciuti:</p>
 <ul>
-  <li><strong>La password della console.</strong> Da dentro una funzione si raggiunge LiteFunc su <code>localhost</code>. Finché nessuno ha scelto la password può sceglierla una funzione, e ottenere tutto: sceglila subito. Dopo, una funzione può provare a indovinarla, e i tentativi non hanno un limite: sceglila lunga.</li>
-  <li><strong>Le pagine.</strong> Una funzione può servire una pagina con una propria <code>Content-Security-Policy</code>, cioè decidere da sé che cosa possono fare i suoi script. Se la apri da <code>localhost</code> mentre sei entrato nella console, quegli script usano la console a tuo nome.</li>
+  <li><strong>Le pagine.</strong> Una funzione può servire una pagina con una propria <code>Content-Security-Policy</code>, cioè decidere da sé che cosa possono fare i suoi script. Se la apri allo stesso indirizzo della console, quegli script possono prendere il tuo token. Per evitarlo dai due nomi al server, uno per la console e uno per le funzioni: come si fa è nel README.</li>
   <li><strong>Lo stesso progetto.</strong> Chi ha <code>write</code> su un progetto può cambiarne tutte le funzioni. E una libreria che esegue del codice mentre si installa può cambiare le librerie di tutto quel progetto, anche quelle delle versioni già pubblicate.</li>
   <li><strong>Un progetto eliminato.</strong> Le sue librerie restano sul disco, e un progetto nuovo con lo stesso nome le userebbe. Se lo hai eliminato perché una libreria era dannosa, dai a quello nuovo un altro nome. <a href="/console/guide/it.html#server">Elimina le librerie non usate</a> non basta: lascia quelle installate nell'ultima ora, e una libreria dannosa può cambiare la propria data per restare.</li>
   <li><strong>Le risorse.</strong> Rete, CPU, memoria, disco e posti per le chiamate sono in comune: una funzione può rallentare tutto, o riempire il disco.</li>
@@ -417,7 +416,7 @@ def handler(event, context):
 </ul>
 
 <h2 id="tokens">I token</h2>
-<p>Un token è una chiave per chi non usa la password della console: un sito che chiama le funzioni, uno script che le pubblica, tu stesso da un altro computer. Ognuno ha i suoi permessi e la sua scadenza, e si può revocare senza toccare gli altri.</p>
+<p>Un token è la chiave per usare LiteFunc. Ne serve uno a te per aprire la console, e uno a ogni programma: un sito che chiama le funzioni, uno script che le pubblica. Ognuno ha i suoi permessi e la sua scadenza, e si può revocare senza toccare gli altri.</p>
 <ol>
   <li>Nel menu, sotto <b>Server</b>, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Token</b> e poi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuovo token</b>.</li>
   <li>Scrivi un nome che dica chi lo userà, per esempio <code>ci</code> o <code>sito</code>. Alla voce <b>Tipo</b> lascia <b>Limitato</b>.</li>
@@ -439,11 +438,7 @@ def handler(event, context):
     <tr><td><code>monitor</code></td><td>Leggere lo stato di LiteFunc per un sistema di monitoraggio, e nient'altro. Solo su tutti i progetti.</td><td>Sì. Chi lo ha vede i nomi di progetti, deployment, funzioni e catene.</td></tr>
   </tbody>
 </table>
-<p>Attenzione: <code>secrets</code> e <code>write</code> permettono di eseguire codice. Prima di darli guarda <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>. Se l'isolamento non è attivo, quel codice arriva a tutto: anche alle password degli altri progetti, e a crearsi un token senza limiti. In quel caso dalli solo a chi daresti la password della console. Se è attivo resta nel progetto, ma può ancora uscirne in due modi:</p>
-<ul>
-  <li>Dalla password della console. Finché nessuno l'ha scelta può farlo una funzione, e dopo può provare a indovinarla: sceglila subito, e lunga.</li>
-  <li>Da una pagina con una propria <code>Content-Security-Policy</code>. Se la apri da <code>localhost</code> mentre sei entrato nella console, i suoi script la usano a tuo nome.</li>
-</ul>
+<p>Attenzione: <code>secrets</code> e <code>write</code> permettono di eseguire codice. Prima di darli guarda <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>. Se l'isolamento non è attivo, quel codice arriva a tutto: anche alle password degli altri progetti, e a crearsi un token senza limiti. In quel caso dalli solo a chi daresti un token di gestione. Se è attivo resta nel progetto, ma può ancora uscirne da una pagina con una propria <code>Content-Security-Policy</code>. Se la apri allo stesso indirizzo della console, i suoi script possono prendere il tuo token.</p>
 <p>Creare e revocare token, aggiungere o eliminare <a href="/console/guide/it.html#templates">modelli</a> e usare <a href="/console/guide/it.html#server">Impostazioni e manutenzione</a>, lo può fare solo un token di <b>Tipo</b> «Gestione».</p>
 <p><code>deploy</code>, <code>secrets</code> e <code>write</code> comprendono <code>read</code> sul progetto. <code>call</code> va sempre scelto a parte: nessun altro permesso lo comprende. Chi ha <code>read</code> su tutti i progetti, anche attraverso uno degli altri tre, può leggere lo stato senza avere <code>monitor</code>.</p>
 
@@ -459,10 +454,12 @@ def handler(event, context):
 <h3>Cambiarlo o revocarlo</h3>
 <p>Un token non si modifica: se ne crea un altro. Possono avere lo stesso nome, così ne prepari uno nuovo prima di togliere il vecchio; per distinguerli c'è l'<b>Identificativo</b>, che non è segreto. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Revoca</b> vale dalla richiesta successiva; una già in corso finisce. Un token scaduto non funziona più, e resta nell'elenco finché non lo revochi.</p>
 
-<h3>Aprire la console da un altro computer</h3>
-<p>Serve un indirizzo che arrivi fino al server: come si prepara è scritto nel README. Da lì la console chiede un token al posto della password, e deve essere di <b>Tipo</b> «Gestione», che può fare tutto. Il primo si crea dal terminale del server: dura 90 giorni, e il segreto si vede una volta sola.</p>
+<h3>Entrare nella console</h3>
+<p>La console chiede un token di <b>Tipo</b> «Gestione», che può fare tutto. Il primo si crea dal terminale del server: dura 90 giorni, e il segreto si vede una volta sola.</p>
 <pre><code>docker compose exec litefunc litefunc token create portatile</code></pre>
-<p>La pagina lo ricorda finché non chiudi la scheda. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#logout"/></svg> <b>Esci</b> lo dimentica, ma non lo revoca. Se lo perdi, crea un altro token con lo stesso comando e revoca quello vecchio. Dal computer su cui gira LiteFunc la console si apre con la password, come sempre.</p>
+<p>Se LiteFunc gira su Nomad, il comando è <code>nomad alloc exec -job litefunc litefunc token create portatile</code>.</p>
+<p>La pagina lo ricorda finché non chiudi la scheda. Se il browser propone di salvarlo come una password puoi accettare: chiunque usi quel browser potrà però entrare. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#logout"/></svg> <b>Esci</b> lo dimentica, ma non lo revoca. Se lo perdi o è scaduto, crea un altro token con lo stesso comando e revoca quello vecchio. Se revochi quello con cui sei entrato, la console te ne chiede subito un altro.</p>
+<p>Per arrivarci da un altro computer serve un indirizzo con HTTPS: come si prepara è scritto nel README.</p>
 
 <h2 id="zabbix">Collegare Zabbix</h2>
 <p>Zabbix è un programma di monitoraggio: controlla servizi e computer, e avvisa quando qualcosa non va. Collegato a LiteFunc legge il suo stato una volta al minuto, e ti avvisa se è spento, se una funzione dà errori o non parte a orario, o se il disco si riempie.</p>
@@ -571,14 +568,13 @@ networks:
 <h2 id="server">Impostazioni e manutenzione</h2>
 <p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#settings"/></svg> <b>Impostazioni e manutenzione</b>, nel menu sotto <b>Server</b>, riguarda tutto il server e non un progetto solo. Ciò che salvi vale subito, senza riavviare LiteFunc. Se passi a un'altra pagina senza aver salvato, la console chiede che cosa fare: <b>Salva</b>, <b>Scarta</b> o <b>Annulla</b>.</p>
 <ul>
-  <li><b>Nome del server</b>: si legge sotto «LiteFunc» nel menu, nel titolo della scheda del browser e dove si entra. È utile se hai più di un LiteFunc, per esempio uno per le prove e uno vero.</li>
+  <li><b>Nome del server</b>: si legge sotto «LiteFunc» nel menu, e nel titolo della scheda del browser. È utile se hai più di un LiteFunc, per esempio uno per le prove e uno vero.</li>
   <li><b>Lingua</b>: quella dei messaggi per chi chiama senza chiederne una, e di ciò che LiteFunc scrive nel log per gli orari. La console resta nella lingua del browser.</li>
   <li><b>Indirizzo delle funzioni</b>: quello che la console mostra e copia, per esempio <code>https://functions.example.com</code>. Non cambia dove rispondono le funzioni. Se è vuoto vale quello indicato all'avvio con <code>LITEFUNC_FUNCTIONS_URL</code> o, se manca, quello della pagina.</li>
   <li><b>Chiamate contemporanee</b>: quante funzioni girano insieme, da 1 a 64. All'inizio sono 4. Di più vuol dire meno attese, ma più memoria: sotto il campo leggi quanta. Se lo abbassi, le chiamate in corso finiscono lo stesso.</li>
   <li><b>Chiamate in coda</b>: quante aspettano il loro turno, da 0 a 1000. All'inizio sono 20. Le altre ricevono subito l'errore 503.</li>
   <li><b>Conserva il log per</b>: 30 giorni, 90 giorni o un anno. Un log più lungo occupa più disco. Se accorci il tempo, le chiamate più vecchie si cancellano per sempre: prima una finestra dice quante sono.</li>
 </ul>
-<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#confirm"/></svg> <b>Cambia password</b> chiede quella attuale e quella nuova. Chi era entrato da un altro browser deve entrare di nuovo; i token non cambiano. Funziona solo dal computer su cui gira LiteFunc, perché chi entra con un token non ha la password.</p>
 
 <h3>Fermare tutti gli orari</h3>
 <p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#pause"/></svg> <b>Sospendi tutti gli orari</b> ferma le partenze a orario di ogni progetto, per esempio durante una manutenzione. Le chiamate HTTP continuano, e un'esecuzione già partita finisce. Resta così, anche dopo un riavvio, finché non premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Riprendi gli orari</b>: intanto un avviso lo ricorda nella Home e nelle pagine dei progetti e dei deployment che hanno degli orari.</p>
@@ -594,7 +590,7 @@ networks:
 <p>Se <code>data/</code> è su un altro disco, prima controlla che sia collegato. Se LiteFunc non trova i progetti si ferma con un errore e non elimina nulla. Ma se al loro posto trova una cartella vuota crede che le librerie non servano a nessuno, ed elimina anche quelle in uso: si installano di nuovo alla prima chiamata.</p>
 
 <h2 id="backup">Fare un backup</h2>
-<p>Tutto ciò che crei è nella cartella <code>data/</code> del server: progetti, versioni, deployment, variabili, token, modelli, password della console, impostazioni e registro delle chiamate. Per fare un backup si copia quella cartella a servizio fermo, così nessun file cambia a metà della copia. Dal terminale del server, nella cartella di LiteFunc:</p>
+<p>Tutto ciò che crei è nella cartella <code>data/</code> del server: progetti, versioni, deployment, variabili, token, modelli, impostazioni e registro delle chiamate. Per fare un backup si copia quella cartella a servizio fermo, così nessun file cambia a metà della copia. Dal terminale del server, nella cartella di LiteFunc:</p>
 <pre><code>docker compose stop
 tar -czf ~/litefunc-$(date +%F).tar.gz data
 chmod 600 ~/litefunc-$(date +%F).tar.gz
@@ -616,7 +612,7 @@ tar -xzf ~/litefunc-2026-12-27.tar.gz
 docker compose up -d --wait</code></pre>
 <p>I dati di prima restano in <code>data-before</code>: cancellala quando hai visto che tutto funziona. Se per il backup hai usato <code>sudo</code>, mettilo anche qui davanti a <code>mv</code> e a <code>tar</code>.</p>
 <ul>
-  <li>Tutto torna com'era al momento del backup, anche la password della console. Un token revocato dopo il backup <strong>torna valido</strong>: revocalo di nuovo.</li>
+  <li>Tutto torna com'era al momento del backup. Un token revocato dopo il backup <strong>torna valido</strong>: revocalo di nuovo.</li>
   <li>Nel log trovi una riga per ogni orario che doveva partire tra il backup e il ripristino. Se usi Zabbix, ti avvisa finché quell'orario non parte di nuovo.</li>
   <li>Se hai ripristinato su un server nuovo, ferma LiteFunc su quello vecchio: altrimenti le funzioni a orario partono su tutti e due.</li>
 </ul>
@@ -765,7 +761,7 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td>La console dice che <code>data/settings.json</code> non si legge</td><td>Le funzioni rispondono, con le impostazioni iniziali, ma nessun orario parte. Controlla i valori in <a href="/console/guide/it.html#server">Impostazioni e manutenzione</a> e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva</b>: il file si scrive di nuovo. Poi premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Riprendi gli orari</b>.</td></tr>
     <tr><td>504, tempo scaduto</td><td>Aumenta <b>Tempo massimo (secondi)</b>, pubblica e aggiorna il deployment, oppure rendi la funzione più veloce.</td></tr>
     <tr><td>Zabbix non riceve i dati di LiteFunc</td><td>Il motivo e il rimedio sono in <a href="/console/guide/it.html#zabbix">Collegare Zabbix</a>, alla voce <strong>Se i dati non arrivano</strong>.</td></tr>
-    <tr><td>Password dimenticata</td><td>Cancella il file <code>data/console.json</code> e ricarica la pagina: potrai sceglierne una nuova. Le funzioni e i token non cambiano. Se la ricordi, cambiala in <a href="/console/guide/it.html#server">Impostazioni e manutenzione</a>.</td></tr>
+    <tr><td>La console chiede un token e non ne hai uno</td><td>Creane uno dal terminale del server con <code>litefunc token create nome</code>, come spiegato in <a href="/console/guide/it.html#tokens">I token</a>. Vale anche se il tuo è perso o scaduto, e se prima entravi con la password, che non esiste più. Le funzioni e gli altri token non cambiano.</td></tr>
   </tbody>
 </table>
 </body>

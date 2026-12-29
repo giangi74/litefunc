@@ -3,14 +3,13 @@ import json
 import re
 import shutil
 import sqlite3
-import stat
 import time
 import tomllib
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from conftest import Caller
+from conftest import Caller, management_token
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
@@ -29,7 +28,6 @@ BASE = "http://localhost:8080"
 OUTSIDE = "https://litefunc.example.com"
 P = "/api/projects/p"
 UNKNOWN = "/api/{path:path}"  # not an operation: it answers for the addresses that do not exist
-PASSWORD = "una password lunga"
 ECHO = """
 def handler(event, context):
     print("riga di log")
@@ -55,7 +53,7 @@ def anonymous(app):
 @pytest.fixture
 def client(app, data):
     c = Caller(app, data, base_url=BASE)
-    assert c.post("/api/password", json={"password": PASSWORD}).status_code == 204
+    c.log_in()
     return c
 
 
@@ -80,36 +78,26 @@ def test_everything_requires_login(app, anonymous, make):
     for route in app.routes:
         if not isinstance(route, Route) or not route.path.startswith("/api/") or route.path == UNKNOWN:
             continue
-        if route.path in ("/api/status", "/api/languages", "/api/password", "/api/login"):
+        if route.path == "/api/languages":
             continue
         url = re.sub(r"\{.*?\}", "f", route.path)
         for method in route.methods or {"GET", "POST"}:
             assert anonymous.request(method, url).status_code == 401, (method, url)
             checked += 1
     assert checked >= 40
-    assert anonymous.get("/api/status").json() == {"configured": False, "logged_in": False, "version": VERSION, "functions_url": None, "name": ""}
 
 
-def test_password(app, anonymous, data):
-    for wrong in ("corta77", 12345678, None):
-        assert anonymous.post("/api/password", json={"password": wrong}).status_code in (400, 422)
+@pytest.mark.parametrize("headers", [
+    {}, {"host": "localhost"}, {"host": "127.0.0.1:8080"}, {"origin": BASE, "sec-fetch-site": "same-origin"}, {"cookie": "litefunc_session=x"},
+])  # fmt: skip
+def test_nothing_opens_the_api_but_a_token(app, data, headers):
+    """Not even to who says to be on the server: anyone who reaches the port can write that."""
+    someone = TestClient(app, base_url=OUTSIDE, headers=headers)
+    for url in ("/api/status", f"{P}/functions"):
+        assert "X-LiteFunc-Token" in error(someone.get(url), 401)["message"], url
+    for url in ("/api/password", "/api/login"):
+        assert someone.post(url, json={"password": "una password lunga"}).status_code == 404
     assert not (data / "console.json").exists()
-    r = anonymous.post("/api/password", json={"password": PASSWORD})
-    cookie = r.headers["set-cookie"].lower()
-    assert r.status_code == 204 and "httponly" in cookie and "samesite=strict" in cookie and "path=/api;" in cookie + ";"
-    assert anonymous.get("/api/status").json() == {"configured": True, "logged_in": True, "version": VERSION, "functions_url": None, "name": "", "schedules_stopped": None, "settings_error": None, "isolation": asdict(sandbox.isolation())}
-    file = data / "console.json"
-    assert stat.S_IMODE(file.stat().st_mode) == 0o600 and PASSWORD not in file.read_text()
-
-    other = TestClient(app, base_url=BASE)
-    error(other.post("/api/password", json={"password": "un'altra password"}), 409)
-    error(other.post("/api/login", json={"password": "un'altra password"}), 401)
-    error(other.get("/api/projects/p/functions"), 401)
-    assert other.post("/api/login", json={"password": PASSWORD}).status_code == 204
-    assert other.get("/api/projects/p/functions").status_code == 200
-    assert other.post("/api/logout").status_code == 204
-    error(other.get("/api/projects/p/functions"), 401)
-    assert anonymous.get("/api/projects/p/functions").status_code == 200  # the other session is still open
 
 
 def test_status_with_a_token(app, data):
@@ -133,7 +121,7 @@ def test_functions_url_from_the_environment(data, monkeypatch, value, shown):
     else:
         monkeypatch.setenv("LITEFUNC_FUNCTIONS_URL", value)
     main(["serve"])
-    assert TestClient(apps[0], base_url=BASE).get("/api/status").json()["functions_url"] == shown
+    assert TestClient(apps[0], base_url=BASE, headers={TOKEN_HEADER: management_token(data)}).get("/api/status").json()["functions_url"] == shown
 
 
 @pytest.mark.parametrize("found, line", [
@@ -149,28 +137,6 @@ def test_serve_says_that_the_functions_are_not_isolated(data, monkeypatch, capsy
     monkeypatch.setenv("LITEFUNC_DATA", str(data))
     main(["serve"])
     assert checked == [True, "server"] and capsys.readouterr().err == line  # the check is not left to the first call
-
-
-def test_restart_keeps_password_but_not_sessions(client, data, environments):
-    restarted = TestClient(create_app(data, environments), base_url=BASE, cookies=client.cookies)
-    assert restarted.get("/api/status").json() == {"configured": True, "logged_in": False, "version": VERSION, "functions_url": None, "name": ""}
-    assert restarted.post("/api/login", json={"password": PASSWORD}).status_code == 204
-
-
-@pytest.mark.parametrize("headers, status", [
-    ({}, 200), ({"origin": BASE}, 200), ({"sec-fetch-site": "same-origin"}, 200), ({"sec-fetch-site": "none"}, 200),
-    ({"host": "127.0.0.1:8080"}, 200), ({"host": "[::1]:8080"}, 200),
-    ({"origin": "http://altro.it"}, 403), ({"origin": "null"}, 403), ({"origin": "http://localhost:3000"}, 403),
-    ({"sec-fetch-site": "cross-site"}, 403), ({"sec-fetch-site": "same-site"}, 403),
-    ({"host": "altro.it"}, 403), ({"host": "localhost.altro.it:8080"}, 403), ({"host": "["}, 403),
-])  # fmt: skip
-def test_external_pages_cannot_use_the_api(client, make, headers, status):
-    make("f")
-    for url in ("/functions", "/functions/f/run"):
-        assert client.get(P + url, headers=headers).status_code == status, url
-    assert client.get("/api/status", headers=headers).status_code == status
-    assert client.post("/api/login", json={"password": PASSWORD}, headers=headers).status_code == (204 if status == 200 else 403)
-    assert client.get("/api/languages", headers=headers).status_code == 200  # needed before entering, and it holds no data
 
 
 def test_function_pages_are_sandboxed(client, make, deploy):
@@ -259,10 +225,10 @@ def test_a_trial_is_not_retried(client, make, flaky):
     assert flaky.count() == 1
 
 
-def test_run_never_shows_the_session_cookie(client, make):
+def test_a_trial_never_shows_the_cookies(client, make):
+    """Those of the address of the console: on localhost, also those of every other port."""
     make("f", ECHO)
-    assert client.cookies
-    assert client.get("/api/projects/p/functions/f/run").json()["cookie"] is None
+    assert client.get("/api/projects/p/functions/f/run", headers={"cookie": "a=1"}).json()["cookie"] is None
 
 
 def test_broken_draft_can_still_be_fixed(client, make):
@@ -421,37 +387,6 @@ def test_console_addresses(anonymous):
     assert anonymous.get("/console/index.html").headers["content-security-policy"] == (
         anonymous.get("/console").headers["content-security-policy"]
     )
-
-
-def test_change_the_password(app, client, data):
-    other = TestClient(app, base_url=BASE)
-    assert other.post("/api/login", json={"password": PASSWORD}).status_code == 204
-    before = (data / "console.json").read_text()
-
-    def change(current, password):
-        return client.post("/api/password/change", json={"current": current, "password": password})
-
-    # not 401: the page would think that the session is over
-    assert error(change("sbagliata", "una nuova password"), 422)["message"] == "la password attuale non è giusta"
-    assert "8 caratteri" in error(change(PASSWORD, "corta77"), 422)["message"]
-    error(client.post("/api/password/change", json={"password": "una nuova password"}), 400)
-    assert (data / "console.json").read_text() == before and other.get("/api/projects").status_code == 200
-
-    assert change(PASSWORD, "una nuova password").status_code == 204
-    assert client.get("/api/projects").status_code == 200  # who has changed it stays
-    error(other.get("/api/projects"), 401)
-    error(other.post("/api/login", json={"password": PASSWORD}), 401)
-    assert other.post("/api/login", json={"password": "una nuova password"}).status_code == 204
-    assert stat.S_IMODE((data / "console.json").stat().st_mode) == 0o600
-    assert not list(data.glob(".tmp-*"))
-
-
-def test_deleting_the_password_closes_the_sessions(client, data):
-    (data / "console.json").unlink()
-    assert client.get("/api/status").json() == {"configured": False, "logged_in": False, "version": VERSION, "functions_url": None, "name": ""}
-    error(client.get("/api/projects/p/functions"), 401)
-    assert TestClient(client.app, base_url=BASE).post("/api/password", json={"password": "nuova password"}).status_code == 204
-    error(client.get("/api/projects/p/functions"), 401)
 
 
 # ---------- chains ----------
@@ -1134,10 +1069,8 @@ NEEDS = {  # the table of the design, written out by hand and not taken from the
     "read *": ["GET /monitor", "GET /monitor/disk"],
     "write *": ["POST /projects"],
     "monitor *": ["GET /metrics"],
-    "token": ["GET /projects", "GET /home", "GET /templates", "GET /packages/template", "POST /syntax", "POST /schedule/next"],
-    "console": ["POST /password", "POST /login", "POST /logout", "POST /password/change"],
+    "token": ["GET /status", "GET /projects", "GET /home", "GET /templates", "GET /packages/template", "POST /syntax", "POST /schedule/next"],
     "anyone": ["GET /languages"],
-    "status": ["GET /status"],
     "management": [
         "GET /tokens", "POST /tokens", "DELETE /tokens/{id}", "POST /templates", "DELETE /templates/{name}", "GET /settings", "PUT /settings",
         "PUT /settings/schedules", "DELETE /settings/schedules", "GET /libraries/unused", "DELETE /libraries/unused",
@@ -1170,7 +1103,7 @@ def test_the_table_has_every_operation(app):
         for route in app.routes if route.path.startswith("/api") and route.path != UNKNOWN
         for method in (route.methods or {"ANY"}) - {"HEAD"}
     ]  # fmt: skip
-    assert len(written) == 82 and sorted(found) == sorted(written)
+    assert len(written) == 78 and sorted(found) == sorted(written)
 
 
 def test_an_operation_cannot_exist_without_a_permission(data, environments, monkeypatch):
@@ -1211,10 +1144,6 @@ def test_who_can_use_each_operation(app, data, deploy, project, using, write_cha
                         assert r.status_code not in (401, 403), (operation, scope, granted, r.text)
                     else:
                         assert f"permesso {permission} " in error(r, 403)["message"], (operation, scope, granted)
-            elif permission == "console":
-                for client in (clients["*", "write"], management, invented):
-                    assert "console" in error(ask(client, operation), 403)["message"], operation
-                continue
             elif permission == "management":
                 for client in clients.values():
                     assert "token di gestione" in error(ask(client, operation), 403)["message"], operation
@@ -1230,18 +1159,17 @@ def test_a_token_works_from_anywhere(app, deploy, using):
     for url in urls:
         assert using({"p": ["deploy"]}).get(url).status_code == 200, url
         assert using({"p": ["deploy"]}).get(url, headers={"origin": "http://altro.it", "sec-fetch-site": "cross-site"}).status_code == 200, url
-        error(TestClient(app, base_url=OUTSIDE).get(url), 403)
+        error(TestClient(app, base_url=OUTSIDE).get(url), 401)
         error(TestClient(app, base_url=BASE, headers={TOKEN_HEADER: "lf_invented"}).get(url), 401)
 
 
-def test_the_session_is_ignored_with_a_token(client, make, using):
+def test_a_wrong_token_is_refused(make, using):
     make("f")
+    reader = using({"p": ["read"]})
     for wrong in ("", "lf_invented"):
-        error(client.get("/api/projects", headers={TOKEN_HEADER: wrong}), 401)
-        error(client.post("/api/logout", headers={TOKEN_HEADER: wrong}), 403)
-    secret = using({"p": ["read"]}).headers[TOKEN_HEADER]
-    error(client.delete(f"{P}/functions/f", headers={TOKEN_HEADER: secret}), 403)
-    assert client.get("/api/projects").json() == ["p"]
+        error(reader.get("/api/projects", headers={TOKEN_HEADER: wrong}), 401)
+    error(reader.delete(f"{P}/functions/f"), 403)
+    assert reader.get("/api/projects").json() == ["p"]
 
 
 def test_lists_show_only_the_projects_of_the_token(data, project, using):
@@ -1280,7 +1208,6 @@ def test_what_a_refusal_says(data, reserved, using):
     assert error(reader.get("/api/calls/old"), 403)["message"] == "serve il permesso read su tutti i progetti"
     assert using({"*": ["read"]}).get("/api/calls/old").json()["log"] == "private"
     assert reader.get("/api/deployments/d").json()["project"] == "p"
-    assert "console" in error(using().post("/api/logout"), 403)["message"]
 
 
 def test_a_deployment_that_belongs_to_nobody(data, client, reserved, using):
@@ -1396,14 +1323,13 @@ def test_a_trial_does_not_pass_the_token(anonymous, deploy, using):
         assert r.json()["authorization"] == "Bearer mine" and TOKEN_HEADER not in r.json() and secret[TOKEN_HEADER] not in r.text
 
 
-def test_a_damaged_token_file_keeps_the_console(client, data, make, using):
+def test_a_damaged_token_file_is_not_shown(data, make, using):
     make("f")
     caller = using()
     (data / "tokens.json").write_text("{private")
     for url in ("/api/projects", "/api/status", f"{P}/functions/f/run"):
         r = caller.get(url)
         assert "token" in error(r, 500)["message"] and "private" not in r.text
-        assert client.get(url).status_code == 200, url
     assert (data / "tokens.json").read_text() == "{private"
 
 
@@ -1414,6 +1340,11 @@ def outside(app, secret):
     return TestClient(app, base_url=OUTSIDE, headers={TOKEN_HEADER: secret})
 
 
+def other_tokens(client):
+    """What the page of the tokens lists, without the one of the console itself."""
+    return [token for token in client.get("/api/tokens").json() if token["name"] != "console"]
+
+
 def test_tokens_from_the_console(app, client):
     r = client.post("/api/tokens", json=NEW_TOKEN)
     assert r.status_code == 201, r.text
@@ -1422,12 +1353,12 @@ def test_tokens_from_the_console(app, client):
     assert created.keys() == {"id", "name", "type", "permissions", "created", "expires", "expired"}
     assert {key: created[key] for key in NEW_TOKEN} == NEW_TOKEN and created["expired"] is False
     listed = client.get("/api/tokens")
-    assert listed.json() == [created]
+    assert other_tokens(client) == [created]
     assert secret not in listed.text and hashlib.sha256(secret.encode()).hexdigest() not in listed.text
     assert outside(app, secret).get("/api/projects").json() == ["p"]
     assert client.delete(f"/api/tokens/{created['id']}").status_code == 204
     error(outside(app, secret).get("/api/projects"), 401)
-    assert client.get("/api/tokens").json() == []
+    assert other_tokens(client) == []
     error(client.delete(f"/api/tokens/{created['id']}"), 404)
 
 
@@ -1477,7 +1408,7 @@ def test_a_token_of_something_deleted(client, data, deploy):
     created = [client.post("/api/tokens", json=NEW_TOKEN | {"permissions": p}).json() for p in ({"q": ["read"]}, {"p/live": ["call"]})]
     delete_project(data, "q")
     delete_deployment(data, "live")
-    assert {token["id"] for token in client.get("/api/tokens").json()} == {token["id"] for token in created}
+    assert {token["id"] for token in other_tokens(client)} == {token["id"] for token in created}
     (data / "projects/q").mkdir()
     shutil.copytree(data / "projects/p", data / "projects/q", dirs_exist_ok=True)
     create_deployment(data, "q", "live", {"functions": {"f": "0001"}, "chains": {}, "variables": None})
@@ -1499,7 +1430,7 @@ def test_a_token_of_something_deleted(client, data, deploy):
 def test_wrong_requests(client, change, code):
     body = {key: value for key, value in (NEW_TOKEN | change).items() if value is not ...}
     error(client.post("/api/tokens", json=body), code)
-    assert client.get("/api/tokens").json() == []
+    assert other_tokens(client) == []
 
 
 @pytest.mark.parametrize(
@@ -1576,7 +1507,7 @@ def test_wrong_options_change_nothing(client, app, data, wrong, code):
 
 def test_the_address_given_at_the_start_is_used_until_there_is_another(data, environments):
     c = Caller(create_app(data, environments, functions_url="https://a.example.com"), data, base_url=BASE)
-    c.post("/api/password", json={"password": PASSWORD})
+    c.log_in()
     found = c.get("/api/settings").json()
     assert (found["values"]["functions_url"], found["initial_url"], c.get("/api/status").json()["functions_url"]) == ("", *["https://a.example.com"] * 2)
     c.put("/api/settings", json=VALUES)
@@ -1651,7 +1582,7 @@ def test_damaged_options_can_be_repaired(data, environments):
     data.mkdir()
     (data / "settings.json").write_text("{")
     c = Caller(create_app(data, environments), data, base_url=BASE)
-    c.post("/api/password", json={"password": PASSWORD})
+    c.log_in()
     status, found = c.get("/api/status").json(), c.get("/api/settings").json()
     assert status["settings_error"] == found["error"] and "JSON" in found["error"]
     assert status["schedules_stopped"] == found["stopped"] == "" and found["values"]["log_days"] == 365
@@ -1667,10 +1598,8 @@ def test_damaged_options_can_be_repaired(data, environments):
 
 def test_the_name_does_not_go_out_without_a_token(app, client):
     client.put("/api/settings", json=VALUES)
-    assert TestClient(app, base_url=BASE).get("/api/status").json() == {
-        "configured": True, "logged_in": False, "version": VERSION, "functions_url": VALUES["functions_url"], "name": "Produzione",
-    }  # fmt: skip
-    assert "Produzione" not in TestClient(app, base_url=OUTSIDE).get("/api/status").text
+    assert client.get("/api/status").json()["name"] == "Produzione"
+    assert "Produzione" not in TestClient(app, base_url=BASE).get("/api/status").text
 
 
 def test_unused_libraries(client, data, tmp_path, monkeypatch):

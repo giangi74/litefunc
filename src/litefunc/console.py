@@ -1,18 +1,13 @@
 """Web console: static files, login and the API to edit, run and publish functions."""
 
 import ast
-import hashlib
-import hmac
 import json
 import math
-import os
 import re
-import secrets
 import sqlite3
 import tempfile
 import time
 import traceback
-import uuid
 import warnings
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
@@ -89,12 +84,10 @@ from litefunc.projects import (
 )
 from litefunc.sandbox import isolation
 from litefunc.schedules import next_run
-from litefunc.server import GROUP_HEADER, VERSIONS_HEADER, Engine, error_response, is_external, save_body
+from litefunc.server import GROUP_HEADER, VERSIONS_HEADER, Engine, error_response, save_body
 from litefunc.tokens import TOKEN_HEADER, Token
 
 STATIC = Path(__file__).parent / "static"
-COOKIE = "litefunc_session"
-MIN_PASSWORD = 8
 # Monaco needs inline styles, data fonts and workers created from blobs
 PAGE_POLICY = (
     "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; "
@@ -104,99 +97,25 @@ PAGE_POLICY = (
 # no-cache: after an update the browser must not use old files
 PAGE_HEADERS = {"content-security-policy": PAGE_POLICY, "cache-control": "no-cache"}
 
-# What an operation asks of a token. Without a token it asks for the session of the console, except in "anyone", "status" and "login".
+# What an operation asks of a token
 NEEDS = {
-    "anyone",  # nothing, from any address: the token is not even looked at
-    "status",  # to be valid, if there is one: no session needed
-    "login",  # refused: only for the console
-    "session",  # refused: only for the console
-    "token",  # to be valid; without one, the session
+    "anyone",  # nothing: the token is not even looked at
+    "token",  # to be valid
     "management",  # to be a management one
     "publish",  # deploy on the project, or on one of its deployments
     "read", "deploy", "secrets", "write", "monitor",  # that permission, where the operation acts
 }  # fmt: skip
 
 
-class Access:
-    """One password, stored as a hash in data/console.json, and sessions kept in memory."""
-
-    def __init__(self, file: Path):
-        self.file = file
-        self.sessions: set[str] = set()
-
-    @staticmethod
-    def _hash(password: str, salt: bytes) -> str:
-        return hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1).hex()
-
-    def configured(self) -> bool:
-        return self.file.exists()
-
-    def logged_in(self, request: Request) -> bool:
-        # deleting the file is how a forgotten password is reset: it must also close the sessions
-        return self.configured() and request.cookies.get(COOKIE) in self.sessions
-
-    def _content(self, password: str) -> str:
-        if len(password) < MIN_PASSWORD:
-            raise EngineError(422, t("password.short", count=MIN_PASSWORD))
-        salt = secrets.token_bytes(16)
-        return json.dumps({"salt": salt.hex(), "hash": self._hash(password, salt)})
-
-    def choose(self, password: str) -> None:
-        content = self._content(password)
-        try:
-            # O_EXCL: whoever arrives second cannot replace the password
-            descriptor = os.open(self.file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        except FileExistsError:
-            raise EngineError(409, t("password.chosen")) from None
-        with os.fdopen(descriptor, "w") as f:
-            f.write(content)
-        self.sessions.clear()
-
-    def change(self, request: Request, current: str, password: str) -> None:
-        """Every other session ends. The one that asks goes on."""
-        try:
-            self.check(current)
-        except EngineError:  # not 401: for the page it would mean that the session is over
-            raise EngineError(422, t("password.not_current")) from None
-        content = self._content(password)
-        temporary = self.file.with_name(f".tmp-{uuid.uuid4().hex}")
-        try:
-            with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
-                f.write(content)
-            os.replace(temporary, self.file)
-        finally:
-            temporary.unlink(missing_ok=True)
-        self.sessions.intersection_update({request.cookies.get(COOKIE)})
-
-    def check(self, password: str) -> None:
-        stored = json.loads(self.file.read_text()) if self.configured() else None
-        if not stored or not hmac.compare_digest(self._hash(password, bytes.fromhex(stored["salt"])), stored["hash"]):
-            raise EngineError(401, t("password.wrong"))
-
-    def open_session(self) -> Response:
-        token = secrets.token_urlsafe(32)
-        self.sessions.add(token)
-        response = Response(status_code=204)
-        # limited to /api: functions never receive it
-        response.set_cookie(COOKIE, token, path="/api", httponly=True, samesite="strict")
-        return response
-
-
 def allowed(request: Request, permission: str, project: str | None = None, deployment: str | None = None) -> bool:
-    """See `Token.allows`. The session of the console can do everything.
-
-    No token means "session of the console" only where `needs` asks for one: in "anyone", "status"
-    and "login" it is also the case of somebody who has not logged in.
-    """
-    token = request.state.token
-    return token is None or token.allows(permission, project, deployment)
+    return request.state.token.allows(permission, project, deployment)
 
 
 class Endpoint:
     """Wraps an API handler: checks who is asking, turns results and errors into JSON."""
 
-    def __init__(self, handler: Callable[[Request], Awaitable], access: Access, engine: Engine, path: str, needs: str):
-        self.handler, self.access, self.engine, self.path, self.needs = handler, access, engine, path, needs
+    def __init__(self, handler: Callable[[Request], Awaitable], engine: Engine, path: str, needs: str):
+        self.handler, self.engine, self.path, self.needs = handler, engine, path, needs
 
     async def __call__(self, scope, receive, send):
         response = await self.respond(Request(scope, receive))
@@ -225,22 +144,14 @@ class Endpoint:
         return Response(status_code=204) if result is None else JSONResponse(result)
 
     def authorize(self, request: Request) -> None:
-        """EngineError if who is asking cannot use the operation. Leaves the token, or None, in `request.state.token`."""
-        secret = request.headers.get(TOKEN_HEADER)
-        request.state.token = None
+        """EngineError if who is asking cannot use the operation. Leaves the token in `request.state.token`."""
         if self.needs == "anyone":
             return
+        secret = request.headers.get(TOKEN_HEADER)
         if secret is None:
-            if is_external(request.headers):
-                raise EngineError(403, t("request.external"))
-            if self.needs not in ("status", "login") and not self.access.logged_in(request):
-                raise EngineError(401, t("login.required"))
-            return
-        # from here on only the token counts, even if it is empty: never the session
-        if self.needs in ("login", "session"):
-            raise EngineError(403, t("access.console"))
+            raise EngineError(401, t("token.missing"))
         token = request.state.token = self.engine.tokens.check(secret)
-        if self.needs in ("status", "token"):
+        if self.needs == "token":
             return
         if self.needs == "management":
             if token.type != "management":
@@ -355,7 +266,6 @@ async def read_package(request: Request, read: Callable) -> object:
 
 def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mount]:
     data = engine.data
-    access = Access(data / "console.json")
     routes = []
 
     def api(method: str | None, path: str, needs: str):
@@ -364,7 +274,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
 
         def register(handler):
             methods = [method] if method else None
-            routes.append(Route(f"/api{path}", Endpoint(handler, access, engine, path, needs), methods=methods))
+            routes.append(Route(f"/api{path}", Endpoint(handler, engine, path, needs), methods=methods))
             return handler
 
         return register
@@ -403,14 +313,13 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     @api("GET", "/metrics", needs="monitor")
     async def metrics_state(request):
         token = request.state.token
-        return await run_in_threadpool(metrics.read, engine, token and token.expires)  # it reads files and the log
+        return await run_in_threadpool(metrics.read, engine, token.expires)  # it reads files and the log
 
-    @api("GET", "/status", needs="status")
+    @api("GET", "/status", needs="token")
     async def status(request):
-        token = request.state.token  # the console opens with a token only if it can do everything
-        logged_in = access.logged_in(request) if token is None else token.type == "management"
+        logged_in = request.state.token.type == "management"  # the console opens only for a token that can do everything
         found = {
-            "configured": access.configured(), "logged_in": logged_in, "version": metadata.version("litefunc"),
+            "logged_in": logged_in, "version": metadata.version("litefunc"),
             "functions_url": engine.options.functions_url or functions_url, "name": engine.options.name,
         }  # fmt: skip
         if logged_in:
@@ -421,26 +330,6 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     @api("GET", "/languages", needs="anyone")
     async def languages(request):
         return {code: texts["language.name"] for code, texts in LANGUAGES.items()}
-
-    @api("POST", "/password", needs="login")
-    async def choose_password(request):
-        [password] = await fields(request, password=str)
-        access.choose(password)
-        return access.open_session()
-
-    @api("POST", "/login", needs="login")
-    async def login(request):
-        [password] = await fields(request, password=str)
-        access.check(password)
-        return access.open_session()
-
-    @api("POST", "/password/change", needs="session")
-    async def change_password(request):
-        access.change(request, *await fields(request, current=str, password=str))
-
-    @api("POST", "/logout", needs="session")
-    async def logout(request):
-        access.sessions.discard(request.cookies.get(COOKIE))
 
     @api("GET", "/home", needs="token")
     async def projects_overview(request):
@@ -947,8 +836,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     @api("POST", "/tokens", needs="management")
     async def new_token(request):
         values = await fields(request, name=str, type=str, permissions=dict, expires=str | None)
-        if request.state.token:  # revoked or expired while the body was arriving, it must not leave another token behind
-            engine.tokens.check(request.headers[TOKEN_HEADER])
+        engine.tokens.check(request.headers[TOKEN_HEADER])  # revoked or expired while the body was arriving, it must not leave another behind
         # in a thread: it waits for a lock and for the disk
         token, secret = await run_in_threadpool(engine.tokens.create, *values)
         return JSONResponse(token_fields(token) | {"token": secret}, 201)
@@ -961,7 +849,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         raise EngineError(404, t("address.not_found"))
 
     # Not an operation, and after all of them: without it, these addresses would reach the engine as those of a function
-    routes.append(Route("/api/{path:path}", Endpoint(unknown, access, engine, "", "anyone")))
+    routes.append(Route("/api/{path:path}", Endpoint(unknown, engine, "", "anyone")))
 
     async def page(request):
         return FileResponse(STATIC / "index.html", headers=PAGE_HEADERS)

@@ -42,7 +42,7 @@ def tree(folder):
 @pytest.fixture
 def client(data, project, environments):
     c = Caller(create_app(data, environments), data, base_url=BASE)
-    c.post("/api/password", json={"password": "una password lunga"})
+    c.log_in()
     return c
 
 
@@ -113,10 +113,10 @@ def test_export_of_a_draft_never_published(client, make, project):
 def test_round_trip_on_another_instance(client, function, tmp_path, environments):
     content = client.get("/api/projects/p/functions/f/package?logs=1&history=1").content
     elsewhere = tmp_path / "other"
-    c = TestClient(create_app(elsewhere, environments), base_url=BASE)
+    c = Caller(create_app(elsewhere, environments), elsewhere, base_url=BASE)
     other = elsewhere / "projects/p"
     other.mkdir(parents=True)
-    c.post("/api/password", json={"password": "una password lunga"})
+    c.log_in()
     assert c.post("/api/projects/p/packages/inspect", content=content).json() == [
         {"name": "f", "state": "new", "files": 4, "version": "0003", "variables": [], "extra": True}
     ]

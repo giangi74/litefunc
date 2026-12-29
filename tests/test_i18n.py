@@ -84,7 +84,7 @@ def test_user_text_is_not_a_template():
 @pytest.fixture
 def client(data, environments):
     c = Caller(create_app(data, environments), data, base_url=BASE, headers=EN)
-    c.post("/api/password", json={"password": "una password lunga"})
+    c.log_in()
     return c
 
 

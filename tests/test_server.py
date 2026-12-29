@@ -406,7 +406,7 @@ def test_webhook_template(client, data, project, deploy, secret, signed_with, st
 def test_uptime_template(client, data, project):
     settings = read_settings(template(data, project, "uptime"))
     assert [time.cron for time in settings.schedule.times] == ["*/15 * * * *"] and settings.retry == Retry(2, 30)
-    client.post("/api/password", json={"password": "una password lunga"})
+    client.log_in()
     url = "/api/projects/p/functions/uptime/run"
     with HTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler) as site:  # it has no pages: it answers 501 to everything
         threading.Thread(target=site.serve_forever, daemon=True).start()

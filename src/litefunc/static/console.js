@@ -10,7 +10,7 @@ import { connectTokens, forgetSecret, showNewToken, showTokens } from "./tokens.
 
 export {
   $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, contentsText, defaultTest, diffFile, dotted, editForm, el, errorText, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, holdFocus, icon, isChain, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
-  nameInput, nameOf, newerPart, noResult, notIsolated, offerToSave, openForm, outside, parsePairs, part, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
+  nameInput, nameOf, newerPart, noResult, notIsolated, offerToSave, openForm, parsePairs, part, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
   setAddress, showPage, stoppedPart, t, toast, variablesChip, versionChip,
 };
 
@@ -145,10 +145,9 @@ class ApiError extends Error {
   }
 }
 
-/* ---------- from another computer ---------- */
+/* ---------- who is asking ---------- */
 
-// from this computer the console has a password; from any other name it has a token, kept until the tab is closed
-const outside = !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+// kept until the tab is closed
 const TOKEN_KEY = "litefunc-token";
 const TOKEN_HEADER = "X-LiteFunc-Token";
 let functionsUrl = null;
@@ -157,22 +156,21 @@ let serverName = "";
 /** Where the functions answer, as whoever installed the service says, or else at the address of the page. */
 const functionsOrigin = () => functionsUrl?.replace(/\/$/, "") || location.origin;
 
-/** The headers that say who is asking. From outside nothing is sent without a token: the login asks for one. */
+/** The headers that say who is asking. Nothing is sent without a token: the login asks for one. */
 function credentials(token) {
-  if (!outside) return {};
   token ??= sessionStorage.getItem(TOKEN_KEY);
   if (!token) {
-    showLogin(true);
+    showLogin();
     throw new ApiError(401);
   }
   return { [TOKEN_HEADER]: token };
 }
 
-/** The session, or the token among the headers that were sent, is not valid any more. A late answer about an earlier token changes nothing. */
+/** The token among the headers that were sent is not valid any more. A late answer about an earlier token changes nothing. */
 function loggedOut(sent) {
-  if (outside && sent[TOKEN_HEADER] !== sessionStorage.getItem(TOKEN_KEY)) return;
+  if (sent[TOKEN_HEADER] !== sessionStorage.getItem(TOKEN_KEY)) return;
   sessionStorage.removeItem(TOKEN_KEY);
-  showLogin(true);
+  showLogin();
 }
 
 /** What the service says about itself once it knows who is asking. */
@@ -195,7 +193,7 @@ async function request(method, path, body, token) {
   const response = await fetch(`/api${path}`, { method, headers, body: json ? JSON.stringify(body) : body });
   if (response.ok) return response;
   const data = await response.json().catch(() => null);
-  if (response.status === 401 && path !== "/login" && !token) loggedOut(headers); // a token being tried is not the one in use
+  if (response.status === 401 && !token) loggedOut(headers); // a token being tried is not the one in use
   throw new ApiError(response.status, data?.error);
 }
 
@@ -416,34 +414,30 @@ function renderTabs(container, items, selected, choose) {
 
 /* ---------- login ---------- */
 
-async function showLogin(configured) {
+function showLogin() {
   document.title = brand();
   $("boot").hidden = $("app").hidden = true;
   forgetSecret(); // whoever logs in next must not find it
   $("login").hidden = false;
-  if (outside) $("password-label").textContent = t("login.token");
-  $("login-text").textContent = outside ? t("login.ask_token") : configured ? t("login.ask") : t("login.first");
-  $("password").autocomplete = outside ? "off" : configured ? "current-password" : "new-password";
   $("login-form").onsubmit = async (event) => {
     event.preventDefault();
     const button = $("login-form").querySelector("button");
     button.disabled = true;
     button.lastElementChild.textContent = t("login.entering");
     try {
-      if (outside) await enterWithToken($("password").value.trim());
-      else await api("POST", configured ? "/login" : "/password", { password: $("password").value });
+      await enterWithToken($("login-token").value.trim());
     } catch (e) {
       $("login-error").textContent = errorText(e);
-      return $("password").focus();
+      return $("login-token").focus();
     } finally {
       button.disabled = false;
       button.lastElementChild.textContent = t("login.enter");
     }
-    $("password").value = $("login-error").textContent = "";
+    $("login-token").value = $("login-error").textContent = "";
     $("login").hidden = true;
     await action(start)();
   };
-  $("password").focus();
+  $("login-token").focus();
 }
 
 /** Keeps the token only if the service accepts it for the console. */
@@ -459,7 +453,7 @@ async function enterWithToken(token) {
 async function start() {
   $("boot").hidden = true;
   $("app").hidden = false;
-  const kept = Boolean(fn || openForm); // the session had expired: unsaved work is still open
+  const kept = Boolean(fn || openForm); // the token had expired: unsaved work is still open
   if (kept) showTitle();
   await inTurn(() => followAddress(!kept), false); // the menu can already be used: what is chosen meanwhile opens after this
 }
@@ -1901,7 +1895,7 @@ const run = () =>
     }
   });
 
-/** Reads the response of a trial, ready to be shown by renderResult. Null if the session, or the token among the headers `sent`, has expired. */
+/** Reads the response of a trial, ready to be shown by renderResult. Null if the token among the headers `sent` has expired. */
 async function readResponse(response, name, sent) {
   const redirect = response.type === "opaqueredirect";
   const callId = response.headers.get("x-call-id");
@@ -2477,8 +2471,7 @@ function connect() {
   $("refresh-log").onclick = $("only-errors").onchange = queued(loadCalls);
   $("logout").onclick = queued(async () => {
     if (!(await canLeave())) return;
-    if (outside) sessionStorage.removeItem(TOKEN_KEY); // it stays valid: it is only forgotten here
-    else await api("POST", "/logout");
+    sessionStorage.removeItem(TOKEN_KEY); // it stays valid: it is only forgotten here
     forgetUnsaved();
     location.reload();
   });
@@ -2548,19 +2541,9 @@ async function boot() {
   setTheme();
   editor = monaco.editor.create($("editor"), { model: null, automaticLayout: true, minimap: { enabled: false }, scrollBeyondLastLine: false, fontSize: 13 });
   connect();
-  if (outside && !sessionStorage.getItem(TOKEN_KEY)) return await showLogin(true); // nothing to ask the service yet
-  let status;
-  try {
-    status = await api("GET", "/status");
-  } catch (e) {
-    if (!outside || e.status === 401) throw e;
-    await showLogin(true); // the token stays: reloading the page is enough when the service answers again
-    $("login-error").textContent = errorText(e);
-    return;
-  }
-  readStatus(status);
-  if (status.logged_in) await action(start)(); // the console is open: from here on the errors are messages
-  else await showLogin(status.configured);
+  if (!sessionStorage.getItem(TOKEN_KEY)) return showLogin(); // nothing to ask the service yet
+  await readServer();
+  await action(start)(); // the console is open: from here on the errors are messages
 }
 
 boot().catch((e) => {

@@ -24,9 +24,9 @@
       <h1><img src="/console/logo.svg" width="40" height="40" alt="">LiteFunc</h1>
       <p id="login-name" class="server-name"></p>
       <p class="muted" data-text="login.claim"></p>
-      <p id="login-text"></p>
-      <label id="password-label" for="password" data-text="login.password"></label>
-      <input id="password" type="password" required>
+      <p id="login-text" data-text="login.ask_token"></p>
+      <label for="login-token" data-text="login.token"></label>
+      <input id="login-token" type="password" autocomplete="current-password" required>
       <button class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#go"/></svg><span data-text="login.enter"></span></button>
       <p id="login-error" class="error" role="alert"></p>
       <a class="guide" target="_blank"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#guide"/></svg> <span data-text="guide.link"></span></a>
@@ -475,7 +475,6 @@
       </header>
       <div class="content">
         <p id="tokens-error" class="error" role="alert"></p>
-        <p id="no-tokens" class="muted" data-text="tokens.empty" hidden></p>
         <table id="token-list">
           <thead><tr>
             <th data-text="name.label"></th><th data-text="tokens.id"></th><th data-text="tokens.permissions"></th>
@@ -596,16 +595,6 @@
             </label>
             <p id="server-error" class="error" role="alert"></p>
             <button id="save-server" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="action.save"></span></button>
-          </form>
-          <h3 data-text="login.password"></h3>
-          <p id="password-token" class="muted" data-text="password.only_here" hidden></p>
-          <form id="password-form" class="form">
-            <div class="pair">
-              <label><span data-text="password.current"></span> <input id="current-password" type="password" required autocomplete="current-password"></label>
-              <label><span data-text="password.new"></span> <input id="new-password" type="password" required minlength="8" autocomplete="new-password"></label>
-            </div>
-            <p id="password-error" class="error" role="alert"></p>
-            <button id="change-password"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#confirm"/></svg><span data-text="password.change"></span></button>
           </form>
           <h3 data-text="server.maintenance"></h3>
           <div class="maintenance">

@@ -21,8 +21,15 @@ def call_token(data) -> str:
     return Tokens(data).create("caller", "client", {"*": ["call"]}, None)[1]
 
 
+def management_token(data, name="console") -> str:
+    """The secret of a new token that can do everything, like the one the console asks for."""
+    return Tokens(data).create(name, "management", {}, None)[1]
+
+
 class Caller(TestClient):
-    """Calls the functions with a token. To the API it does not send it: there the session counts, as in the console."""
+    """Calls the functions with a token that can only do that. To the API it sends one only after `log_in`, as the console does."""
+
+    management = None
 
     def __init__(self, app, data, **options):
         super().__init__(app, **options)
@@ -36,7 +43,12 @@ class Caller(TestClient):
         request = super().build_request(*args, **options)
         if not request.url.path.startswith("/api/"):
             request.headers.setdefault(TOKEN_HEADER, self.secret)
+        elif self.management:
+            request.headers.setdefault(TOKEN_HEADER, self.management)
         return request
+
+    def log_in(self) -> None:
+        self.management = management_token(self.data)
 
 
 @pytest.fixture(autouse=True)

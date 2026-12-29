@@ -41,19 +41,17 @@ docker compose up -d --wait
 
 La prima volta Docker scarica l'immagine già pronta, per processori Intel, AMD e ARM. Se hai modificato il codice, aggiungi `--build`: l'immagine si costruisce da questa cartella.
 
-Apri <http://localhost:8080/console> e scegli la password. Si cambia nella pagina **Impostazioni e manutenzione**; se l'hai dimenticata, cancella `data/console.json` e ricarica la pagina.
-
-Apri poi **Monitor**: alla voce **Isolamento delle funzioni** deve dire **Attivo**. Vuol dire che ogni funzione vede solo i propri file, e non i segreti degli altri progetti. Su Ubuntu, dalla versione 23.10, serve prima un'impostazione del server. Quale, e che cosa fare negli altri casi, è nella guida, alla voce **Isolamento delle funzioni**.
-
-La password vale solo dal computer su cui gira LiteFunc. Per tutto il resto servono i token, cioè chiavi con dei permessi e una scadenza. Il primo si può creare dal terminale:
+Crea la tua chiave per entrare, un token di gestione:
 
 ```bash
 docker compose exec litefunc litefunc token create portatile
 ```
 
-Nasce un token di gestione, che può fare tutto e dura 90 giorni. Il segreto, che inizia con `lf_`, si vede solo adesso: copialo. Il comando si può ripetere quando si vuole, per esempio se si è perso l'ultimo token.
+Può fare tutto e dura 90 giorni. Il segreto, che inizia con `lf_`, si vede solo adesso: copialo, apri <http://localhost:8080/console> e incollalo lì. Il comando si può ripetere quando si vuole, per esempio se il token è perso o scaduto.
 
-Lancialo proprio così: `docker compose exec` usa l'utente del servizio. Creato da un altro utente, per esempio root, il file dei token non è leggibile dal servizio, e dove serve un token chi lo presenta riceve 500 finché `data/tokens.json` e `data/tokens.lock` non tornano dell'utente giusto.
+Lancialo proprio così: `docker compose exec` usa l'utente del servizio. Creato da un altro utente, per esempio root, il file dei token non è leggibile dal servizio, e chi presenta un token riceve 500 finché `data/tokens.json` e `data/tokens.lock` non tornano dell'utente giusto.
+
+Apri poi **Monitor**: alla voce **Isolamento delle funzioni** deve dire **Attivo**. Vuol dire che ogni funzione vede solo i propri file, e non i segreti degli altri progetti. Su Ubuntu, dalla versione 23.10, serve prima un'impostazione del server. Quale, e che cosa fare negli altri casi, è nella guida, alla voce **Isolamento delle funzioni**.
 
 ### La prima chiamata
 
@@ -81,7 +79,7 @@ curl -H "X-LiteFunc-Token: $TOKEN" -d '{"text": "Light as a feather"}' localhost
 | **Catena** | Esegue più funzioni in fila. Non ha versioni |
 | **Gruppo di variabili** | Password e impostazioni, fuori dal codice |
 | **Deployment** | Un elenco di versioni precise. Risponde a `/<deployment>/<funzione o catena>` e fa partire le funzioni a orario; il nome è unico fra tutti i progetti |
-| **Token** | La chiave di un programma, o di chi arriva da un altro computer: dice che cosa può fare, dove e fino a quando |
+| **Token** | La chiave di chi apre la console, o di un programma: dice che cosa può fare, dove e fino a quando |
 
 Pubblicare una funzione, o modificare una catena, non cambia ciò che risponde a chi chiama. Per quello si crea una nuova versione del deployment, che nasce con le scelte di quella attiva: la si prova mentre risponde ancora la precedente e poi la si attiva. Anche le versioni di un deployment non cambiano più, e per tornare indietro basta riattivarne una.
 
@@ -106,7 +104,7 @@ Un token si crea e si revoca nella pagina **Token** della console, e si manda ne
 - Ogni permesso vale su tutti i progetti, su uno solo o, per `call` e `deploy`, su un solo deployment: `shop/live` e non `shop/prova`. `monitor` vale solo su tutti i progetti.
 - `deploy`, `secrets` e `write` comprendono `read` sul progetto. Nessuno comprende `call`. Chi ha `read` su tutti i progetti può già leggere lo stato, anche senza `monitor`.
 - Il segreto si vede una volta sola. In `data/tokens.json` c'è solo la sua impronta, da cui non si può risalire al segreto.
-- La revoca vale dalla richiesta successiva. Per revocarli tutti insieme, cancella `data/tokens.json`. Cambiare la password non revoca i token.
+- La revoca vale dalla richiesta successiva. Per revocarli tutti insieme, cancella `data/tokens.json`.
 
 **Funzioni pubbliche.** Senza un token una funzione risponde 401, anche dal computer su cui gira. Per farla rispondere a chiunque si sceglie **Chiunque** nella scheda Impostazioni, alla voce **Chi può chiamarla**, oppure si scrive `public: true` in `function.yaml` o nel file della catena. Fa parte della versione: vale dopo aver pubblicato e attivato.
 
@@ -151,14 +149,14 @@ functions.example.com {
 }
 ```
 
-1. Scegli due nomi e falli puntare al server: uno per la console e le API, uno per le funzioni. Con uno solo, una pagina prodotta da una funzione avrebbe lo stesso indirizzo della console e, se la funzione indica una propria `Content-Security-Policy`, potrebbe prenderne il token.
+1. Scegli due nomi e falli puntare al server: uno per la console e le API, uno per le funzioni. Con uno solo, una pagina prodotta da una funzione avrebbe lo stesso indirizzo della console e, se la funzione indica una propria `Content-Security-Policy`, potrebbe prendere il tuo token.
 2. Metti la configurazione nel `Caddyfile`, con i tuoi nomi al posto di `litefunc.example.com` e `functions.example.com`, e ricarica Caddy. Le porte 80 e 443 del server devono essere aperte.
 3. Avvia LiteFunc con `LITEFUNC_FUNCTIONS_URL=https://functions.example.com`, sulla stessa riga del comando di avvio o nel file `.env` accanto a `compose.yaml`. È facoltativo: dice solo quale indirizzo la console mostra e copia per le funzioni, non chi può chiamarle. Si può scrivere anche dopo, in **Impostazioni e manutenzione**.
-4. Apri `https://litefunc.example.com/console`. Al posto della password chiede un token di gestione, come quello creato all'avvio. La pagina lo ricorda finché non chiudi la scheda; **Esci** lo dimentica, ma non lo revoca.
+4. Apri `https://litefunc.example.com/console` ed entra con un token di gestione, come quello creato all'avvio. La pagina lo ricorda finché non chiudi la scheda; **Esci** lo dimentica, ma non lo revoca.
 
-**La regola da non togliere** è `header X-LiteFunc-Token *`: le API passano solo con un token. Senza, chiunque da fuori potrebbe scegliere la password al posto tuo, o provarle senza limiti. In questa configurazione anche i nomi dei siti fermano chi finge di essere sul server scrivendo `Host: localhost`, perché Caddy risponde solo a quelli.
+**Senza un token le API non rispondono**, da qualunque indirizzo arrivi la richiesta. La regola `header X-LiteFunc-Token *` è una difesa in più: ferma quelle richieste già nel proxy.
 
-**Con un altro proxy** i nomi non bastano: Apache e nginx, di norma, passano a LiteFunc `Host: localhost:8080`, e ogni richiesta da fuori sembra partire dal server. Metti la stessa regola nel sito della console e, in quello delle funzioni, rifiuta `/api` e `/console` come fa `@reserved`. Controlla poi che i log non contengano quell'intestazione.
+**Con un altro proxy** servono le stesse cose: HTTPS, due nomi e, in quello delle funzioni, il rifiuto di `/api` e `/console` come fa `@reserved`. Controlla poi che i log non contengano quell'intestazione.
 
 **I token nei log di Caddy.** Il primo blocco li tiene fuori. Senza, Caddy li scrive in chiaro: a ogni richiesta se accendi `log`, e anche da solo quando LiteFunc non risponde. Il blocco deve stare all'inizio, e può essercene uno solo: se il tuo `Caddyfile` ne ha già uno, aggiungi lì la parte `log`, o solo `format filter` se un `log` c'è già.
 
@@ -284,7 +282,7 @@ Con nginx e Apache la barra dopo `hello`, alla fine dell'indirizzo, serve. I cer
    Nomad cancella un'immagine pochi minuti dopo che il job si è fermato, e una costruita da te non la ritroverebbe. Aggiungi quindi `gc { image = false }` accanto a `volumes`, nella configurazione del passo 2. Vale per tutti i job: le immagini vecchie, di qualunque job, restano sul server finché non le cancelli a mano.
 
 4. Metti i tuoi valori in `litefunc.nomad.hcl` e avvialo con `nomad job run litefunc.nomad.hcl`.
-5. Scegli subito la password. La console con la password si apre solo da `localhost`: da un altro computer ci arrivi con `ssh -L 8080:localhost:8080 server`, poi apri <http://localhost:8080/console>. Guarda anche che il Monitor dica **Attivo**.
+5. Crea un token con `nomad alloc exec -job litefunc litefunc token create portatile`, ed entra con quello nella console. Prima di avere un proxy ci arrivi da un altro computer con `ssh -L 8080:localhost:8080 server`, poi apri <http://localhost:8080/console>. Guarda anche che il Monitor dica **Attivo**.
 
 Al posto dei comandi di Docker che trovi qui e nella guida:
 
@@ -336,8 +334,8 @@ L'icona **Guida** (?), in basso a sinistra, spiega le basi passo per passo, comp
 - **Dashboard** mostra chiamate, errori e durate delle ultime 24 ore o degli ultimi 7 o 30 giorni, per le funzioni e le catene del progetto in ogni deployment. Non contiene le chiamate rifiutate prima di partire, per esempio per un metodo non ammesso. Ogni nuovo tentativo dopo un errore conta come una chiamata.
 - **Monitor** mostra CPU e memoria usate dal container nell'ultima ora, funzioni comprese, lo spazio su disco e se l'isolamento delle funzioni è attivo. I grafici ripartono a ogni riavvio; senza Docker non ci sono, e le funzioni non sono isolate.
 - **Token** elenca i token, con i permessi e la scadenza, ne crea di nuovi e li revoca.
-- **Modelli** elenca le funzioni già pronte da cui partire: otto di LiteFunc, per esempio per mandare un'email, ricevere un webhook, controllare un sito a orario o leggere un CSV, e le tue. **Salva come modello**, in **Altro** nella pagina di una funzione, ne aggiunge una, senza versioni né valori delle variabili. Solo la console, o un token di gestione, aggiunge ed elimina i modelli; chi può creare funzioni li può usare e leggere.
-- **Impostazioni e manutenzione** riguarda tutto il server: nome, lingua dei messaggi, quante chiamate insieme e in coda (all'inizio 4 e 20), per quanto conservare il log (30 giorni, 90 o un anno) e la password. Da lì si sospendono tutti gli orari insieme e si eliminano le librerie che nessuna funzione usa più. Vale subito, senza riavvio.
+- **Modelli** elenca le funzioni già pronte da cui partire: otto di LiteFunc, per esempio per mandare un'email, ricevere un webhook, controllare un sito a orario o leggere un CSV, e le tue. **Salva come modello**, in **Altro** nella pagina di una funzione, ne aggiunge una, senza versioni né valori delle variabili. Solo un token di gestione aggiunge ed elimina i modelli; chi può creare funzioni li può usare e leggere.
+- **Impostazioni e manutenzione** riguarda tutto il server: nome, lingua dei messaggi, quante chiamate insieme e in coda (all'inizio 4 e 20) e per quanto conservare il log (30 giorni, 90 o un anno). Da lì si sospendono tutti gli orari insieme e si eliminano le librerie che nessuna funzione usa più. Vale subito, senza riavvio.
 - La scheda **Log** mostra per ogni chiamata il numero, la durata, il tempo di CPU e il picco di memoria. Con **Solo errori** cerca gli ultimi 100 errori in tutto il registro. Il picco è quello del processo più grande, non la somma; per una catena è quello del passo più pesante, mentre la CPU è la somma dei passi. Un trattino indica un valore sconosciuto: chiamate precedenti a questa novità, o processi terminati di colpo.
 - Le bozze sono file normali: si possono modificare anche con un altro editor. Se un file cambia mentre è aperto nella console con modifiche non salvate, un avviso chiede quale copia tenere.
 - `Ctrl`/`Cmd`+`S` salva, `Ctrl`/`Cmd`+`Invio` prova.
@@ -528,6 +526,10 @@ Finora una funzione poteva scrivere ovunque nei dati di LiteFunc, e leggere quel
 
 Le librerie si installano di nuovo da sole alla prima chiamata di ogni funzione, che sarà più lenta e ha bisogno di Internet. Se non svuoti il volume, quelle di prima restano sul disco senza servire a niente, finché non premi **Elimina le librerie non usate**.
 
+#### Se entravi con la password
+
+Dalla 0.11.0 la password della console non esiste più: si entra solo con un token di gestione, anche da `localhost`. Se non ne hai uno, dopo l'aggiornamento crealo dal terminale del server con `litefunc token create`, come al primo avvio. Funzioni, orari e token che hai già non cambiano. Il file `data/console.json` non serve più: puoi cancellarlo.
+
 #### Se arrivi da una versione senza token
 
 **Dopo l'aggiornamento i deployment che hai già rispondono 401 a chi chiama senza token**, anche da `localhost`. Per ognuno scegli:
@@ -535,7 +537,7 @@ Le librerie si installano di nuovo da sole alla prima chiamata di ogni funzione,
 - crea un token con `call` su quel deployment e fallo mandare a chi chiama, nell'intestazione `X-LiteFunc-Token`;
 - oppure, se deve rispondere a chiunque, rendi pubblica la funzione o la catena e mettila in servizio con una nuova versione del deployment. Le scelte iniziali sono quelle di adesso, quindi vanno cambiate: per una funzione, che prima va pubblicata, scegli la versione appena nata; per una catena scegli **attuale del progetto**. Poi attiva la nuova versione.
 
-Le funzioni a orario continuano a partire, e la console si apre con la stessa password.
+Le funzioni a orario continuano a partire.
 
 #### Se hai dati di una versione senza progetti
 
@@ -562,9 +564,9 @@ Si caricano ancora anche gli zip di allora. Le loro variabili non vengono carica
 - `read` mostra log e test salvati: se una funzione scrive un segreto nel log, si legge. Mostra anche ciò che si è pubblicato attraverso un collegamento messo a mano nella bozza verso un file esterno, perché pubblicare ne copia il contenuto. Gli zip con dei collegamenti sono rifiutati.
 - I permessi seguono il nome del progetto: se lo elimini e ne crei un altro uguale, i token di prima valgono anche per quello. Lo stesso vale per le librerie, che restano sul disco finché non premi **Elimina le librerie non usate**. Se hai eliminato il progetto per una libreria dannosa, dai a quello nuovo un altro nome: il pulsante lascia le librerie installate nell'ultima ora, e una dannosa può cambiare la propria data per restare.
 - Non resta traccia di quale token ha fatto che cosa.
+- Fino alla 0.10.0 la console si apriva con una password. Se torni a una di quelle versioni e non l'avevi scelta, sceglila subito: può farlo chiunque arrivi alla porta di LiteFunc.
 - Prima di tornare a una versione precedente di LiteFunc revoca i token con `monitor`: quella considera rovinato l'intero file dei token, e non funziona più nessuno. Poi, a servizio fermo, cancella `data/schedules.json`: altrimenti, quando passi di nuovo a una versione recente, le partenze a orario avvenute nel frattempo risultano perse. Le versioni fino alla 0.6.5 non leggono `data/settings.json`: cancellano subito dal log le chiamate più vecchie di 30 giorni e fanno partire gli orari che avevi sospeso tutti insieme. Se torni a una versione senza isolamento delle funzioni, rimetti anche il suo `compose.yaml`: quella non applica da sé il filtro di Docker, e con le voci di `security_opt` di adesso resterebbe senza.
 - Chi ruba un token di gestione ha tutta la console: per questo è meglio che scada.
-- Finché nessuno sceglie la password può farlo chiunque arrivi a `localhost` sul server, e anche una funzione: sceglila subito, anche se poi entri con un token. Sceglila lunga, perché una funzione può provare a indovinarla e i tentativi non hanno un limite.
 - Una funzione pubblica può essere chiamata da chiunque quante volte vuole, e usa gli stessi posti e la stessa coda delle altre, orari compresi: può rallentare tutto. Un limite alle richieste si mette nel proxy.
 - Rete, CPU, memoria, disco, posti per le chiamate e coda sono in comune: una funzione, o un deployment molto carico, può rallentare tutti gli altri o riempire il disco.
 - Le funzioni a orario usano gli stessi posti delle chiamate: molte nello stesso minuto fanno aspettare chi chiama. Nessuna viene rifiutata perché il servizio è occupato.
@@ -575,9 +577,9 @@ Si caricano ancora anche gli zip di allora. Le loro variabili non vengono carica
 - Cambiare un valore in un gruppo di variabili cambia subito i deployment che lo usano, e dalla console non si torna al valore di prima.
 - Gli aggiornamenti di sicurezza delle librerie non arrivano da soli: bisogna pubblicare di nuovo la funzione e aggiornare il deployment.
 - La versione di Python e i programmi di sistema sono quelli del container, uguali per tutti: un'immagine nuova può cambiarli anche per i deployment esistenti.
-- LiteFunc non controlla che davanti ci sia HTTPS, né che il proxy segua la regola indicata in [Da un altro computer](#da-un-altro-computer).
-- Senza token le API rispondono solo da `localhost`, a chi è entrato con la password, e rifiutano le richieste che partono da altre pagine web, comprese quelle su altre porte di `localhost`. Le funzioni pubbliche invece si possono chiamare da qualsiasi pagina, con un collegamento o un modulo; lo script di un sito con un altro indirizzo, di norma, non può leggerne la risposta.
-- Le pagine HTML prodotte dalle funzioni sono limitate con `Content-Security-Policy: sandbox`, perché da `localhost` condividono l'indirizzo con la console: i loro script non possono usarla. Una funzione che serve un'applicazione web completa può indicare la propria `Content-Security-Policy`, ma allora, aperta da `localhost`, i suoi script possono usare la console a nome di chi è entrato. Da fuori no, se le funzioni hanno un nome tutto loro.
+- LiteFunc non controlla che davanti ci sia HTTPS: senza, i token viaggiano in chiaro.
+- Le funzioni pubbliche si possono chiamare da qualsiasi pagina, con un collegamento o un modulo; lo script di un sito con un altro indirizzo, di norma, non può leggerne la risposta.
+- Le pagine HTML prodotte dalle funzioni sono limitate con `Content-Security-Policy: sandbox`, perché da `localhost`, o con un nome solo, condividono l'indirizzo con la console: così i loro script non arrivano al tuo token. Una funzione che serve un'applicazione web completa può indicare la propria `Content-Security-Policy`, ma allora, a quell'indirizzo, i suoi script possono prenderlo. Se le funzioni hanno un nome tutto loro, no.
 - Il limite di memoria vale per ogni processo, non per la somma dei processi figli, e solo su Linux (quindi sempre nel container).
 - Il registro (`data/calls.db`) conserva 30 giorni di esiti, consumi e log, o di più se lo scegli. Non contiene richieste e risposte, salvo ciò che la funzione stessa scrive nel log o in un messaggio d'errore. Le richieste di esempio salvate dalla console restano invece in `tests/`, file compresi.
 
@@ -670,19 +672,17 @@ docker compose up -d --wait
 
 The first time, Docker downloads the ready-made image, for Intel, AMD and ARM processors. If you changed the code, add `--build`: the image is built from this folder.
 
-Open <http://localhost:8080/console> and choose the password. You change it in the **Settings and maintenance** page; if you have forgotten it, delete `data/console.json` and reload the page.
-
-Then open **Monitor**: under **Function isolation** it must say **Active**. It means that each function sees only its own files, and not the secrets of the other projects. On Ubuntu, from version 23.10, a setting of the server is needed first. Which one, and what to do in the other cases, is in the guide, under **Function isolation**.
-
-The password works only from the computer where LiteFunc runs. Everything else needs tokens, that is keys with permissions and an expiry. The first one can be created from the terminal:
+Create your key to get in, a management token:
 
 ```bash
 docker compose exec litefunc litefunc token create laptop
 ```
 
-This creates a management token, which can do everything and lasts 90 days. The secret, which starts with `lf_`, is shown only now: copy it. You can run the command again whenever you like, for example if you lost the last token.
+It can do everything and lasts 90 days. The secret, which starts with `lf_`, is shown only now: copy it, open <http://localhost:8080/console> and paste it there. You can run the command again whenever you like, for example if the token is lost or has expired.
 
-Run it exactly like this: `docker compose exec` uses the user of the service. If another user creates it, for example root, the service cannot read the file of the tokens, and wherever a token is needed whoever sends it gets 500 until `data/tokens.json` and `data/tokens.lock` belong to the right user again.
+Run it exactly like this: `docker compose exec` uses the user of the service. If another user creates it, for example root, the service cannot read the file of the tokens, and whoever sends a token gets 500 until `data/tokens.json` and `data/tokens.lock` belong to the right user again.
+
+Then open **Monitor**: under **Function isolation** it must say **Active**. It means that each function sees only its own files, and not the secrets of the other projects. On Ubuntu, from version 23.10, a setting of the server is needed first. Which one, and what to do in the other cases, is in the guide, under **Function isolation**.
 
 ### The first call
 
@@ -710,7 +710,7 @@ curl -H "X-LiteFunc-Token: $TOKEN" -d '{"text": "Light as a feather"}' localhost
 | **Chain** | Runs several functions in a row. It has no versions |
 | **Group of variables** | Passwords and settings, outside the code |
 | **Deployment** | A list of exact versions. It answers at `/<deployment>/<function or chain>` and starts the scheduled functions; the name is unique among all the projects |
-| **Token** | The key of a program, or of somebody arriving from another computer: it says what it can do, where and until when |
+| **Token** | The key of whoever opens the console, or of a program: it says what it can do, where and until when |
 
 Publishing a function, or editing a chain, does not change what callers get. For that you create a new version of the deployment, which starts with the choices of the active one: you try it while the earlier one still answers, then you activate it. The versions of a deployment never change either, and to go back you just activate an earlier one.
 
@@ -735,7 +735,7 @@ You create and revoke a token in the **Tokens** page of the console, and send it
 - Each permission applies to all the projects, to a single one or, for `call` and `deploy`, to a single deployment: `shop/live` and not `shop/prova`. `monitor` applies only to all the projects.
 - `deploy`, `secrets` and `write` include `read` on the project. None includes `call`. Whoever has `read` on all the projects can already read the state, even without `monitor`.
 - The secret is shown only once. `data/tokens.json` holds only its hash, from which the secret cannot be worked out.
-- Revoking applies from the next request. To revoke them all together, delete `data/tokens.json`. Changing the password does not revoke the tokens.
+- Revoking applies from the next request. To revoke them all together, delete `data/tokens.json`.
 
 **Public functions.** Without a token a function answers 401, even from the computer where it runs. To let it answer anyone choose **Anyone** in the Settings tab, under **Who can call it**, or write `public: true` in `function.yaml` or in the file of the chain. It is part of the version: it applies after you publish and activate.
 
@@ -783,11 +783,11 @@ functions.example.com {
 1. Choose two names and make them point to the server: one for the console and the API, one for the functions. With only one, a page produced by a function would have the same address as the console and, if the function sets a `Content-Security-Policy` of its own, could take its token.
 2. Put the configuration in the `Caddyfile`, with your names in place of `litefunc.example.com` and `functions.example.com`, and reload Caddy. Ports 80 and 443 of the server must be open.
 3. Start LiteFunc with `LITEFUNC_FUNCTIONS_URL=https://functions.example.com`, on the same line as the start command or in the `.env` file next to `compose.yaml`. It is optional: it only says which address the console shows and copies for the functions, not who can call them. You can also write it later, in **Settings and maintenance**.
-4. Open `https://litefunc.example.com/console`. Instead of the password it asks for a management token, such as the one created at the start. The page remembers it until you close the tab; **Log out** forgets it, but does not revoke it.
+4. Open `https://litefunc.example.com/console`. Log in with a management token, such as the one created at the start. The page remembers it until you close the tab; **Log out** forgets it, but does not revoke it.
 
-**The rule not to remove** is `header X-LiteFunc-Token *`: the API is reached only with a token. Without it, anyone from outside could choose the password in your place, or try passwords without limits. In this configuration the names of the sites also stop whoever pretends to be on the server by writing `Host: localhost`, because Caddy answers only to those.
+**Without a token the API does not answer**, whatever address the request comes from. The rule `header X-LiteFunc-Token *` is one more defence: it already stops those requests in the proxy.
 
-**With another proxy** the names are not enough: Apache and nginx normally pass `Host: localhost:8080` to LiteFunc, and every request from outside seems to start from the server. Put the same rule in the site of the console and, in that of the functions, refuse `/api` and `/console` as `@reserved` does. Then check that the logs do not contain that header.
+**With another proxy** you need the same things: HTTPS, two names and, in that of the functions, the refusal of `/api` and `/console` as `@reserved` does. Then check that the logs do not contain that header.
 
 **The tokens in the logs of Caddy.** The first block keeps them out. Without it Caddy writes them in clear: at every request if you turn on `log`, and also by itself when LiteFunc does not answer. The block must be at the beginning, and there can be only one: if your `Caddyfile` already has one, add the `log` part there, or only `format filter` if there is a `log` already.
 
@@ -913,7 +913,7 @@ With nginx and Apache the slash after `hello`, at the end of the address, is nee
    Nomad deletes an image a few minutes after the job has stopped, and would not find again one that you built. So add `gc { image = false }` next to `volumes`, in the configuration of step 2. It applies to every job: the old images, of any job, stay on the server until you delete them by hand.
 
 4. Put your values in `litefunc.nomad.hcl` and start it with `nomad job run litefunc.nomad.hcl`.
-5. Choose the password at once. The console with the password opens only from `localhost`: from another computer you get there with `ssh -L 8080:localhost:8080 server`, then open <http://localhost:8080/console>. Check also that the Monitor says **Active**.
+5. Create a token with `nomad alloc exec -job litefunc litefunc token create laptop`, and log in to the console with it. Until you have a proxy, from another computer you get there with `ssh -L 8080:localhost:8080 server`, then open <http://localhost:8080/console>. Check also that the Monitor says **Active**.
 
 In place of the Docker commands that you find here and in the guide:
 
@@ -965,8 +965,8 @@ The **Guide** icon (?), at the bottom left, explains the basics step by step, th
 - **Dashboard** shows calls, errors and durations of the last 24 hours, 7 or 30 days, for the functions and the chains of the project in each deployment. It does not include calls rejected before starting, for example because of a method that is not allowed. Every new attempt after an error counts as a call.
 - **Monitor** shows the CPU and memory used by the container in the last hour, functions included, the disk space and whether function isolation is active. The charts start again at every restart; without Docker there are none, and the functions are not isolated.
 - **Tokens** lists the tokens, with their permissions and expiry, creates new ones and revokes them.
-- **Templates** lists the ready-made functions you can start from: eight from LiteFunc, for example to send an email, receive a webhook, check a site on a schedule or read a CSV, and yours. **Save as template**, under **More** in the page of a function, adds one, without versions or values of the variables. Only the console, or a management token, adds and deletes templates; whoever can create functions can use and read them.
-- **Settings and maintenance** is about the whole server: name, language of the messages, how many calls together and in the queue (at first 4 and 20), how long to keep the log (30 days, 90 or one year) and the password. From there you suspend every schedule at once and delete the libraries that no function uses any more. It applies at once, without a restart.
+- **Templates** lists the ready-made functions you can start from: eight from LiteFunc, for example to send an email, receive a webhook, check a site on a schedule or read a CSV, and yours. **Save as template**, under **More** in the page of a function, adds one, without versions or values of the variables. Only a management token adds and deletes templates; whoever can create functions can use and read them.
+- **Settings and maintenance** is about the whole server: name, language of the messages, how many calls together and in the queue (at first 4 and 20) and how long to keep the log (30 days, 90 or one year). From there you suspend every schedule at once and delete the libraries that no function uses any more. It applies at once, without a restart.
 - The **Log** tab shows the number, the duration, the CPU time and the memory peak of each call. With **Errors only** it looks for the latest 100 errors in the whole log. The peak is that of the largest process, not the sum; for a chain it is that of the heaviest step, while the CPU is the sum of the steps. A dash means that the value is unknown: calls made before this feature, or processes that ended abruptly.
 - Drafts are ordinary files: you can edit them with another editor too. If a file changes while it is open in the console with unsaved edits, a dialog asks which copy to keep.
 - `Ctrl`/`Cmd`+`S` saves, `Ctrl`/`Cmd`+`Enter` runs.
@@ -1157,6 +1157,10 @@ Until now a function could write anywhere in the data of LiteFunc, and read thos
 
 The libraries are installed again by themselves at the first call of each function, which will be slower and needs the Internet. If you do not empty the volume, the earlier ones stay on the disk without being of any use, until you press **Delete unused libraries**.
 
+#### If you used to log in with the password
+
+From 0.11.0 the password of the console no longer exists: you log in only with a management token, even from `localhost`. If you have none, after the update create it from the terminal of the server with `litefunc token create`, as at the first start. The functions, the schedules and the tokens you already have do not change. The file `data/console.json` is no longer needed: you can delete it.
+
 #### If you come from a release without tokens
 
 **After the update the deployments you already have answer 401 to whoever calls without a token**, even from `localhost`. For each of them choose:
@@ -1164,7 +1168,7 @@ The libraries are installed again by themselves at the first call of each functi
 - create a token with `call` on that deployment and have the callers send it, in the `X-LiteFunc-Token` header;
 - or, if it must answer anyone, make the function or the chain public and put it in service with a new version of the deployment. The initial choices are the present ones, so change them: for a function, which must be published first, choose the version just created; for a chain choose **current in the project**. Then activate the new version.
 
-Scheduled functions keep starting, and the console opens with the same password.
+Scheduled functions keep starting.
 
 #### If you have data from a release without projects
 
@@ -1191,9 +1195,9 @@ Zips of that time can still be uploaded. Their variables are not uploaded; the p
 - `read` shows logs and saved tests: if a function writes a secret to the log, it can be read. It also shows what was published through a link put by hand in the draft to a file outside, because publishing copies its content. Zips with links are refused.
 - Permissions follow the name of the project: if you delete it and create another one with the same name, the earlier tokens apply to that one too. The same goes for the libraries, which stay on the disk until you press **Delete unused libraries**. If you deleted the project because of a harmful library, give the new one another name: the button leaves the libraries installed in the last hour, and a harmful one can change its own date in order to stay.
 - There is no trace of which token did what.
+- Up to 0.10.0 the console opened with a password. If you go back to one of those versions and had not chosen it, choose it at once: anyone who gets to the port of LiteFunc can do it.
 - Before going back to an earlier version of LiteFunc revoke the tokens with `monitor`: that version takes the whole token file as damaged, and none of them works. Then, with the service stopped, delete `data/schedules.json`: otherwise, when you go forward again, the scheduled starts that happened in the meantime are taken for missed. Versions up to 0.6.5 do not read `data/settings.json`: they delete at once from the log the calls older than 30 days, and start the schedules that you had suspended all together. If you go back to a release without function isolation, also put back its `compose.yaml`: that release does not apply Docker's filter by itself, and with the present entries of `security_opt` it would have none.
 - Whoever steals a management token has the whole console: this is why it had better expire.
-- Until somebody chooses the password, anyone who gets to `localhost` on the server can do it, and so can a function: choose it at once, even if you then log in with a token. Choose a long one, because a function can try to guess it and there is no limit to the attempts.
 - A public function can be called by anyone as many times as they like, and uses the same slots and the same queue as the others, schedules included: it can slow everything down. A limit to the requests goes in the proxy.
 - Network, CPU, memory, disk, slots for the calls and queue are shared: a function, or a very busy deployment, can slow down all the others or fill the disk.
 - Scheduled functions use the same slots as the calls: many in the same minute make callers wait. None is refused because the service is busy.
@@ -1204,9 +1208,9 @@ Zips of that time can still be uploaded. Their variables are not uploaded; the p
 - Changing a value in a group of variables immediately changes the deployments that use it, and the console cannot go back to the earlier value.
 - Security updates of the libraries do not arrive by themselves: you have to publish the function again and update the deployment.
 - The version of Python and the system programs are those of the container, the same for everyone: a new image can change them for existing deployments too.
-- LiteFunc does not check that there is HTTPS in front of it, nor that the proxy follows the rule given in [From another computer](#from-another-computer).
-- Without a token the API answers only from `localhost`, to whoever logged in with the password, and rejects requests coming from other web pages, including those on other `localhost` ports. Public functions, instead, can be called from any page, with a link or a form; the script of a site with another address normally cannot read their answer.
-- HTML pages produced by functions are restricted with `Content-Security-Policy: sandbox`, because from `localhost` they share their address with the console: their scripts cannot use it. A function that serves a complete web app can set its own `Content-Security-Policy`, but then, when opened from `localhost`, its scripts can use the console on behalf of whoever is logged in. From outside they cannot, if the functions have a name of their own.
+- LiteFunc does not check that there is HTTPS in front of it: without it, the tokens travel in clear.
+- Public functions can be called from any page, with a link or a form; the script of a site with another address normally cannot read their answer.
+- HTML pages produced by functions are restricted with `Content-Security-Policy: sandbox`, because from `localhost`, or with a single name, they share their address with the console: this way their scripts do not get to your token. A function that serves a complete web app can set its own `Content-Security-Policy`, but then, at that address, its scripts can take it. If the functions have a name of their own, they cannot.
 - The memory limit applies to each process, not to the sum of its children, and only on Linux (so always in the container).
 - The call log (`data/calls.db`) keeps 30 days of outcomes, usage and messages, or more if you choose so. It does not contain requests and responses, except what the function itself writes to the log or to an error message. Sample requests saved by the console do stay in `tests/`, files included.
 
