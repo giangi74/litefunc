@@ -239,8 +239,8 @@ async function relocate(pairs) {
   const now = [...picked].map(follow);
   picked = new Set(now.filter((path) => !now.some((other) => other !== path && within(path, other))));
   for (const [, to] of pairs) showFolder(parent(to));
-  say(moved.length ? t("files.moved") : "");
   await changed(moved.map(([from]) => from), moved);
+  if (moved.length) say(t("files.moved"));
 }
 
 async function rename() {
@@ -287,8 +287,9 @@ async function remove() {
   if (items.length) await send("files-delete", items);
   empty = new Set([...empty].filter((folder) => !covering(folder)));
   picked.clear();
-  say(paths.length ? t("files.deleted", { files: count }) : "");
   await changed(paths);
+  if (paths.length) say(t("files.deleted", { files: count }));
+  else explain();
 }
 
 /* ---------- upload ---------- */

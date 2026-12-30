@@ -7755,3 +7755,21 @@ def test_dragged_with_edits(files, project):
     files.click("#dialog-buttons >> text=Salva")
     expect(row(files, "img/config.py")).to_be_visible()
     assert draft(project, "img/config.py").read_text() == "SOGLIA = 9"
+
+
+def test_done_is_said_when_the_list_is_up_to_date(files):
+    def later(route):
+        time.sleep(0.3)
+        route.continue_()
+
+    open_files(files)
+    pick(files, "config.py")
+    files.route("**/projects/p/functions/alfa", later)  # reading the draft again takes a while
+    window(files, "Rinomina")
+    answer(files, "altro.py")
+    expect(files.locator("#files-message")).to_contain_text("Fatto")
+    assert picked(files)[0] == ["altro.py"]
+    window(files, "Elimina")
+    answer(files)
+    expect(files.locator("#files-message")).to_contain_text("Eliminati")
+    assert row(files, "altro.py").count() == 0
