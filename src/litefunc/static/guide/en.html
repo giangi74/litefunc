@@ -28,6 +28,7 @@
   <li><a href="#schedule">Start it on a schedule</a></li>
   <li><a href="#settings">Settings</a></li>
   <li><a href="#retry">Try again after an error</a></li>
+  <li><a href="#files">The files of a function</a></li>
   <li><a href="#libraries">Libraries</a></li>
   <li><a href="#variables">Variables and passwords</a></li>
   <li><a href="#log">Log</a></li>
@@ -228,12 +229,30 @@ def handler(event, context):
   <li>Every attempt receives the request as it was at the beginning, attachments included, and has its own line in the log.</li>
 </ul>
 
+<h2 id="files">The files of a function</h2>
+<p>Next to <code>handler.py</code> you can put other files: Python modules, an Excel price list, an image, an HTML page. The function reads them from <code>context.folder</code>, the folder of its code:</p>
+<pre><code class="python">prices = (context.folder / "data" / "prices.csv").read_text()  # the content of a text
+price_list = context.folder / "prices.xlsx"                    # the path, for whatever opens it
+</code></pre>
+<p>Another Python file, for example <code>config.py</code>, is used with <code>import config</code>.</p>
+<p>In the <b>Code</b> section <code>function.yaml</code>, <code>handler.py</code> and <code>requirements.txt</code> always have a tab, the other files only when you open them. The × next to the name, or the <code>Delete</code> key, closes the tab and does not touch the file. On the right <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg> <b>Files</b> says how many there are in all and opens the list:</p>
+<ul>
+  <li>A click on a text file opens it. Those that are not text, or are larger than 2 MB, can only be downloaded, replaced, moved and deleted.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New file</b>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg> <b>New folder</b>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg> <b>Upload files</b> and <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg> <b>Upload folder</b> add inside the selected folder, if it is only one, otherwise next to <code>handler.py</code>. A new folder stays only if you put at least one file in it.</li>
+  <li>You can also drag files and folders from the computer onto the list, or onto one of its folders. If some names are already there, a single question asks whether to replace them or upload only the others. <code>.git</code>, <code>.venv</code>, <code>__pycache__</code> and the like are skipped.</li>
+  <li>The boxes on the left select files and folders, and above the list appears what you can do with them: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#go"/></svg> <b>Open</b>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Download</b>, which gives a zip for more files together, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#edit"/></svg> <b>Rename</b>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg> <b>Move</b> and <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Delete</b>. A folder takes along all that it contains. To move you can also drag a row onto a folder.</li>
+  <li>The three files that always have a tab are marked as “fixed”: LiteFunc looks for them by that name, so they cannot be renamed or moved. <code>handler.py</code> cannot be deleted either.</li>
+</ul>
+<p>If you rename or move a file, the code that uses it is not corrected: change it yourself, then press <b>Run</b>.</p>
+<p>A file can be up to 20 MB, the whole draft up to 50 MB and 1000 files. Every published version keeps a copy of all the files: if they are large, each time you publish you take up as much space on the disk again.</p>
+<p>The function can only read these files. What it produces must be returned to the caller or sent elsewhere, for example to a database: nothing can be written next to the code, and temporary files disappear at the end of the call.</p>
+
 <h2 id="libraries">Libraries</h2>
 <p>In <b>Libraries, one per line</b> type for example <code>requests==2.32.5</code>. They are installed at the first run or when you publish: this needs the Internet and can take a while.</p>
 <p>While you try things out you can leave the version out. To publish you need the exact one, with <code>==</code>: if it is missing, the error suggests the line to write. Together with the version of the function the console also keeps the list of the libraries that those bring along, so that a version always uses the same ones.</p>
 <p>In the same deployment two functions can use different versions of the same library: each has its own.</p>
 <p>Each project downloads and keeps its own libraries, so that nobody can touch those of another. Two projects that use pandas download it, and keep it on the disk, twice.</p>
-<p>A library that you wrote goes in the draft as a ready-made file, one of those that end in <code>.whl</code>: <code>uv build --wheel</code> creates it, run in the folder of the library. If you put it in a folder <code>wheels</code>, next to <code>handler.py</code>, these are the lines to write:</p>
+<p>A library that you wrote goes in the draft as a ready-made file, one of those that end in <code>.whl</code>: <code>uv build --wheel</code> creates it, run in the folder of the library. Upload it from <a href="/console/guide/en.html#files"><b>Files</b></a>. If you put it in a folder <code>wheels</code>, next to <code>handler.py</code>, these are the lines to write:</p>
 <pre><code>--find-links wheels
 mylibrary==1.0</code></pre>
 <p>A folder of sources, such as <code>./mylibrary</code>, cannot be installed: usually this means writing inside it, and there you can only read.</p>

@@ -28,6 +28,7 @@
   <li><a href="#schedule">Farla partire a orario</a></li>
   <li><a href="#settings">Impostazioni</a></li>
   <li><a href="#retry">Riprovare dopo un errore</a></li>
+  <li><a href="#files">I file di una funzione</a></li>
   <li><a href="#libraries">Librerie</a></li>
   <li><a href="#variables">Variabili e password</a></li>
   <li><a href="#log">Log</a></li>
@@ -228,12 +229,30 @@ def handler(event, context):
   <li>Ogni tentativo riceve la richiesta com'era all'inizio, allegati compresi, e ha la sua riga nel log.</li>
 </ul>
 
+<h2 id="files">I file di una funzione</h2>
+<p>Accanto a <code>handler.py</code> puoi mettere altri file: moduli Python, un listino di Excel, un'immagine, una pagina HTML. La funzione li legge da <code>context.folder</code>, la cartella del suo codice:</p>
+<pre><code class="python">prezzi = (context.folder / "dati" / "prezzi.csv").read_text()  # il contenuto di un testo
+listino = context.folder / "listino.xlsx"                      # il percorso, da dare a chi lo apre
+</code></pre>
+<p>Un altro file Python, per esempio <code>config.py</code>, si usa con <code>import config</code>.</p>
+<p>Nella sezione <b>Codice</b> hanno sempre una scheda <code>function.yaml</code>, <code>handler.py</code> e <code>requirements.txt</code>, gli altri file solo quando li apri. La × accanto al nome, o il tasto <code>Canc</code>, chiude la scheda e non tocca il file. A destra <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg> <b>File</b> dice quanti sono in tutto e apre l'elenco:</p>
+<ul>
+  <li>Un clic su un file di testo lo apre. Quelli che non sono testo, o superano 2 MB, si possono solo scaricare, sostituire, spostare ed eliminare.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuovo file</b>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg> <b>Nuova cartella</b>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg> <b>Carica file</b> e <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg> <b>Carica cartella</b> aggiungono dentro la cartella selezionata, se è una sola, altrimenti accanto a <code>handler.py</code>. Una cartella nuova resta solo se ci metti almeno un file.</li>
+  <li>File e cartelle si possono anche trascinare dal computer sull'elenco, o su una delle sue cartelle. Se qualche nome c'è già, una domanda sola chiede se sostituire o caricare solo gli altri. <code>.git</code>, <code>.venv</code>, <code>__pycache__</code> e simili si saltano.</li>
+  <li>Le caselle a sinistra selezionano file e cartelle, e sopra l'elenco compare che cosa puoi farne: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#go"/></svg> <b>Apri</b>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Scarica</b>, che per più file insieme dà uno zip, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#edit"/></svg> <b>Rinomina</b>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg> <b>Sposta</b> ed <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Elimina</b>. Una cartella porta con sé tutto ciò che contiene. Per spostare puoi anche trascinare una riga su una cartella.</li>
+  <li>I tre file che hanno sempre una scheda sono segnati come «fisso»: LiteFunc li cerca con quel nome, quindi non si rinominano e non si spostano. <code>handler.py</code> non si può nemmeno eliminare.</li>
+</ul>
+<p>Se rinomini o sposti un file, il codice che lo usa non viene corretto: cambialo tu, poi premi <b>Prova</b>.</p>
+<p>Un file può arrivare a 20 MB, tutta la bozza a 50 MB e 1000 file. Ogni versione pubblicata tiene una copia di tutti i file: se sono grandi, a ogni pubblicazione occupi altrettanto spazio sul disco.</p>
+<p>La funzione questi file li può solo leggere. Ciò che produce va restituito a chi chiama o mandato altrove, per esempio a un database: accanto al codice non si scrive, e i file temporanei spariscono a fine chiamata.</p>
+
 <h2 id="libraries">Librerie</h2>
 <p>In <b>Librerie, una per riga</b> scrivi per esempio <code>requests==2.32.5</code>. Vengono installate alla prima prova o alla pubblicazione: serve Internet e può volerci un po'.</p>
 <p>Durante le prove la versione si può omettere. Per pubblicare serve quella esatta, con <code>==</code>: se manca, l'errore suggerisce la riga da scrivere. Insieme alla versione della funzione la console conserva anche l'elenco delle librerie che quelle portano con sé, così una versione usa sempre le stesse.</p>
 <p>Nello stesso deployment due funzioni possono usare versioni diverse della stessa libreria: ognuna ha le sue.</p>
 <p>Ogni progetto scarica e conserva le proprie librerie, così nessuno può toccare quelle di un altro. Due progetti che usano pandas lo scaricano, e lo tengono sul disco, due volte.</p>
-<p>Una libreria che hai scritto tu va messa nella bozza come file già pronto, di quelli che finiscono in <code>.whl</code>: lo crea <code>uv build --wheel</code>, lanciato nella cartella della libreria. Se lo metti in una cartella <code>wheels</code>, accanto a <code>handler.py</code>, le righe da scrivere sono queste:</p>
+<p>Una libreria che hai scritto tu va messa nella bozza come file già pronto, di quelli che finiscono in <code>.whl</code>: lo crea <code>uv build --wheel</code>, lanciato nella cartella della libreria. Caricalo da <a href="/console/guide/it.html#files"><b>File</b></a>. Se lo metti in una cartella <code>wheels</code>, accanto a <code>handler.py</code>, le righe da scrivere sono queste:</p>
 <pre><code>--find-links wheels
 mialibreria==1.0</code></pre>
 <p>Una cartella di sorgenti, come <code>./mialibreria</code>, non si installa: di solito per farlo bisogna scriverci dentro, e lì si può solo leggere.</p>

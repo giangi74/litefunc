@@ -198,6 +198,18 @@ def test_the_guide_explains_the_isolation(code):
 
 
 @pytest.mark.parametrize("code", LANGUAGES)
+def test_the_guide_explains_the_files(code):
+    """How a function reads them, what the window does and what it refuses."""
+    ids = re.findall(r'<h2 id="([^"]+)"', guide(code, ""))
+    assert ids[ids.index("libraries") - 1] == "files" and 'href="#files"' in guide(code, "")
+    text, texts = html.unescape(guide_section(code, "files")), LANGUAGES[code]
+    buttons = ["files.new", "files.new_folder", "files.upload", "files.upload_folder", "files.open_selected", "files.download", "files.rename", "files.move", "action.delete"]
+    names = [f"<b>{name}</b>" for name in [texts["files.open"].split(" (")[0], *(texts[key] for key in buttons)]]
+    names += ["context.folder", f"{drafts.MAX_FILE_MB} MB", f"{drafts.MAX_DRAFT_MB} MB", str(drafts.MAX_DRAFT_FILES), f"«{texts['files.fixed']}»" if code == "it" else f"“{texts['files.fixed']}”"]
+    assert [n for n in names if n not in text] == []
+
+
+@pytest.mark.parametrize("code", LANGUAGES)
 def test_the_guide_lists_the_templates(code):
     text = guide_section(code, "templates")
     titles = [LANGUAGES[code][title] for title, _ in drafts.BUILT_IN.values()]

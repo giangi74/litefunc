@@ -698,7 +698,7 @@
   "files.drop_upload": "Upload {place}",
   "files.drop_move": "Move {place}",
   "files.in_folder": "to “{path}”",
-  "files.not_editable": "This file is not text, or is larger than 2 MB: you can change it only from its folder.",
+  "files.not_editable": "This file is not text, or is larger than 2 MB: from Files you can download or replace it.",
   "files.saved": "Draft saved",
   "files.saved_with_test": "Draft and test “{name}” saved",
   "files.chain_saved": "Chain saved",

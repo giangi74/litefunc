@@ -123,7 +123,7 @@ def handler(event, context):
 <table>
   <thead><tr><th>What</th><th>Content</th></tr></thead>
   <tbody>
-    <tr><td><code>context.folder</code></td><td>The folder of the running code, as a <code>Path</code>. Use it to read the files that come with <code>handler.py</code>; to write, use <code>tempfile</code>.</td></tr>
+    <tr><td><code>context.folder</code></td><td>The folder of the running code, as a <code>Path</code>. Use it to read the files that come with <code>handler.py</code>, those that <a href="/console/guide/en.html#files">you upload from the console</a>; to write, use <code>tempfile</code>.</td></tr>
     <tr><td><code>context.env</code></td><td>A dictionary with the variables of the group in use: that of the deployment or, in trials, the one chosen next to <b>Run</b>. Values are text.</td></tr>
     <tr><td><code>context.log</code></td><td>Writes to the log of the call: <code>info</code>, <code>warning</code>, <code>error</code> and <code>exception</code>. <code>debug</code> messages do not appear.</td></tr>
     <tr><td><code>context.test</code></td><td><code>True</code> in every trial from the console.</td></tr>

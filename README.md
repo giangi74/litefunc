@@ -348,6 +348,7 @@ L'icona **Guida** (?), in basso a sinistra, spiega le basi passo per passo, comp
 - **Modelli** elenca le funzioni già pronte da cui partire: otto di LiteFunc, per esempio per mandare un'email, ricevere un webhook, controllare un sito a orario o leggere un CSV, e le tue. **Salva come modello**, in **Altro** nella pagina di una funzione, ne aggiunge una, senza versioni né valori delle variabili. Solo un token di gestione aggiunge ed elimina i modelli; chi può creare funzioni li può usare e leggere.
 - **Impostazioni e manutenzione** riguarda tutto il server: nome, lingua dei messaggi, quante chiamate insieme (all'inizio 4), quante in coda per ogni deployment (20) e per quanto conservare il log (30 giorni, 90 o un anno). Da lì si sospendono tutti gli orari insieme e si eliminano le librerie che nessuna funzione usa più. Vale subito, senza riavvio.
 - La scheda **Log** mostra per ogni chiamata il numero, la durata, il tempo di CPU e il picco di memoria. Con **Solo errori** cerca gli ultimi 100 errori in tutto il registro. Il picco è quello del processo più grande, non la somma; per una catena è quello del passo più pesante, mentre la CPU è la somma dei passi. Un trattino indica un valore sconosciuto: chiamate precedenti a questa novità, o processi terminati di colpo.
+- I file che accompagnano una funzione, come un listino o un'immagine, si caricano, si spostano e si eliminano dalla console, con **File**. Il codice li legge da `context.folder`.
 - Le bozze sono file normali: si possono modificare anche con un altro editor. Se un file cambia mentre è aperto nella console con modifiche non salvate, un avviso chiede quale copia tenere.
 - `Ctrl`/`Cmd`+`S` salva, `Ctrl`/`Cmd`+`Invio` prova.
 - La lingua è quella del browser, se è italiano o inglese; si cambia dal menu in basso a sinistra.
@@ -449,7 +450,7 @@ Insieme alla versione si conserva l'elenco completo, con le librerie che quelle 
 
 Ogni progetto scarica e conserva le proprie librerie: due progetti che usano pandas lo tengono due volte. Si installano in un container come quello delle funzioni, che vede solo la cartella della funzione e le librerie di quel progetto. Per questo:
 
-- Una libreria tua va messa nella bozza come file già pronto (`.whl`), per esempio in una cartella `wheels`, con le righe `--find-links wheels` e `mialibreria==1.0`. Come cartella di sorgenti di solito non si installa, perché lì si può solo leggere.
+- Una libreria tua va messa nella bozza come file già pronto (`.whl`), che si carica dalla console con **File**: per esempio in una cartella `wheels`, con le righe `--find-links wheels` e `mialibreria==1.0`. Come cartella di sorgenti di solito non si installa, perché lì si può solo leggere.
 - Un archivio di librerie privato si indica con le variabili di `uv` date al servizio, per esempio `UV_INDEX`, in `environment` di `compose.yaml` o in `env` del job di Nomad. `~/.netrc` e le impostazioni personali di `uv` non vengono lette, e `UV_CACHE_DIR` non ha effetto. Un file indicato da una variabile `UV_…` o da `SSL_CERT_FILE` si vede solo se è sotto `/etc` o `/usr` del container.
 - Attenzione: ciò che scrivi in quelle variabili, e sotto `/etc`, lo può leggere chi scrive funzioni, in ogni progetto. Se serve una password, usane una che permetta solo di scaricare.
 
@@ -927,6 +928,7 @@ The **Guide** icon (?), at the bottom left, explains the basics step by step, th
 - **Templates** lists the ready-made functions you can start from: eight from LiteFunc, for example to send an email, receive a webhook, check a site on a schedule or read a CSV, and yours. **Save as template**, under **More** in the page of a function, adds one, without versions or values of the variables. Only a management token adds and deletes templates; whoever can create functions can use and read them.
 - **Settings and maintenance** is about the whole server: name, language of the messages, how many calls together (at first 4), how many in the queue for each deployment (20) and how long to keep the log (30 days, 90 or one year). From there you suspend every schedule at once and delete the libraries that no function uses any more. It applies at once, without a restart.
 - The **Log** tab shows the number, the duration, the CPU time and the memory peak of each call. With **Errors only** it looks for the latest 100 errors in the whole log. The peak is that of the largest process, not the sum; for a chain it is that of the heaviest step, while the CPU is the sum of the steps. A dash means that the value is unknown: calls made before this feature, or processes that ended abruptly.
+- The files that come with a function, such as a price list or an image, are uploaded, moved and deleted from the console, with **Files**. The code reads them from `context.folder`.
 - Drafts are ordinary files: you can edit them with another editor too. If a file changes while it is open in the console with unsaved edits, a dialog asks which copy to keep.
 - `Ctrl`/`Cmd`+`S` saves, `Ctrl`/`Cmd`+`Enter` runs.
 - The language is the one of the browser, if it is Italian or English; change it from the menu at the bottom left.
@@ -1028,7 +1030,7 @@ The version is kept together with the full list, which includes the libraries th
 
 Each project downloads and keeps its own libraries: two projects that use pandas keep it twice. They are installed in a container like the one of the functions, which sees only the folder of the function and the libraries of that project. This is why:
 
-- A library of yours goes in the draft as a ready-made file (`.whl`), for example in a folder `wheels`, with the lines `--find-links wheels` and `mylibrary==1.0`. As a folder of sources it usually cannot be installed, because there you can only read.
+- A library of yours goes in the draft as a ready-made file (`.whl`), which is uploaded from the console with **Files**: for example in a folder `wheels`, with the lines `--find-links wheels` and `mylibrary==1.0`. As a folder of sources it usually cannot be installed, because there you can only read.
 - A private index of libraries is given with the variables of `uv` set on the service, for example `UV_INDEX`, in `environment` of `compose.yaml` or in `env` of the Nomad job. `~/.netrc` and the personal settings of `uv` are not read, and `UV_CACHE_DIR` has no effect. A file named by a `UV_…` variable or by `SSL_CERT_FILE` is seen only if it is under `/etc` or `/usr` of the container.
 - Careful: what you write in those variables, and under `/etc`, can be read by whoever writes functions, in any project. If a password is needed, use one that only allows downloading.
 

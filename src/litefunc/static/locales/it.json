@@ -698,7 +698,7 @@
   "files.drop_upload": "Carica {place}",
   "files.drop_move": "Sposta {place}",
   "files.in_folder": "in «{path}»",
-  "files.not_editable": "Questo file non è testo, o supera 2 MB: si può modificare solo dalla sua cartella.",
+  "files.not_editable": "Questo file non è testo, o supera 2 MB: da File si può scaricare o sostituire.",
   "files.saved": "Bozza salvata",
   "files.saved_with_test": "Bozza e test «{name}» salvati",
   "files.chain_saved": "Catena salvata",
