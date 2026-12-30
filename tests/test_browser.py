@@ -10,6 +10,7 @@ import shutil
 import socket
 import threading
 import time
+import unicodedata
 import zipfile
 from datetime import date, timedelta
 
@@ -7081,6 +7082,26 @@ def on_disk(project):
     return sorted(str(file.relative_to(folder)) for file in folder.rglob("*") if file.is_file())
 
 
+def upload(page, **contents):
+    """As if they had been chosen with Carica file. The names have __ in place of the dot."""
+    page.set_input_files("#files-input", [{"name": name.replace("__", "."), "mimeType": "", "buffer": content} for name, content in contents.items()])
+
+
+def drop(page, target, *paths, last="drop"):
+    """Drags files and folders of the disk over the page, as the Finder does."""
+    box = page.locator(target).bounding_box() if isinstance(target, str) else target.bounding_box()
+    at = {"x": box["x"] + box["width"] / 2, "y": box["y"] + box["height"] / 2}
+    data = {"items": [], "files": [str(path) for path in paths], "dragOperationsMask": 1}
+    session = page.context.new_cdp_session(page)
+    for kind in ("dragEnter", "dragOver", last):
+        session.send("Input.dispatchDragEvent", {"type": kind, "data": data, **at})
+
+
+def drag(page, path, onto):
+    """The mouse must move, also from a row to itself, or it is a click."""
+    row(page, path).drag_to(row(page, onto), source_position={"x": 200, "y": 10}, target_position={"x": 300, "y": 20})
+
+
 def write_in_editor(page, text):
     page.click("#editor .view-lines")
     page.keyboard.press("ControlOrMeta+a")
@@ -7579,3 +7600,158 @@ def test_a_file_that_is_only_here(files, project):
     answer(files)
     expect(row(files, "config.py")).to_have_count(0)
     expect(file_tabs(files)).to_have_text(FIXED)
+
+
+def test_upload_files(files, project):
+    open_files(files)
+    pick(files, "rules")
+    for button, field in {"Carica file": "#files-input", "Carica cartella": "#folder-input"}.items():
+        with files.expect_file_chooser() as chooser:
+            window(files, button)
+        assert chooser.value.element.get_attribute("id") == field[1:]
+    accented = "pi\u00f9 50% & #1.csv"
+    upload(files, **{unicodedata.normalize("NFD", accented): b"a,b", "vuoto": b"", "__gitkeep": b"", "foto__PNG": b"\x89PNG\xff"})
+    expect(files.locator("#files-message")).to_have_text("Caricati: 4 file.")
+    for name, label in {accented: "CSV", "vuoto": "–", ".gitkeep": "–", "foto.PNG": "PNG"}.items():
+        expect(row(files, f"rules/{name}").locator(".file-type")).to_have_text(label)
+    assert {f"rules/{name}" for name in (accented, "vuoto", ".gitkeep", "foto.PNG")} <= set(on_disk(project))  # recomposed: Linux would not find it
+    assert draft(project, f"rules/{accented}").read_bytes() == b"a,b"
+    assert picked(files)[0][0] == "rules"  # the next ones go there too
+    upload(files, vuoto=b"x")  # the same name, again
+    expect(files.locator("#dialog-content li")).to_have_text(["rules/vuoto"])
+
+
+def test_upload_a_folder(files, project, tmp_path):
+    for name in ("a.txt", "sotto/b.txt", ".DS_Store", "__pycache__/x"):
+        (tmp_path / "dati" / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "dati" / name).write_text(name)
+    open_files(files)
+    files.set_input_files("#folder-input", tmp_path / "dati")
+    expect(files.locator("#files-message")).to_contain_text("Caricati: 2 file. Saltati: 2")
+    assert [path for path in on_disk(project) if path.startswith("dati")] == ["dati/a.txt", "dati/sotto/b.txt"]
+
+
+def test_upload_names_already_there(files, project):
+    open_from_list(files, "config.py")
+    write_in_editor(files, "SOGLIA = 9")
+    open_files(files)
+    new = {"config__py": b"SOGLIA = 100\n", "listino__xlsx": b"PK\xff\x02", "nuovo__txt": b"x"}
+
+    upload(files, **new)
+    expect(files.locator("#dialog-content li")).to_have_text(["config.py non salvato", "listino.xlsx"])
+    files.click("#dialog-buttons >> text=Annulla")
+    expect(files.locator("#dialog")).to_be_hidden()
+    assert "nuovo.txt" not in on_disk(project)
+
+    upload(files, **new)
+    files.click("#dialog-buttons >> text=Carica solo gli altri")
+    expect(row(files, "nuovo.txt")).to_be_visible()
+    assert draft(project, "listino.xlsx").read_bytes() == b"PK\xff\x01" and draft(project, "config.py").read_text() == "SOGLIA = 3\n"
+    expect(files.locator("#editor .view-lines")).to_contain_text("SOGLIA = 9")
+
+    upload(files, **new)
+    expect(files.locator("#dialog-buttons button")).to_have_text(["Annulla", "Sostituisci"])  # there are no others
+    files.click("#dialog-buttons >> text=Sostituisci")
+    expect(files.locator("#files-message")).to_have_text("Caricati: 3 file.")
+    expect(files.locator("#dialog")).to_be_hidden()  # which copy to keep has already been said
+    assert draft(project, "listino.xlsx").read_bytes() == b"PK\xff\x02"
+    window(files, "Chiudi")
+    expect(files.locator("#editor .view-lines")).to_contain_text("SOGLIA = 100")
+    expect(file_tabs(files)).to_have_text([*FIXED, "config.py"])
+    expect(files.locator("#files .unsaved")).to_have_count(0)
+
+
+def test_upload_too_large(files, project):
+    sent = []
+    files.on("request", lambda request: request.method == "PUT" and sent.append(request.url))
+    open_files(files)
+    upload(files, grande__bin=bytes(20 * 1024 * 1024 + 1), giusto__bin=bytes(1024))
+    expect(files.locator("#files-message")).to_have_text("Caricati: 1 file. Non caricati: grande.bin (supera 20 MB).")
+    assert len(sent) == 1 and "giusto.bin" in sent[0]
+    expect(row(files, "giusto.bin").locator(".size")).to_have_text("1 KB")
+
+
+def test_upload_interrupted(files, project):
+    files.route(re.compile(r"/content\?path=(b|no\d)\.txt"), lambda route: route.abort())
+    open_files(files)
+    upload(files, a__txt=b"a", b__txt=b"b", c__txt=b"c")
+    expect(files.locator("#files-message")).to_contain_text("Caricati: 2 file. Non caricati: b.txt (")
+    assert {"a.txt", "c.txt"} < set(on_disk(project)) and "b.txt" not in on_disk(project)
+    upload(files, **{f"no{n}__txt": b"" for n in range(7)})  # a long list is cut
+    expect(files.locator("#files-message")).to_contain_text("e altri 2")
+
+
+def test_upload_goes_on_with_the_window_closed(files, project):
+    waiting = []
+    files.route("**/content?path=a.txt*", waiting.append)
+    open_files(files)
+    upload(files, a__txt=b"a", b__txt=b"b")
+    expect(files.locator("#files-message")).to_have_text("Carico 1 di 2…")
+    window(files, "Chiudi")
+    waiting[0].abort()
+    expect(files.locator("#toast")).to_contain_text("Non caricati: a.txt")
+    expect(files.locator("#open-files")).to_have_text("File (10)")
+
+
+def test_drop_from_the_computer(files, project, tmp_path):
+    for n in range(120):  # the browser gives at most 100 of them at a time
+        (tmp_path / "tanti/sotto").mkdir(parents=True, exist_ok=True)
+        (tmp_path / f"tanti/sotto/{n}.txt").write_text("x")
+    (tmp_path / "tanti/.git").mkdir()
+    (tmp_path / "tanti/.git/config").write_text("x")
+    (tmp_path / "solo.txt").write_text("solo")
+    open_files(files)
+    drop(files, row(files, "rules"), tmp_path / "solo.txt", last="dragOver")
+    expect(row(files, "rules")).to_have_class("drop")
+    expect(files.locator("#files-message")).to_have_text("Carica in «rules»")
+    drop(files, row(files, "rules"), tmp_path / "solo.txt")
+    expect(row(files, "rules/solo.txt")).to_be_visible()
+    expect(files.locator(".drop")).to_have_count(0)
+    drop(files, row(files, "handler.py"), tmp_path / "solo.txt", tmp_path / "tanti")  # beside it
+    expect(files.locator("#files-message")).to_have_text("Caricati: 121 file. Saltati: 1, come .git o .DS_Store.")
+    assert "solo.txt" in on_disk(project) and sum(path.startswith("tanti/sotto/") for path in on_disk(project)) == 120
+    before = on_disk(project)
+    (tmp_path / "fuori.txt").write_text("x")
+    drop(files, "#files-title", tmp_path / "fuori.txt")  # outside the list: nothing, and the page does not go away
+    files.wait_for_timeout(200)
+    expect(files.locator("#files-dialog")).to_be_visible()
+    assert on_disk(project) == before
+
+
+def test_drag_rows(files, project):
+    before = on_disk(project)
+    open_files(files)
+    message = files.locator("#files-message")
+    for _ in range(2):
+        for target in ("rules/estero", "rules"):
+            drag(files, "rules", target)
+            expect(message).to_have_text("«rules» non può andare dentro sé stessa.")
+    drag(files, "handler.py", "img")
+    assert on_disk(project) == before and picked(files) == ([], [])
+    pick(files, "handler.py", "config.py")
+    drag(files, "config.py", "img")  # it would take the other one along
+    expect(message).to_contain_text("«handler.py» è fisso")
+    assert on_disk(project) == before
+
+    pick(files, "handler.py", "listino.xlsx")
+    drag(files, "config.py", "img")
+    expect(row(files, "img/config.py")).to_be_visible()
+    expect(row(files, "img/listino.xlsx")).to_be_visible()  # chosen too
+    assert picked(files)[0] == ["img/config.py", "img/listino.xlsx"]
+    drag(files, "rules", "img/ordine.yaml")  # not chosen: it goes alone, in the folder of that row
+    expect(row(files, "img/rules/estero/dogana.yaml")).to_be_visible()
+    assert picked(files)[0] == ["img/config.py", "img/listino.xlsx"]
+    assert [path for path in on_disk(project) if "/" in path] == ["img/config.py", "img/listino.xlsx", "img/ordine.yaml", f"img/{CUSTOMS}", f"img/{ORDER}", "wheels/mialib.whl"]
+    drag(files, "img/config.py", "handler.py")
+    expect(row(files, "config.py")).to_be_visible()
+
+
+def test_dragged_with_edits(files, project):
+    open_from_list(files, "config.py")
+    write_in_editor(files, "SOGLIA = 9")
+    open_files(files)
+    drag(files, "config.py", "img")
+    expect(files.locator("#dialog-title")).to_have_text("Modifiche non salvate")
+    files.click("#dialog-buttons >> text=Salva")
+    expect(row(files, "img/config.py")).to_be_visible()
+    assert draft(project, "img/config.py").read_text() == "SOGLIA = 9"

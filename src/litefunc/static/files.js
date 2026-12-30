@@ -5,8 +5,11 @@
  */
 import {
   $, api, ask, askAndSend, countText, download, editor, el, encodePath, errorText, FIXED, fn, forgetFile, formatNumber, formatSize, functionPath, icon, isDirty, nameOf, openFile, openTabs,
-  queued, redraw, saveFile, setContent, syncWithDisk, t,
+  queued, redraw, saveFile, setContent, syncWithDisk, t, toast,
 } from "./console.js";
+
+const MAX_FILE_MB = 20; // as in drafts.py. Checked here too: when a large body is refused, the browser can lose the answer
+const IGNORED = ["__pycache__", ".venv", ".git", "__MACOSX", ".DS_Store", "Thumbs.db", "desktop.ini"]; // as in packages.py
 
 let picked = new Set(); // what is ticked: never a folder together with something inside it
 let empty = new Set(); // the new folders: on the disk there are only those with a file
@@ -47,12 +50,16 @@ function toggle(path) {
 
 /* ---------- the list ---------- */
 
-const say = (text) => ($("files-message").textContent = text);
+/** Writes in the window; if it was closed meanwhile, in the page. */
+function say(text) {
+  if (!$("files-dialog").open) return toast(text);
+  if ($("files-message").textContent !== text) $("files-message").textContent = text; // while dragging it is always the same: it must be read aloud once
+}
 
-/** Why some actions are off. */
+/** Why some actions are off, or what can be done. */
 function explain() {
   const fixed = chosen().filter((path) => FIXED.includes(path));
-  if (!fixed.length) return say("");
+  if (!fixed.length) return say(t("files.hint"));
   const why = fixed.length > 1 ? t("files.fixed_many", { names: fixed.join(", ") }) : t("file.fixed", { path: fixed[0] });
   say([why, ...(fixed.includes("handler.py") ? [t("file.needed")] : [])].map((text) => `${text}.`).join(" "));
 }
@@ -70,7 +77,7 @@ function line(path, depth, folder) {
     ? el("span", { class: "fixed" }, icon("pin"), t("files.fixed"))
     : openTabs().includes(path) ? el("span", { class: "opened" }, t("files.opened")) : "";
   const size = fn.files.get(path)?.size ?? 0;
-  return el("li", { "data-path": path, ...(folder && { "data-folder": "" }), style: `--depth: ${depth}` },
+  return el("li", { "data-path": path, ...(folder && { "data-folder": "" }), draggable: String(!FIXED.includes(path)), style: `--depth: ${depth}` },
     ...guides,
     el("input", { type: "checkbox", "aria-label": t("files.select", { path }) }),
     el("button", { type: "button", class: "name", title: path, ...(folder && { "aria-expanded": String(open) }) },
@@ -229,7 +236,8 @@ async function relocate(pairs) {
   const moved = files().filter((path) => pairs.some(([item]) => within(path, item))).map((path) => [path, follow(path)]);
   if (moved.length) await send("files-move", moved.map(([from, to]) => ({ from, to, fingerprint: fn.files.get(from).fingerprint })));
   empty = new Set([...empty].map(follow));
-  picked = new Set(pairs.map(([, to]) => to));
+  const now = [...picked].map(follow);
+  picked = new Set(now.filter((path) => !now.some((other) => other !== path && within(path, other))));
   for (const [, to] of pairs) showFolder(parent(to));
   say(moved.length ? t("files.moved") : "");
   await changed(moved.map(([from]) => from), moved);
@@ -283,6 +291,119 @@ async function remove() {
   await changed(paths);
 }
 
+/* ---------- upload ---------- */
+
+/** Uploads files, as { path, file }, in a folder. One at a time: what fails does not stop the others. */
+async function receive(list, to) {
+  // a Mac can give the accents taken apart: on Linux the code would not find the file by its name
+  const wanted = list.filter(({ path }) => !path.split("/").some((part) => IGNORED.includes(part))).map(({ path, file }) => ({ path: join(to, path.normalize("NFC")), file }));
+  const skipped = list.length - wanted.length;
+  const problems = wanted.filter(({ file }) => file.size > MAX_FILE_MB * 1024 * 1024).map(({ path }) => `${path} (${t("files.over", { max: MAX_FILE_MB })})`);
+  let items = wanted.filter(({ file }) => file.size <= MAX_FILE_MB * 1024 * 1024);
+  const taken = items.map(({ path }) => path).filter((path) => fn.files.has(path));
+  if (taken.length) {
+    const others = taken.length < items.length ? [["others", t("files.only_others"), icon("upload")]] : [];
+    const answer = await ask(t("files.taken_title"), [el("p", {}, t("files.taken_text")), names(taken)], [...others, ["all", t("files.replace"), icon("upload"), "loses"]]);
+    if (!answer) return explain();
+    if (answer === "others") items = items.filter(({ path }) => !taken.includes(path));
+  }
+
+  const done = [];
+  for (const [i, { path, file }] of items.entries()) {
+    say(t("files.uploading", { count: formatNumber(i + 1), total: formatNumber(items.length) }));
+    const fingerprint = fn.files.get(path)?.fingerprint;
+    try {
+      await api("PUT", `${functionPath("/content")}?${new URLSearchParams({ path, ...(fingerprint && { fingerprint }) })}`, file);
+      done.push(path);
+    } catch (e) {
+      if (e.status === 401) throw e;
+      problems.push(`${path} (${errorText(e)})`);
+    }
+  }
+  showFolder(to);
+  const replaced = done.filter((path) => fn.files.has(path));
+  await changed(replaced, replaced.map((path) => [path, path]));
+  const more = problems.length > 5 ? ` ${t("files.more", { count: formatNumber(problems.length - 5) })}` : "";
+  say([
+    t("files.uploaded", { files: countText("files", done.length) }),
+    ...(skipped ? [t("files.skipped", { count: formatNumber(skipped) })] : []),
+    ...(problems.length ? [t("files.not_uploaded", { list: problems.slice(0, 5).join(", ") + more })] : []),
+  ].join(" "));
+}
+
+/** All the files of something dropped, as { path, file }. What would be skipped is not opened: it can be huge. */
+async function unfold(entry) {
+  const path = entry.fullPath.slice(1);
+  if (IGNORED.includes(entry.name)) return [{ path }];
+  if (entry.isFile) return [{ path, file: await new Promise((resolve, reject) => entry.file(resolve, reject)) }];
+  const reader = entry.createReader();
+  const found = [];
+  for (;;) {
+    const some = await new Promise((resolve, reject) => reader.readEntries(resolve, reject)); // at most 100 at a time
+    if (!some.length) return found;
+    for (const child of some) found.push(...(await unfold(child)));
+  }
+}
+
+/* ---------- drag ---------- */
+
+let held = null; // the rows being dragged
+let refusal; // why they cannot be dropped where they are
+
+/** The folder under the pointer, "" next to the code, nothing outside the list. */
+function folderAt(e) {
+  const at = e.target instanceof Element ? e.target : e.target.parentElement;
+  const row = at.closest("#files-list li");
+  if (row) return fn.files.has(row.dataset.path) ? parent(row.dataset.path) : row.dataset.path;
+  return at.closest("#files-list") ? "" : undefined;
+}
+
+function mark(folder) {
+  const list = $("files-list");
+  for (const place of [list, ...list.children]) place.classList.toggle("drop", folder !== undefined && (place.dataset.path ?? "") === folder);
+}
+
+function connectDrag() {
+  const dialog = $("files-dialog");
+  dialog.ondragstart = (e) => {
+    const { path } = e.target.closest("li").dataset;
+    held = covering(path) ? [...picked] : [path];
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", path); // some browsers do not start without it
+  };
+  dialog.ondragover = (e) => {
+    e.preventDefault(); // everywhere: otherwise the browser opens the file in place of the console
+    const to = held || e.dataTransfer.types.includes("Files") ? folderAt(e) : undefined;
+    refusal = held && to !== undefined ? refused(held, to) : undefined;
+    const good = to !== undefined && !refusal;
+    e.dataTransfer.dropEffect = !good ? "none" : held ? "move" : "copy";
+    mark(good ? to : undefined);
+    if (refusal) say(refusal);
+    else if (good) say(t(held ? "files.drop_move" : "files.drop_upload", { place: to ? t("files.in_folder", { path: to }) : t("files.beside") }));
+  };
+  const leave = () => {
+    mark();
+    if (!refusal) explain();
+  };
+  dialog.ondragleave = (e) => !dialog.contains(e.relatedTarget) && leave();
+  dialog.ondragend = () => {
+    held = null;
+    leave();
+  };
+  const moveRows = inWindow(async (items, to) => {
+    if (await saved(files().filter((path) => items.some((item) => within(path, item))))) await carry(items, to);
+  });
+  const upload = inWindow(async (entries, to) => receive((await Promise.all(entries.map(unfold))).flat(), to));
+  dialog.ondrop = (e) => {
+    e.preventDefault();
+    const to = folderAt(e);
+    mark();
+    if (to === undefined) return;
+    if (held) moveRows(held, to);
+    else upload([...e.dataTransfer.items].map((item) => item.webkitGetAsEntry()).filter(Boolean), to); // now: later they are gone
+  };
+}
+
 /* ---------- open and close ---------- */
 
 async function openFiles() {
@@ -291,8 +412,8 @@ async function openFiles() {
   empty.clear();
   fn.folded ??= new Set(); // as they were left, until another function is opened
   $("files-title").textContent = t("files.title", { name: fn.name });
-  say("");
   $("files-dialog").showModal();
+  explain();
   drawFiles();
 }
 
@@ -317,6 +438,16 @@ export function connectFiles() {
   });
   $("new-file").onclick = inWindow(newFile);
   $("new-folder").onclick = inWindow(newFolder);
+  for (const [button, field] of [["upload-files", "files-input"], ["upload-folder", "folder-input"]]) {
+    const input = $(field);
+    const upload = inWindow((list) => receive(list, destination()));
+    $(button).onclick = () => input.click();
+    input.onchange = () => {
+      upload([...input.files].map((file) => ({ path: file.webkitRelativePath || file.name, file })));
+      input.value = ""; // so the same ones can be chosen again
+    };
+  }
+  connectDrag();
   $("files-all").onchange = () => {
     picked = new Set(children("").every(covering) ? [] : children(""));
     explain();

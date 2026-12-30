@@ -15,7 +15,7 @@ from conftest import Caller, create_app, management_token
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from litefunc import console, drafts, main, overview, sandbox
+from litefunc import console, drafts, main, overview, packages, sandbox
 from litefunc.call_log import CallLog
 from litefunc.deployments import activate, active_version, create_deployment, create_version, delete_deployment, describe
 from litefunc.executor import Outcome
@@ -1754,3 +1754,10 @@ def test_the_console_goes_on_collecting_after_an_error(data, environments, monke
         while len(turns) < 3 and time.monotonic() < until:
             time.sleep(0.01)
     assert len(turns) >= 3 and "ZeroDivisionError" in capsys.readouterr().err
+
+
+def test_the_console_knows_the_limits():
+    """The window skips and refuses by itself, before sending: it must agree with the service."""
+    script = (console.STATIC / "files.js").read_text()
+    assert int(re.search(r"const MAX_FILE_MB = (\d+);", script)[1]) == drafts.MAX_FILE_MB
+    assert set(json.loads(re.search(r"const IGNORED = (\[.*?\]);", script)[1])) == packages.IGNORED
