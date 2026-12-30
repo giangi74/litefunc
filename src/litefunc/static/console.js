@@ -10,9 +10,9 @@ import { showTemplates } from "./templates.js";
 import { connectTokens, forgetSecret, showNewToken, showTokens } from "./tokens.js";
 
 export {
-  $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, contentsText, countText, defaultTest, diffFile, dotted, editForm, el, errorText, FIXED, fn, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, holdFocus, icon, isChain, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
-  nameInput, nameOf, newerPart, noResult, notIsolated, offerToSave, openFile, openForm, openTabs, parsePairs, part, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
-  setAddress, showPage, stoppedPart, syncWithDisk, t, toast, usualOrigin, variablesChip, versionChip,
+  $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, contentsText, countText, defaultTest, diffFile, dotted, download, editForm, editor, el, encodePath, errorText, FIXED, fn, forgetFile, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, holdFocus, icon, isChain, isDirty, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
+  nameInput, nameOf, newerPart, noResult, notIsolated, offerToSave, openFile, openForm, openTabs, parsePairs, part, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, saveFile, serviceChips,
+  setAddress, setContent, showPage, stoppedPart, syncWithDisk, t, toast, usualOrigin, variablesChip, versionChip,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -854,7 +854,7 @@ async function openFunction(id, wanted = tab) {
   $("title").textContent = fn.name;
   $("work-title").className = `title ${isChain(id) ? "chains" : "functions"}`;
   renderKind();
-  for (const control of ["publish", "save-template", "download", "new-file", "delete-file", "open-files", "test-path-label"]) $(control).hidden = isChain(id);
+  for (const control of ["publish", "save-template", "download", "open-files", "test-path-label"]) $(control).hidden = isChain(id);
   clearResult();
   renderHeader();
   renderBusy();
@@ -1391,7 +1391,6 @@ function renderFiles() {
   renderTabs($("files"), items, fn.path, queued(openFile), queued(closeTab));
   fadeTabs();
   $("open-files").lastElementChild.textContent = t("files.open", { count: formatNumber(fn.files.size) });
-  $("delete-file").disabled = !fn.path;
   markUnsaved();
   drawFiles();
 }
@@ -1560,32 +1559,6 @@ async function saveEverything() {
   if (!(await saveFiles())) return false;
   const test = fn.testDirty ? await saveTest() : "";
   return test !== null && (await saveAll()) && { test };
-}
-
-async function newFile() {
-  const name = el("input", { required: true, autocomplete: "off", spellcheck: "false", placeholder: t("files.example") });
-  let path, saved;
-  const send = async () => {
-    path = name.value.trim();
-    if (!fn.files.has(path)) saved = await api("PUT", functionPath(`/files/${encodePath(path)}`), { text: "", fingerprint: null });
-  };
-  if (!(await askAndSend(t("files.new"), el("label", {}, t("files.name"), name), [t("action.create"), icon("add")], name, send))) return;
-  if (!saved) return openFile(path);
-  const file = { path };
-  fn.files.set(path, file);
-  setContent(file, saved);
-  await openFile(path);
-  editor.focus();
-}
-
-async function deleteFile() {
-  const path = fn.path;
-  const file = fn.files.get(path);
-  const text = t("files.delete_text", { path });
-  if (!(await ask(t("files.delete_title"), el("p", {}, text), [["ok", t("action.delete"), icon("delete")]]))) return;
-  if (file.fingerprint !== null) await api("DELETE", functionPath(`/files/${encodePath(path)}`), { fingerprint: file.fingerprint });
-  await applyDisk(path, null);
-  if (path === "function.yaml") await refreshSettings();
 }
 
 /** Looks for changes made with other editors: refreshes untouched files, asks about the others. True if the list of the versions has changed. */
@@ -2521,8 +2494,6 @@ function connect() {
     localStorage.setItem(groupKey(), $("group-choice").value);
     if (fn.test) fn.testDirty = true; // it is part of the saved test
   };
-  $("new-file").onclick = queued(newFile);
-  $("delete-file").onclick = queued(deleteFile);
   $("refresh-log").onclick = $("only-errors").onchange = queued(loadCalls);
   $("logout").onclick = queued(async () => {
     if (!(await canLeave())) return;

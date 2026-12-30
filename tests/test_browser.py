@@ -3,6 +3,7 @@
 import asyncio
 import html
 import json
+import pathlib
 import random
 import re
 import shutil
@@ -363,9 +364,12 @@ def test_running_does_not_rewrite_a_broken_file(console, project):
 
 def test_deleted_requirements_stay_deleted(console, project):
     section(console, "Codice")
-    console.click("#files >> text=requirements.txt")
-    console.click("#delete-file")
+    open_files(console)
+    pick(console, "requirements.txt")
+    window(console, "Elimina")
     console.click("#dialog-buttons >> text=Elimina")
+    expect(console.locator("#files-message")).to_contain_text("1 file")
+    console.click("#close-files")
     expect(console.locator("#files")).not_to_contain_text("requirements.txt")
     section(console, "Impostazioni")
     console.fill("#timeout", "7")
@@ -686,7 +690,7 @@ def edit_chain(page, text):
 
 
 def test_chain_is_created_run_and_saved(chain, project):
-    for hidden in ("#publish", "#new-file", "#delete-file", "#open-files"):
+    for hidden in ("#publish", "#open-files"):
         expect(chain.locator(hidden)).to_be_hidden()
     expect(chain.locator("#tabs")).to_have_text("CodiceTestLog")
     edit_chain(chain, "steps:\n- function: alfa\n- function: beta")
@@ -1468,8 +1472,8 @@ def test_icons_have_a_name(console):
     nameless = "[...document.querySelectorAll('#app button, #app a')].filter(b => b.checkVisibility() && !b.innerText.trim() && !b.ariaLabel)"
     assert console.evaluate(f"{nameless}.map(b => b.id)") == []
     tooltip = console.locator("#tooltip")
-    console.hover("#new-file")
-    expect(tooltip).to_have_text("Nuovo file")
+    console.hover("#open-monitor")  # the sidebar is narrow
+    expect(tooltip).to_have_text("Monitor")
     console.hover("#save")
     expect(tooltip).to_have_text("Ctrl o Cmd + S")  # its name is already visible
     console.hover("#run")
@@ -1573,7 +1577,7 @@ def test_what_opens_a_deletion_is_red_too(console, shop, scheme):
     create_token(console)
     pages = {
         "/p": ["Elimina progetto"], "/p/deployments/shop/versions": ["Elimina", "Elimina"], "/p/variables/prod": ["Elimina", "", ""],
-        "/p/functions/alfa/code": ["Elimina file"], "tokens": ["Revoca", "Revoca"],
+        "tokens": ["Revoca", "Revoca"],
     }
     for address, names in pages.items():
         console.evaluate("a => { location.hash = a }", address)
@@ -1586,6 +1590,10 @@ def test_what_opens_a_deletion_is_red_too(console, shop, scheme):
             if console.locator(button).is_enabled():
                 console.hover(button)
             assert contrast(console, button, "color", "backgroundColor", under="body") >= 4.5, (address, i)
+    console.goto(f"{console.base}/console#/p/functions/alfa/code")
+    open_files(console)
+    pick(console, "requirements.txt")
+    expect(console.locator("#files-actions >> text=Elimina")).to_have_css("color", red)
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
@@ -1618,7 +1626,7 @@ def test_buttons_with_consequences_have_icon_and_text(console, project):
         expect(console.locator(selector).locator(".icon")).to_be_visible()
 
     for selector, text in {
-        "#save": "Salva", "#run": "Prova", "#publish": "Pubblica", "#delete-file": "Elimina file",
+        "#save": "Salva", "#run": "Prova", "#publish": "Pubblica", "#open-files": "File (3)",
     }.items():  # fmt: skip
         check(selector, text)
     console.click("#more")
@@ -1647,7 +1655,7 @@ def test_buttons_with_consequences_have_icon_and_text(console, project):
 
 def test_every_action_has_an_icon(console, project):
     """Without an icon only what is chosen by name: tabs, functions, tags and rows of a table."""
-    named = "[role=tab], li > [data-id], .link, #tag-filter button, #calls button, #stats-functions a, #stats-chains a"
+    named = "[role=tab], li > [data-id], #files-list .name, .link, #tag-filter button, #calls button, #stats-functions a, #stats-chains a"
     plain = f"b => b.checkVisibility() && !b.matches('{named}') && !b.querySelector('.icon')"
 
     def check(where):
@@ -1677,6 +1685,11 @@ def test_every_action_has_an_icon(console, project):
     console.click("#more")
     check("more")
     console.keyboard.press("Escape")
+    section(console, "Codice")
+    open_files(console)
+    console.check("#files-all")
+    check("files")
+    console.click("#close-files")
     for button in ("#new-function", "#new-chain", "#upload", "#save-template", "#delete", "#new-project", "#new-group"):
         more(console, button) if button in MORE else console.click(button)
         check(button)
@@ -2003,7 +2016,8 @@ def test_a_dialog_keeps_the_choices_when_the_service_is_gone(console, project):
 
 def test_new_file_refused_or_already_there(console):
     def ask_for(path):
-        console.click("#new-file")
+        open_files(console)
+        window(console, "Nuovo file")
         console.fill("#dialog-content input", path)
         console.click("#dialog-buttons .primary")
 
@@ -2011,6 +2025,7 @@ def test_new_file_refused_or_already_there(console):
     expect(console.locator("#dialog-error")).not_to_be_empty()
     expect(console.locator("#dialog-content input")).to_have_value("../fuori.py")
     console.click("#dialog-buttons >> text=Annulla")
+    console.click("#close-files")
     ask_for("function.yaml")  # nothing is lost: it opens
     expect(console.locator("#dialog")).to_be_hidden()
     expect(console.locator("#files [aria-selected=true]")).to_have_text("function.yaml")
@@ -7050,6 +7065,22 @@ def picked(page):
     return page.evaluate(found, "checked"), page.evaluate(found, "indeterminate")
 
 
+def window(page, name):
+    """Presses a button of the window."""
+    page.locator("#files-dialog").get_by_role("button", name=name, exact=True).click()
+
+
+def answer(page, value=None):
+    if value is not None:
+        page.fill("#dialog-content input", value)
+    page.click("#dialog-buttons .primary")
+
+
+def on_disk(project):
+    folder = project / "functions/alfa/draft"
+    return sorted(str(file.relative_to(folder)) for file in folder.rglob("*") if file.is_file())
+
+
 def write_in_editor(page, text):
     page.click("#editor .view-lines")
     page.keyboard.press("ControlOrMeta+a")
@@ -7304,3 +7335,247 @@ def test_error_in_a_closed_file_opens_its_tab(files, project):
     expect(current_tab(files)).to_have_text("config.py")
     expect(files.locator("#editor .view-lines")).to_contain_text("soglia")
     assert files.evaluate("document.activeElement.closest('#editor') !== null")
+
+
+def test_new_file_in_the_chosen_folder(files, project):
+    open_files(files)
+    pick(files, "rules")
+    window(files, "Nuovo file")
+    field = files.locator("#dialog-content input")
+    expect(field).to_have_value("rules/")
+    for taken in ("listino.xlsx", "img"):  # what does not open here, and a folder
+        answer(files, taken)
+        expect(files.locator("#dialog-error")).to_have_text(f"«{taken}» esiste già")
+    answer(files, "rules/sconti.yaml")
+    expect(files.locator("#files-dialog")).to_be_hidden()
+    expect(current_tab(files)).to_have_text("sconti.yaml")
+    expect(files.locator("#open-files")).to_have_text("File (10)")
+    assert draft(project, "rules/sconti.yaml").read_text() == ""
+    files.wait_for_timeout(200)  # the window that closes must not take the focus back
+    files.keyboard.insert_text("sconto: 5")
+    expect(files.locator("#editor .view-lines")).to_contain_text("sconto")
+
+
+def test_new_folder(files, project):
+    before = on_disk(project)
+    open_files(files)
+    window(files, "Nuova cartella")
+    for wrong, why in {"rules": "esiste già", "config.py": "esiste già", "../fuori": "non ammesso", " / ": "non ammesso"}.items():
+        answer(files, wrong)
+        expect(files.locator("#dialog-error")).to_contain_text(why)
+    answer(files, "dati/2026")
+    expect(row(files, "dati/2026")).to_be_visible()
+    assert picked(files) == (["dati/2026"], ["dati"])
+    expect(files.locator("#files-message")).to_contain_text("almeno un file")
+    expect(files.locator("#files-actions >> text=Scarica")).to_be_disabled()  # there is nothing in it
+    assert on_disk(project) == before and not draft(project, "dati").exists()
+    window(files, "Chiudi")
+    open_files(files)
+    expect(row(files, "config.py")).to_be_visible()
+    expect(row(files, "dati")).to_have_count(0)
+    window(files, "Nuova cartella")
+    answer(files, "dati")
+    window(files, "Nuovo file")
+    expect(files.locator("#dialog-content input")).to_have_value("dati/")
+    answer(files, "dati/a.txt")
+    expect(current_tab(files)).to_have_text("a.txt")
+    assert draft(project, "dati/a.txt").is_file()
+
+
+def test_an_empty_folder_is_renamed_moved_and_deleted(files, project):
+    before = on_disk(project)
+    open_files(files)
+    window(files, "Nuova cartella")
+    answer(files, "dati")
+    window(files, "Rinomina")
+    answer(files, "archivio")
+    expect(row(files, "archivio")).to_be_visible()
+    assert picked(files)[0] == ["archivio"]
+    window(files, "Sposta")
+    files.select_option("#dialog-content select", "img")
+    answer(files)
+    expect(row(files, "img/archivio")).to_be_visible()
+    assert picked(files)[0] == ["img/archivio"]
+    window(files, "Elimina")  # nothing is lost: it does not ask
+    expect(row(files, "img/archivio")).to_have_count(0)
+    expect(files.locator("#dialog")).to_be_hidden()
+    assert on_disk(project) == before
+
+
+def test_download_from_the_window(files):
+    def saved():
+        with files.expect_download() as found:
+            window(files, "Scarica")
+        return found.value
+
+    open_files(files)
+    pick(files, "listino.xlsx")
+    file = saved()
+    assert file.suggested_filename == "listino.xlsx" and pathlib.Path(file.path()).read_bytes() == b"PK\xff\x01"
+    pick(files, "listino.xlsx", "rules")
+    file = saved()
+    assert file.suggested_filename == "alfa-files.zip"
+    assert sorted(zipfile.ZipFile(file.path()).namelist()) == [CUSTOMS, ORDER]
+
+
+def test_rename(files, project):
+    open_from_list(files, ORDER, "config.py", ORDER)
+    open_files(files)
+    pick(files, ORDER)
+    window(files, "Rinomina")
+    expect(files.locator("#dialog-content input")).to_have_value("ordine.yaml")
+    before = on_disk(project)
+    for wrong, why in {"estero": "esiste già", "a/b.yaml": "usa Sposta"}.items():
+        answer(files, wrong)
+        expect(files.locator("#dialog-error")).to_contain_text(why)
+    assert on_disk(project) == before
+    answer(files, "ordini.yaml")
+    expect(files.locator("#files-message")).to_contain_text("Il codice")
+    assert picked(files)[0] == ["rules/ordini.yaml"]
+    expect(file_tabs(files)).to_have_text([*FIXED, "ordini.yaml", "config.py"])  # where it was
+    expect(current_tab(files)).to_have_text("ordini.yaml")
+    expect(files.locator("#editor .view-lines")).to_contain_text("ordine")
+    pick(files, "rules/ordini.yaml", "rules")
+    window(files, "Rinomina")
+    answer(files, "regole")
+    expect(row(files, "regole/estero/dogana.yaml")).to_be_visible()
+    expect(row(files, "rules")).to_have_count(0)
+    assert "regole/ordini.yaml" in on_disk(project) and not draft(project, "rules").exists()
+    pick(files, "regole", "wheels/mialib.whl")
+    window(files, "Rinomina")  # the only file of its folder: it is not the folder
+    expect(files.locator("#dialog-content input")).to_have_value("mialib.whl")
+
+
+def test_move_a_folder(files, project):
+    open_from_list(files, CUSTOMS)
+    open_files(files)
+    row(files, "img").get_by_role("button").click()  # closed: it opens to show what has arrived
+    pick(files, "rules")
+    window(files, "Sposta")
+    places = files.locator("#dialog-content select option")
+    expect(places).to_have_text(["img", "wheels"])
+    files.select_option("#dialog-content select", "img")
+    answer(files)
+    expect(row(files, "img/rules/estero/dogana.yaml")).to_be_visible()
+    assert picked(files)[0][0] == "img/rules"
+    expect(current_tab(files)).to_have_attribute("title", "img/rules/estero/dogana.yaml")
+    assert draft(project, "img/rules/estero/dogana.yaml").read_text() == "dogana: 1\n" and not draft(project, "rules").exists()
+    pick(files, "img/rules", "img/ordine.yaml", "img/rules/ordine.yaml", "config.py")
+    window(files, "Sposta")
+    expect(places).to_have_text(["accanto a handler.py", "img", "img/rules", "img/rules/estero", "wheels"])
+    before = on_disk(project)
+    files.select_option("#dialog-content select", "wheels")
+    answer(files)
+    expect(files.locator("#dialog-error")).to_contain_text("wheels/ordine.yaml")  # two with the same name: nothing moves
+    assert on_disk(project) == before
+
+
+def test_actions_that_are_off(files):
+    def off():
+        return files.locator("#files-actions button:disabled").all_inner_texts()
+
+    open_files(files)
+    expect(files.locator("#files-actions button")).to_have_count(0)
+    pick(files, "config.py")
+    expect(files.locator("#files-actions button")).to_have_text(["Apri", "Scarica", "Rinomina", "Sposta", "Elimina"])
+    assert off() == []
+    pick(files, "rules")
+    assert off() == ["Rinomina"]
+    pick(files, "config.py", "rules", "requirements.txt")
+    assert off() == ["Rinomina", "Sposta"]
+    pick(files, "handler.py")
+    assert off() == ["Rinomina", "Sposta", "Elimina"]
+    expect(files.locator("#files-message")).to_contain_text("handler.py non si elimina")
+
+
+def test_nowhere_to_move(files, project):
+    shutil.rmtree(project / "functions/alfa/draft/rules"), shutil.rmtree(project / "functions/alfa/draft/img"), shutil.rmtree(project / "functions/alfa/draft/wheels")
+    open_files(files)
+    pick(files, "config.py")
+    window(files, "Sposta")
+    expect(files.locator("#files-message")).to_contain_text("Nuova cartella")
+    expect(files.locator("#dialog")).to_be_hidden()
+
+
+def test_delete_from_the_window(files, project):
+    open_from_list(files, "config.py", ORDER)
+    open_files(files)
+    pick(files, "rules")
+    window(files, "Elimina")
+    expect(files.locator("#dialog-title")).to_have_text("Eliminare 2 file?")
+    expect(files.locator("#dialog-content li")).to_have_text([CUSTOMS, ORDER])
+    expect(files.locator("#files-dialog")).to_be_visible()  # it stays, under the question
+    files.click("#dialog-buttons >> text=Annulla")
+    assert picked(files)[0] == ["rules", "rules/estero", CUSTOMS, ORDER]
+    window(files, "Elimina")
+    answer(files)
+    expect(row(files, "rules")).to_have_count(0)
+    expect(files.locator("#files-message")).to_contain_text("2 file")
+    expect(files.locator("#files-actions button")).to_have_count(0)
+    expect(file_tabs(files)).to_have_text([*FIXED, "config.py"])
+    assert not draft(project, "rules").exists()
+
+
+def test_unsaved_edits_and_the_window(files, project):
+    open_from_list(files, "config.py")
+    write_in_editor(files, "SOGLIA = 9")
+    open_files(files)
+    pick(files, "listino.xlsx")
+    window(files, "Sposta")  # it has nothing to do with the edits
+    expect(files.locator("#dialog-title")).to_have_text("Sposta «listino.xlsx»")
+    files.click("#dialog-buttons >> text=Annulla")
+    pick(files, "config.py")
+    window(files, "Elimina")
+    expect(files.locator("#dialog-content li")).to_have_text(["config.py non salvato", "listino.xlsx"])
+    files.click("#dialog-buttons >> text=Annulla")
+    window(files, "Sposta")
+    expect(files.locator("#dialog-title")).to_have_text("Modifiche non salvate")
+    files.click("#dialog-buttons >> text=Annulla")
+    expect(files.locator("#dialog")).to_be_hidden()
+    assert draft(project, "config.py").read_text() == "SOGLIA = 3\n"
+    window(files, "Sposta")
+    files.click("#dialog-buttons >> text=Salva")
+    expect(files.locator("#dialog-title")).to_have_text("Sposta 2 elementi")
+    files.select_option("#dialog-content select", "img")
+    answer(files)
+    expect(row(files, "img/config.py")).to_be_visible()
+    assert draft(project, "img/config.py").read_text() == "SOGLIA = 9"
+    expect(files.locator("#editor .view-lines")).to_contain_text("SOGLIA = 9")
+    window(files, "Chiudi")
+    expect(files.locator("#files .unsaved")).to_have_count(0)
+
+
+def test_file_changed_meanwhile(files, project):
+    open_files(files)
+    pick(files, "config.py")
+    draft(project, "config.py").write_text("SOGLIA = 10\nALTRO = 1\n")
+    draft(project, "nuovo.txt").write_text("")
+    window(files, "Elimina")
+    answer(files)
+    expect(files.locator("#files-message")).to_contain_text("modificato fuori")
+    expect(row(files, "nuovo.txt")).to_be_visible()  # the list is the one of now
+    assert draft(project, "config.py").exists() and picked(files)[0] == ["config.py"]
+    window(files, "Rinomina")
+    draft(project, "config.py").write_text("SOGLIA = 11\n")
+    answer(files, "altro.py")
+    expect(files.locator("#dialog-error")).to_contain_text("modificato fuori")
+    answer(files, "altro.py")  # a second attempt starts from what is there now
+    expect(row(files, "altro.py")).to_be_visible()
+    window(files, "Elimina")
+    answer(files)
+    expect(row(files, "altro.py")).to_have_count(0)
+    assert not draft(project, "altro.py").exists() and not draft(project, "config.py").exists()
+
+
+def test_a_file_that_is_only_here(files, project):
+    """Deleted on the disk while it has edits, and kept: there is nothing to delete there."""
+    open_from_list(files, "config.py")
+    write_in_editor(files, "SOGLIA = 9")
+    draft(project, "config.py").unlink()
+    files.click("#open-files")
+    files.click("#dialog-buttons >> text=Tieni la mia")
+    pick(files, "config.py")
+    window(files, "Elimina")
+    answer(files)
+    expect(row(files, "config.py")).to_have_count(0)
+    expect(file_tabs(files)).to_have_text(FIXED)

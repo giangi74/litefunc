@@ -573,6 +573,8 @@ dialog form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 #dialog-content label:has([type=checkbox], [type=radio]) { display: flex; align-items: baseline; gap: 8px; }
 #dialog-content fieldset { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 5px; margin: 0; }
 #dialog-content li + li { margin-top: 10px; }
+#dialog-content .names { max-height: 160px; overflow: auto; }
+#dialog-content .names li { margin: 0; }
 #dialog-content button { justify-self: start; }
 #dialog-buttons { justify-content: end; }
 #toast { position: fixed; bottom: 16px; left: 50%; translate: -50%; padding: 8px 16px; border-radius: 6px; background: var(--text); color: var(--bg); max-width: 80vw; z-index: 10; }

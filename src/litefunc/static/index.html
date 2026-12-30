@@ -637,9 +637,7 @@
       <section id="tab-code" role="tabpanel" data-label="tab.code">
         <div class="bar">
           <div id="files" role="tablist" data-label="files.label"></div>
-          <button id="new-file" class="square" data-tip="files.new"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg></button>
           <span class="spacer"></span>
-          <button id="delete-file"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="files.delete"></span></button>
           <button id="open-files"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg><span></span></button>
         </div>
         <div id="editor"></div>
@@ -776,6 +774,8 @@
   <dialog id="files-dialog" aria-labelledby="files-title">
     <header>
       <h2 id="files-title"></h2>
+      <button id="new-file"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="files.new"></span></button>
+      <button id="new-folder"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg><span data-text="files.new_folder"></span></button>
     </header>
     <div id="files-selection">
       <label><input id="files-all" type="checkbox"> <span></span></label>
