@@ -7124,6 +7124,12 @@ def test_only_the_open_files_have_a_tab(files):
     expect(row(files, "config.py").locator(".size")).to_have_text("11 B")  # small, but not nothing
 
 
+def test_no_tooltip_without_a_text(files):
+    """A title that is not there must not become the word undefined."""
+    open_files(files)
+    assert files.evaluate("[...document.querySelectorAll('[title]')].filter((e) => ['', 'undefined', 'null'].includes(e.title)).map((e) => e.textContent)") == []
+
+
 def test_close_a_tab(files, project):
     close = files.locator("#files").get_by_role("button", name="Chiudi")
     expect(close).to_have_count(0)  # the three beside the code stay
@@ -7681,16 +7687,76 @@ def test_upload_interrupted(files, project):
     expect(files.locator("#files-message")).to_contain_text("e altri 2")
 
 
-def test_upload_goes_on_with_the_window_closed(files, project):
+def held(page, pattern):
+    """The requests to these addresses wait: each one goes on with continue_()."""
     waiting = []
-    files.route("**/content?path=a.txt*", waiting.append)
+    page.route(pattern, waiting.append)
+    return waiting
+
+
+@pytest.mark.parametrize("stop", ["button", "Escape", "back"])
+def test_upload_is_stopped(files, project, stop):
+    waiting = held(files, "**/content?path=a.txt*")
+    files.click("#open-home")
+    files.click("[data-id='functions/alfa']")
     open_files(files)
-    upload(files, a__txt=b"a", b__txt=b"b")
-    expect(files.locator("#files-message")).to_have_text("Carico 1 di 2…")
-    window(files, "Chiudi")
-    waiting[0].abort()
-    expect(files.locator("#toast")).to_contain_text("Non caricati: a.txt")
-    expect(files.locator("#open-files")).to_have_text("File (10)")
+    upload(files, a__txt=b"a", b__txt=b"b", c__txt=b"c")
+    message = files.locator("#files-message")
+    expect(message).to_have_text("Carico 1 di 3…")
+    expect(files.locator("#close-files")).to_have_text("Interrompi")  # Chiudi would not say what happens to the others
+    if stop == "button":
+        window(files, "Interrompi")
+    elif stop == "Escape":
+        files.keyboard.press("Escape")
+    else:
+        files.go_back()
+        message = files.locator("#toast")
+    if stop != "back":
+        expect(message).to_have_text("Mi fermo dopo questo file…")
+        expect(files.locator("#files-dialog")).to_be_visible()
+    waiting[0].continue_()
+    expect(message).to_have_text("Caricati: 1 file. Interrotto, non caricati: 2 file.")
+    assert "a.txt" in on_disk(project) and not {"b.txt", "c.txt"} & set(on_disk(project))
+    if stop != "back":
+        window(files, "Chiudi")
+        upload(files, b__txt=b"b")  # the next one is not stopped
+        expect(files.locator("#toast")).to_have_text("Caricati: 1 file.")
+
+
+def test_upload_stops_when_the_draft_is_full(files, project, monkeypatch):
+    monkeypatch.setattr("litefunc.drafts.MAX_DRAFT_FILES", 10)
+    sent = []
+    files.on("request", lambda request: request.method == "PUT" and sent.append(request.url))
+    open_files(files)
+    upload(files, a__txt=b"", b__txt=b"", c__txt=b"", d__txt=b"")
+    expect(files.locator("#files-message")).to_have_text("Caricati: 1 file. Non caricati: b.txt (la bozza supererebbe 10 file) e altri 2.")
+    assert len(sent) == 2
+
+
+@pytest.mark.parametrize("change", ["Rinomina", "Elimina", "Sostituisci"])
+def test_nothing_is_written_in_a_file_that_is_changing(files, project, change):
+    """What is written while it is moved, deleted or replaced would be lost: the page waits."""
+    open_from_list(files, "config.py")
+    waiting = held(files, re.compile("/files-move|/files-delete|/content"))
+    open_files(files)
+    if change == "Sostituisci":
+        upload(files, config__py=b"SOGLIA = 100\n")
+        files.click("#dialog-buttons >> text=Sostituisci")
+    else:
+        pick(files, "config.py")
+        window(files, change)
+        answer(files, *(["altro.py"] if change == "Rinomina" else []))
+    expect(files.locator("#app[inert]")).to_have_count(1)
+    files.evaluate("document.querySelector('#files-dialog').close()")  # as Chrome does at the second Esc, whatever the page says
+    box = files.locator("#editor").bounding_box()
+    files.mouse.click(box["x"] + 200, box["y"] + 10)
+    files.keyboard.insert_text("perso")
+    files.wait_for_timeout(200)
+    expect(files.locator("#editor .view-lines")).not_to_contain_text("perso")
+    waiting[0].continue_()
+    expect(files.locator("#toast")).not_to_be_empty()
+    write_in_editor(files, "SOGLIA = 9")  # and then it can be used again
+    expect(files.locator("#editor .view-lines")).to_have_text("SOGLIA = 9")
 
 
 def test_drop_from_the_computer(files, project, tmp_path):

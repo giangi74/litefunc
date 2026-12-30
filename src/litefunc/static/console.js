@@ -81,9 +81,10 @@ async function changeLanguage(select) {
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(props)) {
+    if (value == null) continue; // a property would write it as a word: "undefined"
     if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
     else if (key in node && typeof value !== "string") node[key] = value;
-    else if (value != null) node.setAttribute(key, value);
+    else node.setAttribute(key, value);
   }
   node.append(...children);
   return node;

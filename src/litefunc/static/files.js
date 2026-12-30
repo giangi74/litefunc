@@ -156,6 +156,16 @@ async function saved(paths) {
   return true;
 }
 
+/** While the files change, the page under the window cannot be used: what is written in one that is moved, deleted or replaced would be lost. */
+async function alone(work) {
+  $("app").inert = true;
+  try {
+    return await work();
+  } finally {
+    $("app").inert = false;
+  }
+}
+
 /** Changes the disk, if the files are still those of the list. If they are not, the list is read again: another attempt starts from there. */
 async function send(operation, items) {
   try {
@@ -234,12 +244,14 @@ async function relocate(pairs) {
     return to + path.slice(from.length);
   };
   const moved = files().filter((path) => pairs.some(([item]) => within(path, item))).map((path) => [path, follow(path)]);
-  if (moved.length) await send("files-move", moved.map(([from, to]) => ({ from, to, fingerprint: fn.files.get(from).fingerprint })));
-  empty = new Set([...empty].map(follow));
-  const now = [...picked].map(follow);
-  picked = new Set(now.filter((path) => !now.some((other) => other !== path && within(path, other))));
-  for (const [, to] of pairs) showFolder(parent(to));
-  await changed(moved.map(([from]) => from), moved);
+  await alone(async () => {
+    if (moved.length) await send("files-move", moved.map(([from, to]) => ({ from, to, fingerprint: fn.files.get(from).fingerprint })));
+    empty = new Set([...empty].map(follow));
+    const now = [...picked].map(follow);
+    picked = new Set(now.filter((path) => !now.some((other) => other !== path && within(path, other))));
+    for (const [, to] of pairs) showFolder(parent(to));
+    await changed(moved.map(([from]) => from), moved);
+  });
   if (moved.length) say(t("files.moved"));
 }
 
@@ -284,17 +296,31 @@ async function remove() {
   const count = countText("files", paths.length);
   if (paths.length && !(await ask(t("files.delete_title", { files: count }), [names(paths), el("p", {}, t("files.delete_text"))], [["ok", t("action.delete"), icon("delete")]]))) return;
   const items = paths.map((path) => ({ path, fingerprint: fn.files.get(path).fingerprint })).filter((item) => item.fingerprint !== null); // null: it is only here
-  if (items.length) await send("files-delete", items);
-  empty = new Set([...empty].filter((folder) => !covering(folder)));
-  picked.clear();
-  await changed(paths);
+  await alone(async () => {
+    if (items.length) await send("files-delete", items);
+    empty = new Set([...empty].filter((folder) => !covering(folder)));
+    picked.clear();
+    await changed(paths);
+  });
   if (paths.length) say(t("files.deleted", { files: count }));
   else explain();
 }
 
 /* ---------- upload ---------- */
 
-/** Uploads files, as { path, file }, in a folder. One at a time: what fails does not stop the others. */
+let sending; // the upload that is running, as { stopped }
+
+function showSending(state) {
+  sending = state;
+  $("close-files").lastElementChild.textContent = t(state ? "files.stop" : "action.close");
+}
+
+function stopSending() {
+  sending.stopped = true;
+  say(t("files.stopping"));
+}
+
+/** Uploads files, as { path, file }, in a folder. One at a time: what fails does not stop the others, unless the draft is full. */
 async function receive(list, to) {
   // a Mac can give the accents taken apart: on Linux the code would not find the file by its name
   const wanted = list.filter(({ path }) => !path.split("/").some((part) => IGNORED.includes(part))).map(({ path, file }) => ({ path: join(to, path.normalize("NFC")), file }));
@@ -310,25 +336,39 @@ async function receive(list, to) {
   }
 
   const done = [];
-  for (const [i, { path, file }] of items.entries()) {
-    say(t("files.uploading", { count: formatNumber(i + 1), total: formatNumber(items.length) }));
-    const fingerprint = fn.files.get(path)?.fingerprint;
+  let left = items.length;
+  let full = false;
+  await alone(async () => {
+    showSending({ stopped: false });
     try {
-      await api("PUT", `${functionPath("/content")}?${new URLSearchParams({ path, ...(fingerprint && { fingerprint }) })}`, file);
-      done.push(path);
-    } catch (e) {
-      if (e.status === 401) throw e;
-      problems.push(`${path} (${errorText(e)})`);
+      for (const { path, file } of items) {
+        if (sending.stopped || full) break;
+        say(t("files.uploading", { count: formatNumber(items.length - left + 1), total: formatNumber(items.length) }));
+        left -= 1;
+        const fingerprint = fn.files.get(path)?.fingerprint;
+        try {
+          await api("PUT", `${functionPath("/content")}?${new URLSearchParams({ path, ...(fingerprint && { fingerprint }) })}`, file);
+          done.push(path);
+        } catch (e) {
+          if (e.status === 401) throw e;
+          problems.push(`${path} (${errorText(e)})`);
+          full = e.status === 413;
+        }
+      }
+    } finally {
+      showSending();
     }
-  }
-  showFolder(to);
-  const replaced = done.filter((path) => fn.files.has(path));
-  await changed(replaced, replaced.map((path) => [path, path]));
-  const more = problems.length > 5 ? ` ${t("files.more", { count: formatNumber(problems.length - 5) })}` : "";
+    showFolder(to);
+    const replaced = done.filter((path) => fn.files.has(path));
+    await changed(replaced, replaced.map((path) => [path, path]));
+  });
+  const unnamed = Math.max(0, problems.length - 5) + (full ? left : 0);
+  const more = unnamed ? ` ${t("files.more", { count: formatNumber(unnamed) })}` : "";
   say([
     t("files.uploaded", { files: countText("files", done.length) }),
     ...(skipped ? [t("files.skipped", { count: formatNumber(skipped) })] : []),
     ...(problems.length ? [t("files.not_uploaded", { list: problems.slice(0, 5).join(", ") + more })] : []),
+    ...(left && !full ? [t("files.stopped", { files: countText("files", left) })] : []),
   ].join(" "));
 }
 
@@ -433,8 +473,14 @@ async function openFromList(path) {
 
 export function connectFiles() {
   $("open-files").onclick = queued(openFiles);
-  $("close-files").onclick = closeFiles;
+  $("close-files").onclick = () => (sending ? stopSending() : closeFiles());
+  $("files-dialog").addEventListener("cancel", (e) => {
+    if (!sending || e.target !== e.currentTarget) return; // also the choice of a file can be cancelled
+    e.preventDefault();
+    stopSending();
+  });
   $("files-dialog").addEventListener("close", () => {
+    if (sending) stopSending(); // by leaving the page, or by a second Esc
     if (document.activeElement === document.body) $("open-files").focus(); // not every browser gives the focus back to a button that was clicked
   });
   $("new-file").onclick = inWindow(newFile);
