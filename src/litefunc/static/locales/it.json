@@ -247,7 +247,7 @@
   "boot.loading": "Caricamento…",
   "boot.service": "Il servizio non risponde. Controlla che sia avviato, poi riprova.",
   "boot.retry": "Riprova",
-  "login.claim": "Funzioni leggere. Il tuo server.",
+  "login.claim": "Le tue funzioni, il tuo server",
   "login.enter": "Entra",
   "login.entering": "Accesso…",
   "login.token": "Token",
@@ -887,6 +887,6 @@
   "diff.added": "aggiunto",
   "diff.removed": "rimosso",
   "diff.changed": "modificato",
-  "editor.missing": "L'editor non è installato: vedi «Sviluppo» nel README.",
+  "editor.missing": "L'editor non è installato: vedi docs/development.it.md.",
   "editor.failed": "L'editor non si carica. Controlla che il servizio sia avviato, poi riprova."
 }

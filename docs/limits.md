@@ -1,0 +1,33 @@
+[LiteFunc](../README.md) · [Italiano](limits.it.md)
+
+# Known limits
+
+- The isolation separates the files and the secrets of the projects, but it is not enough to run code written by strangers: a flaw in Linux or in `bubblewrap`, the program that creates the containers of the functions, gets around it. To create them, moreover, `compose.yaml` loosens two protections of Docker: which ones, and what stays, is in the guide. If the Monitor says **Not active**, a function gets to everything: to the secrets of all the projects, and to creating a token that can do everything.
+- A library that runs code while it is installed can change the libraries of its whole project, those of the published versions included.
+- A function sees the names of the projects and functions that are running, and the programs they start with everything written in the command. A password written there, for example `mysqldump -pPASSWORD`, can be read from every project, even if you take it from a variable. The program must read it by itself, from an environment variable or from a temporary file.
+- Inside a function `psutil.Process()` and `/proc/<os.getpid()>` give an error or read another process; `/proc/self` works. 32-bit programs do not start.
+- A response cannot be larger than the memory of the function, and never more than 512 MB; an error message, 8 MB.
+- If `data/` is on another disk, connect it before deleting the unused libraries: if there is an empty folder in its place those in use are deleted too, and are installed again at the first call.
+- `live` and `prova` in the same project share drafts and groups of variables, and whoever has `deploy` on just one of them still reads the whole project, the logs of the other included. To keep them fully apart you need two projects.
+- `read` shows logs and saved tests: if a function writes a secret to the log, it can be read. It also shows what was published through a link put by hand in the draft to a file outside, because publishing copies its content. Zips with links are refused.
+- Permissions follow the name of the project: if you delete it and create another one with the same name, the earlier tokens apply to that one too. The same goes for the libraries, which stay on the disk until you press **Delete unused libraries**. If you deleted the project because of a harmful library, give the new one another name: the button leaves the libraries installed in the last hour, and a harmful one can change its own date in order to stay.
+- There is no trace of which token did what.
+- Up to 0.10.0 the console opened with a password. If you go back to one of those versions and had not chosen it, choose it at once: anyone who gets to the port of LiteFunc can do it.
+- Before going back to an earlier version of LiteFunc revoke the tokens with `monitor`: that version takes the whole token file as damaged, and none of them works. Then, with the service stopped, delete `schedules.json` in `data/engines/main` and, if it is there, in `data`: otherwise, when you go forward again, the scheduled starts that happened in the meantime are taken for missed. Versions up to 0.6.5 do not read `data/settings.json`: they delete at once from the log the calls older than 30 days, and start the schedules that you had suspended all together. Up to 0.11.0 there is a single program: also put back the `compose.yaml` of that release. Those without function isolation, besides, do not apply Docker's filter by themselves, and with the present entries of `security_opt` they would have none.
+- Whoever steals a management token has the whole console: this is why it had better expire.
+- A public function can be called by anyone as many times as they like, and fills the queue of its deployment: who calls the other functions of the same deployment can get 503. A limit to the requests goes in the proxy.
+- Network, CPU, memory and disk are shared: a function, or a very busy deployment, can slow down all the others or fill the disk. The places for the calls are shared except one: if more than one deployment is active, none can take them all. With a single place there is no such reserve.
+- Scheduled functions use the same slots as the calls: many in the same minute make callers wait. None is refused because the service is busy.
+- If the service is off when a function should start, that start is not made up for, but when it starts again the log says so. If the previous one of the same time is still in progress, it is skipped and the log says so.
+- Calls waiting for a new attempt leave their place to the others, and there is no limit on how many can wait.
+- When the service stops, the calls in progress have 5 seconds to finish; then they are interrupted, and the attempts still to be made are not made. If a scheduled function was running, the log says that it was interrupted.
+- A scheduled function that is in two active deployments, or on two instances, starts in each: to stop one there is **Suspend**.
+- Changing a value in a group of variables immediately changes the deployments that use it, and the console cannot go back to the earlier value.
+- Security updates of the libraries do not arrive by themselves: you have to publish the function again and update the deployment.
+- The version of Python and the system programs are those of the container, the same for everyone: a new image can change them for existing deployments too.
+- LiteFunc does not check that there is HTTPS in front of it: without it, the tokens travel in clear.
+- Public functions can be called from any page, with a link or a form; the script of a site with another address normally cannot read their answer.
+- HTML pages produced by functions are restricted with `Content-Security-Policy: sandbox`, because in a trial, or with a single name for both programs, they share their address with the console: this way their scripts do not get to your token. A function that serves a complete web app can set its own `Content-Security-Policy`, but then, at that address, its scripts can take it. If the functions have a name of their own, it can happen only in a trial.
+- The memory limit applies to each process, not to the sum of its children, and only on Linux (so always in the container).
+- If the console is stopped the calls are not lost: they wait in `data/engines` and get to the log when it starts again.
+- The call log (`data/calls.db`) keeps 30 days of outcomes, usage and messages, or more if you choose so. It does not contain requests and responses, except what the function itself writes to the log or to an error message. Sample requests saved by the console do stay in `tests/`, files included.

@@ -19,7 +19,7 @@ services:
   # the engine: it answers the calls and starts the schedules, whatever the console does
   litefunc:
     <<: *common
-    # this computer only: from outside, through a proxy with HTTPS (see README)
+    # this computer only: from outside, through a proxy with HTTPS (see docs/proxy.md)
     ports: ["127.0.0.1:8080:8080"]
     volumes:
       # it only reads the data, and writes in its own folder

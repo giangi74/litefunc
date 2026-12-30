@@ -19,7 +19,9 @@ from litefunc.tokens import PERMISSIONS, TOKEN_HEADER
 BASE = "http://localhost:8080"
 PACKAGE = Path(litefunc.__file__).parent
 ROOT = Path(__file__).parent.parent
-README = (ROOT / "README.md").read_text(encoding="utf-8")
+# the pages of the repository, by language: README.md and docs/nomad.md, README.it.md and docs/nomad.it.md
+PAGES = {code: {p.name.split(".")[0]: p for p in (*ROOT.glob("README*.md"), *ROOT.glob("docs/*.md")) if p.name.endswith(".it.md") == (code == "it")}
+         for code in ("it", "en")}
 EN = {"accept-language": "en-GB,en;q=0.9,it;q=0.5"}
 
 
@@ -253,16 +255,38 @@ def test_operations_of_the_guide(code, data, environments):
 
 @pytest.mark.parametrize("code", LANGUAGES)
 def test_nothing_says_that_only_this_computer_can_call(code):
-    for text in (guide(code, ""), README):
+    for text in (guide(code, ""), *(page.read_text(encoding="utf-8") for page in PAGES[code].values())):
         assert not re.search("solo da questo computer|only from this computer|solo dalla console|only from the console", text)
 
 
 def test_the_proxies_are_the_same_in_both_languages():
-    blocks = re.findall(r"```(caddyfile|nginx|apache)\n(.*?)```", README, re.DOTALL)
-    assert blocks[:4] == blocks[4:] and [proxy for proxy, _ in blocks[:4]] == ["caddyfile", "caddyfile", "nginx", "apache"]
+    blocks, others = (re.findall(r"```(caddyfile|nginx|apache)\n(.*?)```", PAGES[code]["proxy"].read_text(encoding="utf-8"), re.DOTALL) for code in ("it", "en"))
+    assert blocks == others and [proxy for proxy, _ in blocks] == ["caddyfile", "caddyfile", "nginx", "apache"]
     italian = blocks[0][1]
     assert "header X-LiteFunc-Token *" in italian
     assert italian.startswith("{\n\tlog {") and "request>headers>X-Litefunc-Token delete" in italian  # or Caddy writes the tokens in clear
+
+
+def test_the_pages_are_the_same_in_both_languages():
+    """The same pages, with as many titles, points, steps and blocks of code in each."""
+    def outline(page):
+        return re.findall(r"^ *(#+ |- |\d+\. |\||```\w*)", page.read_text(encoding="utf-8"), re.M)
+
+    assert PAGES["it"].keys() == PAGES["en"].keys() and len(PAGES["it"]) > 5
+    for name, page in PAGES["it"].items():
+        assert outline(page) == outline(PAGES["en"][name]), name
+
+
+def test_the_links_between_the_pages_lead_somewhere():
+    def anchors(page):  # as GitHub makes them
+        return {re.sub(r"[^\w -]", "", title).lower().replace(" ", "-") for title in re.findall(r"^#+ (.+)", page.read_text(encoding="utf-8"), re.M)}
+
+    for page in (*PAGES["it"].values(), *PAGES["en"].values(), ROOT / "CHANGELOG.md"):
+        for link in re.findall(r'\]\((?!http)([^)]+)\)|<img src="([^"]+)"', page.read_text(encoding="utf-8")):
+            path, _, anchor = "".join(link).partition("#")
+            target = page.parent / path if path else page
+            assert target.exists(), (page.name, path)
+            assert not anchor or anchor in anchors(target), (page.name, anchor)
 
 
 def test_guide_is_readable_before_login(data, environments):

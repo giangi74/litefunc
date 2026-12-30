@@ -1,4 +1,4 @@
-"""The console page in a real browser: needs Google Chrome and the Monaco editor (see README)."""
+"""The console page in a real browser: needs Google Chrome and the Monaco editor (see docs/development.md)."""
 
 import asyncio
 import html

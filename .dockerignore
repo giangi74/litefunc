@@ -4,7 +4,7 @@
 .claude
 .superpowers
 .pytest_cache
-docs
+docs/superpowers
 dati
 **/__pycache__
 **/variables.env

@@ -887,6 +887,6 @@
   "diff.added": "added",
   "diff.removed": "removed",
   "diff.changed": "changed",
-  "editor.missing": "The editor is not installed: see “Development” in the README.",
+  "editor.missing": "The editor is not installed: see docs/development.md.",
   "editor.failed": "The editor does not load. Check that the service is running, then try again."
 }

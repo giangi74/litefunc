@@ -1,4 +1,4 @@
-# Example job for Nomad: it does what compose.yaml does with Docker. The steps are in the README, under "With Nomad".
+# Example job for Nomad: it does what compose.yaml does with Docker. The steps are in docs/nomad.md.
 # Examples to change: the name of the server, the image, the folder of the data, the address of the port and the memory.
 job "litefunc" {
   group "litefunc" {

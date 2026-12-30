@@ -1,0 +1,33 @@
+[LiteFunc](../README.it.md) · [English](limits.md)
+
+# Limiti da conoscere
+
+- L'isolamento separa i file e i segreti dei progetti, ma non basta per eseguire codice di sconosciuti: un difetto di Linux o di `bubblewrap`, il programma che crea i container delle funzioni, lo aggira. Per crearli, inoltre, `compose.yaml` allenta due protezioni di Docker: quali, e che cosa resta, è nella guida. Se il Monitor dice **Non attivo**, una funzione arriva a tutto: ai segreti di tutti i progetti, e a crearsi un token che può fare tutto.
+- Una libreria che esegue del codice mentre si installa può cambiare le librerie di tutto il suo progetto, anche quelle delle versioni pubblicate.
+- Una funzione vede i nomi dei progetti e delle funzioni in esecuzione, e i programmi che avviano con tutto ciò che è scritto nel comando. Una password scritta lì, per esempio `mysqldump -pPASSWORD`, si legge da ogni progetto, anche se la prendi da una variabile. Il programma deve leggerla da sé, da una variabile d'ambiente o da un file temporaneo.
+- Dentro una funzione `psutil.Process()` e `/proc/<os.getpid()>` danno errore o leggono un altro processo; `/proc/self` funziona. I programmi a 32 bit non partono.
+- Una risposta non può superare la memoria della funzione, e mai 512 MB; un messaggio d'errore, 8 MB.
+- Se `data/` è su un altro disco, collegalo prima di eliminare le librerie non usate: se al suo posto c'è una cartella vuota si eliminano anche quelle in uso, e si installano di nuovo alla prima chiamata.
+- `live` e `prova` nello stesso progetto condividono bozze e gruppi di variabili, e chi ha `deploy` su uno solo dei due legge comunque tutto il progetto, compresi i log dell'altro. Per tenerli separati del tutto servono due progetti.
+- `read` mostra log e test salvati: se una funzione scrive un segreto nel log, si legge. Mostra anche ciò che si è pubblicato attraverso un collegamento messo a mano nella bozza verso un file esterno, perché pubblicare ne copia il contenuto. Gli zip con dei collegamenti sono rifiutati.
+- I permessi seguono il nome del progetto: se lo elimini e ne crei un altro uguale, i token di prima valgono anche per quello. Lo stesso vale per le librerie, che restano sul disco finché non premi **Elimina le librerie non usate**. Se hai eliminato il progetto per una libreria dannosa, dai a quello nuovo un altro nome: il pulsante lascia le librerie installate nell'ultima ora, e una dannosa può cambiare la propria data per restare.
+- Non resta traccia di quale token ha fatto che cosa.
+- Fino alla 0.10.0 la console si apriva con una password. Se torni a una di quelle versioni e non l'avevi scelta, sceglila subito: può farlo chiunque arrivi alla porta di LiteFunc.
+- Prima di tornare a una versione precedente di LiteFunc revoca i token con `monitor`: quella considera rovinato l'intero file dei token, e non funziona più nessuno. Poi, a servizio fermo, cancella `schedules.json` in `data/engines/main` e, se c'è, in `data`: altrimenti, quando passi di nuovo a una versione recente, le partenze a orario avvenute nel frattempo risultano perse. Le versioni fino alla 0.6.5 non leggono `data/settings.json`: cancellano subito dal log le chiamate più vecchie di 30 giorni e fanno partire gli orari che avevi sospeso tutti insieme. Fino alla 0.11.0 c'è un programma solo: rimetti anche il `compose.yaml` di quella versione. Quelle senza isolamento delle funzioni, inoltre, non applicano da sé il filtro di Docker, e con le voci di `security_opt` di adesso resterebbero senza.
+- Chi ruba un token di gestione ha tutta la console: per questo è meglio che scada.
+- Una funzione pubblica può essere chiamata da chiunque quante volte vuole, e riempie la coda del suo deployment: chi chiama le altre funzioni dello stesso deployment può ricevere 503. Un limite alle richieste si mette nel proxy.
+- Rete, CPU, memoria e disco sono in comune: una funzione, o un deployment molto carico, può rallentare tutti gli altri o riempire il disco. I posti per le chiamate sono in comune tranne uno: se i deployment attivi sono più di uno, nessuno può prenderli tutti. Con un posto solo questa riserva non c'è.
+- Le funzioni a orario usano gli stessi posti delle chiamate: molte nello stesso minuto fanno aspettare chi chiama. Nessuna viene rifiutata perché il servizio è occupato.
+- Se il servizio è spento all'ora di una partenza, quella partenza non si recupera, ma quando riparte il log lo dice. Se la precedente dello stesso orario è ancora in corso, si salta e il log lo dice.
+- Le chiamate che aspettano un nuovo tentativo lasciano il posto alle altre, e non c'è un limite a quante possono aspettare.
+- Quando il servizio si ferma, le chiamate in corso hanno 5 secondi per finire; poi si interrompono, e i tentativi che mancano non si fanno. Se era in corso una funzione a orario, il log dice che è stata interrotta.
+- Una funzione a orario presente in due deployment attivi, o su due istanze, parte in ognuno: per fermarne uno c'è **Sospendi**.
+- Cambiare un valore in un gruppo di variabili cambia subito i deployment che lo usano, e dalla console non si torna al valore di prima.
+- Gli aggiornamenti di sicurezza delle librerie non arrivano da soli: bisogna pubblicare di nuovo la funzione e aggiornare il deployment.
+- La versione di Python e i programmi di sistema sono quelli del container, uguali per tutti: un'immagine nuova può cambiarli anche per i deployment esistenti.
+- LiteFunc non controlla che davanti ci sia HTTPS: senza, i token viaggiano in chiaro.
+- Le funzioni pubbliche si possono chiamare da qualsiasi pagina, con un collegamento o un modulo; lo script di un sito con un altro indirizzo, di norma, non può leggerne la risposta.
+- Le pagine HTML prodotte dalle funzioni sono limitate con `Content-Security-Policy: sandbox`, perché in una prova, o con un nome solo per tutti e due i programmi, condividono l'indirizzo con la console: così i loro script non arrivano al tuo token. Una funzione che serve un'applicazione web completa può indicare la propria `Content-Security-Policy`, ma allora, a quell'indirizzo, i suoi script possono prenderlo. Se le funzioni hanno un nome tutto loro, può succedere solo in una prova.
+- Il limite di memoria vale per ogni processo, non per la somma dei processi figli, e solo su Linux (quindi sempre nel container).
+- Se la console è ferma le chiamate non si perdono: aspettano in `data/engines` e arrivano nel registro quando riparte.
+- Il registro (`data/calls.db`) conserva 30 giorni di esiti, consumi e log, o di più se lo scegli. Non contiene richieste e risposte, salvo ciò che la funzione stessa scrive nel log o in un messaggio d'errore. Le richieste di esempio salvate dalla console restano invece in `tests/`, file compresi.

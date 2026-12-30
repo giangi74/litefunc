@@ -13,7 +13,8 @@ Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò
 - Nella sezione **Codice** ha una scheda solo ciò che è aperto. **Nuovo file** ed **Elimina** sono nella finestra dei file.
 - Le API hanno quattro operazioni nuove sui file di una bozza: `content` per scaricare e per caricare, `files-move` e `files-delete`.
 - Un pulsante in fondo al menu passa dal tema chiaro a quello scuro. La scelta, che c'è anche in **Impostazioni e manutenzione**, vale solo in quel browser; senza, il tema resta quello del sistema.
-- Nel job di Nomad un programma acceso che non risponde più riparte da solo, senza fermare l'altro. Il README spiega che cosa aggiungere se più server condividono i dati.
+- Nel job di Nomad un programma acceso che non risponde più riparte da solo, senza fermare l'altro. `docs/nomad.it.md` spiega che cosa aggiungere se più server condividono i dati.
+- Il README è più corto, con l'inglese in `README.md` e l'italiano in `README.it.md`. Nomad, proxy, limiti e il resto sono in `docs/`.
 
 ### 0.20.0 (30-12-2026)
 
@@ -114,7 +115,8 @@ Up to 0.11.0 this is a summary, written afterwards. **Warning** marks what chang
 - In the **Code** section only what is open has a tab. **New file** and **Delete** are in the window of the files.
 - The API has four new operations on the files of a draft: `content` to download and to upload, `files-move` and `files-delete`.
 - A button at the bottom of the menu switches between the light and the dark theme. The choice, which is also in **Settings and maintenance**, applies only in that browser; without it, the theme is still that of the system.
-- In the Nomad job, a program that is running but no longer answers is started again by itself, without stopping the other one. The README says what to add if several servers share the data.
+- In the Nomad job, a program that is running but no longer answers is started again by itself, without stopping the other one. `docs/nomad.md` says what to add if several servers share the data.
+- The README is shorter, with English in `README.md` and Italian in `README.it.md`. Nomad, proxy, limits and the rest are in `docs/`.
 
 ### 0.20.0 (2026-12-30)
 

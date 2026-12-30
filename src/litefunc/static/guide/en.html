@@ -171,7 +171,7 @@ with urllib.request.urlopen(request) as response:
 </ol>
 <p>From then on it answers the whole Internet, if the server can be reached. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#public"/></svg>, the globe, reminds you next to the name in the page of the project and in that of the deployment, and with the words <b>No token</b> above the title of the function. If instead it takes a token there is <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg>, the key, with the words <b>With token</b>. To go back choose <b>Those with a token</b> and repeat the same steps, or activate the earlier version again.</p>
 <p>A public function can be called as many times as anyone likes, and fills the queue of its deployment: with too many calls, the other functions of that deployment answer 503 too. A limit goes in the proxy, the program that receives the requests from the Internet and passes them to LiteFunc.</p>
-<p>With the proxy you can also give it a name all of its own, such as <code>https://greetings.example.com/</code> in place of <code>https://functions.example.com/shop/greetings</code>. This applies to every function and to the chains, public or not: the README says how to do it with Caddy, nginx and Apache. The console goes on showing the long address.</p>
+<p>With the proxy you can also give it a name all of its own, such as <code>https://greetings.example.com/</code> in place of <code>https://functions.example.com/shop/greetings</code>. This applies to every function and to the chains, public or not: <code>docs/proxy.md</code> says how to do it with Caddy, nginx and Apache. The console goes on showing the long address.</p>
 
 <h3>Who sees the details of the errors</h3>
 <p>If something goes wrong, whoever sends a token with <code>call</code> receives everything: the message, the file, the line and, in a chain, the step. Whoever calls a public function without a token receives only a generic message and the number of the call. With that number you find it again in the <b>Log</b>, where the rest is.</p>
@@ -409,7 +409,7 @@ docker compose up -d --wait</code></pre>
 <h3>What remains possible</h3>
 <p>The box separates the files and the secrets of the projects. It is not enough to run code written by strangers:</p>
 <ul>
-  <li><strong>The pages.</strong> A function can serve a page with a <code>Content-Security-Policy</code> of its own, that is decide by itself what its scripts can do. If you open it at the same address as the console, those scripts can take your token. To avoid it give the server two names, one for the console and one for the functions: the README says how.</li>
+  <li><strong>The pages.</strong> A function can serve a page with a <code>Content-Security-Policy</code> of its own, that is decide by itself what its scripts can do. If you open it at the same address as the console, those scripts can take your token. To avoid it give the server two names, one for the console and one for the functions: <code>docs/proxy.md</code> says how.</li>
   <li><strong>The same project.</strong> Whoever has <code>write</code> on a project can change all its functions. And a library that runs code while it is installed can change the libraries of that whole project, those of the versions already published included.</li>
   <li><strong>A deleted project.</strong> Its libraries stay on the disk, and a new project with the same name would use them. If you deleted it because a library was harmful, give the new one another name. <a href="/console/guide/en.html#server">Delete unused libraries</a> is not enough: it leaves those installed in the last hour, and a harmful library can change its own date in order to stay.</li>
   <li><strong>The resources.</strong> Network, CPU, memory, disk and slots for the calls are shared: a function can slow everything down, or fill the disk.</li>
@@ -482,7 +482,7 @@ def handler(event, context):
 <pre><code>docker compose exec console litefunc token create laptop</code></pre>
 <p>If LiteFunc runs on Nomad, the command is <code>nomad alloc exec -task console -job litefunc litefunc token create laptop</code>. Then open <code>http://localhost:8081/console</code>, or the address you gave the console in the proxy.</p>
 <p>The page remembers it until you close the tab. If the browser offers to save it like a password you can accept: but then whoever uses that browser can log in. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#logout"/></svg> <b>Log out</b> forgets it, but does not revoke it. If you lose it or it has expired, create another token with the same command and revoke the old one. If you revoke the one you are logged in with, the console asks for another at once.</p>
-<p>To get there from another computer you need an address with HTTPS: the README says how to prepare it.</p>
+<p>To get there from another computer you need an address with HTTPS: <code>docs/proxy.md</code> says how to prepare it.</p>
 
 <h2 id="zabbix">Connect Zabbix</h2>
 <p>Zabbix is a monitoring program: it keeps an eye on services and computers, and warns you when something is wrong. Connected to LiteFunc it reads its state once a minute, and warns you if it is off, if a function fails or does not start on schedule, or if the disk fills up.</p>
@@ -649,7 +649,7 @@ docker compose up -d --wait</code></pre>
 <pre><code>git pull &amp;&amp;
   docker compose pull &amp;&amp;
   docker compose up -d --wait</code></pre>
-<p>Docker downloads the new image, ready-made, then LiteFunc starts again: for a few seconds it does not answer. If something cannot be downloaded, the earlier version stays on. At the end check the version at the bottom of the menu, and that the Monitor says that the isolation is <b>Active</b>. What changes in every version, and what must be done by hand, is in <code>CHANGELOG.md</code>: read it first. The steps for those who changed the code and for Nomad are in the README.</p>
+<p>Docker downloads the new image, ready-made, then LiteFunc starts again: for a few seconds it does not answer. If something cannot be downloaded, the earlier version stays on. At the end check the version at the bottom of the menu, and that the Monitor says that the isolation is <b>Active</b>. What changes in every version, and what must be done by hand, is in <code>CHANGELOG.md</code>: read it first. The steps for those who changed the code are in the README, those for Nomad in <code>docs/nomad.md</code>.</p>
 
 <h2 id="api">Control LiteFunc from a program</h2>
 <p>What you do in the console can also be done by a program, if it has a token with the right permissions. The addresses start with <code>/api</code>, and the token is sent as for a function, in the <code>X-LiteFunc-Token</code> header:</p>

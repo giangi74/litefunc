@@ -171,7 +171,7 @@ with urllib.request.urlopen(request) as response:
 </ol>
 <p>Da quel momento risponde a tutta Internet, se il server è raggiungibile. Lo ricorda <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#public"/></svg>, il mondo, accanto al nome nella pagina del progetto e in quella del deployment, e con la scritta <b>Senza token</b> sopra il titolo della funzione. Se invece serve un token c'è <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg>, la chiave, con la scritta <b>Con token</b>. Per tornare indietro scegli <b>Chi ha un token</b> e ripeti gli stessi passi, oppure riattiva la versione di prima.</p>
 <p>Una funzione pubblica può essere chiamata quante volte si vuole, e riempie la coda del suo deployment: con troppe chiamate, anche le altre funzioni di quel deployment rispondono 503. Un limite si mette nel proxy, il programma che riceve le richieste da Internet e le passa a LiteFunc.</p>
-<p>Con il proxy puoi anche darle un nome tutto suo, come <code>https://saluti.example.com/</code> al posto di <code>https://functions.example.com/negozio/saluti</code>. Vale per ogni funzione e per le catene, pubbliche o no: come si fa con Caddy, nginx e Apache è scritto nel README. La console continua a mostrare l'indirizzo lungo.</p>
+<p>Con il proxy puoi anche darle un nome tutto suo, come <code>https://saluti.example.com/</code> al posto di <code>https://functions.example.com/negozio/saluti</code>. Vale per ogni funzione e per le catene, pubbliche o no: come si fa con Caddy, nginx e Apache è scritto in <code>docs/proxy.it.md</code>. La console continua a mostrare l'indirizzo lungo.</p>
 
 <h3>Chi vede i dettagli degli errori</h3>
 <p>Se qualcosa va storto, chi presenta un token con <code>call</code> riceve tutto: il messaggio, il file, la riga e, in una catena, il passo. Chi chiama senza token una funzione pubblica riceve solo un messaggio generico e il numero della chiamata. Con quel numero la ritrovi nel <b>Log</b>, dove c'è il resto.</p>
@@ -409,7 +409,7 @@ docker compose up -d --wait</code></pre>
 <h3>Che cosa resta possibile</h3>
 <p>Il recinto separa i file e i segreti dei progetti. Non basta per eseguire codice di sconosciuti:</p>
 <ul>
-  <li><strong>Le pagine.</strong> Una funzione può servire una pagina con una propria <code>Content-Security-Policy</code>, cioè decidere da sé che cosa possono fare i suoi script. Se la apri allo stesso indirizzo della console, quegli script possono prendere il tuo token. Per evitarlo dai due nomi al server, uno per la console e uno per le funzioni: come si fa è nel README.</li>
+  <li><strong>Le pagine.</strong> Una funzione può servire una pagina con una propria <code>Content-Security-Policy</code>, cioè decidere da sé che cosa possono fare i suoi script. Se la apri allo stesso indirizzo della console, quegli script possono prendere il tuo token. Per evitarlo dai due nomi al server, uno per la console e uno per le funzioni: come si fa è in <code>docs/proxy.it.md</code>.</li>
   <li><strong>Lo stesso progetto.</strong> Chi ha <code>write</code> su un progetto può cambiarne tutte le funzioni. E una libreria che esegue del codice mentre si installa può cambiare le librerie di tutto quel progetto, anche quelle delle versioni già pubblicate.</li>
   <li><strong>Un progetto eliminato.</strong> Le sue librerie restano sul disco, e un progetto nuovo con lo stesso nome le userebbe. Se lo hai eliminato perché una libreria era dannosa, dai a quello nuovo un altro nome. <a href="/console/guide/it.html#server">Elimina le librerie non usate</a> non basta: lascia quelle installate nell'ultima ora, e una libreria dannosa può cambiare la propria data per restare.</li>
   <li><strong>Le risorse.</strong> Rete, CPU, memoria, disco e posti per le chiamate sono in comune: una funzione può rallentare tutto, o riempire il disco.</li>
@@ -482,7 +482,7 @@ def handler(event, context):
 <pre><code>docker compose exec console litefunc token create portatile</code></pre>
 <p>Se LiteFunc gira su Nomad, il comando è <code>nomad alloc exec -task console -job litefunc litefunc token create portatile</code>. Poi apri <code>http://localhost:8081/console</code>, o l'indirizzo che hai dato alla console nel proxy.</p>
 <p>La pagina lo ricorda finché non chiudi la scheda. Se il browser propone di salvarlo come una password puoi accettare: chiunque usi quel browser potrà però entrare. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#logout"/></svg> <b>Esci</b> lo dimentica, ma non lo revoca. Se lo perdi o è scaduto, crea un altro token con lo stesso comando e revoca quello vecchio. Se revochi quello con cui sei entrato, la console te ne chiede subito un altro.</p>
-<p>Per arrivarci da un altro computer serve un indirizzo con HTTPS: come si prepara è scritto nel README.</p>
+<p>Per arrivarci da un altro computer serve un indirizzo con HTTPS: come si prepara è scritto in <code>docs/proxy.it.md</code>.</p>
 
 <h2 id="zabbix">Collegare Zabbix</h2>
 <p>Zabbix è un programma di monitoraggio: controlla servizi e computer, e avvisa quando qualcosa non va. Collegato a LiteFunc legge il suo stato una volta al minuto, e ti avvisa se è spento, se una funzione dà errori o non parte a orario, o se il disco si riempie.</p>
@@ -649,7 +649,7 @@ docker compose up -d --wait</code></pre>
 <pre><code>git pull &amp;&amp;
   docker compose pull &amp;&amp;
   docker compose up -d --wait</code></pre>
-<p>Docker scarica l'immagine nuova già pronta, poi LiteFunc riparte: per qualche secondo non risponde. Se qualcosa non si scarica, resta accesa la versione di prima. Alla fine controlla la versione in fondo al menu, e che il Monitor dica che l'isolamento è <b>Attivo</b>. Che cosa cambia in ogni versione, e che cosa va fatto a mano, è in <code>CHANGELOG.md</code>: leggilo prima. I passi per chi ha modificato il codice e per Nomad sono nel README.</p>
+<p>Docker scarica l'immagine nuova già pronta, poi LiteFunc riparte: per qualche secondo non risponde. Se qualcosa non si scarica, resta accesa la versione di prima. Alla fine controlla la versione in fondo al menu, e che il Monitor dica che l'isolamento è <b>Attivo</b>. Che cosa cambia in ogni versione, e che cosa va fatto a mano, è in <code>CHANGELOG.md</code>: leggilo prima. I passi per chi ha modificato il codice sono nel README, quelli per Nomad in <code>docs/nomad.it.md</code>.</p>
 
 <h2 id="api">Comandare LiteFunc da un programma</h2>
 <p>Ciò che fai nella console lo può fare anche un programma, se ha un token con i permessi giusti. Gli indirizzi iniziano con <code>/api</code>, e il token si manda come per una funzione, nell'intestazione <code>X-LiteFunc-Token</code>:</p>
