@@ -7148,6 +7148,7 @@ def test_many_tabs(files, project):
     files.focus("#files [aria-selected=true]")
     for _ in range(8):  # all around
         files.keyboard.press("ArrowRight")
+        files.wait_for_timeout(200)  # the browser scrolls too, a little later, if it is not told not to
         visible()
     assert files.locator("#files").evaluate("e => e.scrollWidth > e.clientWidth")
 

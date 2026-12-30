@@ -406,7 +406,10 @@ function renderTabs(container, items, selected, choose, close) {
           onkeydown: (e) => {
             const { keys } = container;
             const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-            if (step) container.choose(keys[(keys.indexOf(key) + step + keys.length) % keys.length]);
+            if (step) {
+              e.preventDefault(); // the row would also scroll by itself, past the chosen tab
+              container.choose(keys[(keys.indexOf(key) + step + keys.length) % keys.length]);
+            }
             if (closable && ["Delete", "Backspace"].includes(e.key)) container.close(key);
           },
         },
