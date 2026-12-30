@@ -1,3 +1,4 @@
+import os
 import shutil
 import time
 from dataclasses import asdict
@@ -108,7 +109,7 @@ def test_read_and_write(make):
     assert new["text"] == "è\r\nb" and (draft / "rules/a.txt").read_bytes() == "è\r\nb".encode()
     after = drafts.write(draft, "rules/a.txt", "c", new["fingerprint"])
     assert after["text"] == "c" and after["fingerprint"] != new["fingerprint"]
-    assert {"path": "rules/a.txt", "fingerprint": after["fingerprint"]} in drafts.list_files(draft)
+    assert {"path": "rules/a.txt", "fingerprint": after["fingerprint"], "size": 1, "is_text": True} in drafts.list_files(draft)
 
 
 def test_list_files_skips_technical_folders(make):
@@ -149,21 +150,218 @@ def test_delete(make):
     assert not (draft / "requirements.txt").exists()
 
 
+def tree(folder):
+    """Files with their content, and the folders: also the empty ones must be as they were."""
+    return {str(p.relative_to(folder)): p.read_bytes() if p.is_file() else None for p in folder.rglob("*")}
+
+
+def item(draft, path, to=None):
+    """What the console sends to move a file, or to delete it."""
+    fingerprint = drafts.read(draft, path)["fingerprint"]
+    return {"path": path, "fingerprint": fingerprint} if to is None else {"from": path, "to": to, "fingerprint": fingerprint}
+
+
+@pytest.fixture
+def full(make):
+    """A draft with some files, also in folders."""
+    draft = make("f")
+    for path in ("rules/a.txt", "rules/sub/b.txt", "img/logo.txt", "config.py"):
+        (draft / path).parent.mkdir(parents=True, exist_ok=True)
+        (draft / path).write_text(path)
+    return draft
+
+
+@pytest.fixture
+def received(project):
+    """Writes a file as it has just arrived, beside the draft."""
+
+    def _received(content=b"new"):
+        file = project / "functions/f/.tmp-received"
+        file.write_bytes(content)
+        file.chmod(0o600)  # as tempfile makes them
+        return file
+
+    return _received
+
+
+def test_list_files_says_size_and_kind(make):
+    draft = make("f")
+    (draft / "a.bin").write_bytes(b"\xff\xfe")
+    (draft / "b.txt").write_text("è", encoding="utf-8")
+    (draft / "c.txt").write_bytes(b"x" * (drafts.MAX_TEXT + 1))
+    found = {f["path"]: (f["size"], f["is_text"]) for f in drafts.list_files(draft)}
+    assert (found["a.bin"], found["b.txt"], found["c.txt"]) == ((2, False), (2, True), (drafts.MAX_TEXT + 1, False))
+
+
+def test_list_files_skips_what_disappears(full, monkeypatch):
+    read = Path.read_bytes
+
+    def taken_away(file):
+        if file.name == "config.py":
+            file.unlink()
+        return read(file)
+
+    monkeypatch.setattr(Path, "read_bytes", taken_away)
+    paths = [f["path"] for f in drafts.list_files(full)]
+    assert "config.py" not in paths and "handler.py" in paths
+
+
+def test_upload(make, received):
+    draft = make("f")
+    content, source = bytes(range(256)), received(bytes(range(256)))
+    saved = drafts.upload(draft, "a/b/x.bin", source, None)
+    assert (draft / "a/b/x.bin").read_bytes() == content and not source.exists()
+    assert (draft / "a/b/x.bin").stat().st_mode & 0o777 == 0o644
+    assert saved in drafts.list_files(draft) and saved["size"] == 256
+
+    (draft / "a/b/x.bin").chmod(0o755)
+    with pytest.raises(Conflict):
+        drafts.upload(draft, "a/b/x.bin", received(), None)
+    assert (draft / "a/b/x.bin").read_bytes() == content
+    drafts.upload(draft, "a/b/x.bin", received(), saved["fingerprint"])
+    assert (draft / "a/b/x.bin").read_bytes() == b"new" and (draft / "a/b/x.bin").stat().st_mode & 0o777 == 0o755
+
+
+def test_upload_limits(make, received, monkeypatch):
+    draft = make("f")
+    monkeypatch.setattr(drafts, "MAX_DRAFT_MB", 1)
+    big = drafts.upload(draft, "big.bin", received(b"x" * 900_000), None)
+    before = tree(draft)
+    with pytest.raises(EngineError) as e:
+        drafts.upload(draft, "new/other.bin", received(b"x" * 200_000), None)
+    assert e.value.code == 413 and tree(draft) == before
+
+    (draft / "beyond.bin").write_bytes(b"x" * 500_000)  # copied by hand: the draft is already over
+    with pytest.raises(EngineError) as e:
+        drafts.upload(draft, "big.bin", received(b"x" * 900_001), big["fingerprint"])
+    assert e.value.code == 413 and (draft / "big.bin").stat().st_size == 900_000
+    drafts.upload(draft, "big.bin", received(b"x" * 899_999), big["fingerprint"])
+    assert (draft / "big.bin").stat().st_size == 899_999
+
+
+def test_upload_too_many(make, received, monkeypatch):
+    draft = make("f")
+    monkeypatch.setattr(drafts, "MAX_DRAFT_FILES", 4)
+    first = drafts.upload(draft, "one.txt", received(), None)
+    with pytest.raises(EngineError) as e:
+        drafts.upload(draft, "two.txt", received(), None)
+    assert e.value.code == 413 and not (draft / "two.txt").exists()
+    drafts.upload(draft, "one.txt", received(b"again"), first["fingerprint"])  # it takes the place of another
+
+
+@pytest.mark.parametrize("path", ["rules", "config.py/x", "config.py/deep/x"])
+def test_file_and_folder_with_the_same_name(full, received, path):
+    before = tree(full)
+    for action in (
+        lambda: drafts.upload(full, path, received(), None),
+        lambda: drafts.write(full, path, "x", None),
+        lambda: drafts.move_files(full, [item(full, "img/logo.txt", path)]),
+    ):
+        with pytest.raises(EngineError) as e:
+            action()
+        assert e.value.code == 422 and tree(full) == before
+
+
+def test_move_files(full):
+    drafts.move_files(full, [item(full, "rules/a.txt", "img/rules/a.txt"), item(full, "rules/sub/b.txt", "img/rules/sub/b.txt")])
+    assert (full / "img/rules/a.txt").read_text() == "rules/a.txt" and (full / "img/rules/sub/b.txt").read_text() == "rules/sub/b.txt"
+    assert not (full / "rules").exists() and (full / "img/logo.txt").exists()
+
+
+@pytest.mark.parametrize("moves", [
+    [("config.py", "new.py"), ("rules/a.txt", "img/logo.txt")],  # the destination is taken
+    [("config.py", "x"), ("rules/a.txt", "x")],
+    [("config.py", "x"), ("rules/a.txt", "x/y")],  # x would be both a file and a folder
+    [("config.py", "rules/a.txt"), ("rules/a.txt", "config.py")],  # an exchange
+    [("config.py", "x"), ("config.py", "y")],
+    [("config.py", "x"), ("handler.py", "y")],
+    [("config.py", "x"), ("requirements.txt", "rules/requirements.txt")],
+    [("config.py", "x"), ("rules/a.txt", "../x")],
+])  # fmt: skip
+def test_move_all_or_nothing(full, moves):
+    before = tree(full)
+    with pytest.raises(EngineError) as e:
+        drafts.move_files(full, [item(full, old, new) for old, new in moves])
+    assert e.value.code == 422 and tree(full) == before
+
+
+def test_move_a_file_changed_meanwhile(full):
+    items = [item(full, "config.py", "x"), item(full, "rules/a.txt", "y")]
+    (full / "rules/a.txt").write_text("from outside")
+    before = tree(full)
+    with pytest.raises(Conflict) as e:
+        drafts.move_files(full, items)
+    assert e.value.current["text"] == "from outside" and tree(full) == before
+
+
+def test_move_undone_after_a_disk_error(full, monkeypatch):
+    before, rename, calls = tree(full), os.rename, []
+
+    def failing(old, new):
+        calls.append(new)
+        if len(calls) == 3:
+            raise OSError(28, "No space left on device")
+        rename(old, new)
+
+    monkeypatch.setattr(os, "rename", failing)
+    with pytest.raises(OSError, match="No space"):
+        drafts.move_files(full, [item(full, path, f"new/{path}") for path in ("config.py", "rules/a.txt", "rules/sub/b.txt")])
+    assert len(calls) == 5 and tree(full) == before
+
+
+def test_change_of_case(make):
+    draft = make("f")
+    (draft / "Listino.csv").write_text("a")
+    drafts.move_files(draft, [item(draft, "Listino.csv", "listino.csv")])
+    assert [p.name for p in draft.glob("*.csv")] == ["listino.csv"]
+
+
+def test_delete_files(full):
+    drafts.delete_files(full, [item(full, "rules/a.txt"), item(full, "rules/sub/b.txt")])
+    assert not (full / "rules").exists() and (full / "img/logo.txt").exists()
+
+    items = [item(full, "config.py"), item(full, "img/logo.txt")]
+    (full / "img/logo.txt").write_text("from outside")
+    before = tree(full)
+    with pytest.raises(Conflict):
+        drafts.delete_files(full, items)
+    with pytest.raises(EngineError) as e:
+        drafts.delete_files(full, [item(full, "config.py"), item(full, "handler.py")])
+    assert e.value.code == 422 and tree(full) == before
+    drafts.delete_files(full, [item(full, "requirements.txt")])
+    assert not (full / "requirements.txt").exists()
+
+
+def test_delete_leaves_no_empty_folder(full):
+    drafts.delete(full, "rules/sub/b.txt", item(full, "rules/sub/b.txt")["fingerprint"])
+    assert not (full / "rules/sub").exists() and (full / "rules/a.txt").exists()
+    drafts.delete(full, "rules/a.txt", item(full, "rules/a.txt")["fingerprint"])
+    assert not (full / "rules").exists() and full.is_dir()
+    drafts.write(full, "rules", "now a file", None)
+
+
 @pytest.mark.parametrize("path", ["../x", "/etc/passwd", "a/../../x", "", ".", "a//b", "a\0b", "outside/x", "outside.txt", "__pycache__/x", ".git/config"])  # fmt: skip
 def test_rejected_paths(make, tmp_path, path):
     draft = make("f")
     (tmp_path / "x").write_text("secret")
+    for name in ("handler.txt", "notes.txt"):
+        (draft / name).write_text("x")
     (draft / "outside").symlink_to(tmp_path)
     (draft / "outside.txt").symlink_to(tmp_path / "x")
     for action in (
         lambda: drafts.read(draft, path),
         lambda: drafts.write(draft, path, "x", None),
         lambda: drafts.delete(draft, path, None),
+        lambda: drafts.upload(draft, path, tmp_path / "x", None),
+        lambda: drafts.move_files(draft, [{"from": path, "to": "y", "fingerprint": None}]),
+        lambda: drafts.move_files(draft, [item(draft, "handler.txt", "y"), item(draft, "notes.txt", path)]),
+        lambda: drafts.delete_files(draft, [{"path": path, "fingerprint": None}]),
     ):
         with pytest.raises(EngineError) as e:
             action()
         assert e.value.code == 422
     assert not any(f["path"].startswith("outside") for f in drafts.list_files(draft))
+    assert (tmp_path / "x").read_text() == "secret" and (draft / "handler.txt").exists()
 
 
 def test_read_missing_file(make):
@@ -356,8 +554,6 @@ def test_versions(make, project):
 
 
 def test_version_date(make, project):
-    import os
-
     os.utime(make("f"), (1, 1))
     publish(project, "f")
     assert abs(drafts.list_versions(project, "f")[0]["date"] - time.time()) < 60

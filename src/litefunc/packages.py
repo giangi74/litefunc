@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from litefunc import drafts
-from litefunc.functions import function_folder, is_valid_name, parse_variables
+from litefunc.functions import EngineError, function_folder, is_valid_name, parse_variables
 from litefunc.i18n import t
 
 MAX_ZIP_MB = 50
@@ -51,6 +51,19 @@ def export_function(project: Path, name: str, file: BinaryIO, calls: Iterable[di
         if calls is not None:
             with z.open(f"{name}/logs/calls.csv", "w", force_zip64=True) as output:
                 _write_csv(output, calls)
+
+
+def export_files(draft: Path, paths: list[str], file: BinaryIO) -> None:
+    """Files and folders of a draft, with the paths they have in it."""
+    listed, wanted = [f["path"] for f in drafts.list_files(draft)], set()
+    for path in paths:
+        found = [name for name in listed if name == path or name.startswith(f"{path}/")]
+        if not found:
+            raise EngineError(404, t("file.not_found", path=path))
+        wanted.update(found)
+    with _new_zip(file) as z:
+        for name in sorted(wanted):
+            z.write(draft / name, name)
 
 
 def _write_csv(output: BinaryIO, calls: Iterable[dict]) -> None:

@@ -11,6 +11,8 @@ import re
 import shutil
 import time
 import uuid
+from collections import Counter
+from contextlib import suppress
 from dataclasses import asdict
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -43,6 +45,8 @@ BUILT_IN = {  # the folders of TEMPLATES, in the order of the list: the keys of 
 }
 EXCLUDED = {"__pycache__", ".venv", ".git"}
 MAX_TEXT = 2 * 1024 * 1024
+FIXED = ("function.yaml", "handler.py", "requirements.txt")  # the engine looks for them by name, next to the code
+MAX_FILE_MB, MAX_DRAFT_MB, MAX_DRAFT_FILES = 20, 50, 1000  # only for what is uploaded: a draft already over them goes on working
 
 
 class Conflict(Exception):
@@ -180,11 +184,20 @@ def _state(base: Path, path: str) -> dict | None:
     if not file.is_file():
         return None
     content = file.read_bytes()
+    return {"path": path, "text": _text(content), "fingerprint": _fingerprint(content)}
+
+
+def _text(content: bytes) -> str | None:
+    """None if the console cannot edit it."""
     try:
-        text = content.decode() if len(content) <= MAX_TEXT else None
+        return content.decode() if len(content) <= MAX_TEXT else None
     except UnicodeDecodeError:
-        text = None
-    return {"path": path, "text": text, "fingerprint": _fingerprint(content)}
+        return None
+
+
+def _entry(base: Path, path: str) -> dict:
+    content = (base / path).read_bytes()
+    return {"path": path, "fingerprint": _fingerprint(content), "size": len(content), "is_text": _text(content) is not None}
 
 
 def list_files(folder: Path) -> list[dict]:
@@ -192,7 +205,8 @@ def list_files(folder: Path) -> list[dict]:
     for file in sorted(folder.rglob("*")):
         parts = file.relative_to(folder).parts
         if file.is_file() and not EXCLUDED.intersection(parts) and file.resolve().is_relative_to(folder.resolve()):
-            found.append({"path": "/".join(parts), "fingerprint": _fingerprint(file.read_bytes())})
+            with suppress(FileNotFoundError):  # another editor has just taken it away
+                found.append(_entry(folder, "/".join(parts)))
     return found
 
 
@@ -210,9 +224,30 @@ def _check(base: Path, path: str, fingerprint: str | None) -> Path:
     return base / path
 
 
+def _free(base: Path, path: str) -> Path:
+    """EngineError if there is a folder with that name, or a file with the name of one of its folders."""
+    file = _inside(base, path)
+    if file.is_dir():
+        raise EngineError(422, t("path.taken", path=path))
+    for parent in Path(path).parents[:-1]:
+        if os.path.lexists(base / parent) and not (base / parent).is_dir():
+            raise EngineError(422, t("path.taken", path=parent))
+    return file
+
+
+def _prune(base: Path, folder: Path) -> None:
+    """Removes the folders left empty, up to `base`: a file could not take their name."""
+    with suppress(OSError):  # the first that is not empty
+        while folder != base:
+            with suppress(FileNotFoundError):
+                folder.rmdir()
+            folder = folder.parent
+
+
 def write(base: Path, path: str, text: str, fingerprint: str | None) -> dict:
     """`fingerprint` is the one of the file that was read; None if the file must not exist yet."""
-    file = _check(base, path, fingerprint)
+    _check(base, path, fingerprint)
+    file = _free(base, path)
     file.parent.mkdir(parents=True, exist_ok=True)
     temporary = file.with_name(f".tmp-{uuid.uuid4().hex}")
     try:
@@ -226,7 +261,73 @@ def write(base: Path, path: str, text: str, fingerprint: str | None) -> dict:
 
 
 def delete(base: Path, path: str, fingerprint: str | None) -> None:
-    _check(base, path, fingerprint).unlink(missing_ok=True)
+    file = _check(base, path, fingerprint)
+    file.unlink(missing_ok=True)
+    _prune(base, file.parent)
+
+
+def upload(draft: Path, path: str, source: Path, fingerprint: str | None) -> dict:
+    """Moves `source`, which is on the same disk, to its place in the draft. `fingerprint` is as for `write`."""
+    _check(draft, path, fingerprint)
+    file = _free(draft, path)
+    sizes = {name: found.lstat().st_size for name, found in _entries(draft).items()}
+    size, before = source.stat().st_size, sizes.get(path, 0)
+    if path not in sizes and len(sizes) >= MAX_DRAFT_FILES:
+        raise EngineError(413, t("draft.too_many", max=MAX_DRAFT_FILES))
+    if size > before and sum(sizes.values()) - before + size > MAX_DRAFT_MB * 1024 * 1024:
+        raise EngineError(413, t("draft.too_large", max=MAX_DRAFT_MB))
+    file.parent.mkdir(parents=True, exist_ok=True)
+    source.chmod(file.stat().st_mode & 0o777 if file.exists() else 0o644)
+    os.replace(source, file)
+    return _entry(draft, path)
+
+
+def _vacant(draft: Path, old: Path, new: Path) -> None:
+    # it can be the same file, if only the case changes and the disk does not tell it apart
+    if os.path.lexists(new) and not os.path.samestat(old.lstat(), new.lstat()):
+        raise EngineError(422, t("path.taken", path=new.relative_to(draft)))
+
+
+def move_files(draft: Path, items: list[dict]) -> None:
+    """Each item has `from`, `to` and `fingerprint`. All or none: a name in use stays in use even if its file moves too."""
+    moves = {}
+    for item in items:
+        if item["from"] in FIXED:
+            raise EngineError(422, t("file.fixed", path=item["from"]))
+        old = _check(draft, item["from"], item["fingerprint"])
+        if old in moves:
+            raise EngineError(422, t("path.forbidden", path=repr(item["from"])))
+        moves[old] = _free(draft, item["to"])
+    wanted = Counter(moves.values())
+    for old, new in moves.items():
+        if wanted[new] > 1 or any(folder in wanted for folder in new.parents):
+            raise EngineError(422, t("path.taken", path=new.relative_to(draft)))
+        _vacant(draft, old, new)
+    done = []
+    try:
+        for old, new in moves.items():
+            new.parent.mkdir(parents=True, exist_ok=True)
+            _vacant(draft, old, new)  # two names that this disk holds equal
+            os.rename(old, new)
+            done.append((old, new))
+    except (OSError, EngineError):
+        for old, new in reversed(done):
+            with suppress(OSError):  # the others go back all the same
+                os.rename(new, old)
+        for new in moves.values():
+            _prune(draft, new.parent)
+        raise
+    for old in moves:
+        _prune(draft, old.parent)
+
+
+def delete_files(draft: Path, items: list[dict]) -> None:
+    """Each item has `path` and `fingerprint`. Nothing is deleted if one of them cannot be."""
+    if any(item["path"] == "handler.py" for item in items):
+        raise EngineError(422, t("file.needed"))
+    for file in [_check(draft, item["path"], item["fingerprint"]) for item in items]:
+        file.unlink(missing_ok=True)
+        _prune(draft, file.parent)
 
 
 def update_settings(draft: Path, values: dict, fingerprint: str | None) -> dict:
@@ -404,10 +505,7 @@ def _copy_into(source: Path, draft: Path) -> None:
     for path, old in _entries(draft).items():
         if path not in wanted:
             old.unlink()
-            for parent in old.relative_to(draft).parents[:-1]:  # a file may take the place of a folder left empty
-                if any((draft / parent).iterdir()):
-                    break
-                (draft / parent).rmdir()
+            _prune(draft, old.parent)
     for path, new in wanted.items():
         target = draft / path
         target.parent.mkdir(parents=True, exist_ok=True)

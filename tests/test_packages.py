@@ -13,7 +13,7 @@ from starlette.testclient import TestClient
 from litefunc import drafts, packages
 from litefunc.call_log import CallLog
 from litefunc.executor import Outcome
-from litefunc.functions import is_valid_name, publish
+from litefunc.functions import EngineError, is_valid_name, publish
 from litefunc.i18n import LANGUAGES, language
 from litefunc.projects import create_group, group_file
 from litefunc.server import GROUP_HEADER
@@ -90,6 +90,24 @@ def test_export_without_options(client, function):
 def test_export_history(client, function):
     z = download(client, "?history=1")
     assert {n.split("/")[2] for n in z.namelist() if n.startswith("f/versions/")} == {"0001", "0002", "0003", "0003.lock"}
+
+
+def test_export_files(make, tmp_path):
+    draft = make("f", "x = 1\n")
+    for path in ("rules/a.txt", "rules/sub/b.txt", "rules/__pycache__/x.pyc", "other.txt"):
+        (draft / path).parent.mkdir(parents=True, exist_ok=True)
+        (draft / path).write_text(path)
+    (tmp_path / "secret").write_text("secret")
+    (draft / "rules/outside").symlink_to(tmp_path / "secret")
+    file = io.BytesIO()
+    packages.export_files(draft, ["rules", "rules/a.txt", "handler.py"], file)
+    z = zipfile.ZipFile(file)
+    assert z.namelist() == ["handler.py", "rules/a.txt", "rules/sub/b.txt"]
+    assert z.read("rules/sub/b.txt") == b"rules/sub/b.txt" and z.read("handler.py") == b"x = 1\n"
+    for path in ("missing", "rule", "../draft", "rules/outside", ""):
+        with pytest.raises(EngineError) as e:
+            packages.export_files(draft, ["handler.py", path], io.BytesIO())
+        assert e.value.code == 404
 
 
 @pytest.mark.parametrize("code, delimiter", [("it", ";"), ("en", ",")])
