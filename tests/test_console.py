@@ -1,10 +1,12 @@
 import hashlib
+import io
 import json
 import re
 import shutil
 import sqlite3
 import time
 import tomllib
+import zipfile
 from dataclasses import replace
 from pathlib import Path
 
@@ -13,7 +15,7 @@ from conftest import Caller, create_app, management_token
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from litefunc import console, main, overview, sandbox
+from litefunc import console, drafts, main, overview, sandbox
 from litefunc.call_log import CallLog
 from litefunc.deployments import activate, active_version, create_deployment, create_version, delete_deployment, describe
 from litefunc.executor import Outcome
@@ -275,6 +277,115 @@ def test_new_file_and_delete(client, make):
     r = client.request("DELETE", "/api/projects/p/functions/f/files/rules/città.txt", json={"fingerprint": saved["fingerprint"]})
     assert r.status_code == 204 and not (draft / "rules/città.txt").exists()
     error(client.get("/api/projects/p/functions/f/files/..%2Ftests%2Fa.json"), 422)
+
+
+CONTENT, FILES = f"{P}/functions/f/content", f"{P}/functions/f"
+
+
+def tree(folder):
+    return {str(p.relative_to(folder)): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+
+def upload(client, path, content, fingerprint=None, function="f"):
+    params = {"path": path} | ({"fingerprint": fingerprint} if fingerprint else {})
+    return client.put(f"{P}/functions/{function}/content", params=params, content=content)
+
+
+def listed(client):
+    """The fingerprint of each file, as the page reads them."""
+    return {f["path"]: f["fingerprint"] for f in client.get(FILES).json()["files"]}
+
+
+@pytest.mark.parametrize("path", ["dati/listino 50% & più#1.xlsx", "a+b?.txt", "pagina.html", "vuoto", ".gitkeep"])
+def test_upload_and_download_a_file(client, make, path):
+    make("f")
+    content = b"" if path in ("vuoto", ".gitkeep") else bytes(range(256))
+    r = upload(client, path, content)
+    assert r.status_code == 200 and r.json() in client.get(FILES).json()["files"]
+    r = client.get(CONTENT, params={"path": path})
+    assert r.status_code == 200 and r.content == content
+    assert r.headers["content-type"] == "application/octet-stream" and r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["content-disposition"].startswith("attachment")  # never a page at the address of the console
+
+
+def test_download_several(client, make):
+    make("f", "x = 1\n")
+    for path in ("rules/a.txt", "rules/sub/b.txt", "other.txt"):
+        assert upload(client, path, path.encode()).status_code == 200
+
+    def names(*paths):
+        r = client.get(CONTENT, params={"path": list(paths)})
+        assert r.status_code == 200 and r.headers["content-disposition"] == 'attachment; filename="f-files.zip"', r.text
+        return zipfile.ZipFile(io.BytesIO(r.content)).namelist()
+
+    assert names("rules/sub/b.txt", "handler.py") == ["handler.py", "rules/sub/b.txt"]
+    assert names("rules") == ["rules/a.txt", "rules/sub/b.txt"]
+    error(client.get(CONTENT), 400)
+    for path in ("missing", "../draft/handler.py", ""):
+        error(client.get(CONTENT, params={"path": path}), 404)
+        error(client.get(CONTENT, params={"path": ["handler.py", path]}), 404)
+
+
+def test_upload_rejects(client, make):
+    draft = make("f")
+    first = upload(client, "a.bin", b"\xff").json()["fingerprint"]
+    before = tree(draft)
+    error(upload(client, "big.bin", b"x" * (drafts.MAX_FILE_MB * 1024 * 1024 + 1)), 413)
+    error(upload(client, "a.bin", b"new"), 409)
+    (draft / "a.bin").write_bytes(b"from outside")
+    assert error(upload(client, "a.bin", b"new", first), 409)["current"]["text"] == "from outside"
+    (draft / "a.bin").write_bytes(b"\xff")
+    error(upload(client, "../x", b"new"), 422)
+    error(client.put(CONTENT, content=b"new"), 400)
+    assert tree(draft) == before and [p.name for p in draft.parent.iterdir()] == ["draft"]
+
+
+def test_move_and_delete(client, make):
+    draft = make("f")
+    for path in ("rules/a.txt", "rules/b & c.txt"):
+        assert upload(client, path, path.encode()).status_code == 200
+    found = listed(client)
+    items = [{"from": path, "to": f"img/{path}", "fingerprint": found[path]} for path in ("rules/a.txt", "rules/b & c.txt")]
+    assert client.post(f"{FILES}/files-move", json={"items": items}).status_code == 204
+    assert not (draft / "rules").exists() and (draft / "img/rules/b & c.txt").read_text() == "rules/b & c.txt"
+    error(client.post(f"{FILES}/files-move", json={"items": items}), 409)  # they are no longer there
+
+    found = listed(client)
+    items = [{"path": path, "fingerprint": found[path]} for path in ("img/rules/a.txt", "img/rules/b & c.txt")]
+    error(client.post(f"{FILES}/files-delete", json={"items": [*items, {"path": "handler.py", "fingerprint": found["handler.py"]}]}), 422)
+    assert client.post(f"{FILES}/files-delete", json={"items": items}).status_code == 204
+    assert list(listed(client)) == ["function.yaml", "handler.py", "requirements.txt"] and not (draft / "img").exists()
+
+
+@pytest.mark.parametrize("operation", ["files-move", "files-delete"])
+@pytest.mark.parametrize("body", [{}, {"items": "x"}, {"items": ["x"]}, {"items": [{"fingerprint": "x"}]},
+                                  {"items": [{"path": "x", "from": "x", "to": 1, "fingerprint": None}]}])  # fmt: skip
+def test_malformed_items(client, make, operation, body):
+    make("f")
+    error(client.post(f"{FILES}/{operation}", json=body), 400)
+
+
+def test_a_file_follows_the_versions(client, make):
+    make("f", "def handler(event, context):\n    return (context.folder / 'listino.xlsx').read_bytes().hex()\n")
+    first, second = bytes(range(256)), b"\xff\x00second"
+    fingerprint = upload(client, "listino.xlsx", first).json()["fingerprint"]
+    assert client.post(f"{FILES}/publish").json() == {"version": "0001"}
+    assert upload(client, "listino.xlsx", second, fingerprint).status_code == 200
+    assert client.post(f"{FILES}/publish").json() == {"version": "0002"}
+    assert client.post(f"{FILES}/run").text == second.hex()
+    assert client.post(f"{FILES}/load", json={"side": "0001"}).status_code == 200
+    assert client.post(f"{FILES}/run").text == first.hex()
+
+
+def test_an_uploaded_library_is_installed(client, make, add_wheel):
+    add_wheel(make("other"), "listini", code="price = 42\n")
+    name = "listini-1.0-py3-none-any.whl"
+    wheel = client.get(f"{P}/functions/other/content", params={"path": f"wheels/{name}"}).content
+    make("f", "import listini\ndef handler(event, context):\n    return listini.price\n",
+         requirements="--no-index\n--find-links wheels\nlistini==1.0\n")  # fmt: skip
+    assert upload(client, f"wheels/{name}", wheel).status_code == 200
+    r = client.post(f"{FILES}/run")
+    assert (r.status_code, r.text) == (200, "42")
 
 
 def test_run_with_the_chosen_group(client, make, project):
@@ -1014,6 +1125,7 @@ NEEDS = {  # the table of the design, written out by hand and not taken from the
         "GET /projects/{project}/chains",
         "GET /projects/{project}/functions/{name}",
         "GET /projects/{project}/functions/{name}/files/{path:path}",
+        "GET /projects/{project}/functions/{name}/content",
         "GET /projects/{project}/functions/{name}/diff/{before}/{after}",
         "GET /projects/{project}/functions/{name}/calls",
         "GET /projects/{project}/functions/{name}/package",
@@ -1053,6 +1165,9 @@ NEEDS = {  # the table of the design, written out by hand and not taken from the
         "ANY /projects/{project}/functions/{name}/run{path:path}",
         "PUT /projects/{project}/functions/{name}/files/{path:path}",
         "DELETE /projects/{project}/functions/{name}/files/{path:path}",
+        "PUT /projects/{project}/functions/{name}/content",
+        "POST /projects/{project}/functions/{name}/files-move",
+        "POST /projects/{project}/functions/{name}/files-delete",
         "PUT /projects/{project}/functions/{name}/tests/{test}",
         "DELETE /projects/{project}/functions/{name}/tests/{test}",
         "POST /projects/{project}/chains",
@@ -1104,7 +1219,7 @@ def test_the_table_has_every_operation(app):
         for route in app.routes if route.path.startswith("/api") and route.path != UNKNOWN
         for method in (route.methods or {"ANY"}) - {"HEAD"}
     ]  # fmt: skip
-    assert len(written) == 78 and sorted(found) == sorted(written)
+    assert len(written) == 82 and sorted(found) == sorted(written)
 
 
 def test_an_operation_cannot_exist_without_a_permission(data, environments, monkeypatch):

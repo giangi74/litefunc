@@ -9,6 +9,7 @@ import sqlite3
 import tempfile
 import time
 import traceback
+import uuid
 import warnings
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
@@ -211,6 +212,14 @@ async def fields(request: Request, **expected) -> list:
         if name not in body or not isinstance(body[name], kind):
             raise EngineError(400, t("request.field", name=name))
     return [body[name] for name in expected]
+
+
+async def file_items(request: Request, *names: str) -> list[dict]:
+    """The files that an operation is about: each one has these fields, all of them texts."""
+    [items] = await fields(request, items=list)
+    if not all(isinstance(item, dict) and all(isinstance(item.get(name), str) for name in names) for item in items):
+        raise EngineError(400, t("request.field", name="items"))
+    return items
 
 
 def syntax_error(text: str) -> dict | None:
@@ -594,6 +603,40 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     async def delete_file(request):
         [fingerprint] = await fields(request, fingerprint=str)
         drafts.delete(draft_folder(project(request), request.path_params["name"]), request.path_params["path"], fingerprint)
+
+    @api("GET", "/projects/{project}/functions/{name}/content", needs="read")
+    async def download_files(request):
+        """A file as it is, or a zip with more of them. Never as a page: it would open at the address of the console."""
+        name, paths = request.path_params["name"], request.query_params.getlist("path")
+        draft = draft_folder(project(request), name)
+        if not paths:
+            raise EngineError(400, t("request.field", name="path"))
+        if len(paths) == 1 and any(f["path"] == paths[0] for f in drafts.list_files(draft)):
+            file, headers = draft / paths[0], {"x-content-type-options": "nosniff"}
+            return FileResponse(file, media_type="application/octet-stream", filename=file.name, headers=headers)
+        return await zip_response(f"{name}-files", lambda file: packages.export_files(draft, paths, file))
+
+    @api("PUT", "/projects/{project}/functions/{name}/content", needs="write")
+    async def upload_file(request):
+        draft, path = draft_folder(project(request), request.path_params["name"]), request.query_params.get("path")
+        if path is None:
+            raise EngineError(400, t("request.field", name="path"))
+        received = draft.with_name(f".tmp-{uuid.uuid4().hex}")  # beside the draft: publishing meanwhile would copy half of it
+        try:
+            await save_body(request, received, drafts.MAX_FILE_MB)
+            return drafts.upload(draft, path, received, request.query_params.get("fingerprint"))
+        finally:
+            received.unlink(missing_ok=True)
+
+    @api("POST", "/projects/{project}/functions/{name}/files-move", needs="write")
+    async def move_files(request):
+        items = await file_items(request, "from", "to", "fingerprint")
+        drafts.move_files(draft_folder(project(request), request.path_params["name"]), items)
+
+    @api("POST", "/projects/{project}/functions/{name}/files-delete", needs="write")
+    async def delete_files(request):
+        items = await file_items(request, "path", "fingerprint")
+        drafts.delete_files(draft_folder(project(request), request.path_params["name"]), items)
 
     @api("PUT", "/projects/{project}/functions/{name}/settings", needs="write")
     async def write_settings(request):
