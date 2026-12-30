@@ -39,7 +39,7 @@ expect = sync_api.expect
 if not (STATIC / "monaco").exists():
     pytest.skip("the Monaco editor is not installed", allow_module_level=True)
 
-MODULES = ("console.js", "deployments.js", "overview.js", "activation.js", "compose.js", "group.js", "variables.js", "schedule.js", "tokens.js", "templates.js", "settings.js", "files.js")
+MODULES = ("console.js", "deployments.js", "overview.js", "activation.js", "compose.js", "group.js", "variables.js", "schedule.js", "tokens.js", "templates.js", "settings.js", "files.js", "theme.js")
 SCRIPTS = "\n".join((STATIC / name).read_text(encoding="utf-8") for name in MODULES)
 
 
@@ -1046,6 +1046,90 @@ def test_language_is_changed_and_remembered(console):
     expect(console.locator("#login-form button")).to_have_text("Entra")
 
 
+# ---------- theme ----------
+
+LIGHT, DARK = "rgb(251, 251, 250)", "rgb(30, 31, 34)"  # --bg
+
+
+def expect_theme(page, background):
+    """Page and editor together."""
+    expect(page.locator("body")).to_have_css("background-color", background)
+    expect(page.locator("#editor .monaco-editor").first).to_have_class(re.compile(r"\bvs-dark\b" if background == DARK else r"\bvs\b"))
+
+
+def test_theme_button(console):
+    console.emulate_media(color_scheme="light")
+    button = console.locator("#sidebar footer #theme")
+    expect(button).to_have_accessible_name("Passa al tema scuro")
+    button.click()
+    expect_theme(console, DARK)
+    expect(button).to_have_accessible_name("Passa al tema chiaro")
+    expect(console.locator("#toast")).to_be_hidden()
+    console.reload()
+    console.wait_for_selector(".view-line")
+    expect_theme(console, DARK)
+    console.click("#toggle-sidebar")  # reduced to its icons
+    button.click()
+    expect_theme(console, LIGHT)
+    console.emulate_media(color_scheme="dark")  # back to the theme of the system: from now on it follows it again
+    expect_theme(console, DARK)
+    expect(button).to_have_accessible_name("Passa al tema chiaro")
+    button.click()
+    expect_theme(console, LIGHT)
+    console.click("#logout")
+    expect(console.locator("#login")).to_be_visible()
+    expect(console.locator("body")).to_have_css("background-color", LIGHT)
+
+
+def test_theme_in_the_settings(console):
+    """In this browser only: nothing is sent, and there is nothing to save."""
+    console.emulate_media(color_scheme="light")
+    open_settings(console)
+    choice, sent = console.locator("#theme-choice"), len(console.sent)
+    expect(choice.locator("option")).to_have_text(["Come il sistema", "Chiaro", "Scuro"])
+    expect(choice).to_have_value("")
+    choice.select_option("Scuro")
+    expect(console.locator("body")).to_have_css("background-color", DARK)
+    console.click("#theme")
+    expect(choice).to_have_value("")
+    console.click("#theme")
+    expect(choice).to_have_value("dark")
+    choice.select_option("Chiaro")
+    console.emulate_media(color_scheme="dark")
+    expect(console.locator("body")).to_have_css("background-color", LIGHT)  # chosen: it does not follow the system
+    choice.select_option("Come il sistema")
+    expect(console.locator("body")).to_have_css("background-color", DARK)
+    assert [r.url for r in console.sent[sent:] if "/api/" in r.url] == []
+    console.click("#open-home")
+    expect(console.locator("#home-page")).to_be_visible()  # it did not ask to save
+
+
+def test_theme_in_the_other_tabs(console):
+    """The guide and another tab of the console change too, at once."""
+    console.emulate_media(color_scheme="light")
+    with console.expect_popup() as opened:
+        console.click("#sidebar .guide")
+    guide, other = opened.value, console.context.new_page()
+    other.data = console.data
+    other.goto(f"{console.base}/console#/p/functions/alfa/code")
+    log_in(other)
+    for page in (guide, other):
+        page.emulate_media(color_scheme="light")
+    console.click("#theme")
+    expect(guide.locator("body")).to_have_css("background-color", DARK)
+    expect_theme(other, DARK)
+    expect(other.locator("#theme")).to_have_accessible_name("Passa al tema chiaro")
+    guide.reload()
+    expect(guide.locator("body")).to_have_css("background-color", DARK)
+
+
+@pytest.mark.parametrize("name", ["index.html", "guide/it.html", "guide/en.html", "guide/module-it.html", "guide/module-en.html"])
+def test_theme_is_ready_before_the_page_is_drawn(name):
+    """Otherwise the page appears for a moment with the other colours: a module, or a script at the end, runs too late."""
+    head = (STATIC / name).read_text(encoding="utf-8").split("</head>")[0]
+    assert '<script src="/console/theme.js"></script>' in head
+
+
 def get_zip(page, *options):
     more(page, "#download")
     for option in options:
@@ -1407,7 +1491,7 @@ def test_the_menu_puts_the_server_last(console):
         "open-home", "project-choice", "new-project", "open-project", "open-dashboard",
         "deployments-toggle", "new-deployment", "functions-toggle", "upload", "new-function", "functions/alfa",
         "chains-toggle", "new-chain", "variables-toggle", "new-group",
-        "server-toggle", "open-monitor", "open-tokens", "open-templates", "open-settings", "guide", "language", "logout",
+        "server-toggle", "open-monitor", "open-tokens", "open-templates", "open-settings", "guide", "language", "theme", "logout",
     ]  # fmt: skip
     line = "(({ borderTopWidth, borderTopStyle }) => [borderTopWidth, borderTopStyle])(getComputedStyle(document.querySelector('.group.server')))"
     assert console.evaluate(line) == ["1px", "solid"]
@@ -1761,6 +1845,8 @@ def test_compare_versions(console, project, make):
     in_editor = console.locator("#editor .view-line span span", has_text="return").evaluate(colour)
     section(console, "Versioni")
     assert keyword.evaluate(colour) == in_editor
+    console.click("#theme")
+    console.wait_for_function("light => getComputedStyle(document.querySelector('#diff .added .line span span:nth-child(2)')).color === light", arg=light)
 
     # a second choice before the answer to the first one
     console.evaluate("() => { const f = fetch; window.fetch = async (...a) => { await new Promise((r) => setTimeout(r, 300)); return f(...a); }; }")
@@ -4007,6 +4093,18 @@ def test_activation_page_shows_the_consequences(console, shop, data, calls):
     expect(changes.locator(".diff .added .line")).to_contain_text("nuovo")
     changes.locator("summary", has_text="Vedi le modifiche").nth(1).click()
     expect(changes.locator(".diff .added .line").nth(1)).to_have_text("- function: gamma")
+    colours = "[...document.querySelectorAll('#activation-changes .diff .added .line span span')].map((e) => getComputedStyle(e).color).join()"
+    before = console.evaluate(colours)
+    console.click("#theme")
+    console.wait_for_function(f"before => ![before, ''].includes({colours})", arg=before)
+    console.wait_for_timeout(300)  # until they are drawn again
+    changed = console.evaluate(colours)
+    expect(console.locator("#toast")).to_be_hidden()
+    console.reload()
+    for i in range(2):
+        changes.locator("summary", has_text="Vedi le modifiche").nth(i).click()
+    expect(changes.locator(".diff .added .line").nth(1)).to_have_text("- function: gamma")
+    assert console.evaluate(colours) == changed  # as on a page opened with this theme
     assert active_version(data, "shop") == "0001"
 
     console.reload()  # the address keeps the page
@@ -5439,7 +5537,7 @@ def test_every_place_is_a_link(console, shop, calls):
     calls.get(f"{console.base}/shop/alfa")
     assert console.evaluate("[...document.querySelectorAll('#sidebar button')].map((b) => b.id)") == [
         "toggle-sidebar", "new-project", "deployments-shortcut", "functions-shortcut", "chains-shortcut", "variables-shortcut", "deployments-toggle",
-        "functions-toggle", "upload", "new-function", "chains-toggle", "new-chain", "variables-toggle", "new-group", "server-toggle", "logout",
+        "functions-toggle", "upload", "new-function", "chains-toggle", "new-chain", "variables-toggle", "new-group", "server-toggle", "theme", "logout",
     ]  # fmt: skip
     inside = ["#/p/chains/festa", "#/p/deployments/shop", "#/p/functions/alfa", "#/p/functions/beta", "#/p/functions/gamma", "#/p/variables/prod", "#/p/variables/prova"]
     for opener, page, places in (
@@ -7005,7 +7103,7 @@ def test_settings_fit_the_window(console):
         assert console.evaluate(sideways) == [], width
         boxes = "[...document.querySelectorAll('#settings :is(input, select, button)')].filter(b => b.checkVisibility()).map(b => b.getBoundingClientRect().toJSON())"
         found = console.evaluate(boxes)
-        assert len(found) == 9
+        assert len(found) == 10
         for i, a in enumerate(found):
             for b in found[i + 1:]:
                 assert a["right"] <= b["left"] or b["right"] <= a["left"] or a["bottom"] <= b["top"] or b["bottom"] <= a["top"], (width, a, b)

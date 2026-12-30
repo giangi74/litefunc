@@ -12,6 +12,7 @@ Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò
 - Per compatibilità tra sistemi, nella stessa cartella la console non accetta due nomi che differiscono solo per maiuscole e minuscole.
 - Nella sezione **Codice** ha una scheda solo ciò che è aperto. **Nuovo file** ed **Elimina** sono nella finestra dei file.
 - Le API hanno quattro operazioni nuove sui file di una bozza: `content` per scaricare e per caricare, `files-move` e `files-delete`.
+- Un pulsante in fondo al menu passa dal tema chiaro a quello scuro. La scelta, che c'è anche in **Impostazioni e manutenzione**, vale solo in quel browser; senza, il tema resta quello del sistema.
 - Nel job di Nomad un programma acceso che non risponde più riparte da solo, senza fermare l'altro. Il README spiega che cosa aggiungere se più server condividono i dati.
 
 ### 0.20.0 (30-12-2026)
@@ -112,6 +113,7 @@ Up to 0.11.0 this is a summary, written afterwards. **Warning** marks what chang
 - For compatibility between systems, the console does not accept two names in the same folder that differ only in upper and lower case.
 - In the **Code** section only what is open has a tab. **New file** and **Delete** are in the window of the files.
 - The API has four new operations on the files of a draft: `content` to download and to upload, `files-move` and `files-delete`.
+- A button at the bottom of the menu switches between the light and the dark theme. The choice, which is also in **Settings and maintenance**, applies only in that browser; without it, the theme is still that of the system.
 - In the Nomad job, a program that is running but no longer answers is started again by itself, without stopping the other one. The README says what to add if several servers share the data.
 
 ### 0.20.0 (2026-12-30)

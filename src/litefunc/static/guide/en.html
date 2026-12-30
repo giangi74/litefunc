@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>LiteFunc Guide</title>
   <link rel="icon" href="/console/icon.svg?v=2">
+  <script src="/console/theme.js"></script>
   <link rel="stylesheet" href="/console/console.css">
   <link rel="stylesheet" href="/console/guide/guide.css">
 </head>
@@ -67,7 +68,8 @@
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#pause"/></svg> the pause: the scheduled function is suspended there.</li>
 </ul>
 <p>Next to a function or a chain, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> the key means that calling it takes a token, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#public"/></svg> the globe that it answers anyone. A scheduled function has neither, because it has no address. The sign follows what you saved in the project. If you chose the key but a version in service still answers anyone, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#public"/></svg> stays in the label of that deployment, until you activate a new one.</p>
-<p>At the bottom of the menu you find <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#guide"/></svg> <b>Guide</b>, the language, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#logout"/></svg> <b>Log out</b> and the version of LiteFunc.</p>
+<p>At the bottom of the menu you find <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#guide"/></svg> <b>Guide</b>, the language, the theme, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#logout"/></svg> <b>Log out</b> and the version of LiteFunc.</p>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#moon"/></svg> <b>Switch to the dark theme</b> and <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#sun"/></svg> <b>Switch to the light theme</b> change the colours of the console and of this guide, only in your browser. Until you choose it, the theme is that of the system; it follows the system again when you go back to the system's theme.</p>
 
 <h2 id="projects">Projects</h2>
 <p>A project keeps together what a piece of work needs: functions, chains, variables and deployments. Functions of different projects do not see each other, and can have the same name.</p>
@@ -599,6 +601,7 @@ networks:
   <li><b>Calls in the queue</b>: how many wait for their turn, from 0 to 1000. At first they are 20. The number is for each deployment: if one gets too many calls, its extra ones get error 503 at once and the others go on answering. When a place is free, it goes to the deployment that is using fewer of them.</li>
   <li><b>Keep the log for</b>: 30 days, 90 days or one year. A longer log takes more disk space. If you shorten it, the older calls are deleted for good: a dialog tells you first how many they are.</li>
 </ul>
+<p>Under <b>This browser</b> there is the <b>Theme</b>: <b>Same as the system</b>, <b>Light</b> or <b>Dark</b>. Unlike the rest of the page it is only about the browser you are using, and it applies at once, without pressing <b>Save</b>.</p>
 
 <h3>Stop every schedule</h3>
 <p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#pause"/></svg> <b>Suspend every schedule</b> stops the scheduled starts of every project, for example during maintenance. HTTP calls go on, and a run already in progress goes on to the end. It stays so, even after a restart, until you press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Resume the schedules</b>: meanwhile a warning reminds you in the Home and in the pages of the projects and of the deployments that have schedules.</p>

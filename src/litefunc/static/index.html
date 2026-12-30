@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>LiteFunc</title>
   <link rel="icon" href="/console/icon.svg?v=2">
+  <script src="/console/theme.js"></script>
   <link rel="stylesheet" href="/console/console.css">
 </head>
 <!-- The texts are in locales/: data-text fills the element, the others fill the attribute they name -->
@@ -115,6 +116,7 @@
       <footer>
         <a class="guide square" target="_blank" data-tip="guide.link"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#guide"/></svg></a>
         <select class="language wide" data-label="language.label"></select>
+        <button id="theme" class="quiet square"></button>
         <button id="logout" class="quiet square" data-tip="logout.button"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#logout"/></svg></button>
       </footer>
       <small id="version" class="muted"></small>
@@ -598,6 +600,17 @@
             <p id="server-error" class="error" role="alert"></p>
             <button id="save-server" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="action.save"></span></button>
           </form>
+          <h3 data-text="theme.browser"></h3>
+          <div class="form">
+            <label><span data-text="theme.label"></span>
+              <select id="theme-choice" aria-describedby="theme-hint">
+                <option value="" data-text="theme.system"></option>
+                <option value="light" data-text="theme.light"></option>
+                <option value="dark" data-text="theme.dark"></option>
+              </select>
+            </label>
+            <p id="theme-hint" class="muted" data-text="theme.hint"></p>
+          </div>
           <h3 data-text="server.maintenance"></h3>
           <div class="maintenance">
             <div><strong data-text="schedules.title"></strong><p id="schedules-state" role="status"></p><p class="muted" data-text="schedules.hint"></p></div>

@@ -426,8 +426,8 @@ a.link:hover { background: none; text-decoration: underline; }
 #settings-parts > h3:not(:first-child) { margin-top: 18px; }
 #settings-parts .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 20px; }
 #settings-parts p { margin: 0; }
-#server-form > .muted { margin-top: -10px; }
-#server-log { justify-self: start; }
+#settings-parts .form > .muted { margin-top: -10px; }
+#server-log, #theme-choice { justify-self: start; }
 .maintenance { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px 20px; align-items: center; }
 #token-grants { width: auto; }
 #token-grants th { position: static; }

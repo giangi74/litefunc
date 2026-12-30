@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Guida di LiteFunc</title>
   <link rel="icon" href="/console/icon.svg?v=2">
+  <script src="/console/theme.js"></script>
   <link rel="stylesheet" href="/console/console.css">
   <link rel="stylesheet" href="/console/guide/guide.css">
 </head>
@@ -67,7 +68,8 @@
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#pause"/></svg> la pausa: lì la funzione a orario è sospesa.</li>
 </ul>
 <p>Accanto a una funzione o a una catena, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> la chiave vuol dire che per chiamarla serve un token, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#public"/></svg> il mondo che risponde a chiunque. Una funzione a orario non ha nessuno dei due, perché non ha un indirizzo. Il segno segue ciò che hai salvato nel progetto. Se hai scelto la chiave ma una versione in servizio risponde ancora a chiunque, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#public"/></svg> resta nell'etichetta di quel deployment, finché non ne attivi una nuova.</p>
-<p>In fondo al menu trovi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#guide"/></svg> <b>Guida</b>, la lingua, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#logout"/></svg> <b>Esci</b> e la versione di LiteFunc.</p>
+<p>In fondo al menu trovi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#guide"/></svg> <b>Guida</b>, la lingua, il tema, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#logout"/></svg> <b>Esci</b> e la versione di LiteFunc.</p>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#moon"/></svg> <b>Passa al tema scuro</b> e <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#sun"/></svg> <b>Passa al tema chiaro</b> cambiano i colori della console e di questa guida, solo nel tuo browser. Finché non lo scegli, il tema è quello del sistema; torna a seguirlo quando riporti il tema a quello del sistema.</p>
 
 <h2 id="projects">Progetti</h2>
 <p>Un progetto tiene insieme ciò che serve a un lavoro: funzioni, catene, variabili e deployment. Le funzioni di progetti diversi non si vedono tra loro, e possono avere lo stesso nome.</p>
@@ -599,6 +601,7 @@ networks:
   <li><b>Chiamate in coda</b>: quante aspettano il loro turno, da 0 a 1000. All'inizio sono 20. Il numero vale per ogni deployment: se uno riceve troppe chiamate, le sue in più ricevono subito l'errore 503 e gli altri continuano a rispondere. Quando si libera un posto, tocca al deployment che ne sta usando di meno.</li>
   <li><b>Conserva il log per</b>: 30 giorni, 90 giorni o un anno. Un log più lungo occupa più disco. Se accorci il tempo, le chiamate più vecchie si cancellano per sempre: prima una finestra dice quante sono.</li>
 </ul>
+<p>Sotto <b>Questo browser</b> c'è il <b>Tema</b>: <b>Come il sistema</b>, <b>Chiaro</b> o <b>Scuro</b>. A differenza del resto della pagina riguarda solo il browser che stai usando, e vale subito senza premere <b>Salva</b>.</p>
 
 <h3>Fermare tutti gli orari</h3>
 <p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#pause"/></svg> <b>Sospendi tutti gli orari</b> ferma le partenze a orario di ogni progetto, per esempio durante una manutenzione. Le chiamate HTTP continuano, e un'esecuzione già partita finisce. Resta così, anche dopo un riavvio, finché non premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Riprendi gli orari</b>: intanto un avviso lo ricorda nella Home e nelle pagine dei progetti e dei deployment che hanno degli orari.</p>

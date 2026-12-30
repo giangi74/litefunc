@@ -1,4 +1,4 @@
-import { openActivation } from "./activation.js";
+import { drawChanges, openActivation } from "./activation.js";
 import { connectCompose, openCompose } from "./compose.js";
 import { closePages, connectPages, openDeployment, putIn } from "./deployments.js";
 import { closeFiles, connectFiles, drawFiles } from "./files.js";
@@ -73,6 +73,46 @@ async function changeLanguage(select) {
   localStorage.setItem(LANGUAGE_KEY, wanted);
   forgetUnsaved();
   location.reload();
+}
+
+/* ---------- theme ---------- */
+
+const THEME_KEY = "litefunc-theme"; // read by theme.js too
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
+const isDark = () => ({ light: false, dark: true })[localStorage.getItem(THEME_KEY)] ?? systemDark.matches;
+
+/** What does not follow the CSS by itself: the editor, and the controls that say the theme. */
+function showTheme() {
+  const dark = isDark();
+  monaco.editor.setTheme(dark ? "vs-dark" : "vs");
+  const button = $("theme");
+  button.dataset.tip = dark ? "theme.to_light" : "theme.to_dark";
+  button.setAttribute("aria-label", t(button.dataset.tip));
+  button.replaceChildren(icon(dark ? "sun" : "moon"));
+  $("theme-choice").value = localStorage.getItem(THEME_KEY) ?? "";
+}
+
+function connectTheme() {
+  const drawDiffs = queued(async () => { // their colours are those of the theme they were made with
+    await renderDiff();
+    drawChanges();
+  });
+  const changed = () => {
+    showTheme();
+    drawDiffs();
+  };
+  const choose = (wanted) => {
+    if (wanted) localStorage.setItem(THEME_KEY, wanted);
+    else localStorage.removeItem(THEME_KEY);
+    window.applyTheme(); // of theme.js
+    changed();
+  };
+  // back to the theme of the system, it follows it again
+  $("theme").onclick = () => choose(isDark() === systemDark.matches ? (isDark() ? "light" : "dark") : "");
+  $("theme-choice").onchange = (e) => choose(e.target.value);
+  systemDark.addEventListener("change", changed);
+  window.addEventListener("storage", (e) => e.key === THEME_KEY && changed()); // chosen in another tab
+  showTheme();
 }
 
 /* ---------- helpers ---------- */
@@ -2560,13 +2600,9 @@ function connect() {
 }
 
 async function boot() {
-  const dark = matchMedia("(prefers-color-scheme: dark)");
   await loadLanguage();
   monaco = await loadMonaco();
-  const setTheme = () => monaco.editor.setTheme(dark.matches ? "vs-dark" : "vs");
-  dark.addEventListener("change", setTheme);
-  dark.addEventListener("change", queued(renderDiff)); // its colours are those of the theme it was made with
-  setTheme();
+  connectTheme();
   editor = monaco.editor.create($("editor"), { model: null, automaticLayout: true, minimap: { enabled: false }, scrollBeyondLastLine: false, fontSize: 13 });
   connect();
   if (!sessionStorage.getItem(TOKEN_KEY)) return showLogin(); // nothing to ask the service yet

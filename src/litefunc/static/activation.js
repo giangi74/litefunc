@@ -10,6 +10,14 @@ export const NOTHING = { functions: {}, chains: {}, variables: null }; // what a
 const logName = ({ kind, name }) => (kind === "chains" ? `chains/${name}` : name);
 const muted = (text) => el("span", { class: "muted" }, text);
 
+/** Makes again the changes that are open: after a change of theme they would keep the old colours. */
+export function drawChanges() {
+  for (const box of document.querySelectorAll("#activation-changes .diff")) {
+    box.replaceChildren();
+    box.parentElement.dispatchEvent(new Event("toggle"));
+  }
+}
+
 const placeOf = (name) => `/${project}/deployments/${name}`;
 
 /** `created` if it has just been: Back must lead to the deployment, not to the form already sent. */
@@ -161,7 +169,6 @@ function changeRows(change, { calls }, { trials, steps, chains }) {
   if (kind === "variables" || change.change !== "changed") return [row];
 
   const box = el("div", { class: "diff" });
-  // shortcut: after a change of theme the lines keep the old colours, until the page is opened again
   const read = action(async () => {
     if (!details.open || box.childElementCount) return;
     const files = kind === "chains" ? [chains[name]] : await api("GET", `/projects/${project}/functions/${name}/diff/${before}/${after}`);
