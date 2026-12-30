@@ -1,6 +1,7 @@
 import { openActivation } from "./activation.js";
 import { connectCompose, openCompose } from "./compose.js";
 import { closePages, connectPages, openDeployment, putIn } from "./deployments.js";
+import { closeFiles, connectFiles, drawFiles } from "./files.js";
 import { canLeaveGroup, connectGroupPage, groupHasUnsaved, openGroup } from "./group.js";
 import { pausedNotice, showHome, showProject, silentNotice } from "./overview.js";
 import { connectSettings, showSettings } from "./settings.js";
@@ -9,9 +10,9 @@ import { showTemplates } from "./templates.js";
 import { connectTokens, forgetSecret, showNewToken, showTokens } from "./tokens.js";
 
 export {
-  $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, contentsText, defaultTest, diffFile, dotted, editForm, el, errorText, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, holdFocus, icon, isChain, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
-  nameInput, nameOf, newerPart, noResult, notIsolated, offerToSave, openForm, parsePairs, part, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
-  setAddress, showPage, stoppedPart, t, toast, usualOrigin, variablesChip, versionChip,
+  $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, contentsText, countText, defaultTest, diffFile, dotted, editForm, el, errorText, FIXED, fn, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, holdFocus, icon, isChain, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
+  nameInput, nameOf, newerPart, noResult, notIsolated, offerToSave, openFile, openForm, openTabs, parsePairs, part, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, serviceChips,
+  setAddress, showPage, stoppedPart, syncWithDisk, t, toast, usualOrigin, variablesChip, versionChip,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -19,6 +20,7 @@ const TABS = { code: "tab.code", test: "tab.test", settings: "tab.settings", log
 const RESULT_TABS = { result: "result.result", log: "result.log", errors: "result.errors" };
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 const FORM = "multipart/form-data";
+const FIXED = ["function.yaml", "handler.py", "requirements.txt"]; // the files the engine looks for by name: they always have a tab
 const NAME = "[a-z0-9][a-z0-9\\-]{0,62}";
 
 let monaco, editor;
@@ -384,31 +386,36 @@ function connectPlaces() {
   });
 }
 
-/** Builds accessible tabs: arrows move, only the selected one is reached with Tab. */
-function renderTabs(container, items, selected, choose) {
+/** Builds accessible tabs: arrows move, only the selected one is reached with Tab. Those with `closable` have a button that closes them, as Delete does. */
+function renderTabs(container, items, selected, choose, close) {
   const hadFocus = container.contains(document.activeElement);
-  const keys = items.map((i) => i.key);
-  container.choose = choose; // the latest, also for the buttons that stay
+  Object.assign(container, { choose, close, keys: items.map((i) => i.key) }); // the latest, also for the buttons that stay
   redraw(
     container,
-    ...items.map(({ key, label, unsaved }) =>
-      el(
+    ...items.map(({ key, label, unsaved, title, closable }) => {
+      const tab = el(
         "button",
         {
           type: "button",
           role: "tab",
           class: unsaved ? "unsaved" : "",
+          title,
           "aria-selected": String(key === selected),
           tabIndex: key === selected ? 0 : -1,
           onclick: () => container.choose(key),
           onkeydown: (e) => {
+            const { keys } = container;
             const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
             if (step) container.choose(keys[(keys.indexOf(key) + step + keys.length) % keys.length]);
+            if (closable && ["Delete", "Backspace"].includes(e.key)) container.close(key);
           },
         },
         label,
-      ),
-    ),
+      );
+      if (!closable) return tab;
+      const name = t("files.close_tab", { path: key });
+      return el("span", { class: "closable", role: "presentation" }, tab, el("button", { type: "button", tabIndex: -1, title: name, "aria-label": name, onclick: () => container.close(key) }, icon("cancel")));
+    }),
   );
   if (hadFocus) container.querySelector("[aria-selected=true]")?.focus();
 }
@@ -416,6 +423,7 @@ function renderTabs(container, items, selected, choose) {
 /* ---------- login ---------- */
 
 function showLogin() {
+  closeFiles(); // it would cover the login
   document.title = brand();
   $("boot").hidden = $("app").hidden = true;
   forgetSecret(); // whoever logs in next must not find it
@@ -727,6 +735,7 @@ let shown = null; // the item of the sidebar that the page belongs to
 let shownPage = null;
 /** Shows one of the pages. The open function and group stay open behind the others, with their unsaved edits. */
 function showPage(page, id = null) {
+  if (page !== shownPage || id !== shown) closeFiles(); // it is about the function of before
   if (page !== shownPage) {
     openForm = null; // something written in the other page while this one was being read
     showGroup("server", ["monitor", "tokens", "new-token", "templates", "settings"].includes(page));
@@ -829,7 +838,7 @@ async function openFunction(id, wanted = tab) {
   if (!(await canLeaveFunction())) return;
   const detail = await api("GET", functionPath("", id));
   closeFunction();
-  fn = { ...detail, id, files: new Map(), path: null, form: {}, refused: "", testDirty: false, test: "", testFiles: [], chosen: {} };
+  fn = { ...detail, id, files: new Map(), tabs: [], path: null, form: {}, refused: "", testDirty: false, test: "", testFiles: [], chosen: {} };
   for (const file of detail.files) fn.files.set(file.path, { ...file });
 
   if (!sidebarItems().some((item) => item.dataset.id === id)) {
@@ -842,14 +851,14 @@ async function openFunction(id, wanted = tab) {
   $("title").textContent = fn.name;
   $("work-title").className = `title ${isChain(id) ? "chains" : "functions"}`;
   renderKind();
-  for (const control of ["publish", "save-template", "download", "new-file", "delete-file", "test-path-label"]) $(control).hidden = isChain(id);
+  for (const control of ["publish", "save-template", "download", "new-file", "delete-file", "open-files", "test-path-label"]) $(control).hidden = isChain(id);
   clearResult();
   renderHeader();
   renderBusy();
   renderChainVersions();
   chooseTest(fn.tests[0]?.name ?? "");
   await refreshForm();
-  await openFile(fn.files.has("handler.py") ? "handler.py" : [...fn.files.keys()][0]);
+  await openFile(fn.files.has("handler.py") ? "handler.py" : openTabs()[0]);
   await showTab(tab);
 }
 
@@ -944,6 +953,7 @@ const COUNTS = {
   chains: ["count.chain", "count.chains"],
   calls: ["count.call", "count.calls"],
   errors: ["count.error", "count.errors"],
+  files: ["count.file", "count.files"],
 };
 const countText = (kind, count) => t(COUNTS[kind][count === 1 ? 0 : 1], { count: formatNumber(count) });
 const contentsText = (functions, chains) => [countText("functions", functions), ...(chains ? [countText("chains", chains)] : [])].join(", ");
@@ -1366,11 +1376,43 @@ async function loadDisk() {
 
 /* ---------- files ---------- */
 
+/** The files with a tab: the fixed ones, then `fn.tabs`, which are the others in the order they were opened. */
+const openTabs = () => (isChain(fn.id) ? [...fn.files.keys()] : [...FIXED, ...fn.tabs].filter((path) => fn.files.has(path)));
+
 function renderFiles() {
-  const items = [...fn.files.entries()].sort(([a], [b]) => (a < b ? -1 : 1));
-  renderTabs($("files"), items.map(([path, file]) => ({ key: path, label: path, unsaved: isDirty(file) })), fn.path, queued(openFile));
+  const open = openTabs();
+  const twice = (path) => open.filter((other) => nameOf(other) === nameOf(path)).length > 1;
+  const items = open.map((path) => (
+    { key: path, label: twice(path) ? path : nameOf(path), title: path, unsaved: isDirty(fn.files.get(path)), closable: fn.tabs.includes(path) }
+  ));
+  renderTabs($("files"), items, fn.path, queued(openFile), queued(closeTab));
+  fadeTabs();
+  $("open-files").lastElementChild.textContent = t("files.open", { count: formatNumber(fn.files.size) });
   $("delete-file").disabled = !fn.path;
   markUnsaved();
+  drawFiles();
+}
+
+/** The row of the tabs fades where there are others. */
+function fadeTabs() {
+  const row = $("files");
+  row.classList.toggle("more-before", row.scrollLeft > 2);
+  row.classList.toggle("more-after", row.scrollLeft + row.clientWidth < row.scrollWidth - 2);
+}
+
+/** Closes a tab, not its file. With unsaved edits it asks first, so that a file with edits always has its tab. */
+async function closeTab(path) {
+  const file = fn.files.get(path);
+  if (isDirty(file) && !(await offerToSave(path, () => saveFile(path)))) return;
+  if (fn.path === path) {
+    const open = openTabs();
+    await openFile(open[open.indexOf(path) + 1] ?? open[open.indexOf(path) - 1]);
+  }
+  if (file.fingerprint === null) forgetFile(path); // it was only here
+  fn.tabs = fn.tabs.filter((other) => other !== path);
+  file.model?.dispose();
+  Object.assign(file, { model: null, editable: undefined, view: null }); // read again when it is opened
+  renderFiles();
 }
 
 /** Replaces the text of an open file, keeping the undo history. */
@@ -1422,17 +1464,21 @@ async function openFile(path) {
   const file = await loadFile(path);
   if (owner !== fn) return;
   if (fn.path) fn.files.get(fn.path) && (fn.files.get(fn.path).view = editor.saveViewState());
+  const another = fn.path !== path;
   fn.path = path;
+  if (!openTabs().includes(path)) fn.tabs.push(path);
   $("editor").hidden = !file.editable;
   $("not-editable").hidden = file.editable;
   editor.setModel(file.model ?? null);
   if (file.view) editor.restoreViewState(file.view);
   renderFiles();
+  if (another) $("files").querySelector("[aria-selected=true]").scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 function forgetFile(path) {
   fn.files.get(path)?.model?.dispose();
   fn.files.delete(path);
+  fn.tabs = fn.tabs.filter((other) => other !== path); // if it comes back, it is another file
 }
 
 /** Brings a file to the state found on disk: null if it is gone. */
@@ -1441,7 +1487,7 @@ async function applyDisk(path, current) {
     if (!fn.files.has(path)) fn.files.set(path, { path });
     setContent(fn.files.get(path), current);
   } else forgetFile(path);
-  if (fn.path === path) await openFile(current ? path : [...fn.files.keys()][0]);
+  if (fn.path === path) await openFile(current ? path : openTabs()[0]);
   renderFiles();
 }
 
@@ -1553,6 +1599,7 @@ async function syncWithDisk() {
   renderChainVersions();
   for (const [path, found] of onDisk) {
     const file = fn.files.get(path);
+    if (file) Object.assign(file, { size: found.size, is_text: found.is_text });
     if (!file) fn.files.set(path, { ...found });
     else if (file.editable === undefined) file.fingerprint = found.fingerprint;
     else if (file.fingerprint !== found.fingerprint) {
@@ -1568,7 +1615,7 @@ async function syncWithDisk() {
     } else forgetFile(path);
   }
   await refreshForm();
-  await openFile(fn.files.has(fn.path) ? fn.path : [...fn.files.keys()][0]);
+  await openFile(fn.files.has(fn.path) ? fn.path : openTabs()[0]);
   return newer;
 }
 
@@ -2464,6 +2511,9 @@ function connect() {
   connectSchedule();
   connectTokens();
   connectSettings();
+  connectFiles();
+  $("files").onscroll = fadeTabs;
+  new ResizeObserver(fadeTabs).observe($("files"));
   $("group-choice").onchange = () => {
     localStorage.setItem(groupKey(), $("group-choice").value);
     if (fn.test) fn.testDirty = true; // it is part of the saved test
@@ -2510,6 +2560,7 @@ function connect() {
   // between the two events the browser takes the focus away if the address is also an id, as for the pages of the server
   window.addEventListener("popstate", () => window.addEventListener("hashchange", holdFocus(), { once: true }));
   window.addEventListener("hashchange", () => {
+    closeFiles();
     const [dialog, follow] = [$("dialog"), queued(() => followAddress(), false)];
     if (!dialog.open) return follow();
     dialog.addEventListener("close", follow, { once: true }); // after the answer has reached who was asking
@@ -2519,7 +2570,7 @@ function connect() {
   window.addEventListener(
     "keydown",
     (e) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || $("app").hidden || $("dialog").open) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || $("app").hidden || $("dialog").open || $("files-dialog").open) return;
       const commands = $("work").hidden ? {} : { s: save, Enter: action(run) };
       if (!$("group-page").hidden) commands.s = $("save-group").onclick;
       const command = commands[e.key];

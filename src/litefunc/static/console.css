@@ -191,7 +191,17 @@ a.chip:hover { border-color: var(--kind); background: var(--bg); box-shadow: 0 0
 .menu button:not(.put-in) { padding: 7px 10px; border: 0; background: none; }
 .menu hr { width: 100%; margin: 5px 0; border: 0; border-top: 1px solid var(--line); }
 .bar { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 10px; border-bottom: 1px solid var(--line); flex: none; }
-#files { min-width: 0; }
+#files { min-width: 0; scrollbar-width: none; scroll-padding-inline: 36px; }
+#files.more-before { mask-image: linear-gradient(to right, transparent, #000 36px); }
+#files.more-after { mask-image: linear-gradient(to left, transparent, #000 36px); }
+#files.more-before.more-after { mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+#files > * { flex: none; }
+#open-files { flex: none; }
+.closable { display: flex; align-items: center; }
+.closable [role=tab] { padding-right: 6px; }
+.closable > :last-child { width: 24px; height: 24px; margin-right: 4px; padding: 0; border: 0; background: none; color: var(--muted); }
+.closable > :last-child:hover { background: var(--hover); color: var(--text); }
+.closable .icon { width: 13px; height: 13px; stroke-width: 2; }
 #result .bar { flex-wrap: wrap; }
 #result .bar label { margin: 3px 0; }
 #test-choice { max-width: 20vw; }
@@ -509,6 +519,55 @@ tr[aria-current=true] { background: var(--hover); }
 dialog { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); width: min(460px, 90vw); padding: 20px; }
 dialog::backdrop { background: rgb(0 0 0 / .4); }
 dialog form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+#files-dialog { width: min(760px, 94vw); max-height: min(640px, 86vh); padding: 0; }
+#files-dialog[open] { display: flex; flex-direction: column; }
+#files-dialog :is(header, footer), #files-selection { display: flex; flex-wrap: wrap; flex: none; align-items: center; gap: 8px; padding: 12px 16px; }
+#files-dialog h2 { margin-right: auto; }
+#files-dialog footer { border-top: 1px solid var(--line); }
+#files-message { flex: 1; min-width: 200px; overflow-wrap: anywhere; }
+#files-selection { min-height: 50px; padding-block: 8px; border-block: 1px solid var(--line); }
+#files-selection label { display: flex; align-items: center; gap: 8px; min-width: 128px; }
+#files-actions { gap: 8px; }
+#files-dialog input[type=checkbox] { flex: none; width: 13px; margin: 0; }
+#files-list { flex: 1; min-height: 120px; padding: 6px 8px; overflow: auto; }
+#files-list li { position: relative; display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; border-radius: 5px; }
+#files-list li:hover { background: var(--hover); }
+#files-list .name { flex: 1; min-width: 0; justify-content: start; display: flex; align-items: center; gap: 7px; margin-left: calc(var(--depth) * 24px); padding: 4px 2px; border: 0; background: none; text-align: left; }
+#files-list .name::before { content: ""; flex: none; width: 17px; font-size: 18px; line-height: 1; text-align: center; }
+#files-list [data-folder] .name { font-weight: 650; }
+#files-list [data-folder] .name::before { content: "›" / ""; }
+#files-list [aria-expanded=true]::before { rotate: 90deg; }
+#files-list .name span:last-child { overflow: hidden; text-overflow: ellipsis; }
+#files-list .size { width: 70px; text-align: right; font-variant-numeric: tabular-nums; }
+.level { position: absolute; inset-block: 0; left: calc(39px + var(--level) * 24px); border-left: 1px solid var(--line); } /* under the arrow of the folder */
+:is(.opened, .fixed) { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border: 1px solid transparent; border-radius: 10px; font-size: 12px; }
+.opened { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.fixed { border-color: var(--line); color: var(--muted); }
+.fixed .icon { width: 13px; height: 13px; }
+
+/* the types of files: colours and extensions change only here, as light-dark(light, dark). The page writes the extension in data-type */
+:root {
+  --file-python: #ffd43b;
+  --file-python-text: #1f4b73;
+  --file-table: light-dark(#1b6b3a, #7ed39b);
+  --file-image: light-dark(#1d5fa8, #8ab8f0);
+  --file-settings: light-dark(#6a4fb3, #b9a3f5);
+  --file-web: light-dark(#9c2a68, #f2a3cc);
+  --file-other: light-dark(#5b635f, #a0a6a3);
+}
+.file-type {
+  --type: var(--file-other);
+  flex: none; display: inline-flex; justify-content: center; width: 38px; padding: 1px 0; border-radius: 4px;
+  background: color-mix(in srgb, var(--type) 14%, var(--bg)); color: var(--type); font: 700 10.5px/16px ui-monospace, Menlo, Consolas, monospace;
+}
+.file-type:is([data-type=csv], [data-type=xlsx], [data-type=xls], [data-type=ods]) { --type: var(--file-table); }
+.file-type:is([data-type=png], [data-type=jpg], [data-type=jpeg], [data-type=gif], [data-type=svg], [data-type=webp], [data-type=ico]) { --type: var(--file-image); }
+.file-type:is([data-type=yaml], [data-type=yml], [data-type=json], [data-type=toml], [data-type=xml]) { --type: var(--file-settings); }
+.file-type:is([data-type=html], [data-type=htm], [data-type=css], [data-type=js]) { --type: var(--file-web); }
+.file-type[data-type=py] { background: var(--file-python); color: var(--file-python-text); }
+.file-type.folder { padding: 0; background: none; color: var(--variables); }
+.file-type.folder .icon { width: 22px; height: 22px; fill: color-mix(in srgb, currentColor 32%, transparent); }
+
 #dialog-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; overflow-wrap: anywhere; }
 #dialog-content label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 #dialog-content label:has([type=checkbox], [type=radio]) { display: flex; align-items: baseline; gap: 8px; }

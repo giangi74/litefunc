@@ -37,7 +37,7 @@ expect = sync_api.expect
 if not (STATIC / "monaco").exists():
     pytest.skip("the Monaco editor is not installed", allow_module_level=True)
 
-MODULES = ("console.js", "deployments.js", "overview.js", "activation.js", "compose.js", "group.js", "variables.js", "schedule.js", "tokens.js", "templates.js", "settings.js")
+MODULES = ("console.js", "deployments.js", "overview.js", "activation.js", "compose.js", "group.js", "variables.js", "schedule.js", "tokens.js", "templates.js", "settings.js", "files.js")
 SCRIPTS = "\n".join((STATIC / name).read_text(encoding="utf-8") for name in MODULES)
 
 
@@ -686,7 +686,7 @@ def edit_chain(page, text):
 
 
 def test_chain_is_created_run_and_saved(chain, project):
-    for hidden in ("#publish", "#new-file", "#delete-file"):
+    for hidden in ("#publish", "#new-file", "#delete-file", "#open-files"):
         expect(chain.locator(hidden)).to_be_hidden()
     expect(chain.locator("#tabs")).to_have_text("CodiceTestLog")
     edit_chain(chain, "steps:\n- function: alfa\n- function: beta")
@@ -4232,15 +4232,15 @@ def test_the_summary_stays_on_one_line(console, data, project):
 
 
 def test_a_double_click_in_the_menu_does_nothing_else(console, shop):
-    """The menu closes at the first click: the second would be for the button under it, which deletes the file."""
-    under = console.locator("#delete-file").bounding_box()
+    """The menu closes at the first click: the second would be for the button under it, which opens the files."""
+    under = console.locator("#open-files").bounding_box()
     button = uses(console).locator(".put-in")
     box = button.bounding_box()
     x, y = max(under["x"], box["x"]) + 20, max(under["y"], box["y"]) + 5
     assert x < min(under["x"] + under["width"], box["x"] + box["width"]) and y < min(under["y"] + under["height"], box["y"] + box["height"])
     console.mouse.dblclick(x, y)
     expect(console.locator("#activation-title")).to_contain_text("0003")
-    expect(console.locator("#dialog")).to_be_hidden()
+    expect(console.locator("#files-dialog")).to_be_hidden()
 
 
 def test_put_in_for_each_deployment_that_is_behind(console, shop, data):
@@ -6993,3 +6993,313 @@ def test_settings_fit_the_window(console):
         for i, a in enumerate(found):
             for b in found[i + 1:]:
                 assert a["right"] <= b["left"] or b["right"] <= a["left"] or a["bottom"] <= b["top"] or b["bottom"] <= a["top"], (width, a, b)
+
+
+# ---------- the files of the draft ----------
+
+ORDER, CUSTOMS = "rules/ordine.yaml", "rules/estero/dogana.yaml"
+
+
+@pytest.fixture
+def files(console, project):
+    """alfa with nine files: two are not text."""
+    contents = {"config.py": b"SOGLIA = 3\n", ORDER: b"ordine: 1\n", CUSTOMS: b"dogana: 1\n", "img/ordine.yaml": b"immagine: 1\n",
+                "wheels/mialib.whl": b"PK\xff\x00", "listino.xlsx": b"PK\xff\x01"}  # fmt: skip
+    for path, content in contents.items():
+        file = draft(project, path)
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(content)
+    console.reload()
+    console.wait_for_selector(".view-line")
+    return console
+
+
+def open_files(page):
+    page.click("#open-files")
+    expect(page.locator("#files-dialog")).to_be_visible()
+
+
+def row(page, path):
+    return page.locator(f'#files-list li[data-path="{path}"]')
+
+
+def pick(page, *paths):
+    for path in paths:
+        row(page, path).get_by_role("checkbox").click()
+
+
+def open_from_list(page, *paths):
+    """One after the other: at each click the window closes."""
+    for path in paths:
+        open_files(page)
+        row(page, path).get_by_role("button").click()
+        expect(page.locator("#files-dialog")).to_be_hidden()
+
+
+def file_tabs(page):
+    return page.locator("#files [role=tab]")
+
+
+def current_tab(page):
+    return page.locator("#files [aria-selected=true]")
+
+
+def picked(page):
+    """The rows with the box ticked, and those with the box halfway."""
+    found = "(state) => [...document.querySelectorAll('#files-list li')].filter((li) => li.querySelector('input')[state]).map((li) => li.dataset.path)"
+    return page.evaluate(found, "checked"), page.evaluate(found, "indeterminate")
+
+
+def write_in_editor(page, text):
+    page.click("#editor .view-lines")
+    page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.insert_text(text)
+
+
+FIXED = ["function.yaml", "handler.py", "requirements.txt"]
+
+
+def test_only_the_open_files_have_a_tab(files):
+    expect(file_tabs(files)).to_have_text(FIXED)
+    expect(files.locator("#open-files")).to_have_text("File (9)")
+    open_from_list(files, "config.py")
+    expect(file_tabs(files)).to_have_text([*FIXED, "config.py"])
+    expect(current_tab(files)).to_have_text("config.py")
+    expect(files.locator("#editor .view-lines")).to_contain_text("SOGLIA")
+    open_files(files)
+    expect(row(files, "config.py")).to_contain_text("aperto")
+    expect(row(files, ORDER)).not_to_contain_text("aperto")
+    expect(row(files, "config.py").locator(".size")).to_have_text("11 B")  # small, but not nothing
+
+
+def test_close_a_tab(files, project):
+    close = files.locator("#files").get_by_role("button", name="Chiudi")
+    expect(close).to_have_count(0)  # the three beside the code stay
+    open_from_list(files, "config.py", ORDER, CUSTOMS)
+    expect(close).to_have_count(3)
+    files.click("#files >> text=ordine.yaml")
+    files.get_by_role("button", name=f"Chiudi {ORDER}").click()
+    expect(file_tabs(files)).to_have_text([*FIXED, "config.py", "dogana.yaml"])
+    expect(current_tab(files)).to_have_text("dogana.yaml")
+    expect(files.locator("#editor .view-lines")).to_contain_text("dogana")
+    files.focus("#files [aria-selected=true]")
+    files.keyboard.press("Delete")
+    expect(current_tab(files)).to_have_text("config.py")
+    expect(current_tab(files)).to_be_focused()
+    files.click("#files >> text=handler.py")
+    files.keyboard.press("Delete")
+    files.get_by_role("button", name="Chiudi config.py").click()  # not the active one: what is open stays
+    expect(file_tabs(files)).to_have_text(FIXED)
+    expect(current_tab(files)).to_have_text("handler.py")
+    assert draft(project, "config.py").exists() and draft(project, ORDER).exists() and draft(project, CUSTOMS).exists()
+
+
+def test_close_a_tab_with_edits(files, project):
+    close = files.get_by_role("button", name="Chiudi config.py")
+    open_from_list(files, "config.py")
+    write_in_editor(files, "SOGLIA = 4")
+    close.click()
+    expect(files.locator("#dialog-content")).to_contain_text("«config.py»")
+    files.click("#dialog-buttons >> text=Annulla")
+    expect(files.locator("#files .unsaved")).to_have_text("config.py")
+    close.click()
+    files.click("#dialog-buttons >> text=Salva")
+    expect(file_tabs(files)).to_have_text(FIXED)
+    assert draft(project, "config.py").read_text() == "SOGLIA = 4"
+
+    open_from_list(files, "config.py")
+    write_in_editor(files, "SOGLIA = 5")
+    close.click()
+    files.click("#dialog-buttons >> text=Scarta")
+    expect(file_tabs(files)).to_have_text(FIXED)
+    expect(files.locator("#save")).not_to_have_class(re.compile("unsaved"))
+    open_from_list(files, "config.py")
+    expect(files.locator("#editor .view-lines")).to_have_text(re.compile("SOGLIA.=.4"))
+    assert draft(project, "config.py").read_text() == "SOGLIA = 4"
+
+
+def test_short_names_of_the_tabs(files):
+    open_from_list(files, ORDER)
+    expect(current_tab(files)).to_have_text("ordine.yaml")
+    expect(current_tab(files)).to_have_attribute("title", ORDER)
+    open_from_list(files, "img/ordine.yaml")
+    expect(file_tabs(files)).to_have_text([*FIXED, ORDER, "img/ordine.yaml"])
+    files.get_by_role("button", name=f"Chiudi {ORDER}").click()
+    expect(current_tab(files)).to_have_text("ordine.yaml")
+    expect(current_tab(files)).to_have_attribute("title", "img/ordine.yaml")
+
+
+def test_many_tabs(files, project):
+    draft(project, "un-nome-piuttosto-lungo.txt").write_text("x")
+    files.set_viewport_size({"width": 800, "height": 600})
+    open_files(files)
+    files.check("#files-all")
+    files.click("#files-selection >> text=Apri")
+    expect(file_tabs(files)).to_have_count(8)
+    expect(files.locator("#files-dialog")).to_be_hidden()
+
+    def visible():
+        row, tab, button = (files.locator(s).bounding_box() for s in ("#files", "#files [aria-selected=true]", "#open-files"))
+        assert row["x"] <= tab["x"] and tab["x"] + tab["width"] <= row["x"] + row["width"] + 1
+        assert button["x"] >= row["x"] + row["width"] and button["x"] + button["width"] <= 800
+        assert files.evaluate("document.documentElement.scrollWidth") <= 800
+
+    visible()
+    files.focus("#files [aria-selected=true]")
+    for _ in range(8):  # all around
+        files.keyboard.press("ArrowRight")
+        visible()
+    assert files.locator("#files").evaluate("e => e.scrollWidth > e.clientWidth")
+
+
+def test_selection_counts_only_what_is_ticked(files):
+    open_files(files)
+    pick(files, "wheels/mialib.whl")
+    assert picked(files) == (["wheels/mialib.whl"], ["wheels"])
+    expect(files.locator("#files-selection")).to_contain_text("1 di 9")
+    pick(files, "wheels/mialib.whl", "rules")
+    assert picked(files) == (["rules", "rules/estero", CUSTOMS, ORDER], [])
+    pick(files, ORDER)
+    assert picked(files) == (["rules/estero", CUSTOMS], ["rules"])
+    files.click("#files-all")
+    assert len(picked(files)[0]) == 9 + 4 and picked(files)[1] == []
+    expect(files.locator("#files-selection")).to_contain_text("9 di 9")
+    files.click("#files-all")
+    assert picked(files) == ([], [])
+    pick(files, "config.py")
+    files.keyboard.press("Escape")
+    open_files(files)
+    assert picked(files) == ([], [])  # each time from the start
+
+
+def test_folders_open_and_close(files):
+    open_files(files)
+    folder = row(files, "rules").get_by_role("button")
+    expect(folder).to_have_attribute("aria-expanded", "true")
+    folder.click()
+    expect(row(files, ORDER)).to_have_count(0)
+    expect(row(files, CUSTOMS)).to_have_count(0)
+    expect(folder).to_have_attribute("aria-expanded", "false")
+    expect(row(files, "rules")).to_contain_text("2 file")
+    pick(files, "rules")
+    expect(files.locator("#files-selection")).to_contain_text("2 di 9")
+    files.keyboard.press("Escape")
+    open_files(files)
+    expect(row(files, ORDER)).to_have_count(0)  # as it was left
+    folder.click()
+    expect(row(files, ORDER)).to_be_visible()
+
+
+def test_open_several_files(files):
+    opening = files.locator("#files-selection").get_by_role("button", name="Apri")
+    open_files(files)
+    row(files, "listino.xlsx").get_by_role("button").click()  # it is not text: chosen, not opened
+    expect(row(files, "listino.xlsx").get_by_role("checkbox")).to_be_checked()
+    expect(files.locator("#files-message")).to_contain_text("Non è testo")
+    expect(opening).to_be_disabled()
+    pick(files, "config.py", ORDER)
+    opening.click()
+    expect(files.locator("#files-dialog")).to_be_hidden()
+    expect(file_tabs(files)).to_have_text([*FIXED, "config.py", "ordine.yaml"])
+
+
+def test_fixed_files_are_marked(files):
+    open_files(files)
+    expect(files.locator("#files-list li", has_text="fisso")).to_have_count(3)
+    message = files.locator("#files-message")
+    pick(files, "handler.py")
+    expect(message).to_contain_text("handler.py")
+    expect(message).to_contain_text("non si elimina")
+    pick(files, "requirements.txt")
+    expect(message).to_contain_text("handler.py, requirements.txt")
+    pick(files, "handler.py", "requirements.txt", "config.py")
+    expect(message).not_to_contain_text("handler.py")
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_types_of_files(files, project, scheme):
+    files.emulate_media(color_scheme=scheme)
+    for name in ("LOGO.PNG", "senza", ".nascosto", "archivio.tar.gz", "font.woff2"):
+        draft(project, name).write_bytes(b"\xff")
+    open_files(files)
+
+    def look(path):
+        label = f'#files-list li[data-path="{path}"] [data-type]'
+        assert contrast(files, label, "color", "backgroundColor", under="#files-dialog") >= 4.5, path
+        return files.locator(label).evaluate("e => [e.dataset.type, e.innerText, getComputedStyle(e).color]")
+
+    looks = {path: look(path) for path in ("handler.py", ORDER, "listino.xlsx", "LOGO.PNG", "archivio.tar.gz", "font.woff2", "senza", ".nascosto")}
+    assert {path: found[:2] for path, found in looks.items()} == {
+        "handler.py": ["py", "PY"], ORDER: ["yaml", "YAML"], "listino.xlsx": ["xlsx", "XLSX"], "LOGO.PNG": ["png", "PNG"],
+        "archivio.tar.gz": ["gz", "GZ"], "font.woff2": ["woff2", "WOFF"], "senza": ["", "–"], ".nascosto": ["", "–"],
+    }  # fmt: skip
+    assert len({looks[path][2] for path in ("handler.py", ORDER, "listino.xlsx", "LOGO.PNG", "archivio.tar.gz")}) == 5
+
+
+def test_the_files_from_the_keyboard(files):
+    files.focus("#open-files")
+    files.keyboard.press("Enter")
+    expect(files.locator("#files-dialog")).to_be_visible()
+    first, second = (files.locator("#files-list li").nth(i) for i in (0, 1))
+    first.get_by_role("button").focus()
+    files.keyboard.press("ArrowDown")
+    expect(second.get_by_role("button")).to_be_focused()
+    files.keyboard.press("ArrowUp")
+    expect(first.get_by_role("button")).to_be_focused()
+    files.keyboard.press("ArrowUp")  # there is nothing above
+    expect(first.get_by_role("button")).to_be_focused()
+    first.get_by_role("checkbox").focus()
+    files.keyboard.press("Space")
+    expect(first.get_by_role("checkbox")).to_be_checked()
+    expect(first.get_by_role("checkbox")).to_be_focused()
+    files.keyboard.press("ArrowDown")
+    expect(second.get_by_role("checkbox")).to_be_focused()
+    files.keyboard.press("ControlOrMeta+Enter")  # what is under the window does nothing
+    files.keyboard.press("Escape")
+    expect(files.locator("#files-dialog")).to_be_hidden()
+    expect(files.locator("#open-files")).to_be_focused()
+    expect(files.locator("#outcome")).to_be_empty()
+
+
+def test_files_seen_while_the_window_is_open(files, project):
+    """Another editor adds a file: the list follows, and what one is doing stays as it is."""
+    open_files(files)
+    pick(files, "config.py")
+    expect(row(files, "config.py").get_by_role("checkbox")).to_be_focused()
+    draft(project, "altro.txt").write_text("x")
+    draft(project, CUSTOMS).unlink()
+    files.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(row(files, "altro.txt")).to_be_visible()
+    expect(row(files, CUSTOMS)).to_have_count(0)
+    assert picked(files) == (["config.py"], [])
+    expect(row(files, "config.py").get_by_role("checkbox")).to_be_focused()
+
+
+def test_files_window_and_the_token(files):
+    open_files(files)
+    expire(files)
+    row(files, "config.py").get_by_role("button").click()
+    token_field(files).fill("x")  # nothing covers it
+    expect(files.locator("#files-dialog")).to_be_hidden()
+    log_in_again(files)
+    expect(files.locator("#work")).to_be_visible()
+    open_from_list(files, "config.py")
+
+
+def test_back_closes_the_files(files):
+    files.click("#open-home")
+    files.click("#functions >> text=alfa")
+    open_files(files)
+    files.go_back()
+    expect(files.locator("#files-dialog")).to_be_hidden()
+    expect(files.locator("#home-page")).to_be_visible()
+
+
+def test_error_in_a_closed_file_opens_its_tab(files, project):
+    draft(project, "config.py").write_text("def soglia():\n    return 1 / 0\n")
+    edit(files, "handler.py", "import config\ndef handler(event, context): return config.soglia()")
+    files.click("#run")
+    files.click("#result-body >> text=Vai a config.py, riga 2")
+    expect(current_tab(files)).to_have_text("config.py")
+    expect(files.locator("#editor .view-lines")).to_contain_text("soglia")
+    assert files.evaluate("document.activeElement.closest('#editor') !== null")

@@ -640,6 +640,7 @@
           <button id="new-file" class="square" data-tip="files.new"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg></button>
           <span class="spacer"></span>
           <button id="delete-file"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="files.delete"></span></button>
+          <button id="open-files"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg><span></span></button>
         </div>
         <div id="editor"></div>
         <p id="not-editable" class="notice" data-text="files.not_editable" hidden></p>
@@ -772,6 +773,20 @@
     </main>
   </div>
 
+  <dialog id="files-dialog" aria-labelledby="files-title">
+    <header>
+      <h2 id="files-title"></h2>
+    </header>
+    <div id="files-selection">
+      <label><input id="files-all" type="checkbox"> <span></span></label>
+      <div id="files-actions" class="row"></div>
+    </div>
+    <ul id="files-list"></ul>
+    <footer>
+      <p id="files-message" class="muted" role="status"></p>
+      <button id="close-files"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#cancel"/></svg><span data-text="action.close"></span></button>
+    </footer>
+  </dialog>
   <dialog id="dialog" aria-labelledby="dialog-title"><form method="dialog">
     <h2 id="dialog-title"></h2>
     <div id="dialog-content"></div>
