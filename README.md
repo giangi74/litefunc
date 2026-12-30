@@ -306,8 +306,16 @@ I dati sono in `/srv/litefunc/data`, o nella cartella che hai scelto, invece che
 Se cambi il job, lascia queste cose come sono:
 
 - **Una copia sola**, `count = 1`, e nessun `canary`. Dati e registro sono file: con due copie insieme ogni orario partirebbe due volte. Così un aggiornamento ferma la vecchia prima di avviare la nuova. Se una seconda parte lo stesso con quella cartella dei dati, il suo motore si ferma e dice che ce n'è già un altro.
-- **Sempre lo stesso server**, quello con la cartella dei dati: lo dice `constraint`.
+- **Sempre lo stesso server**, quello con la cartella dei dati: lo dice `constraint`. Se invece la cartella è condivisa tra più server e togli `constraint`, aggiungi al `group` queste righe: un server rimasto isolato ferma la sua copia prima che Nomad ne avvii un'altra altrove. Tieni gli orologi dei server allineati. LiteFunc si ferma però anche se per 2 minuti non rispondono i server di Nomad, e riparte quando tornano.
+
+  ```hcl
+  disconnect {
+    stop_on_client_after = "2m"
+  }
+  ```
+
 - **`restart`**, con `mode = "delay"`: Nomad riavvia da solo il programma che si è fermato. Con la regola di norma, dopo qualche tentativo fermerebbe anche l'altro.
+- **`service` dentro il suo `task`**, con `check_restart`: un programma acceso che non risponde più riparte dopo circa 30 secondi, e l'altro continua. Con i servizi nel `group` una console bloccata farebbe ripartire anche il motore.
 - **`/data:ro`** nel motore: legge soltanto i dati, e scrive in `engines`.
 - **Le porte solo su un indirizzo locale.** Da fuori si passa da un proxy con HTTPS sullo stesso server, come in [Da un altro computer](#da-un-altro-computer).
 - **`security_opt`, `cap_drop` e `user`**, uguali a `compose.yaml`: senza le tre voci di `security_opt` le funzioni non sono isolate.
@@ -877,8 +885,16 @@ The data is in `/srv/litefunc/data`, or in the folder you chose, instead of `dat
 If you change the job, leave these things as they are:
 
 - **A single copy**, `count = 1`, and no `canary`. Data and log are files: with two copies together every schedule would start twice. This way an update stops the old one before starting the new one. If a second one starts anyway with that data folder, its engine stops and says that there is already another one.
-- **Always the same server**, the one with the folder of the data: `constraint` says so.
+- **Always the same server**, the one with the folder of the data: `constraint` says so. If instead several servers share the folder and you remove `constraint`, add these lines to the `group`: a server left isolated stops its copy before Nomad starts another one elsewhere. Keep the clocks of the servers aligned. LiteFunc also stops, though, if the servers of Nomad do not answer for 2 minutes, and starts again when they are back.
+
+  ```hcl
+  disconnect {
+    stop_on_client_after = "2m"
+  }
+  ```
+
 - **`restart`**, with `mode = "delay"`: Nomad starts again by itself the program that stopped. With its usual rule, after a few attempts it would stop the other one too.
+- **`service` inside its `task`**, with `check_restart`: a program that is running but no longer answers is started again after about 30 seconds, and the other one goes on. With the services in the `group`, a stuck console would make the engine start again too.
 - **`/data:ro`** in the engine: it only reads the data, and writes in `engines`.
 - **The ports only on a local address.** From outside you go through a proxy with HTTPS on the same server, as in [From another computer](#from-another-computer).
 - **`security_opt`, `cap_drop` and `user`**, the same as in `compose.yaml`: without the three entries of `security_opt` the functions are not isolated.

@@ -6,6 +6,10 @@
 
 Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò che cambia per chi aggiorna.
 
+### Da pubblicare
+
+- Nel job di Nomad un programma acceso che non risponde più riparte da solo, senza fermare l'altro. Il README spiega che cosa aggiungere se più server condividono i dati.
+
 ### 0.20.0 (30-12-2026)
 
 - **Attenzione:** motore e console sono due programmi. Il motore risponde alle chiamate e fa partire gli orari, sulla porta 8080. La console, con le API, è sulla 8081.
@@ -97,6 +101,10 @@ Numero assegnato dopo: allora questo punto non aveva una versione sua.
 ## English
 
 Up to 0.11.0 this is a summary, written afterwards. **Warning** marks what changes for those who update.
+
+### To be released
+
+- In the Nomad job, a program that is running but no longer answers is started again by itself, without stopping the other one. The README says what to add if several servers share the data.
 
 ### 0.20.0 (2026-12-30)
 

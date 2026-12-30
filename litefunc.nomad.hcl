@@ -14,9 +14,6 @@ job "litefunc" {
       mode     = "delay"
     }
 
-    # Nomad takes the address off its list of services, and a second later stops LiteFunc. Without it, a warning at every run
-    shutdown_delay = "1s"
-
     # always the server that has the folder of the data
     constraint {
       attribute = "${attr.unique.hostname}"
@@ -42,32 +39,6 @@ job "litefunc" {
       }
     }
 
-    service {
-      name     = "litefunc"
-      provider = "nomad"
-      port     = "http"
-
-      check {
-        type     = "http"
-        path     = "/health"
-        interval = "10s"
-        timeout  = "3s"
-      }
-    }
-
-    service {
-      name     = "litefunc-console"
-      provider = "nomad"
-      port     = "console"
-
-      check {
-        type     = "http"
-        path     = "/health"
-        interval = "10s"
-        timeout  = "3s"
-      }
-    }
-
     # the engine: it answers the calls and starts the schedules, whatever the console does
     task "litefunc" {
       driver = "docker"
@@ -75,6 +46,28 @@ job "litefunc" {
       user = "1000:1000"
       # LiteFunc gives 5 seconds to the calls in progress
       kill_timeout = "15s"
+      # Nomad takes the address off its list of services, and a second later stops the program. Without it, a warning at every run
+      shutdown_delay = "1s"
+
+      # in its task and not in the group: there, when one program does not answer, Nomad would start both again
+      service {
+        name     = "litefunc"
+        provider = "nomad"
+        port     = "http"
+
+        check {
+          type     = "http"
+          path     = "/health"
+          interval = "10s"
+          timeout  = "3s"
+
+          # it is running but does not answer: after about 30 seconds it is started again
+          check_restart {
+            limit = 3
+            grace = "60s"
+          }
+        }
+      }
 
       config {
         # an exact tag: with latest, Nomad would try to download it every time
@@ -105,6 +98,26 @@ job "litefunc" {
     task "console" {
       driver = "docker"
       user   = "1000:1000"
+      # as for the engine
+      shutdown_delay = "1s"
+
+      service {
+        name     = "litefunc-console"
+        provider = "nomad"
+        port     = "console"
+
+        check {
+          type     = "http"
+          path     = "/health"
+          interval = "10s"
+          timeout  = "3s"
+
+          check_restart {
+            limit = 3
+            grace = "60s"
+          }
+        }
+      }
 
       config {
         # the same as the engine
