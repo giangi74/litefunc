@@ -187,8 +187,18 @@ async function changed(paths, moved = []) {
   await syncWithDisk();
 }
 
-const free = (path) => {
-  if (fn.files.has(path) || folders().includes(path)) throw new Error(t("path.taken", { path }));
+/** What is already there with this name, or with the name of one of its folders. Upper and lower case do not count: on some systems they are the same file. */
+function inTheWay(path, leaving) {
+  const added = path.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/")).find((step) => !folders().includes(step)) ?? path;
+  return children(parent(added)).find((other) => other !== leaving && other.toLowerCase() === added.toLowerCase());
+}
+const refuseTaken = (path) => {
+  if (path) throw new Error(t("path.taken", { path }));
+};
+/** Refuses a name that cannot be given to a new file or folder, or to the one that is `leaving` its own. */
+const free = (path, leaving) => {
+  if (path.split("/").some((part) => ["", ".", "..", ...IGNORED].includes(part.trim()))) throw new Error(t("path.forbidden", { path: `'${path}'` }));
+  refuseTaken(inTheWay(path, leaving));
 };
 const showFolder = (path) => {
   for (let folder = path; folder; folder = parent(folder)) fn.folded.delete(folder);
@@ -218,7 +228,6 @@ async function newFolder() {
   let path;
   const create = () => {
     path = name.value.trim().replace(/\/+$/, "");
-    if (path.split("/").some((part) => ["", ".", ".."].includes(part.trim()))) throw new Error(t("path.forbidden", { path: `'${path}'` }));
     free(path);
   };
   if (!(await askAndSend(t("files.new_folder"), el("label", {}, t("files.folder_name"), name), [t("action.create"), icon("add")], name, create))) return;
@@ -265,7 +274,7 @@ async function rename() {
     if (written.includes("/")) throw new Error(t("files.no_slash"));
     const to = join(parent(path), written);
     if (to === path) return;
-    free(to);
+    free(to, path);
     await relocate([[path, to]]);
   });
 }
@@ -279,7 +288,14 @@ function refused(items, to) {
   if (items.every((path) => parent(path) === to)) return t("files.already_there");
 }
 
-const carry = (items, to) => relocate(items.filter((path) => parent(path) !== to).map((path) => [path, join(to, nameOf(path))]));
+async function carry(items, to) {
+  const pairs = items.filter((path) => parent(path) !== to).map((path) => [path, join(to, nameOf(path))]);
+  for (const [, path] of pairs) {
+    const other = inTheWay(path);
+    if (other !== path) refuseTaken(other); // exactly the same name: folders are merged, files are refused by the service
+  }
+  await relocate(pairs);
+}
 
 async function move() {
   if (!(await saved(chosen()))) return;
@@ -428,8 +444,8 @@ function connectDrag() {
   };
   dialog.ondragleave = (e) => !dialog.contains(e.relatedTarget) && leave();
   dialog.ondragend = () => {
+    if (held) leave(); // after a drop the message is already the one of the move
     held = null;
-    leave();
   };
   const moveRows = inWindow(async (items, to) => {
     if (await saved(files().filter((path) => items.some((item) => within(path, item))))) await carry(items, to);
@@ -437,10 +453,11 @@ function connectDrag() {
   const upload = inWindow(async (entries, to) => receive((await Promise.all(entries.map(unfold))).flat(), to));
   dialog.ondrop = (e) => {
     e.preventDefault();
-    const to = folderAt(e);
-    mark();
+    const [items, to] = [held, folderAt(e)];
+    held = null;
+    leave();
     if (to === undefined) return;
-    if (held) moveRows(held, to);
+    if (items) moveRows(items, to);
     else upload([...e.dataTransfer.items].map((item) => item.webkitGetAsEntry()).filter(Boolean), to); // now: later they are gone
   };
 }

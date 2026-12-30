@@ -9,6 +9,7 @@ Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò
 ### Da pubblicare
 
 - I file che accompagnano una funzione, come un listino o un'immagine, si caricano, si scaricano, si spostano, si rinominano e si eliminano dalla console, con **File**. Si possono anche trascinare dal computer, cartelle comprese. Un file arriva a 20 MB, una bozza a 50 MB e 1000 file.
+- Per compatibilità tra sistemi, nella stessa cartella la console non accetta due nomi che differiscono solo per maiuscole e minuscole.
 - Nella sezione **Codice** ha una scheda solo ciò che è aperto. **Nuovo file** ed **Elimina** sono nella finestra dei file.
 - Le API hanno quattro operazioni nuove sui file di una bozza: `content` per scaricare e per caricare, `files-move` e `files-delete`.
 - Nel job di Nomad un programma acceso che non risponde più riparte da solo, senza fermare l'altro. Il README spiega che cosa aggiungere se più server condividono i dati.
@@ -108,6 +109,7 @@ Up to 0.11.0 this is a summary, written afterwards. **Warning** marks what chang
 ### To be released
 
 - The files that come with a function, such as a price list or an image, are uploaded, downloaded, moved, renamed and deleted from the console, with **Files**. You can also drag them from the computer, folders included. A file can be up to 20 MB, a draft up to 50 MB and 1000 files.
+- For compatibility between systems, the console does not accept two names in the same folder that differ only in upper and lower case.
 - In the **Code** section only what is open has a tab. **New file** and **Delete** are in the window of the files.
 - The API has four new operations on the files of a draft: `content` to download and to upload, `files-move` and `files-delete`.
 - In the Nomad job, a program that is running but no longer answers is started again by itself, without stopping the other one. The README says what to add if several servers share the data.

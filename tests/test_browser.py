@@ -7387,7 +7387,8 @@ def test_new_folder(files, project):
     before = on_disk(project)
     open_files(files)
     window(files, "Nuova cartella")
-    for wrong, why in {"rules": "esiste già", "config.py": "esiste già", "../fuori": "non ammesso", " / ": "non ammesso"}.items():
+    for wrong, why in {"rules": "esiste già", "config.py": "esiste già", "../fuori": "non ammesso", " / ": "non ammesso", "dati/.git": "non ammesso", "__pycache__": "non ammesso",
+                       "config.py/x": "«config.py» esiste già"}.items():  # fmt: skip
         answer(files, wrong)
         expect(files.locator("#dialog-error")).to_contain_text(why)
     answer(files, "dati/2026")
@@ -7415,6 +7416,8 @@ def test_an_empty_folder_is_renamed_moved_and_deleted(files, project):
     window(files, "Nuova cartella")
     answer(files, "dati")
     window(files, "Rinomina")
+    answer(files, "..")
+    expect(files.locator("#dialog-error")).to_contain_text("non ammesso")
     answer(files, "archivio")
     expect(row(files, "archivio")).to_be_visible()
     assert picked(files)[0] == ["archivio"]
@@ -7471,6 +7474,40 @@ def test_rename(files, project):
     pick(files, "regole", "wheels/mialib.whl")
     window(files, "Rinomina")  # the only file of its folder: it is not the folder
     expect(files.locator("#dialog-content input")).to_have_value("mialib.whl")
+
+
+def test_names_that_differ_only_in_case(files, project):
+    """On some systems they are the same file. The message says the name that is there, not the one written."""
+    draft(project, "img/Config.py").write_bytes(b"")
+    before = on_disk(project)
+    open_files(files)
+    expect(row(files, "img/Config.py")).to_be_visible()
+
+    def refused(button, names):
+        window(files, button)
+        for name, there in names.items():
+            answer(files, name)
+            expect(files.locator("#dialog-error")).to_have_text(f"«{there}» esiste già")
+        files.keyboard.press("Escape")
+        expect(files.locator("#dialog")).to_be_hidden()
+
+    refused("Nuova cartella", {"Rules": "rules", "RULES/2026": "rules", "rules/Estero": "rules/estero", "Config.py": "config.py"})
+    refused("Nuovo file", {"Handler.py": "handler.py", "Rules/iva.yaml": "rules", "rules/Ordine.yaml": ORDER})
+    pick(files, "listino.xlsx")
+    refused("Rinomina", {"CONFIG.py": "config.py", "Img": "img"})
+    pick(files, "listino.xlsx", "config.py")
+    window(files, "Sposta")
+    files.select_option("#dialog-content select", "img")
+    answer(files)
+    expect(files.locator("#dialog-error")).to_have_text("«img/Config.py» esiste già")
+    files.keyboard.press("Escape")
+    drag(files, "config.py", "img")
+    expect(files.locator("#files-message")).to_have_text("«img/Config.py» esiste già")
+    assert on_disk(project) == before
+    window(files, "Rinomina")
+    answer(files, "Config.py")  # its own name can change that way
+    expect(row(files, "Config.py")).to_be_visible()
+    assert "Config.py" in on_disk(project) and "config.py" not in on_disk(project)
 
 
 def test_move_a_folder(files, project):
@@ -7711,8 +7748,8 @@ def test_upload_is_stopped(files, project, stop):
     else:
         files.go_back()
         message = files.locator("#toast")
+    expect(message).to_have_text("Mi fermo dopo questo file…")  # before the first one goes on
     if stop != "back":
-        expect(message).to_have_text("Mi fermo dopo questo file…")
         expect(files.locator("#files-dialog")).to_be_visible()
     waiting[0].continue_()
     expect(message).to_have_text("Caricati: 1 file. Interrotto, non caricati: 2 file.")
