@@ -6,6 +6,7 @@
   "settings.methods": "methods deve essere un elenco, per esempio [GET, POST]",
   "settings.tags": "tags deve essere un elenco, per esempio [email, clienti]; ogni tag ha al massimo 30 caratteri tra lettere, cifre, spazi e trattini",
   "settings.public": "«public» in function.yaml deve essere true o false, senza virgolette: {value}",
+  "settings.variables": "«variables» in function.yaml deve contenere names, un elenco di nomi di variabili senza ripetizioni, per esempio [SMTP_HOST, SMTP_USER], e può contenere strict: true",
   "settings.yaml": "function.yaml non è YAML valido: {reason}",
   "settings.shape": "function.yaml deve contenere righe del tipo «chiave: valore»",
   "settings.unknown": "impostazioni sconosciute in function.yaml: {names}",

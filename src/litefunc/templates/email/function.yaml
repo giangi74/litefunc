@@ -2,3 +2,6 @@ timeout: 30      # seconds
 memory: 512      # MB
 max_request: 20  # MB
 methods: [POST]
+variables:
+  names: [MAIL_FROM, SMTP_HOST, SMTP_USER, SMTP_PASSWORD]
+  strict: true  # it cannot be in service without them

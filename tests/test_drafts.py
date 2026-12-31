@@ -8,7 +8,7 @@ import pytest
 
 from litefunc import drafts
 from litefunc.drafts import Conflict
-from litefunc.functions import EngineError, Settings, read_settings, publish
+from litefunc.functions import EngineError, Required, Settings, read_settings, publish
 from litefunc.schedules import Retry
 
 
@@ -420,6 +420,17 @@ def test_update_schedule_keeps_the_rest(make):
     assert read_settings(draft).schedule is None and read_settings(draft).retry == Retry(2)
     drafts.update_settings(draft, {"retry": None}, yaml_fingerprint(draft))
     assert (draft / "function.yaml").read_text() == "timeout: 5 # secondi\ntags: [x] # fine\n"
+
+
+def test_update_required_variables_keeps_the_rest(make):
+    draft = make("f", yaml="timeout: 5 # secondi\n")
+    drafts.update_settings(draft, {"variables": {"names": ["NO", "A"], "strict": True}}, yaml_fingerprint(draft))
+    assert (draft / "function.yaml").read_text().startswith("timeout: 5 # secondi\nvariables:\n")
+    assert read_settings(draft).variables == Required(("NO", "A"), True)
+    drafts.update_settings(draft, {"timeout": 6}, yaml_fingerprint(draft))
+    assert read_settings(draft) == Settings(timeout=6, variables=Required(("NO", "A"), True))
+    drafts.update_settings(draft, {"variables": None}, yaml_fingerprint(draft))
+    assert (draft / "function.yaml").read_text() == "timeout: 6 # secondi\n"
 
 
 def test_update_another_setting_of_a_scheduled_function(make):

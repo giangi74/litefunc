@@ -31,6 +31,33 @@ def explained(e: Exception) -> str:
 
 
 @dataclass(frozen=True)
+class Required:
+    """The variables that a function needs. It is a check, not a limit: the function receives the whole group."""
+
+    names: tuple[str, ...]
+    strict: bool = False  # it cannot be in service without them
+
+    def __post_init__(self):
+        if not self.names or len({*self.names}) != len(self.names) or not all(map(_in_a_group, self.names)) or not isinstance(self.strict, bool):
+            raise ValueError(t("settings.variables"))
+
+
+def _in_a_group(name: str) -> bool:
+    """Whether a group can have a variable with this name."""
+    try:
+        return parse_variables(f"{name}=x") == {name: "x"}
+    except ValueError:
+        return False
+
+
+def parse_required(data: object) -> Required:
+    names = data.get("names") if isinstance(data, dict) and not data.keys() - {"names", "strict"} else None
+    if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+        raise ValueError(t("settings.variables"))
+    return Required(**data | {"names": tuple(names)})
+
+
+@dataclass(frozen=True)
 class Settings:
     language: str = "python"
     timeout: float = 30  # seconds
@@ -41,6 +68,7 @@ class Settings:
     schedule: Schedule | None = None  # without it, the function answers to HTTP calls
     retry: Retry | None = None
     public: bool = False  # it answers without a token
+    variables: Required | None = None
 
     def __post_init__(self):
         if not isinstance(self.language, str) or self.language not in LANGUAGES:
@@ -57,6 +85,10 @@ class Settings:
             raise ValueError(t("settings.tags"))
         if not isinstance(self.public, bool):
             raise ValueError(t("settings.public", value=repr(self.public)))
+
+    def missing(self, env: dict[str, str]) -> list[str]:
+        """The required variables that are not there, or are empty."""
+        return [name for name in self.variables.names if not env.get(name)] if self.variables else []
 
 
 def read_settings(folder: Path) -> Settings:
@@ -79,6 +111,8 @@ def parse_settings(text: str) -> Settings:
         data = yaml.load(text, Loader=_Loader)
         if isinstance(data, dict) and data.get("schedule") is not None:  # as text: the function must receive 042 and not 34
             data["schedule"] = yaml.load(text, Loader=yaml.BaseLoader)["schedule"]
+        if isinstance(data, dict) and isinstance(data.get("variables"), dict):  # as text: a variable can be called NO
+            data["variables"]["names"] = yaml.load(text, Loader=yaml.BaseLoader)["variables"].get("names")
     except Exception as e:  # PyYAML raises more than its own errors
         raise ValueError(t("settings.yaml", reason=e)) from e
     data = {} if data is None else data
@@ -97,7 +131,7 @@ def settings_from(data: dict) -> Settings:
     if isinstance(data.get("tags"), list):
         tags = [g.strip().lower() if isinstance(g, str) else g for g in data["tags"]]
         data = data | {"tags": tuple(g for i, g in enumerate(tags) if g not in tags[:i])}
-    for key, parse in (("schedule", parse_schedule), ("retry", parse_retry)):
+    for key, parse in (("schedule", parse_schedule), ("retry", parse_retry), ("variables", parse_required)):
         if data.get(key) is not None:
             data = data | {key: parse(data[key])}
     return Settings(**data)

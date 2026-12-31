@@ -2,6 +2,7 @@ import pytest
 
 from litefunc.functions import (
     EngineError,
+    Required,
     Settings,
     function_folder,
     parse_variables,
@@ -29,6 +30,25 @@ def test_settings_are_read(make):
 
 def test_tags_are_lowercase_and_unique(make):
     assert read_settings(make("f", yaml="tags: [Email, ' caffè lungo ', email]")).tags == ("email", "caffè lungo")
+
+
+def test_required_variables(make):
+    """The names are text, also those that YAML would read as something else."""
+    settings = read_settings(make("f", yaml="variables:\n  names: [SMTP_HOST, NO, 123, città]\n  strict: true\n"))
+    assert settings.variables == Required(("SMTP_HOST", "NO", "123", "città"), True)
+    assert settings.missing({"SMTP_HOST": "", "NO": "x", "other": "y"}) == ["SMTP_HOST", "123", "città"]  # an empty one is missing
+    assert read_settings(make("g", yaml="variables: { names: [A] }")).variables == Required(("A",), False)
+    assert Settings().missing({}) == [] and read_settings(make("h", yaml="variables:\n")) == Settings()
+
+
+@pytest.mark.parametrize("value", [
+    "[A]", "A", "{}", "{ strict: true }", "{ names: [] }", "{ names: A }", "{ names: [A, A] }", "{ names: [[A]] }", "{ names: [A], other: 1 }",
+    "{ names: [A], strict: 1 }", "{ names: [A], strict: 'true' }",
+    "{ names: [''] }", "{ names: ['A=B'] }", "{ names: ['#A'] }", "{ names: [' A'] }", '{ names: ["A\\nB"] }',  # no group could have them
+])  # fmt: skip
+def test_wrong_required_variables(make, value):
+    with pytest.raises(ValueError, match="variables"):
+        read_settings(make("f", yaml=f"variables: {value}"))
 
 
 SCHEDULE = """timeout: 5 # secondi

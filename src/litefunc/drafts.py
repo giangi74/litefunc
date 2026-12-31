@@ -344,7 +344,7 @@ def update_settings(draft: Path, values: dict, fingerprint: str | None) -> dict:
     for key, value in _plain(wanted).items():
         if value == _plain(current)[key]:
             continue
-        if key in ("schedule", "retry"):
+        if key in ("schedule", "retry", "variables"):
             new = _replace_block(new, key, value)
             continue
         if key in ("tags", "public"):  # tags in quotes, or YAML reads some words as numbers; true and false in lowercase
@@ -377,6 +377,8 @@ def _plain(settings) -> dict:
     plain = asdict(settings) | {"methods": list(settings.methods), "tags": list(settings.tags)}
     if settings.schedule:
         plain["schedule"]["times"] = list(plain["schedule"]["times"])
+    if settings.variables:
+        plain["variables"]["names"] = list(settings.variables.names)
     return plain
 
 
