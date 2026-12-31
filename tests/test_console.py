@@ -978,6 +978,35 @@ def test_calls_and_trials_with_a_metagroup(client, groups, serve):
     assert client.get("/d/f").json()["HOST"] == "secret-1"  # from the next call
 
 
+def test_a_metagroup_that_cannot_be_read_is_not_saved(client, project, groups, serve):
+    """Also without the page, which asks for the changes first: the calls would stop."""
+    serve(yaml="variables: { names: [HOST], strict: true }")
+    create_group(project, "hand")
+    group_file(project, "hand").write_text("only-a-secret")
+    for r in (put_metagroup(client, "hand"), client.post(f"{META}/both/changes", json={"groups": ["common", "hand"]})):
+        assert "«hand»" in error(r, 422)["message"] and "secret" not in r.text
+    assert client.get("/d/f").status_code == 200
+
+
+@pytest.mark.parametrize("text", ["HOST=a\nFROM=Shop: secret-3", "groups: [common]\nPASSWORD=secret-3: x", "groups: [common\nPASSWORD: 'secret-3'"])
+def test_a_damaged_metagroup_does_not_show_its_content(client, project, groups, serve, text):
+    """It can be a group with the wrong extension: the values would reach who can only call, and the log."""
+    serve()
+    (project / "variables/both.yaml").write_text(text)
+    for r in (client.get("/d/f"), client.get(f"{P}/overview"), client.get(f"{META}/both")):
+        assert "«both»" in r.text and "secret-3" not in r.text
+
+
+def test_putting_a_group_right_says_what_is_still_missing(client, project, groups, serve):
+    """While it could not be read nobody could tell. It does not block: the calls are stopped, and would stay so."""
+    serve(yaml="variables: { names: [LANG], strict: true }")
+    group_file(project, "live").write_text("by hand, and wrong")
+    assert put_group(client, "common", "HOST=1").status_code == 200
+    lost = client.post(f"{P}/variables/live/changes", json={"text": "HOST=2"}).json()["required"]
+    assert lost == [{"deployment": "d", "function": "f", "names": ["LANG"], "strict": False}]
+    assert put_group(client, "live", "HOST=2").status_code == 200
+
+
 def test_who_uses_a_group_through_a_metagroup(client, project, groups, serve):
     serve()
     (project / "functions/f/tests").mkdir(exist_ok=True)
@@ -2170,7 +2199,7 @@ def test_details(app, client, data, monkeypatch):
         ("variables.read", "prod", None),
         ("variables.save", "prod", "+A, +C, ~B, -KEY"),
         ("metagroup.create", None, "all: prod"),
-        ("metagroup.read", "all", None),
+        ("metagroup.read", "all", "prod"),
         ("metagroup.save", "all", "prod"),
         ("metagroup.delete", "all", None),
         ("variables.delete", "prod", None),

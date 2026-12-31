@@ -14,6 +14,8 @@ import { combine, readText } from "./variables.js";
 let meta = null;
 
 const path = () => `/projects/${project}/metagroups/${meta.name}`;
+/** Only the first click of a double one: at the second there is already another group in its place. */
+const once = (work) => (e) => e.detail > 1 || work();
 const hasChanged = () => meta.order.join() !== meta.saved.join();
 
 /** Opens a metagroup, or reads it again if it is the open one. */
@@ -61,7 +63,7 @@ function groupRow(name, i) {
     el("span", { class: "who" }, variablesChip(name), ...(problem ? [el("span", { class: "error" }, problem)] : [])),
     button("up", "newer", "metagroup.up", "metagroup.up_name", () => move(i, -1), i === 0),
     button("down", "newer", "metagroup.down", "metagroup.down_name", () => move(i, 1), i === meta.order.length - 1),
-    button("remove", "delete", "metagroup.remove", "metagroup.remove_name", () => remove(i)),
+    button("remove", "delete", "metagroup.remove", "metagroup.remove_name", once(() => remove(i))),
   );
 }
 
@@ -83,8 +85,9 @@ function remove(i) {
 
 async function add() {
   const name = $("metagroup-choice").value;
-  if (!(name in meta.texts)) meta.texts[name] = (await api("GET", `/projects/${project}/variables/${name}`)).text;
-  if (!meta.order.includes(name)) change([...meta.order, name]); // pressed twice
+  if (!name) return; // pressed again while the last one was being read
+  if (!Object.hasOwn(meta.texts, name)) meta.texts[name] = (await api("GET", `/projects/${project}/variables/${name}`)).text;
+  change([...meta.order, name]);
   ($("metagroup-more").hidden ? $("metagroup-order").lastElementChild.querySelector(".remove") : $("metagroup-choice")).focus();
 }
 
@@ -96,7 +99,7 @@ function drawResult() {
   $("metagroup-result").hidden = !result.length;
   $("show-values").hidden = !result.some(({ secret, covered }) => secret || covered.some((c) => c.secret));
   redraw($("show-values"), icon(meta.uncovered ? "hide" : "show"), t(meta.uncovered ? "metagroup.hide_values" : "metagroup.show_values"));
-  const shown = ({ value, secret }) => (secret && !meta.uncovered ? "•".repeat(8) : value || el("i", { class: "muted" }, t("group.empty")));
+  const shown = ({ value, secret }) => (!value ? el("i", { class: "muted" }, t("group.empty")) : secret && !meta.uncovered ? "•".repeat(8) : value);
   redraw(
     $("metagroup-rows"),
     ...result.map((variable) =>
@@ -159,7 +162,8 @@ async function deleteMetagroup() {
 }
 
 export function connectMetagroupPage() {
-  for (const [id, work] of Object.entries({ "new-metagroup": newMetagroup, "save-metagroup": saveMetagroup, "delete-metagroup": deleteMetagroup, "add-group": add })) $(id).onclick = queued(() => work(), false);
+  for (const [id, work] of Object.entries({ "new-metagroup": newMetagroup, "save-metagroup": saveMetagroup, "delete-metagroup": deleteMetagroup })) $(id).onclick = queued(() => work(), false);
+  $("add-group").onclick = once(queued(add, false));
   $("show-values").onclick = () => {
     meta.uncovered = !meta.uncovered;
     drawResult();

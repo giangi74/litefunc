@@ -133,9 +133,9 @@ def members(project: Path, name: str) -> list[str]:
     try:
         content = yaml.load(metagroup_file(project, name).read_text(encoding="utf-8"), Loader=yaml.BaseLoader)  # names are text, also 123
         if not isinstance(content, dict) or content.keys() != {"groups"} or not _are_members(content["groups"]):
-            raise ValueError(t("metagroup.shape"))
-    except (yaml.YAMLError, RecursionError, ValueError) as e:
-        raise EngineError(500, t("metagroup.unreadable", name=name, reason=e)) from e
+            raise ValueError
+    except (yaml.YAMLError, RecursionError, ValueError):  # the message would show some of the content, which can have values if it was written by hand
+        raise EngineError(500, t("metagroup.unreadable", name=name, reason=t("metagroup.content"))) from None
     except OSError as e:
         raise EngineError(500, t("metagroup.unreadable", name=name, reason=e.strerror)) from e
     return content["groups"]

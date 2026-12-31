@@ -2520,6 +2520,24 @@ def test_changing_a_metagroup(both, project):
     assert members(project, "both") == ["common"]
 
 
+def test_a_double_click_acts_once(both, project):
+    create_group(project, "constructor")
+    both.reload()
+    expect(both.locator("#metagroup-choice option")).to_have_text(["constructor", "extra"])
+    both.select_option("#metagroup-choice", "constructor")
+    both.dblclick("#add-group")
+    expect(order_of(both)).to_have_text(["common", "live", "constructor"])
+    both.dblclick("#metagroup-order li:first-child .remove")
+    expect(order_of(both)).to_have_text(["live", "constructor"])
+
+
+def test_an_empty_value_that_covers_another_is_seen(both, project):
+    """Also if it is sensitive, as in the page of its group."""
+    group_file(project, "live").write_text("HOST= # [secret]")
+    both.reload()
+    expect(result_of(both).first).to_have_text("HOSTvuotolivecommon uno")
+
+
 def test_a_metagroup_with_a_group_that_cannot_be_read(both, project):
     group_file(project, "live").write_text("solo un segreto")
     both.click("#variables >> text=common")

@@ -4,6 +4,7 @@ import math
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from itertools import product
 from zoneinfo import ZoneInfo
 
 from litefunc.i18n import t
@@ -140,17 +141,16 @@ def _run(cron: str, timezone: str, moment: float, step: int) -> float:
         raise ValueError(t("schedule.cron", cron=cron)) from None
     weekdays = {day % 7 for day in weekdays}
     either = not parts[2].startswith("*") and not parts[4].startswith("*")  # with both days given, cron wants one of them
-    # when the clocks go back an hour comes twice: a fixed time runs once, one that holds at every hour keeps its pace
-    folds = (0, 1) if len(hours) == 24 else (0,)
     day = datetime.fromtimestamp(moment, zone).date()
-    for _ in range(366 * 8 + 3):  # 29 February can be eight years away
+    for _ in range(366 * 40):  # 29 February on a given day of the week can be forty years away
         in_month, in_week = day.day in days, day.isoweekday() % 7 in weekdays
         if day.month in months and (in_month or in_week if either else in_month and in_week):
-            # with fold=0, a time that does not exist when the clocks go forward becomes one hour later
-            starts = [
-                datetime(day.year, day.month, day.day, hour, minute, tzinfo=zone, fold=fold).timestamp()
-                for hour in hours for minute in minutes for fold in folds
-            ]  # fmt: skip
+            starts = []
+            for hour, minute in product(hours, minutes):
+                # a time that does not exist when the clocks go forward becomes one hour later, and its second one is not after it
+                first, second = (datetime(day.year, day.month, day.day, hour, minute, tzinfo=zone, fold=fold).timestamp() for fold in (0, 1))
+                # when they go back an hour comes twice: a fixed time runs once, one that holds at every hour keeps its pace
+                starts += [first, second] if len(hours) == 24 and second > first else [first]
             if step > 0 and (later := [start for start in starts if start > moment]):
                 return min(later)
             if step < 0 and (earlier := [start for start in starts if start <= moment]):

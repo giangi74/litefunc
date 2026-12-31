@@ -37,6 +37,7 @@
   "metagroup.in_use": "the metagroup “{name}” is used by these versions of deployments: {versions}. First delete those versions",
   "metagroup.unreadable": "the metagroup “{name}” cannot be read: {reason}",
   "metagroup.member": "in the metagroup “{name}”, {reason}",
+  "metagroup.content": "the file must have only “groups”, with at least one group and none twice",
   "metagroup.shape": "a metagroup must contain at least one group, and none twice",
   "metagroup.unknown": "these are not groups of variables of the project: {names}",
   "group.exists": "the group of variables “{name}” already exists",

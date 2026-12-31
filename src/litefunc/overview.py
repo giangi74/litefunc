@@ -238,19 +238,18 @@ def _group(data: Path, project: Path, name: str, services: list[dict], used: set
         count = len(read_group(project, name))
     except EngineError as e:
         error = str(e)
-    in_use = not used.isdisjoint(users_of(project, name))
-    return {"name": name, "count": count, "error": error, "used": in_use, "deployments": _uses(data, services, "variables", name)}
+    groups = users_of(project, name)
+    return {"name": name, "count": count, "error": error, "used": not used.isdisjoint(groups), "deployments": _uses(data, services, "variables", name, groups=groups)}
 
 
-def _uses(data: Path, services: list[dict], kind: str, name: str, text: str | None = None) -> list[dict]:
-    """The deployments whose active version includes something, with the version of a function."""
+def _uses(data: Path, services: list[dict], kind: str, name: str, text: str | None = None, groups: list[str] = ()) -> list[dict]:
+    """The deployments whose active version includes something, with the version of a function. `groups` are the names that lead to a group."""
     found = []
     for service in services:
         release = service["release"]
         if release is None:
             continue
-        # a group can be there through a metagroup
-        if release.variables not in users_of(project_folder(data, release.project), name) if kind == "variables" else name not in getattr(release, kind):
+        if release.variables not in groups if kind == "variables" else name not in getattr(release, kind):
             continue
         stopped = service["problems"]
         found.append({

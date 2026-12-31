@@ -546,15 +546,24 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
             groups = members(folder, file.stem)
         except EngineError as e:  # written by hand, and wrong: saving another list puts it right
             groups, error = [], e.message
+        request.state.detail = ", ".join(groups)  # their values have been read
         texts = {name: text_or_none(file.with_name(f"{name}.env"))["text"] for name in groups if is_valid_name(name)}
         tests = await run_in_threadpool(tests_using, folder, file.stem)
         return {"name": file.stem, "groups": groups, "error": error, "texts": texts, "fingerprint": fingerprint, "deployments": used, "tests": tests}
+
+    def new_metagroup_content(request: Request, name: str, groups: list) -> tuple[str, dict[str, str]]:
+        """The text of the file, and the variables it would give. EngineError 422 if they cannot be read: the calls would stop."""
+        text = metagroup_text(project(request), groups)
+        try:
+            return text, read_group(project(request), name, {name: groups})
+        except EngineError as e:
+            raise EngineError(422, e.message) from e
 
     @api("PUT", "/projects/{project}/metagroups/{group}", needs="secrets", action="metagroup.save")
     async def write_metagroup(request):
         file, _ = requested_metagroup(request)
         groups, fingerprint = await fields(request, groups=list, fingerprint=str)
-        text = metagroup_text(project(request), groups)
+        text, _ = new_metagroup_content(request, file.stem, groups)
         refuse_losses(losses(data, project(request).name, file.stem, groups))
         saved = drafts.write(file.parent, file.name, text, fingerprint)
         request.state.detail = ", ".join(groups)
@@ -565,8 +574,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         """As for a group: only names, never values."""
         folder, (file, used) = project(request), requested_metagroup(request)
         [groups] = await fields(request, groups=list)
-        metagroup_text(folder, groups)
-        before, after = results(folder, [file.stem]), read_group(folder, file.stem, {file.stem: groups})
+        before, (_, after) = results(folder, [file.stem]), new_metagroup_content(request, file.stem, groups)
         required = losses(data, folder.name, file.stem, groups)
         return compared(before.get(file.stem, {}), after) | {"deployments": active_ones(used), "required": required}
 

@@ -116,7 +116,8 @@ def lacking(data: Path, release: Release, variables: dict[str, str]) -> dict[str
 def losses(data: Path, project: str, group: str, content: dict | list) -> list[dict]:
     """
     The functions in service that a new content of a group, or of a metagroup, would leave without some of the variables they need,
-    also through a metagroup. What was already missing does not count, or nothing else could be saved.
+    also through a metagroup. What was already missing does not count, or nothing else could be saved. If what was there cannot
+    be read nobody knows: everything that is missing is named, but it does not block who is putting it right.
     """
     folder = project_folder(data, project)
     names = users_of(folder, group)
@@ -129,10 +130,10 @@ def losses(data: Path, project: str, group: str, content: dict | list) -> list[d
             continue
         if release.variables not in after:
             continue
-        already = lacking(data, release, before.get(release.variables, {}))
+        already = lacking(data, release, before[release.variables]) if release.variables in before else {}
         for function, lack in lacking(data, release, after[release.variables]).items():
             if names := [name for name in lack["names"] if name not in already.get(function, {"names": []})["names"]]:
-                found.append({"deployment": deployment["name"], "function": function, "names": names, "strict": lack["strict"]})
+                found.append({"deployment": deployment["name"], "function": function, "names": names, "strict": lack["strict"] and release.variables in before})
     return found
 
 

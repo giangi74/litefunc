@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -69,6 +69,20 @@ def test_wrong_crons(cron):
         next_run(cron, "Europe/Rome", 0)
     with pytest.raises(ValueError):
         last_run(cron, "Europe/Rome", 0)
+
+
+def test_a_time_that_does_not_exist_is_not_a_start():
+    zone = ZoneInfo("America/Havana")  # on 10 March 2024 the clocks went from midnight to one o'clock
+    start = next_run("0 * * * 0", "America/Havana", datetime(2024, 3, 9, 12, tzinfo=zone).timestamp())
+    assert datetime.fromtimestamp(start, zone).strftime("%Y-%m-%d %H:%M") == "2024-03-10 01:00"  # and not Saturday at 23:00
+
+
+@pytest.mark.parametrize("cron", ["0 0 */31 3 4", "0 0 */31 3 0"])
+def test_a_rare_time_is_always_found(cron):
+    """The first of March on a given day of the week: it can take more than ten years. An error would stop every schedule."""
+    for year in range(2000, 2060):
+        now = datetime(year, 6, 1, tzinfo=UTC).timestamp()
+        assert last_run(cron, "UTC", now) < now < next_run(cron, "UTC", now)
 
 
 def test_delays():
