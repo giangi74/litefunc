@@ -27,6 +27,7 @@ from litefunc.deployments import (
 from litefunc.drafts import hunks, list_functions, read
 from litefunc.functions import EngineError
 from litefunc.projects import list_groups, list_projects, project_folder, read_group
+from litefunc.recordings import debugging, recorded
 from litefunc.schedules import next_run
 
 
@@ -46,7 +47,8 @@ def _summary(data: Path, name: str, deployments: list[dict], call_log: CallLog) 
             "chains": len(list_chains(project)),
             "variables": len(list_groups(project)),
             "deployments": [
-                {"name": s["name"], "version": s["version"], "problem": _problem(s), "paused": s["paused"]} for s in in_service(data, name, deployments)
+                {"name": s["name"], "version": s["version"], "problem": _problem(s), "paused": s["paused"], "debug": _debug(data, s["name"])}
+                for s in in_service(data, name, deployments)
             ],
             "calls": totals["calls"],
             "errors": totals["errors"],
@@ -121,6 +123,7 @@ def deployment_state(data: Path, name: str, call_log: CallLog) -> dict:
         "problems": problems(data, release) if release else None,
         "schedules": _schedules(data, release),
         "paused": paused(data, release) if release else {},
+        "debug": _debug(data, name),
         "public": public_names(data, release) if release else [],
         "calls": {row["name"]: {"calls": row["calls"], "errors": row["errors"]} for row in day["functions"] + day["chains"]},
     }
@@ -144,6 +147,15 @@ def activation(data: Path, name: str, version: str, call_log: CallLog) -> dict:
         "schedules": {"before": _schedules(data, current), "after": _schedules(data, release)},
         "paused": paused(data, release),
         "public": {"before": public_names(data, current) if current else [], "after": public_names(data, release)},
+    }
+
+
+def _debug(data: Path, name: str) -> dict[str, dict]:
+    """The functions whose calls are being recorded, and how far each one is from its limits. Nothing of the requests."""
+    return {
+        function: {"until": debug.until, "calls": debug.calls, "recorded": count}
+        for function, debug in debugging(data, name).items()
+        if (count := recorded(data, name, function, debug)) < debug.calls
     }
 
 

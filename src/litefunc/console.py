@@ -24,7 +24,7 @@ from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Re
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from litefunc import actions, drafts, metrics, packages
+from litefunc import actions, drafts, metrics, packages, recordings
 from litefunc.chains import (
     chain_file,
     chain_text,
@@ -531,6 +531,24 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         if resume(data, request.path_params["name"], request.path_params["function"]):  # otherwise it can be any name
             request.state.detail = request.path_params["function"]
 
+    @api("PUT", "/deployments/{name}/debug/{function}", needs="management", action="debug.start")
+    async def start_debug(request):
+        minutes, calls = await fields(request, minutes=int, calls=int)
+        name, function = request.path_params["name"], request.path_params["function"]
+        debug = recordings.start(data, name, function, minutes, calls)
+        request.state.detail = f"{function}, {minutes} min, {calls}"
+        return {"until": debug.until, "calls": debug.calls, "recorded": 0}
+
+    @api("DELETE", "/deployments/{name}/debug/{function}", needs="management", action="debug.stop")
+    async def stop_debug(request):
+        recordings.stop(data, request.path_params["name"], request.path_params["function"])
+        request.state.detail = request.path_params["function"]
+
+    @api("DELETE", "/deployments/{name}/debug/{function}/recordings", needs="management", action="debug.delete")
+    async def delete_recordings(request):
+        recordings.delete(data, request.path_params["name"], request.path_params["function"])
+        request.state.detail = request.path_params["function"]
+
     @api("POST", "/schedule/next", needs="token")
     async def next_runs(request):
         """The next three starts of a schedule, also before it is saved."""
@@ -575,7 +593,9 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         found = describe(data, request.path_params["name"])
         errors = "errors" in request.query_params
         # with the project, because another one may have used the name
-        return engine.history.recent(project=found["project"], deployment=found["name"], errors=errors)
+        rows = engine.history.recent(project=found["project"], deployment=found["name"], errors=errors)
+        recorded = recordings.ids(data, found["name"])
+        return [row | {"recorded": row["id"] in recorded} for row in rows]
 
     # ---------- functions ----------
 
@@ -892,6 +912,16 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         found = logged_call(engine, request.path_params["id"])
         del found["ended"]  # the monitoring needs it, this operation does not promise it
         return found
+
+    @api("GET", "/calls/{id}/recording", needs="management", action="debug.read")
+    async def read_recording(request):
+        row = logged_call(engine, request.path_params["id"])
+        request.state.project = row["project"]  # it is not in the address
+        found = recordings.find(data, row["deployment"], row["function"], row["id"])
+        if found is None:
+            raise EngineError(404, t("debug.no_recording"))
+        request.state.detail = f"{row['deployment']}/{row['function']}"
+        return found | {"error": row["error"]}
 
     @api("POST", "/syntax", needs="token")
     async def syntax(request):

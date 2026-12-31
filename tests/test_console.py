@@ -1,6 +1,7 @@
 import hashlib
 import io
 import json
+import os
 import re
 import shutil
 import sqlite3
@@ -15,7 +16,7 @@ from conftest import Caller, create_app, management_token
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from litefunc import actions, console, drafts, main, overview, packages, sandbox
+from litefunc import actions, console, drafts, main, overview, packages, recordings, sandbox
 from litefunc.call_log import CallLog
 from litefunc.deployments import activate, active_version, create_deployment, create_version, delete_deployment, describe
 from litefunc.executor import Outcome
@@ -875,7 +876,7 @@ def test_home(client, data, deploy, make, project, write_chain):
         (data / "projects" / name).mkdir()
     r = client.get("/api/home")
     nothing = {"functions": 0, "chains": 0, "variables": 0, "deployments": [], "calls": 0, "errors": 0}
-    d = {"name": "d", "version": "0001", "problem": None, "paused": {}}
+    d = {"name": "d", "version": "0001", "problem": None, "paused": {}, "debug": {}}
     p = {"name": "p", "functions": 1, "chains": 1, "variables": 1, "deployments": [d], "calls": 1, "errors": 0}
     assert r.json() == [p, {"name": "rotto"} | nothing, {"name": "vuoto"} | nothing]
     assert "secret" not in r.text and "KEY" not in r.text
@@ -924,7 +925,7 @@ def test_unreadable_active_version_stops_only_its_deployment(client, data, deplo
     assert client.get(f"{P}/deployments").status_code == 200  # the menu opens
     r = client.get("/api/home")
     p, q = r.json()
-    assert "«d»" in p["deployments"][0]["problem"] and q["deployments"] == [{"name": "other", "version": "0001", "problem": None, "paused": {}}]
+    assert "«d»" in p["deployments"][0]["problem"] and q["deployments"] == [{"name": "other", "version": "0001", "problem": None, "paused": {}, "debug": {}}]
     page = client.get("/api/deployments/d")
     assert page.status_code == 500 and "«d»" in page.json()["error"]["message"]
     assert str(data) not in r.text + page.text
@@ -1201,6 +1202,8 @@ NEEDS = {  # the table of the design, written out by hand and not taken from the
     "management": [
         "GET /tokens", "POST /tokens", "DELETE /tokens/{id}", "POST /templates", "DELETE /templates/{name}", "GET /settings", "PUT /settings",
         "PUT /settings/schedules", "DELETE /settings/schedules", "GET /libraries/unused", "DELETE /libraries/unused", "GET /actions",
+        "PUT /deployments/{name}/debug/{function}", "DELETE /deployments/{name}/debug/{function}",
+        "DELETE /deployments/{name}/debug/{function}/recordings", "GET /calls/{id}/recording",
     ],  # fmt: skip
 }
 INCLUDED_IN = {"read": {"read", "deploy", "secrets", "write"}, "deploy": {"deploy"}, "secrets": {"secrets"}, "write": {"write"}}
@@ -1234,7 +1237,7 @@ def declared(app):
 
 def test_the_table_has_every_operation(app):
     written = [operation for operations in NEEDS.values() for operation in operations]
-    assert len(written) == 83 and sorted(operation for operation, _ in declared(app)) == sorted(written)
+    assert len(written) == 87 and sorted(operation for operation, _ in declared(app)) == sorted(written)
 
 
 def test_an_operation_cannot_exist_without_a_permission(data, environments, monkeypatch):
@@ -1797,9 +1800,10 @@ def test_what_changes_something_is_an_action(app):
     """Whoever adds an operation chooses: an action, or a place among those that change nothing."""
     nothing = {"POST /syntax", "POST /schedule/next", "POST /projects/{project}/packages/inspect", "POST /projects/{project}/variables/{group}/changes"}
     found = {operation: endpoint.action for operation, endpoint in declared(app)}
-    expected = {operation for operation in found if not operation.startswith("GET ")} - nothing | {"GET /projects/{project}/variables/{group}"}
+    private = {"GET /projects/{project}/variables/{group}", "GET /calls/{id}/recording"}  # they show the values, and the requests
+    expected = {operation for operation in found if not operation.startswith("GET ")} - nothing | private
     assert {operation for operation, action in found.items() if action} == expected and nothing < found.keys()
-    assert len(expected) == 46 and actions.MINOR < set(found.values())
+    assert len(expected) == 50 and actions.MINOR < set(found.values())
 
 
 def test_each_action_leaves_one_row(app, data, ask, using):
@@ -1808,7 +1812,7 @@ def test_each_action_leaves_one_row(app, data, ask, using):
         before = len(rows(data))
         r = ask(management, operation)
         found = [(row["name"], row["action"], row["project"], row["status"]) for row in rows(data)[before:]]
-        project = "p" if operation.split()[1].startswith(("/projects/{project}", "/deployments/{name}")) else None
+        project = "p" if operation.split()[1].startswith(("/projects/{project}", "/deployments/{name}", "/calls/{id}")) else None
         assert found == ([("t", endpoint.action, project, r.status_code)] if endpoint.action else []), operation
 
 
@@ -1874,6 +1878,12 @@ def test_details(app, client, data, monkeypatch):
     for name in ("g", "g", "whatever"):  # only the first time there is something to resume
         do("DELETE", f"/deployments/live/paused/{name}")
     released = do("POST", "/deployments/live/versions/0002/run/f", {"name": "Anna"}).headers["x-call-id"]
+    do("PUT", "/deployments/live/debug/f", {"minutes": 60, "calls": 100})
+    called = client.post("/live/f", json={"name": "Anna"}).headers["x-call-id"]
+    do("GET", f"/calls/{called}/recording")
+    for _ in range(2):  # the second time it is off already
+        do("DELETE", "/deployments/live/debug/f")
+    do("DELETE", "/deployments/live/debug/f/recordings")
     do("DELETE", "/deployments/live")
 
     package = io.BytesIO()
@@ -1941,6 +1951,11 @@ def test_details(app, client, data, monkeypatch):
         ("deployment.resume", "live", None),
         ("deployment.resume", "live", None),
         ("deployment.run", "live", released),
+        ("debug.start", "live", "f, 60 min, 100"),
+        ("debug.read", called, "live/f"),
+        ("debug.stop", "live", "f"),
+        ("debug.stop", "live", "f"),
+        ("debug.delete", "live", "f"),
         ("deployment.delete", "live", None),
         ("function.import", None, "one, two"),
         ("function.import", None, None),
@@ -2135,3 +2150,147 @@ def test_read_the_actions(client, make, using):
     for wrong in ("x", "", "nan"):
         assert "before" in error(client.get("/api/actions", params={"before": wrong}), 400)["message"]
     error(every.get("/api/actions"), 403)
+
+
+# ---------- debug of a function ----------
+
+DEBUG = "/api/deployments/d/debug/f"
+PICKY = """
+def handler(event, context):
+    if event.text == "topsecret":
+        raise ValueError("no")
+    return "fine"
+"""
+
+
+def test_debug_from_the_beginning_to_the_end(client, data, deploy, write_chain):
+    write_chain("c", "f")
+    deploy("f", PICKY)
+
+    def call(name="f", content="hello"):
+        return client.post(f"/d/{name}", content=content).headers["x-call-id"]
+
+    def marked():
+        return {row["id"]: row["recorded"] for row in client.get("/api/deployments/d/calls").json()}
+
+    before = call()
+    started = client.put(DEBUG, json={"minutes": 60, "calls": 100})
+    until = started.json()["until"]
+    assert started.status_code == 200 and started.json() == {"until": until, "calls": 100, "recorded": 0}
+    assert 3590 < until - time.time() <= 3600
+    failed, fine, chained = call(content="topsecret"), call(), call("c")
+    assert client.get("/api/deployments/d").json()["debug"] == {"f": {"until": until, "calls": 100, "recorded": 3}}
+    found = marked()
+    assert (found[before], found[failed], found[fine], found[chained]) == (False, True, True, False)  # of a chain, only its steps
+    assert sum(found.values()) == 3 and len(found) == 5
+
+    recording = client.get(f"/api/calls/{failed}/recording").json()
+    assert recording == recordings.find(data, "d", "f", failed) | {"error": "ValueError: no (handler.py, riga 4)"}
+    assert (recording["version"], recording["request"]["body"], recording["response"]["status"]) == ("0001", "topsecret", 500)
+    assert client.get(f"/api/calls/{fine}/recording").json()["error"] is None
+    missing = "la chiamata non ha una registrazione, o è scaduta"
+    for id, reason in ((before, missing), (chained, missing), ("0" * 32, "la chiamata non è nel registro")):
+        assert error(client.get(f"/api/calls/{id}/recording"), 404)["message"] == reason
+    assert [(row["project"], row["target"], row["detail"], row["status"]) for row in rows(data)[1:]] == [
+        ("p", failed, "d/f", 200), ("p", fine, "d/f", 200), ("p", before, None, 404), ("p", chained, None, 404), (None, "0" * 32, None, 404),
+    ]  # fmt: skip
+
+    for _ in range(2):
+        r = client.delete(DEBUG)
+        assert (r.status_code, r.content) == (204, b"")
+    after = call()
+    assert client.get("/api/deployments/d").json()["debug"] == {} and not marked()[after]
+    assert client.get(f"/api/calls/{failed}/recording").status_code == 200  # turning it off keeps them
+    client.put(DEBUG, json={"minutes": 60, "calls": 100})
+    for _ in range(2):  # it is turned off too
+        r = client.delete(f"{DEBUG}/recordings")
+        assert (r.status_code, r.content) == (204, b"")
+        assert client.get("/api/deployments/d").json()["debug"] == {} and not any(marked().values())
+    error(client.get(f"/api/calls/{failed}/recording"), 404)
+    assert not list((data / "engines").rglob(f"{failed}*"))
+    assert not [file for file in (data / "actions").iterdir() if b"topsecret" in file.read_bytes()]
+
+
+def test_only_management_debugs(client, data, deploy, using):
+    deploy("f")
+    client.put(DEBUG, json={"minutes": 60, "calls": 100})
+    recording = f"/api/calls/{client.post('/d/f').headers['x-call-id']}/recording"
+    every, before = using({"*": list(PERMISSIONS)}), client.get("/api/deployments/d").json()
+    for method, url in (("PUT", DEBUG), ("DELETE", DEBUG), ("DELETE", f"{DEBUG}/recordings"), ("GET", recording)):
+        r = every.request(method, url, json={"minutes": 1, "calls": 1})
+        assert error(r, 403)["message"] == "serve un token di gestione" and "request" not in r.text
+    assert client.get("/api/deployments/d").json() == before and before["debug"]["f"]["recorded"] == 1
+    assert client.get(recording).status_code == 200
+    refused = [(row["action"], row["detail"], row["status"]) for row in rows(data) if row["name"] == "t"]
+    assert refused == [(f"debug.{action}", None, 403) for action in ("start", "stop", "delete", "read")]
+
+
+@pytest.mark.parametrize("body, code", [
+    *(({"minutes": minutes, "calls": 100}, 422) for minutes in (0, 721, True)), *(({"minutes": 60, "calls": calls}, 422) for calls in (0, 501, True)),
+    *((body, 400) for body in ({"minutes": "5", "calls": 100}, {"minutes": 60, "calls": "5"}, {"minutes": 1.5, "calls": 100}, {"minutes": 60}, [])),
+])  # fmt: skip
+def test_wrong_limits_do_not_turn_the_debug_on(client, data, deploy, body, code):
+    deploy("f")
+    error(client.put(DEBUG, json=body), code)
+    assert client.get("/api/deployments/d").json()["debug"] == {} and not (data / "deployments/d/debug.json").exists()
+    assert [(row["action"], row["detail"], row["status"]) for row in rows(data)] == [("debug.start", None, code)]
+
+
+def test_debug_of_something_that_does_not_exist(client, deploy, write_chain):
+    write_chain("c", "f")
+    deploy("f")
+    for path, name in (("d/debug/missing", "missing"), ("d/debug/c", "c"), ("missing/debug/f", "missing")):
+        assert f"«{name}»" in error(client.put(f"/api/deployments/{path}", json={"minutes": 60, "calls": 100}), 404)["message"]
+    for path in ("missing/debug/f", "missing/debug/f/recordings"):
+        assert "«missing»" in error(client.delete(f"/api/deployments/{path}"), 404)["message"]
+
+
+def test_who_reads_knows_that_the_debug_is_on(client, data, deploy, using):
+    deploy("g")
+    deploy("f", PICKY)
+    reader = using({"p": ["read"]})
+
+    def state():
+        page, home = reader.get("/api/deployments/d"), reader.get("/api/home")
+        assert "topsecret" not in page.text + home.text and "request" not in page.json()["debug"].get("f", {})
+        assert home.json()[0]["deployments"][0]["debug"] == page.json()["debug"]
+        return page.json()["debug"]
+
+    assert state() == {}
+    until = client.put(DEBUG, json={"minutes": 60, "calls": 2}).json()["until"]
+    client.put("/api/deployments/d/debug/g", json={"minutes": 720, "calls": 500})
+    client.post("/d/f", content="topsecret")
+    found = state()
+    assert found["f"] == {"until": until, "calls": 2, "recorded": 1} and found["g"].keys() == found["f"].keys()
+    client.post("/d/f", content="topsecret")
+    assert list(state()) == ["g"]  # the calls are over
+    file = data / "deployments/d/debug.json"
+    written = json.loads(file.read_text())
+    written["g"]["until"] = time.time() - 1
+    file.write_text(json.dumps(written))
+    assert state() == {}  # and so is the time
+
+
+def test_an_expired_recording_is_not_shown(client, data, deploy):
+    deploy("f")
+    client.put(DEBUG, json={"minutes": 60, "calls": 100})
+    id = client.post("/d/f").headers["x-call-id"]
+    [file] = (data / "engines").rglob(f"{id}.json")
+    for age, code in ((86340, 200), (86460, 404)):
+        os.utime(file, (time.time() - age,) * 2)
+        assert client.get(f"/api/calls/{id}/recording").status_code == code
+        assert [row["recorded"] for row in client.get("/api/deployments/d/calls").json()] == [code == 200]
+    assert file.exists()
+
+
+def test_recordings_on_a_disk_that_does_not_answer(client, data, deploy, capsys):
+    deploy("f")
+    client.put(DEBUG, json={"minutes": 60, "calls": 100})
+    id = client.post("/d/f").headers["x-call-id"]
+    [file] = (data / "engines").rglob(f"{id}.json")
+    for place, url in ((file, f"/api/calls/{id}/recording"), (file.parent, "/api/deployments/d")):
+        place.chmod(0)
+        r = client.get(url)
+        place.chmod(0o700)
+        assert "Permission denied" in error(r, 500)["message"] and str(data) not in r.text
+        assert capsys.readouterr().err.count("Traceback") == 1
