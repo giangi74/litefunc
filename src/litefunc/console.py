@@ -445,8 +445,12 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         return {"name": file.stem, "text": state["text"], "fingerprint": state["fingerprint"], "deployments": used, "tests": tests}
 
     def logged_name(name: str, *texts: dict[str, str]) -> str:
-        """The name of a variable, or "?" if it may be a piece of a value: the end of a secret pasted on two lines looks like `name=`."""
-        filled = any(c.isalnum() for variables in texts for c in variables.get(name, ""))
+        """
+        The name of a variable, or "?" if it may be a piece of a value: the end of a secret pasted on two lines looks like `name=`,
+        or like `name==;other=x` if it was in the middle of a connection string.
+        """
+        values = [variables.get(name, "") for variables in texts]
+        filled = any(any(c.isalnum() for c in value) and value[0] not in "=;&" for value in values)
         return name if filled and re.fullmatch("[A-Za-z_][A-Za-z0-9_]*", name) else "?"
 
     @api("PUT", "/projects/{project}/variables/{group}", needs="secrets", action="variables.save")

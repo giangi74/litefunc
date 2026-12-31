@@ -1959,7 +1959,7 @@ def test_details(app, client, data, monkeypatch):
     assert {row["action"] for row in rows(data)} == {endpoint.action for _, endpoint in declared(app)} - {None}
 
 
-def test_nothing_secret_is_written(client, data, make, project):
+def test_nothing_secret_is_written(client, data, make, project, using):
     make("f", "def handler(event, context): raise ValueError(event.text)")
     create_group(project, "v")
     hidden, url, code = "s3cr3t", f"{P}/variables/v", f"{P}/functions/f/files/handler.py"
@@ -1980,8 +1980,14 @@ def test_nothing_secret_is_written(client, data, make, project):
     secret = client.post("/api/tokens", json=NEW_TOKEN).json()["token"]
     error(client.post("/api/tokens", json=NEW_TOKEN | {"name": hidden, "type": hidden}), 422)
     assert len(rows(data)) == 13  # also the two readings of the group
+    half = secret[: len(secret) // 2]
+    for caller in (client, using({"p": ["read"]})):
+        for piece in (secret, half):  # by mistake, instead of the identifier or of a name
+            for url in (f"/api/tokens/{piece}", f"/api/projects/{piece}", f"/api/deployments/{piece}"):
+                assert caller.delete(url).status_code in (403, 404)
+    assert {(row["project"], row["target"]) for row in rows(data)[13:]} == {(None, "?"), ("?", None)}
     written = b"".join(file.read_bytes() for file in (data / "actions").iterdir())
-    assert not [word for word in (hidden, secret, hashlib.sha256(secret.encode()).hexdigest()) if word.encode() in written]
+    assert not [word for word in (hidden, half, hashlib.sha256(secret.encode()).hexdigest()) if word.encode() in written]
 
 
 def test_attempts(app, anonymous, client, data, make, monkeypatch, using):
@@ -2068,6 +2074,14 @@ def test_a_secret_pasted_on_two_lines(data, save_variables):
     assert not [piece for piece in (b"c2VjcmV0", b"cGFydA", b"MFRGGZDF") if piece in written]
 
 
+def test_a_connection_string_pasted_on_two_lines(data, save_variables):
+    """After the piece of the secret there is an "=" and then the rest of the string, with letters of its own."""
+    first = "KEY=DefaultEndpointsProtocol=https;AccountKey=abc"
+    for rest in ("==;EndpointSuffix=core", "=;EndpointSuffix=core", "=&expires=2027", '="=;EndpointSuffix=core"'):
+        assert save_variables(f"{first}\nSECRETTAIL0123456789abcdef{rest}", "")[-2:] == ["+KEY, +?", "-KEY, -?"]
+    assert not [file for file in (data / "actions").iterdir() if b"SECRETTAIL" in file.read_bytes()]
+
+
 def test_names_of_variables_in_the_log(save_variables):
     assert save_variables("API_KEY=\napi_key=1\n_b2=x=", "API_KEY=1\napi_key=\n_b2=x=", "") == [
         "+?, +_b2, +api_key", "~API_KEY, ~api_key", "-API_KEY, -_b2, -?",
@@ -2111,7 +2125,7 @@ def test_read_the_actions(client, make, using):
         return [row["action"] for row in found.json()["actions"]]
 
     found = client.get("/api/actions").json()
-    assert found.keys() == {"actions", "more", "damaged", "projects", "tokens"} and found["projects"] == ["p"]
+    assert found.keys() == {"actions", "more", "damaged", "projects", "tokens"} and found["projects"] == ["p", "q"]
     assert [row["action"] for row in found["actions"]] == ["project.create", "function.publish"]
     assert codes(minor="1") == ["project.create", "function.publish", "function.save"]
     assert codes(kind="project") == ["project.create"] and codes(project="p") == ["function.publish"]

@@ -1,9 +1,12 @@
+import errno
+import fcntl
 import io
 import json
 import os
 import stat
 import subprocess
 import sys
+import threading
 import time
 from datetime import UTC, datetime
 
@@ -107,6 +110,41 @@ def test_damaged_lines(data):
     assert found["damaged"] == 4 and len(found["actions"]) == 2
 
 
+def write(data, month, *rows):
+    """Lines written by hand, from pairs of time and target."""
+    folder = data / "actions"
+    folder.mkdir(parents=True, exist_ok=True)
+    row = {"token": "bb42380c", "name": "ci", "action": "project.create", "project": None, "detail": None, "status": 201}
+    (folder / f"{month}.jsonl").write_text("".join(json.dumps(row | {"time": time, "target": target}) + "\n" for time, target in rows))
+
+
+def test_rows_out_of_order(data):
+    """The clock has gone back. With the same time, the last one written comes first."""
+    write(data, "2026-11", (5, "a"), (9, "b"), (5, "c"))
+    write(data, "2026-12", (5, "d"), (7, "e"), (5, "f"))
+    assert [row["target"] for row in actions.read(data)["actions"]] == ["b", "e", "f", "d", "c", "a"]
+    assert [row["target"] for row in actions.read(data, before=9)["actions"]] == ["e", "f", "d", "c", "a"]
+
+
+def test_a_month_that_disappears_while_reading(data):
+    write(data, "2026-12", (1, "a"))
+    (data / "actions/2025-11.jsonl").symlink_to("gone")  # in the list of the files, but not there any more
+    found = actions.read(data)
+    assert [row["target"] for row in found["actions"]] == ["a"] and found["damaged"] == 0
+
+
+def test_projects_to_choose_from(data):
+    """Those there are, and those of the rows. Not the names that a refused attempt can invent."""
+    (data / "projects/quiet").mkdir(parents=True)
+    for n in range(300):
+        actions.add(data, "function.create", 403, token=TOKEN, project=f"invented{n}")
+    actions.add(data, "project.delete", 204, token=TOKEN, project="deleted")
+    found = actions.read(data)
+    assert found["projects"] == ["deleted", "quiet"]
+    assert found["actions"][1]["project"] == "invented299" and found["more"]
+    assert actions.read(data, project="invented7")["actions"][0]["status"] == 403
+
+
 def test_after_a_line_cut_in_half(data):
     """The disk was full: what comes after does not end in the same line."""
     actions.add(data, "project.create", 201)
@@ -123,6 +161,15 @@ def test_long_and_strange_names(data):
     assert len(row["project"]) == 300 and len(row["detail"]) == 1000
 
 
+def test_the_secret_of_a_token_in_an_address(data):
+    secret = "lf_" + "aB3-_" * 8 + "xyz"
+    for text in (secret, secret[: len(secret) // 2], f"rules/{secret}.txt", "x" * 290 + secret):  # the last one would be cut in the middle
+        actions.add(data, "function.save", 404, project=text, target=text, detail=text)
+    assert b"lf_" not in month(data).read_bytes()
+    assert [(row["project"], row["target"], row["detail"]) for row in actions.read(data, minor=True)["actions"]] == [
+        (text, text, text) for text in ("x" * 290 + "?", "rules/?.txt", "?", "?")]  # fmt: skip
+
+
 def test_two_programs_write_together(data):
     script = "import sys, pathlib\nfrom litefunc import actions\nfor _ in range(200):\n    actions.add(pathlib.Path(sys.argv[1]), 'project.create', 201, detail='x' * 1000)\n"
     running = [subprocess.Popen([sys.executable, "-c", script, str(data)]) for _ in range(4)]
@@ -137,6 +184,36 @@ def test_it_cannot_be_written(data, capsys):
     (data / "actions").touch()
     actions.add(data, "function.publish", 200)
     assert "function.publish" in capsys.readouterr().err
+
+
+def test_a_lock_that_nobody_releases(data, capsys):
+    """Held by a program that is stuck: the actions do not wait for it for ever."""
+    actions.add(data, "project.create", 201)
+    held = month(data).open()
+    fcntl.flock(held, fcntl.LOCK_EX)
+    release = threading.Timer(6, held.close)  # if it does wait, the test fails and does not hang
+    release.start()
+    start = time.monotonic()
+    actions.add(data, "function.publish", 200)
+    assert 1.5 < time.monotonic() - start < 4
+    release.cancel()
+    held.close()
+    said = capsys.readouterr().err
+    assert "function.publish" in said and os.strerror(errno.EAGAIN) in said
+    actions.add(data, "project.delete", 204)
+    assert codes(data) == ["project.delete", "project.create"]
+
+
+def test_a_disk_without_locks(data, capsys, monkeypatch):
+    """Some network disks: nothing to wait for."""
+    def refused(*_):
+        raise OSError(errno.ENOLCK, os.strerror(errno.ENOLCK))
+
+    monkeypatch.setattr(fcntl, "flock", refused)
+    start = time.monotonic()
+    actions.add(data, "function.publish", 200)
+    assert time.monotonic() - start < 1 and os.strerror(errno.ENOLCK) in capsys.readouterr().err
+    assert codes(data) == []
 
 
 def test_not_even_the_reason_can_be_written(data, monkeypatch):

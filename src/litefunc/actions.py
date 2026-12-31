@@ -4,16 +4,19 @@ file for each month. The console and the terminal add them; nothing deletes them
 """
 
 import fcntl
+import heapq
 import json
 import os
 import re
 import sys
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from contextlib import suppress
 from pathlib import Path
+from typing import BinaryIO
 
 from litefunc.i18n import t
+from litefunc.projects import list_projects
 from litefunc.tokens import Token
 
 # saves and trials: they touch only drafts, saved chains and tests, so they are shown only on request
@@ -25,6 +28,24 @@ MINOR = frozenset({
 TERMINAL = "terminal"  # what stands for the token, in the filters, when there is none
 PAGE = 100
 _MONTH = r"\d{4}-\d{2}\.jsonl"
+_SECRET = r"lf_[A-Za-z0-9_-]{20,}"  # of a token, or a good part of it
+
+
+def _lock(file: BinaryIO) -> None:
+    """Waits for the others, but not for ever: who holds it may be stuck. OSError after 2 seconds, or at once if the disk has no locks."""
+    end = time.monotonic() + 2
+    while True:
+        try:
+            return fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if time.monotonic() > end:
+                raise
+            time.sleep(0.01)
+
+
+def _cut(text: str | None, most: int) -> str | None:
+    """What a request asked for can be anything: also the secret of a token, put in the address by mistake."""
+    return text and re.sub(_SECRET, "?", text)[:most]
 
 
 def add(
@@ -36,16 +57,16 @@ def add(
     try:
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         with open(folder / f"{time.strftime('%Y-%m', now)}.jsonl", "ab", opener=lambda path, flags: os.open(path, flags, 0o600)) as f:
-            fcntl.flock(f, fcntl.LOCK_EX)
+            _lock(f)
             first = not os.fstat(f.fileno()).st_size
             row = {
                 "time": time.time(),  # taken with the file locked: in it the rows are in order
                 "token": token and token.id,
                 "name": token and token.name,
                 "action": action,
-                "project": project and project[:300],  # they can be whatever a request asked for
-                "target": target and target[:300],
-                "detail": detail and detail[:1000],
+                "project": _cut(project, 300),
+                "target": _cut(target, 300),
+                "detail": _cut(detail, 1000),
                 "status": status,
             }
             # the first newline closes a line that a full disk, or a sudden end, has cut
@@ -73,54 +94,56 @@ def _parse(line: bytes) -> dict | None:
     return row if fine and all(v is None or isinstance(v, str) for v in texts) else None
 
 
-def _rows(data: Path) -> tuple[list[dict], int]:
-    """Every row of the log, the latest first, and how many lines make no sense."""
+def _rows(data: Path) -> Iterator[dict | None]:
+    """Every row of the log, one at a time and in the order of the files. Nothing in place of a line that makes no sense."""
     try:
         files = [f for f in (data / "actions").iterdir() if re.fullmatch(_MONTH, f.name)]  # glob says nothing if it cannot read
     except FileNotFoundError:
-        return [], 0
-    rows, damaged = [], 0
-    for file in sorted(files, reverse=True):
-        try:
-            content = file.read_bytes()
-        except FileNotFoundError:  # it has just become too old
-            continue
-        # what follows the last newline is being written
-        for line in filter(bytes.strip, reversed(content.split(b"\n")[:-1])):
-            if row := _parse(line):
-                rows.append(row)
-            else:
-                damaged += 1
-    rows.sort(key=lambda row: row["time"], reverse=True)  # `before` needs it, also if the clock has gone back
-    return rows, damaged
+        return
+    for file in sorted(files):
+        with suppress(FileNotFoundError), file.open("rb") as f:  # it has just become too old
+            for line in f:
+                if not line.endswith(b"\n"):  # it is being written
+                    break
+                if line.strip():
+                    yield _parse(line)
 
 
 def read(
     data: Path, *, kind: str | None = None, project: str | None = None, token: str | None = None,
     minor: bool = False, before: float | None = None,
 ) -> dict:  # fmt: skip
-    """A page of rows, and what the filters can choose from: the whole log. OSError if it cannot be read."""
+    """A page of rows, the latest first, and what the filters can choose from: the whole log. OSError if it cannot be read."""
     # shortcut: reads every month each time, fine up to some 100,000 rows; beyond that, an index
-    rows, damaged = _rows(data)
-    tokens = {}
-    for row in rows:  # the latest first: a token keeps its latest name
-        tokens.setdefault(row["token"] or TERMINAL, row["name"])
-    found = [
-        row
-        for row in rows
-        if (kind is None or row["action"].split(".")[0] == kind)
-        and (project is None or row["project"] == project)
-        and (token is None or (row["token"] or TERMINAL) == token)
-        # a refused attempt is always shown: 403 without a detail, as a trial has its call even if the function answers 403
-        and (minor or row["action"] not in MINOR or row["status"] == 403 and row["detail"] is None)
-        and (before is None or row["time"] < before)
-    ]
+    latest, tokens, damaged = [], {}, 0  # only the rows of the page stay in memory: a stolen token can write as many as it likes
+    projects = set(list_projects(data))
+    for number, row in enumerate(_rows(data)):
+        if row is None:
+            damaged += 1
+            continue
+        entry = row["time"], number, row  # with the same time, the last one written comes first
+        id = row["token"] or TERMINAL
+        tokens[id] = max(tokens.get(id, entry), entry)  # a token has its latest name
+        refused = row["status"] == 403
+        if row["project"] is not None and not refused:  # the name in a refused attempt can be an invention
+            projects.add(row["project"])
+        if (
+            (kind is None or row["action"].split(".")[0] == kind)
+            and (project is None or row["project"] == project)
+            and (token is None or id == token)
+            # a refused attempt is always shown: 403 without a detail, as a trial has its call even if the function answers 403
+            and (minor or row["action"] not in MINOR or refused and row["detail"] is None)
+            and (before is None or row["time"] < before)
+        ):
+            heapq.heappush(latest, entry)
+            if len(latest) > PAGE + 1:  # one more says that there are others
+                heapq.heappop(latest)
     return {
-        "actions": found[:PAGE],
-        "more": len(found) > PAGE,
+        "actions": [row for _, _, row in sorted(latest, reverse=True)[:PAGE]],
+        "more": len(latest) > PAGE,
         "damaged": damaged,
-        "projects": sorted({row["project"] for row in rows if row["project"] is not None}),
-        "tokens": [{"id": id, "name": name} for id, name in tokens.items()],
+        "projects": sorted(projects),
+        "tokens": [{"id": row["token"] or TERMINAL, "name": row["name"]} for _, _, row in sorted(tokens.values(), reverse=True)],
     }
 
 
