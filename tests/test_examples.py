@@ -9,7 +9,7 @@ from conftest import Caller, create_app
 from starlette.testclient import TestClient
 
 from litefunc import main, sandbox
-from litefunc.projects import create_group, group_file
+from litefunc.projects import create_variables, variables_file
 
 EXAMPLES = Path(__file__).parent.parent / "data/projects/examples/functions"
 
@@ -39,9 +39,9 @@ def test_hello(publish_example, capsys):
 
 
 def test_hello_reads_its_variable(publish_example, project):
-    create_group(project, "v")
+    create_variables(project, "v")
     client = publish_example("hello")
-    group_file(project, "v").write_text("GREETING=Welcome\n")
+    variables_file(project, "v").write_text("GREETING=Welcome\n")
     assert client.get("/d/hello").json() == {"message": "Welcome, world!"}
 
 

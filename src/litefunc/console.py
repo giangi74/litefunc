@@ -83,24 +83,24 @@ from litefunc.projects import (
     compared,
     covering,
     create_group,
-    create_metagroup,
     create_project,
+    create_variables,
     delete_project,
     group_file,
+    group_text,
     list_groups,
-    list_metagroups,
     list_projects,
+    list_variables,
     members,
-    metagroup_file,
-    metagroup_text,
     project_folder,
-    read_group,
+    read_variables,
     results,
     users_of,
+    variables_file,
 )
 from litefunc.sandbox import Isolation, isolation
 from litefunc.schedules import next_run
-from litefunc.server import GROUP_HEADER, VERSIONS_HEADER, Engine, error_response, health, save_body
+from litefunc.server import VARIABLES_HEADER, VERSIONS_HEADER, Engine, error_response, health, save_body
 from litefunc.state import in_force, read_state, silent_since
 from litefunc.tokens import TOKEN_HEADER, Token
 
@@ -158,7 +158,7 @@ class Endpoint:
         given, state = request.path_params, request.state
         actions.add(
             self.engine.data, self.action, response.status_code if response else 500, token=state.token, project=state.project,
-            target=next((given[key] for key in ("name", "group", "id") if key in given), None),
+            target=next((given[key] for key in ("name", "id") if key in given), None),
             detail=getattr(state, "detail", None) or (response.headers.get("x-call-id") if response else None),
         )  # fmt: skip
 
@@ -425,32 +425,32 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     async def parts(request):
         """What a deployment can be made of."""
         folder = project(request)
-        return {"functions": functions_and_versions(folder), "chains": saved_chains(folder), "variables": [*list_metagroups(folder), *list_groups(folder)]}
+        return {"functions": functions_and_versions(folder), "chains": saved_chains(folder), "variables": [*list_groups(folder), *list_variables(folder)]}
 
     @api("GET", "/projects/{project}/overview", needs="read")
     async def project_overview(request):
         return await run_in_threadpool(overview, data, project(request), engine.history)
 
-    # ---------- groups of variables ----------
+    # ---------- variables ----------
 
     @api("GET", "/projects/{project}/variables", needs="read")
-    async def groups(request):
-        return list_groups(project(request))
+    async def variables(request):
+        return list_variables(project(request))
 
     @api("POST", "/projects/{project}/variables", needs="secrets", action="variables.create")
-    async def new_group(request):
+    async def new_variables(request):
         [name] = await fields(request, name=str)
-        create_group(project(request), name)
+        create_variables(project(request), name)
         request.state.detail = name
         return JSONResponse({"name": name}, 201)
 
     def active_ones(used: list[dict]) -> list[dict]:
         return [{key: value for key, value in d.items() if key != "active"} for d in used if d["active"]]
 
-    def requested_group(request: Request) -> tuple[Path, list[dict]]:
+    def requested_variables(request: Request) -> tuple[Path, list[dict]]:
         """The file, and the versions of the deployments that use it."""
-        file = group_file(project(request), request.path_params["group"])
-        return file, deployments_using(data, project(request).name, group=file.stem)
+        file = variables_file(project(request), request.path_params["name"])
+        return file, deployments_using(data, project(request).name, variables=file.stem)
 
     def text_or_none(file: Path) -> dict:
         try:
@@ -458,9 +458,9 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         except EngineError:  # a link to the outside: the functions can use it, the console cannot edit it. Or it has disappeared
             return {"text": None, "fingerprint": None}
 
-    @api("GET", "/projects/{project}/variables/{group}", needs="secrets", action="variables.read")
-    async def read_group_file(request):
-        file, used = requested_group(request)
+    @api("GET", "/projects/{project}/variables/{name}", needs="secrets", action="variables.read")
+    async def read_variables_file(request):
+        file, used = requested_variables(request)
         state = text_or_none(file)
         tests = await run_in_threadpool(tests_using, project(request), file.stem)
         return {"name": file.stem, "text": state["text"], "fingerprint": state["fingerprint"], "deployments": used, "tests": tests}
@@ -476,12 +476,12 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
 
     def refuse_losses(found: list[dict]) -> None:
         """422 and not 409, which for the page means that the file has changed meanwhile."""
-        if reasons := [t("group.strict", **lost | {"names": ", ".join(lost["names"])}) for lost in found if lost["strict"]]:
+        if reasons := [t("variables.strict", **lost | {"names": ", ".join(lost["names"])}) for lost in found if lost["strict"]]:
             raise EngineError(422, "; ".join(reasons))
 
-    @api("PUT", "/projects/{project}/variables/{group}", needs="secrets", action="variables.save")
-    async def write_group(request):
-        file, _ = requested_group(request)
+    @api("PUT", "/projects/{project}/variables/{name}", needs="secrets", action="variables.save")
+    async def write_variables(request):
+        file, _ = requested_variables(request)
         text, fingerprint = await fields(request, text=str, fingerprint=str)
         new = parse_variables(text)
         try:
@@ -496,93 +496,93 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         request.state.detail = detail
         return saved
 
-    @api("POST", "/projects/{project}/variables/{group}/changes", needs="secrets")
-    async def group_changes(request):
+    @api("POST", "/projects/{project}/variables/{name}/changes", needs="secrets")
+    async def variables_changes(request):
         """What saving a text would do, and to which deployments in service. Only names, never values."""
-        file, used = requested_group(request)
+        file, used = requested_variables(request)
         [text] = await fields(request, text=str)
         folder, new = project(request), parse_variables(text)
         changed = changed_variables(file.read_text(encoding="utf-8", errors="replace"), text)
         reached = sorted({d["through"] for d in used if d["active"] and "through" in d})
-        before, metagroups = results(folder, reached), []
+        before, groups = results(folder, reached), []
         for name, after in results(folder, reached, {file.stem: new}).items():
             covered = {v: by for v, by in covering(folder, name, file.stem).items() if any(v in names for names in changed.values())}
-            metagroups.append({"name": name, **compared(before.get(name, {}), after), "covered": covered})
+            groups.append({"name": name, **compared(before.get(name, {}), after), "covered": covered})
         required = losses(data, folder.name, file.stem, new)
-        return changed | {"deployments": active_ones(used), "metagroups": metagroups, "required": required}
+        return changed | {"deployments": active_ones(used), "groups": groups, "required": required}
 
-    @api("DELETE", "/projects/{project}/variables/{group}", needs="secrets", action="variables.delete")
-    async def delete_group(request):
-        file, used = requested_group(request)
-        if metagroups := users_of(project(request), file.stem)[1:]:
-            raise EngineError(409, t("group.in_metagroups", name=file.stem, metagroups=", ".join(metagroups)))
+    @api("DELETE", "/projects/{project}/variables/{name}", needs="secrets", action="variables.delete")
+    async def delete_variables(request):
+        file, used = requested_variables(request)
+        if groups := users_of(project(request), file.stem)[1:]:
+            raise EngineError(409, t("variables.in_groups", name=file.stem, groups=", ".join(groups)))
         if used:
-            raise EngineError(409, t("group.in_use", name=file.stem, versions=listed(used)))
+            raise EngineError(409, t("variables.in_use", name=file.stem, versions=listed(used)))
         file.unlink()
 
-    # ---------- metagroups ----------
+    # ---------- groups: variables one after the other ----------
 
-    @api("GET", "/projects/{project}/metagroups", needs="read")
-    async def metagroups(request):
-        return list_metagroups(project(request))
+    @api("GET", "/projects/{project}/groups", needs="read")
+    async def groups(request):
+        return list_groups(project(request))
 
-    @api("POST", "/projects/{project}/metagroups", needs="secrets", action="metagroup.create")
-    async def new_metagroup(request):
-        name, groups = await fields(request, name=str, groups=list)
-        create_metagroup(project(request), name, groups)
-        request.state.detail = f"{name}: {', '.join(groups)}"
+    @api("POST", "/projects/{project}/groups", needs="secrets", action="variables.create_group")
+    async def new_group(request):
+        name, variables = await fields(request, name=str, variables=list)
+        create_group(project(request), name, variables)
+        request.state.detail = f"{name}: {', '.join(variables)}"
         return JSONResponse({"name": name}, 201)
 
-    def requested_metagroup(request: Request) -> tuple[Path, list[dict]]:
-        file = metagroup_file(project(request), request.path_params["group"])
-        return file, deployments_using(data, project(request).name, group=file.stem)
+    def requested_group(request: Request) -> tuple[Path, list[dict]]:
+        file = group_file(project(request), request.path_params["name"])
+        return file, deployments_using(data, project(request).name, variables=file.stem)
 
-    @api("GET", "/projects/{project}/metagroups/{group}", needs="secrets", action="metagroup.read")
-    async def read_metagroup(request):
-        """With the texts of its groups, and of no other."""
-        folder, (file, used) = project(request), requested_metagroup(request)
+    @api("GET", "/projects/{project}/groups/{name}", needs="secrets", action="variables.read_group")
+    async def read_group(request):
+        """With the texts of its variables, and of no other."""
+        folder, (file, used) = project(request), requested_group(request)
         fingerprint, error = text_or_none(file)["fingerprint"], None
         try:
-            groups = members(folder, file.stem)
+            names = members(folder, file.stem)
         except EngineError as e:  # written by hand, and wrong: saving another list puts it right
-            groups, error = [], e.message
-        request.state.detail = ", ".join(groups)  # their values have been read
-        texts = {name: text_or_none(file.with_name(f"{name}.env"))["text"] for name in groups if is_valid_name(name)}
+            names, error = [], e.message
+        request.state.detail = ", ".join(names)  # their values have been read
+        texts = {name: text_or_none(file.with_name(f"{name}.env"))["text"] for name in names if is_valid_name(name)}
         tests = await run_in_threadpool(tests_using, folder, file.stem)
-        return {"name": file.stem, "groups": groups, "error": error, "texts": texts, "fingerprint": fingerprint, "deployments": used, "tests": tests}
+        return {"name": file.stem, "variables": names, "error": error, "texts": texts, "fingerprint": fingerprint, "deployments": used, "tests": tests}
 
-    def new_metagroup_content(request: Request, name: str, groups: list) -> tuple[str, dict[str, str]]:
+    def new_group_content(request: Request, name: str, variables: list) -> tuple[str, dict[str, str]]:
         """The text of the file, and the variables it would give. EngineError 422 if they cannot be read: the calls would stop."""
-        text = metagroup_text(project(request), groups)
+        text = group_text(project(request), variables)
         try:
-            return text, read_group(project(request), name, {name: groups})
+            return text, read_variables(project(request), name, {name: variables})
         except EngineError as e:
             raise EngineError(422, e.message) from e
 
-    @api("PUT", "/projects/{project}/metagroups/{group}", needs="secrets", action="metagroup.save")
-    async def write_metagroup(request):
-        file, _ = requested_metagroup(request)
-        groups, fingerprint = await fields(request, groups=list, fingerprint=str)
-        text, _ = new_metagroup_content(request, file.stem, groups)
-        refuse_losses(losses(data, project(request).name, file.stem, groups))
+    @api("PUT", "/projects/{project}/groups/{name}", needs="secrets", action="variables.save_group")
+    async def write_group(request):
+        file, _ = requested_group(request)
+        variables, fingerprint = await fields(request, variables=list, fingerprint=str)
+        text, _ = new_group_content(request, file.stem, variables)
+        refuse_losses(losses(data, project(request).name, file.stem, variables))
         saved = drafts.write(file.parent, file.name, text, fingerprint)
-        request.state.detail = ", ".join(groups)
+        request.state.detail = ", ".join(variables)
         return {"fingerprint": saved["fingerprint"]}
 
-    @api("POST", "/projects/{project}/metagroups/{group}/changes", needs="secrets")
-    async def metagroup_changes(request):
-        """As for a group: only names, never values."""
-        folder, (file, used) = project(request), requested_metagroup(request)
-        [groups] = await fields(request, groups=list)
-        before, (_, after) = results(folder, [file.stem]), new_metagroup_content(request, file.stem, groups)
-        required = losses(data, folder.name, file.stem, groups)
+    @api("POST", "/projects/{project}/groups/{name}/changes", needs="secrets")
+    async def group_changes(request):
+        """As for the variables: only names, never values."""
+        folder, (file, used) = project(request), requested_group(request)
+        [variables] = await fields(request, variables=list)
+        before, (_, after) = results(folder, [file.stem]), new_group_content(request, file.stem, variables)
+        required = losses(data, folder.name, file.stem, variables)
         return compared(before.get(file.stem, {}), after) | {"deployments": active_ones(used), "required": required}
 
-    @api("DELETE", "/projects/{project}/metagroups/{group}", needs="secrets", action="metagroup.delete")
-    async def delete_metagroup(request):
-        file, used = requested_metagroup(request)
+    @api("DELETE", "/projects/{project}/groups/{name}", needs="secrets", action="variables.delete_group")
+    async def delete_group(request):
+        file, used = requested_group(request)
         if used:
-            raise EngineError(409, t("metagroup.in_use", name=file.stem, versions=listed(used)))
+            raise EngineError(409, t("group.in_use", name=file.stem, versions=listed(used)))
         file.unlink()
 
     # ---------- deployments ----------
@@ -598,7 +598,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
             check_again(request)
         owned_by = request.path_params.get("project") or deployment_project(data, deployment)
         write, deploy = (allowed(request, permission, owned_by) for permission in ("write", "deploy"))
-        if not write or not deploy:  # without write no new texts, without deploy on the whole project no group of another deployment
+        if not write or not deploy:  # without write no new texts, without deploy on the whole project no variables of another deployment
             versions = describe(data, deployment)["versions"] if deployment else []
             known = [saved_chains(project_folder(data, owned_by)), *(v.get("chains", {}) for v in versions)]
             if not write and not all(any(chain in saved.items() for saved in known) for chain in chains.items()):
@@ -862,7 +862,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         if path and not path.startswith("/"):
             raise EngineError(404, t("address.not_found"))
         name = request.path_params["name"]
-        trial = Release(project(request).name, {name: "draft"}, variables=request.headers.get(GROUP_HEADER), test=True, caller=caller(request))
+        trial = Release(project(request).name, {name: "draft"}, variables=request.headers.get(VARIABLES_HEADER), test=True, caller=caller(request))
         return await engine.handle(request, lambda: trial, name, path)
 
     @api("POST", "/projects/{project}/functions/{name}/publish", needs="publish", action="function.publish")
@@ -1000,7 +1000,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
                 functions = {step.function: chosen.get(step.function, "draft") for step in parse_chain(text)}
             except ValueError:  # the engine explains what is wrong
                 functions = {}
-            return Release(project(request).name, functions, {name: text}, request.headers.get(GROUP_HEADER), test=True, caller=caller(request))
+            return Release(project(request).name, functions, {name: text}, request.headers.get(VARIABLES_HEADER), test=True, caller=caller(request))
 
         return await engine.handle(request, load, name, path)
 

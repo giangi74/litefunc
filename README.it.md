@@ -82,16 +82,16 @@ curl -H "X-LiteFunc-Token: $TOKEN" -d '{"text": "Light as a feather"}' localhost
 
 | Che cosa | A che cosa serve |
 | --- | --- |
-| **Progetto** | Raccoglie funzioni, catene e gruppi di variabili. Due progetti possono avere funzioni con lo stesso nome |
+| **Progetto** | Raccoglie funzioni, catene e variabili. Due progetti possono avere funzioni con lo stesso nome |
 | **Funzione** | Risponde a una chiamata HTTP o parte a orario. Ha una bozza, che si modifica e si prova, e versioni numerate che non cambiano più |
 | **Catena** | Esegue più funzioni in fila. Non ha versioni |
-| **Gruppo di variabili** | Password e impostazioni, fuori dal codice |
+| **Variabili** | Password e impostazioni, fuori dal codice. Un gruppo ne mette insieme più d'una |
 | **Deployment** | Un elenco di versioni precise. Risponde a `/<deployment>/<funzione o catena>` e fa partire le funzioni a orario; il nome è unico fra tutti i progetti |
 | **Token** | La chiave di chi apre la console, o di un programma: dice che cosa può fare, dove e fino a quando |
 
 Pubblicare una funzione, o modificare una catena, non cambia ciò che risponde a chi chiama. Per quello si crea una nuova versione del deployment, che nasce con le scelte di quella attiva: la si prova mentre risponde ancora la precedente e poi la si attiva. Anche le versioni di un deployment non cambiano più, e per tornare indietro basta riattivarne una.
 
-Un deployment conserva i numeri di versione delle funzioni e una copia del testo delle catene, non del codice: per questo una funzione in uso non si può eliminare. Delle variabili conserva solo il nome del gruppo, che resta modificabile: un valore nuovo vale dalla chiamata successiva, anche per le versioni già create. Prima di salvare, la console avvisa e dice quali deployment cambiano.
+Un deployment conserva i numeri di versione delle funzioni e una copia del testo delle catene, non del codice: per questo una funzione in uso non si può eliminare. Delle variabili conserva solo il nome, e restano modificabili: un valore nuovo vale dalla chiamata successiva, anche per le versioni già create. Prima di salvare, la console avvisa e dice quali deployment cambiano.
 
 Ogni risposta ha l'intestazione `x-call-id`, il numero della chiamata. Chi presenta un token con `call` riceve anche `x-version` e `x-deployment`, per esempio `demo/0002`.
 

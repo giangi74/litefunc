@@ -16,7 +16,7 @@ from litefunc.chains import is_public, parse_chain
 from litefunc.drafts import version_folder
 from litefunc.functions import EngineError, is_valid_name, read_settings
 from litefunc.i18n import t
-from litefunc.projects import project_folder, read_group, results, users_of
+from litefunc.projects import project_folder, read_variables, results, users_of
 from litefunc.schedules import Schedule
 
 
@@ -82,7 +82,7 @@ def _check(data: Path, release: Release) -> None:
             raise ValueError(t("deployment.empty"))
         for name, version in release.functions.items():
             read_settings(version_folder(project, name, version))
-        variables = read_group(project, release.variables)
+        variables = read_variables(project, release.variables)
         for name, text in release.chains.items():
             _check_chain(release, name, text)
         if stuck := {name: found["names"] for name, found in lacking(data, release, variables).items() if found["strict"]}:
@@ -93,8 +93,8 @@ def _check(data: Path, release: Release) -> None:
         raise EngineError(422, t("service.disk", reason=e.strerror)) from e
 
 
-def _refusal(function: str, names: list[str], group: str | None) -> str:
-    return t("deployment.lacking" if group else "deployment.lacking_no_group", name=function, names=", ".join(names), group=group)
+def _refusal(function: str, names: list[str], where: str | None) -> str:
+    return t("deployment.lacking" if where else "deployment.lacking_no_variables", name=function, names=", ".join(names), where=where)
 
 
 def lacking(data: Path, release: Release, variables: dict[str, str]) -> dict[str, dict]:
@@ -113,15 +113,15 @@ def lacking(data: Path, release: Release, variables: dict[str, str]) -> dict[str
     return found
 
 
-def losses(data: Path, project: str, group: str, content: dict | list) -> list[dict]:
+def losses(data: Path, project: str, name: str, content: dict | list) -> list[dict]:
     """
-    The functions in service that a new content of a group, or of a metagroup, would leave without some of the variables they need,
-    also through a metagroup. What was already missing does not count, or nothing else could be saved. If what was there cannot
+    The functions in service that a new content of some variables, or of a group, would leave without some of those they need,
+    also through a group. What was already missing does not count, or nothing else could be saved. If what was there cannot
     be read nobody knows: everything that is missing is named, but it does not block who is putting it right.
     """
     folder = project_folder(data, project)
-    names = users_of(folder, group)
-    before, after = results(folder, names), results(folder, names, {group: content})
+    names = users_of(folder, name)
+    before, after = results(folder, names), results(folder, names, {name: content})
     found = []
     for deployment in list_deployments(data, project):
         try:
@@ -164,7 +164,7 @@ def problems(data: Path, release: Release) -> dict:
         except OSError as e:
             return t("service.disk", reason=e.strerror)
 
-    variables = reason(lambda project: read_group(project, release.variables))
+    variables = reason(lambda project: read_variables(project, release.variables))
     found = {name: reason(lambda project: read_settings(version_folder(project, name, release.functions[name]))) for name in release.functions}
     for name, text in release.chains.items():
         found[name] = _chain_problem(text, found, release)
@@ -212,7 +212,7 @@ def _replace(file: Path, text: str, read_only: bool = False) -> None:
 
 
 def create_deployment(data: Path, project: str, name: str, parts: dict) -> str:
-    """`parts` holds "functions" (name: version), "chains" (name: text) and "variables" (a group, or None)."""
+    """`parts` holds "functions" (name: version), "chains" (name: text) and "variables" (a name, or None)."""
     if not is_valid_name(name):
         raise EngineError(422, t("name.invalid"))
     folder = data / "deployments" / name
@@ -452,16 +452,16 @@ def describe(data: Path, name: str) -> dict:
     return {"name": name, "project": deployment_project(data, name), "active": active, "versions": versions}
 
 
-def deployments_using(data: Path, project: str, *, function: str | None = None, group: str | None = None) -> list[dict]:
-    """The versions of the deployments, active or not, that include the function or use the group, also `through` a metagroup."""
-    groups = users_of(project_folder(data, project), group) if group is not None else []
+def deployments_using(data: Path, project: str, *, function: str | None = None, variables: str | None = None) -> list[dict]:
+    """The versions of the deployments, active or not, that include the function or use the variables, also `through` a group."""
+    names = users_of(project_folder(data, project), variables) if variables is not None else []
     found = []
     for deployment in list_deployments(data, project):
         for version in describe(data, deployment["name"])["versions"]:
             if "error" in version:
                 continue
-            if (function is not None and function in version["functions"]) or version["variables"] in groups:
-                through = {"through": version["variables"]} if groups and version["variables"] != group else {}
+            if (function is not None and function in version["functions"]) or version["variables"] in names:
+                through = {"through": version["variables"]} if names and version["variables"] != variables else {}
                 found.append({"name": deployment["name"], "version": version["version"], "active": version["active"]} | through)
     return found
 

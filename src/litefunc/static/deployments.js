@@ -9,13 +9,13 @@ import {
 } from "./console.js";
 import { NOTHING, openActivation } from "./activation.js";
 import { openCompose } from "./compose.js";
-import { closeGroup } from "./group.js";
+import { closeVariables } from "./variables-page.js";
 import { debugIn, debugNotice, pausedIn, pausedNotice, showProject, stoppedNotice } from "./overview.js";
 import { cronText, runText } from "./schedule.js";
 
 /** Another project is about to be opened, or the page to be left. */
 export function closePages() {
-  closeGroup();
+  closeVariables();
   deployment = null;
 }
 
@@ -186,7 +186,7 @@ function askDebug(name) {
     api("PUT", deploymentPath(`/debug/${name}`), { minutes: Number(time.value), calls: Number(calls.value) }));
 }
 
-/** What activating `after` changes, given that `before` answers now: functions and chains by name, then the group of variables. */
+/** What activating `after` changes, given that `before` answers now: functions and chains by name, then the variables. */
 export function differences(before, after) {
   const changes = [];
   for (const kind of ["functions", "chains"]) {

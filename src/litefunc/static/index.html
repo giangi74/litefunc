@@ -94,8 +94,8 @@
               <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#variables"/></svg>
               <span data-text="sidebar.variables"></span> <span id="variables-count" class="count"></span>
             </button></h2>
-            <button id="new-metagroup" class="quiet square" data-tip="new_metagroup.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#metagroups"/></svg></button>
-            <button id="new-group" class="quiet square" data-tip="new_group.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg></button>
+            <button id="new-group" class="quiet square" data-tip="new_group.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#groups"/></svg></button>
+            <button id="new-variables" class="quiet square" data-tip="new_variables.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg></button>
           </header>
           <div id="variables-body"><ul id="variables"></ul></div>
         </section>
@@ -197,84 +197,84 @@
       </div>
     </main>
 
-    <main id="group-page" class="report" hidden>
+    <main id="variables-page" class="report" hidden>
       <header class="title variables">
         <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#variables"/></svg></span>
-        <div class="name"><p class="kind"><span data-text="group.title"></span> <span class="muted">· <span data-project></span></span></p><h1 id="group-title"></h1></div>
+        <div class="name"><p class="kind"><span data-text="variables.title"></span> <span class="muted">· <span data-project></span></span></p><h1 id="variables-title"></h1></div>
         <span class="spacer"></span>
-        <button id="delete-group"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
-        <button id="save-group" class="primary" data-keys="action.save_keys"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="action.save"></span></button>
+        <button id="delete-variables"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
+        <button id="save-variables" class="primary" data-keys="action.save_keys"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="action.save"></span></button>
       </header>
-      <div id="group-bar" class="tabs"><div id="group-tabs" role="tablist" data-label="tab.label"></div></div>
+      <div id="variables-bar" class="tabs"><div id="variables-tabs" role="tablist" data-label="tab.label"></div></div>
       <div class="content">
-        <p id="group-unreadable" class="error" data-text="group.not_editable" hidden></p>
-        <div id="group-list">
+        <p id="variables-unreadable" class="error" data-text="variables.not_editable" hidden></p>
+        <div id="variables-list">
           <table class="variables-list">
-            <thead><tr><th data-text="name.label"></th><th data-text="group.value"></th><th data-text="group.description"></th><th><span class="unseen" data-text="table.actions"></span></th></tr></thead>
-            <tbody id="group-rows"></tbody>
+            <thead><tr><th data-text="name.label"></th><th data-text="variables.value"></th><th data-text="variables.description"></th><th><span class="unseen" data-text="table.actions"></span></th></tr></thead>
+            <tbody id="variables-rows"></tbody>
           </table>
-          <div class="under"><button id="add-variable"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="group.add"></span></button><span id="group-comments" class="muted"></span></div>
+          <div class="under"><button id="add-variable"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="variables.add"></span></button><span id="variables-comments" class="muted"></span></div>
         </div>
-        <div id="group-as-text" class="form" hidden>
-          <p id="group-wrong" class="error" role="alert"></p>
-          <div id="group-covered" hidden>
-            <p data-text="group.covered"></p>
-            <button id="show-text"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#show"/></svg><span data-text="group.show_text"></span></button>
+        <div id="variables-as-text" class="form" hidden>
+          <p id="variables-wrong" class="error" role="alert"></p>
+          <div id="variables-covered" hidden>
+            <p data-text="variables.covered"></p>
+            <button id="show-text"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#show"/></svg><span data-text="variables.show_text"></span></button>
           </div>
-          <label id="group-editor"><span data-text="group.text"></span>
-            <textarea id="group-text" rows="14" spellcheck="false" autocomplete="off"></textarea></label>
-          <p id="group-cut" class="muted" role="status"></p>
+          <label id="variables-editor"><span data-text="variables.text"></span>
+            <textarea id="variables-text" rows="14" spellcheck="false" autocomplete="off"></textarea></label>
+          <p id="variables-cut" class="muted" role="status"></p>
         </div>
         <div class="used">
           <section>
-            <h3 data-text="group.deployments"></h3>
-            <p id="group-unused" class="muted" data-text="group.unused"></p>
-            <ul id="group-deployments"></ul>
+            <h3 data-text="variables.deployments"></h3>
+            <p id="variables-unused" class="muted" data-text="variables.unused"></p>
+            <ul id="variables-deployments"></ul>
           </section>
           <section>
-            <h3 data-text="group.tests"></h3>
-            <p id="group-untested" class="muted" data-text="group.unused"></p>
-            <ul id="group-tests"></ul>
+            <h3 data-text="variables.tests"></h3>
+            <p id="variables-untested" class="muted" data-text="variables.unused"></p>
+            <ul id="variables-tests"></ul>
           </section>
         </div>
       </div>
     </main>
 
-    <main id="metagroup-page" class="report" hidden>
+    <main id="group-page" class="report" hidden>
       <header class="title variables">
-        <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#metagroups"/></svg></span>
-        <div class="name"><p class="kind"><span data-text="metagroup.title"></span> <span class="muted">· <span data-project></span></span></p><h1 id="metagroup-title"></h1></div>
+        <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#groups"/></svg></span>
+        <div class="name"><p class="kind"><span data-text="group.title"></span> <span class="muted">· <span data-project></span></span></p><h1 id="group-title"></h1></div>
         <span class="spacer"></span>
-        <button id="delete-metagroup"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
-        <button id="save-metagroup" class="primary" data-keys="action.save_keys"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="action.save"></span></button>
+        <button id="delete-group"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
+        <button id="save-group" class="primary" data-keys="action.save_keys"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="action.save"></span></button>
       </header>
       <div class="content">
         <section class="sequence">
-          <h3 data-text="metagroup.groups"></h3>
-          <p class="muted" data-text="metagroup.text"></p>
-          <p id="metagroup-error" class="error"></p>
-          <ol id="metagroup-order"></ol>
-          <div id="metagroup-more" class="under"><select id="metagroup-choice" data-label="metagroup.choice"></select><button id="add-group"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="metagroup.add"></span></button></div>
+          <h3 data-text="group.variables"></h3>
+          <p class="muted" data-text="group.text"></p>
+          <p id="group-error" class="error"></p>
+          <ol id="group-order"></ol>
+          <div id="group-more" class="under"><select id="group-choice" data-label="group.choice"></select><button id="add-to-group"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="group.add"></span></button></div>
         </section>
         <section class="outcome">
-          <h3 data-text="metagroup.result"></h3>
-          <p id="metagroup-unknown" class="muted" data-text="metagroup.unknown_result"></p>
+          <h3 data-text="group.result"></h3>
+          <p id="group-unknown" class="muted" data-text="group.unknown_result"></p>
           <button id="show-values"></button>
-          <table id="metagroup-result">
-            <thead><tr><th data-text="name.label"></th><th data-text="group.value"></th><th data-text="metagroup.from"></th><th data-text="metagroup.covers"></th></tr></thead>
-            <tbody id="metagroup-rows"></tbody>
+          <table id="group-result">
+            <thead><tr><th data-text="name.label"></th><th data-text="variables.value"></th><th data-text="group.from"></th><th data-text="group.covers"></th></tr></thead>
+            <tbody id="group-rows"></tbody>
           </table>
         </section>
         <div class="used">
           <section>
-            <h3 data-text="metagroup.deployments"></h3>
-            <p id="metagroup-unused" class="muted" data-text="group.unused"></p>
-            <ul id="metagroup-deployments"></ul>
+            <h3 data-text="group.deployments"></h3>
+            <p id="group-unused" class="muted" data-text="variables.unused"></p>
+            <ul id="group-deployments"></ul>
           </section>
           <section>
-            <h3 data-text="metagroup.tests"></h3>
-            <p id="metagroup-untested" class="muted" data-text="group.unused"></p>
-            <ul id="metagroup-tests"></ul>
+            <h3 data-text="group.tests"></h3>
+            <p id="group-untested" class="muted" data-text="variables.unused"></p>
+            <ul id="group-tests"></ul>
           </section>
         </div>
       </div>
@@ -867,7 +867,7 @@
       <section id="result" class="result" data-label="result.label">
         <div class="bar">
           <label><span data-text="test.choice"></span> <select id="test-choice"></select></label>
-          <label><span data-text="test.with_variables"></span> <select id="group-choice"></select></label>
+          <label><span data-text="test.with_variables"></span> <select id="variables-choice"></select></label>
           <span id="outcome" role="status"></span>
           <span class="spacer"></span>
           <div id="result-tabs" role="tablist" data-label="result.tabs"></div>

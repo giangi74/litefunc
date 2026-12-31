@@ -24,7 +24,7 @@ from litefunc.deployments import activate, active_release, create_deployment, de
 from litefunc.executor import Executor, Outcome
 from litefunc.functions import EngineError, publish, read_settings
 from litefunc.call_log import CallLog, Spool
-from litefunc.projects import create_group, group_file
+from litefunc.projects import create_variables, variables_file
 from litefunc.schedules import Retry
 from litefunc.tokens import PERMISSIONS, TOKEN_HEADER, Tokens
 
@@ -139,8 +139,8 @@ def test_same_function_in_two_projects(client, make, project, data):
     publish(project, "f")
     shutil.copytree(project, data / "projects/q")
     for name in ("p", "q"):
-        create_group(data / "projects" / name, "v")
-        group_file(data / "projects" / name, "v").write_text(f"WHO={name}")
+        create_variables(data / "projects" / name, "v")
+        variables_file(data / "projects" / name, "v").write_text(f"WHO={name}")
         create_deployment(data, name, f"in-{name}", {"functions": {"f": "0001"}, "chains": {}, "variables": "v"})
         activate(data, f"in-{name}", "0001")
     assert (client.get("/in-p/f").text, client.get("/in-q/f").text) == ("p", "q")
@@ -153,7 +153,7 @@ def test_same_function_in_two_projects(client, make, project, data):
 
 @pytest.mark.parametrize("missing", ["functions/f/versions/0001", "variables/v.env"])
 def test_missing_piece_of_a_deployment(client, deploy, project, missing):
-    create_group(project, "v")
+    create_variables(project, "v")
     deploy("f", "def handler(e, c): return 1")
     (project / missing).rename(project / "gone")  # by hand
     e = error(client.get("/d/f"), 500)
@@ -192,10 +192,10 @@ def test_function_errors(client, deploy, data):
     error(client.post("/d/g", content=b"{"), 422)
 
 
-def test_variables_of_the_group(client, deploy, project):
-    create_group(project, "v")
+def test_variables_of_the_deployment(client, deploy, project):
+    create_variables(project, "v")
     deploy("f", "def handler(event, context): return context.env['KEY']")
-    file = group_file(project, "v")
+    file = variables_file(project, "v")
     file.write_text("KEY=value")
     assert client.get("/d/f").text == "value"
     file.write_text("broken")
@@ -397,7 +397,7 @@ def test_webhook_template(client, data, project, deploy, secret, signed_with, st
     publish(project, "webhook")
     deploy()
     # it does not go into service without its variable, which can still disappear by hand
-    group_file(project, "v").write_text("" if secret is None else f"WEBHOOK_SECRET={secret}\n")
+    variables_file(project, "v").write_text("" if secret is None else f"WEBHOOK_SECRET={secret}\n")
     body = b'{"zen": "x"}'
     signature = "è".encode() if signed_with is None else b"sha256=" + hmac.new(signed_with.encode(), body, "sha256").hexdigest().encode()
     r = client.post("/d/webhook", content=body, headers={"x-hub-signature-256": signature})
@@ -826,7 +826,7 @@ def written(path, content):
     (lambda project: (project / "functions/f/versions/0001/function.yaml").chmod(0), "names"),
 ])  # fmt: skip
 def test_problems_are_those_of_a_real_call(client, data, project, deploy, write_chain, damage, where):
-    create_group(project, "v")
+    create_variables(project, "v")
     deploy("g")
     write_chain("c", "g", "f")  # it needs both
     deploy("f")
@@ -1042,7 +1042,7 @@ def test_details_only_with_a_token(anonymous, deploy, data, code, status, shown)
 
 def test_a_call_that_stops_before_running_is_found_in_the_log(anonymous, deploy, data, project, monkeypatch):
     """Whoever calls without a token is told to look there."""
-    create_group(project, "v")
+    create_variables(project, "v")
     deploy("f", yaml="public: true")
 
     async def failing(*arguments):
@@ -1051,9 +1051,9 @@ def test_a_call_that_stops_before_running_is_found_in_the_log(anonymous, deploy,
     with monkeypatch.context() as patch:
         patch.setattr(Executor, "run", failing)
         broken = anonymous.get("/d/f")
-    group_file(project, "v").unlink()  # by hand
+    variables_file(project, "v").unlink()  # by hand
     log = CallLog(data / "calls.db")
-    for r, reason in ((broken, "errore interno"), (anonymous.get("/d/f"), "gruppo di variabili «v»")):
+    for r, reason in ((broken, "errore interno"), (anonymous.get("/d/f"), "variabili «v»")):
         assert reason not in bare(r, 500)
         row = log.get(r.headers["x-call-id"])
         assert reason in row["error"] and (row["function"], row["version"], row["status"], row["deployment"]) == ("f", "0001", 500, "d")

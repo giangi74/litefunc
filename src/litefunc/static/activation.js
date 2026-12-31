@@ -44,10 +44,10 @@ export async function openActivation(name, version, created = false) {
 
   const problems = reasons(about.problems);
   const stuck = Object.entries(about.required).filter(([, { strict }]) => strict);
-  const refusal = next.variables ? "deployment.lacking" : "deployment.lacking_no_group";
+  const refusal = next.variables ? "deployment.lacking" : "deployment.lacking_no_variables";
   const warnings = [
     ...problems.map((reason) => t("activation.cannot_answer", { reason })),
-    ...stuck.map(([name, { names }]) => t(refusal, { name, names: names.join(", "), group: next.variables })),
+    ...stuck.map(([name, { names }]) => t(refusal, { name, names: names.join(", "), where: next.variables })),
     ...listWarnings(found, about, changes, next),
   ];
   $("activation-warnings").hidden = !warnings.length;
@@ -150,7 +150,7 @@ function listWarnings({ name: deployment, calls }, { missing, required, trials, 
 
 const CHANGES = { added: "activation.added", removed: "activation.removed", changed: "activation.changed" };
 
-/** What changes for a function, a chain or the group of variables. Below, closed until asked for, the changed lines. */
+/** What changes for a function, a chain or the variables. Below, closed until asked for, the changed lines. */
 function changeRows(change, { calls }, { trials, steps, chains }) {
   const { kind, name, before, after } = change;
   const nothing = muted(t("overview.nothing"));

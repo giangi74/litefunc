@@ -27,7 +27,7 @@ from litefunc.deployments import (
 )
 from litefunc.drafts import hunks, list_functions, read
 from litefunc.functions import EngineError
-from litefunc.projects import list_groups, list_metagroups, list_projects, project_folder, read_group, users_of
+from litefunc.projects import list_groups, list_projects, list_variables, project_folder, read_variables, users_of
 from litefunc.recordings import debugging, recorded
 from litefunc.schedules import next_run
 
@@ -46,7 +46,7 @@ def _summary(data: Path, name: str, deployments: list[dict], call_log: CallLog) 
             "name": name,
             "functions": len(list_functions(project)),
             "chains": len(list_chains(project)),
-            "variables": len(list_groups(project)) + len(list_metagroups(project)),
+            "variables": len(list_variables(project)) + len(list_groups(project)),
             "deployments": [
                 {"name": s["name"], "version": s["version"], "problem": _problem(s), "paused": s["paused"], "debug": _debug(data, s["name"])}
                 for s in in_service(data, name, deployments)
@@ -74,8 +74,8 @@ def overview(data: Path, project: Path, call_log: CallLog) -> dict:
         "deployments": [_deployment(name, active.get(name)) | counted[name] for name in names],
         "functions": [f | {"deployments": _uses(data, services, "functions", f["name"])} for f in list_functions(project)],
         "chains": [_chain(data, project, c["name"], services) for c in list_chains(project)],
-        "metagroups": [_group(data, project, name, services, used) for name in list_metagroups(project)],
-        "variables": [_group(data, project, name, services, used) for name in list_groups(project)],
+        "groups": [_variables(data, project, name, services, used) for name in list_groups(project)],
+        "variables": [_variables(data, project, name, services, used) for name in list_variables(project)],
     }
 
 
@@ -99,9 +99,9 @@ def where_in_service(data: Path, project: str, kind: str, name: str, text: str |
     return _uses(data, in_service(data, project), kind, name, text)
 
 
-def tests_using(project: Path, group: str) -> list[dict]:
-    """The saved tests of functions and chains that use a group, also `through` a metagroup. Those that cannot be read are left out."""
-    groups = users_of(project, group)
+def tests_using(project: Path, name: str) -> list[dict]:
+    """The saved tests of functions and chains that use some variables, also `through` a group. Those that cannot be read are left out."""
+    names = users_of(project, name)
     folders = {f"functions/{f['name']}": project / "functions" / f["name"] / "tests" for f in list_functions(project)}
     folders |= {f"chains/{c['name']}": project / "chains/tests" / c["name"] for c in list_chains(project)}
     found = []
@@ -112,8 +112,8 @@ def tests_using(project: Path, group: str) -> list[dict]:
                 test = json.loads(read(folder, path)["text"] or "null")  # no text if it is too long: the console cannot open it either
             except (EngineError, OSError, ValueError, RecursionError):
                 continue
-            if isinstance(test, dict) and (used := test.get("variables")) in groups:
-                found.append({"id": owner, "test": path.removesuffix(".json")} | ({"through": used} if used != group else {}))
+            if isinstance(test, dict) and (used := test.get("variables")) in names:
+                found.append({"id": owner, "test": path.removesuffix(".json")} | ({"through": used} if used != name else {}))
     return found
 
 
@@ -232,24 +232,24 @@ def _chain(data: Path, project: Path, name: str, services: list[dict]) -> dict:
     return {"name": name, "steps": steps, "error": error, "public": public, "deployments": _uses(data, services, "chains", name, text)}
 
 
-def _group(data: Path, project: Path, name: str, services: list[dict], used: set[str]) -> dict:
+def _variables(data: Path, project: Path, name: str, services: list[dict], used: set[str]) -> dict:
     count = error = None
     try:
-        count = len(read_group(project, name))
+        count = len(read_variables(project, name))
     except EngineError as e:
         error = str(e)
-    groups = users_of(project, name)
-    return {"name": name, "count": count, "error": error, "used": not used.isdisjoint(groups), "deployments": _uses(data, services, "variables", name, groups=groups)}
+    names = users_of(project, name)
+    return {"name": name, "count": count, "error": error, "used": not used.isdisjoint(names), "deployments": _uses(data, services, "variables", name, names=names)}
 
 
-def _uses(data: Path, services: list[dict], kind: str, name: str, text: str | None = None, groups: list[str] = ()) -> list[dict]:
-    """The deployments whose active version includes something, with the version of a function. `groups` are the names that lead to a group."""
+def _uses(data: Path, services: list[dict], kind: str, name: str, text: str | None = None, names: list[str] = ()) -> list[dict]:
+    """The deployments whose active version includes something, with the version of a function. `names` are those that lead to some variables."""
     found = []
     for service in services:
         release = service["release"]
         if release is None:
             continue
-        if release.variables not in groups if kind == "variables" else name not in getattr(release, kind):
+        if release.variables not in names if kind == "variables" else name not in getattr(release, kind):
             continue
         stopped = service["problems"]
         found.append({
@@ -269,15 +269,15 @@ def _missing_variables(data: Path, current: Release | None, release: Release) ->
         return []
     project = project_folder(data, release.project)
     try:
-        after = read_group(project, release.variables)
-        return [name for name in read_group(project, current.variables) if name not in after]
+        after = read_variables(project, release.variables)
+        return [name for name in read_variables(project, current.variables) if name not in after]
     except EngineError:  # nothing to compare: `problems` has the reason
         return []
 
 
 def _required_variables(data: Path, release: Release) -> dict[str, dict]:
     try:
-        return lacking(data, release, read_group(project_folder(data, release.project), release.variables))
+        return lacking(data, release, read_variables(project_folder(data, release.project), release.variables))
     except EngineError:  # `problems` has the reason
         return {}
 

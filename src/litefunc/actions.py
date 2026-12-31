@@ -110,7 +110,10 @@ def _parse(line: bytes) -> dict | None:
         fine = type(row["time"]) in (int, float) and type(row["status"]) is int and isinstance(row["action"], str)
     except (ValueError, TypeError, KeyError, RecursionError):
         return None
-    return row if fine and all(v is None or isinstance(v, str) for v in texts) else None
+    if not fine or not all(v is None or isinstance(v, str) for v in texts):
+        return None
+    # groups were called metagroups in the first rows
+    return row | {"action": re.sub(r"^metagroup\.(\w+)$", r"variables.\1_group", row["action"])}
 
 
 def _rows(data: Path) -> Iterator[dict | None]:

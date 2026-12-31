@@ -32,7 +32,7 @@ from litefunc.deployments import (
 )
 from litefunc.executor import Outcome
 from litefunc.functions import EngineError, publish
-from litefunc.projects import create_group, create_project, group_file
+from litefunc.projects import create_project, create_variables, variables_file
 
 
 @pytest.fixture(autouse=True)
@@ -139,7 +139,7 @@ def test_chain_is_readable_in_the_file(data):
 
 
 def test_describe_and_who_uses_what(data, project):
-    create_group(project, "prod")
+    create_variables(project, "prod")
     create_deployment(data, "p", "shop", parts(variables="prod"))
     activate(data, "shop", "0001")
     create_version(data, "shop", parts(chains={"c": "steps: [{function: a}]"}))
@@ -153,14 +153,14 @@ def test_describe_and_who_uses_what(data, project):
     assert deployments_using(data, "p", function="a") == [
         {"name": "shop", "version": "0002", "active": False}, {"name": "shop", "version": "0001", "active": True},
     ]  # fmt: skip
-    assert deployments_using(data, "p", group="prod") == [{"name": "shop", "version": "0001", "active": True}]
+    assert deployments_using(data, "p", variables="prod") == [{"name": "shop", "version": "0001", "active": True}]
     assert deployments_using(data, "p", function="b") == deployments_using(data, "q", function="a") == []
 
 
 def test_activating_checks_again(data, project):
-    create_group(project, "prod")
+    create_variables(project, "prod")
     create_deployment(data, "p", "shop", parts(variables="prod"))
-    group_file(project, "prod").unlink()  # by hand
+    variables_file(project, "prod").unlink()  # by hand
     assert "prod" in fails(422, activate, data, "shop", "0001")
     fails(404, active_release, data, "shop")
 
@@ -171,14 +171,14 @@ def test_a_strict_function_is_not_in_service_without_its_variables(data, project
         publish(project, name)
     functions = {"mail": "0001", "sms": "0001", "note": "0001"}
     message = fails(422, create_deployment, data, "p", "shop", parts(functions=functions))
-    assert all(word in message for word in ("«mail»", "MAIL_KEY", "«sms»", "SMS_KEY", "nessun gruppo")) and "note" not in message
-    create_group(project, "live")
-    group_file(project, "live").write_text("HOST=secret-1\nMAIL_KEY=secret-2\nSMS_KEY=")
+    assert all(word in message for word in ("«mail»", "MAIL_KEY", "«sms»", "SMS_KEY", "non usa variabili")) and "note" not in message
+    create_variables(project, "live")
+    variables_file(project, "live").write_text("HOST=secret-1\nMAIL_KEY=secret-2\nSMS_KEY=")
     message = fails(422, create_deployment, data, "p", "shop", parts(functions=functions, variables="live"))
     assert "«live»" in message and "SMS_KEY" in message and "mail" not in message and "HOST" not in message and "secret" not in message
-    group_file(project, "live").write_text("HOST=1\nMAIL_KEY=1\nSMS_KEY=1")
+    variables_file(project, "live").write_text("HOST=1\nMAIL_KEY=1\nSMS_KEY=1")
     create_deployment(data, "p", "shop", parts(functions=functions, variables="live"))  # note only warns
-    group_file(project, "live").write_text("HOST=1\nMAIL_KEY=1")  # by hand
+    variables_file(project, "live").write_text("HOST=1\nMAIL_KEY=1")  # by hand
     assert "SMS_KEY" in fails(422, activate, data, "shop", "0001")
     assert "SMS_KEY" in fails(422, create_version, data, "shop", parts(functions=functions, variables="live"))
     activate_anyway = data / "deployments/shop/active"

@@ -32,18 +32,18 @@ def explained(e: Exception) -> str:
 
 @dataclass(frozen=True)
 class Required:
-    """The variables that a function needs. It is a check, not a limit: the function receives the whole group."""
+    """The variables that a function needs. It is a check, not a limit: the function receives all the others too."""
 
     names: tuple[str, ...]
     strict: bool = False  # it cannot be in service without them
 
     def __post_init__(self):
-        if not self.names or len({*self.names}) != len(self.names) or not all(map(_in_a_group, self.names)) or not isinstance(self.strict, bool):
+        if not self.names or len({*self.names}) != len(self.names) or not all(map(_can_exist, self.names)) or not isinstance(self.strict, bool):
             raise ValueError(t("settings.variables"))
 
 
-def _in_a_group(name: str) -> bool:
-    """Whether a group can have a variable with this name."""
+def _can_exist(name: str) -> bool:
+    """Whether there can be a variable with this name."""
     try:
         return parse_variables(f"{name}=x") == {name: "x"}
     except ValueError:

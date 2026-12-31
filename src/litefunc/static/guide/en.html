@@ -32,7 +32,7 @@
   <li><a href="#files">The files of a function</a></li>
   <li><a href="#libraries">Libraries</a></li>
   <li><a href="#variables">Variables and passwords</a></li>
-  <li><a href="#metagroups">Metagroups</a></li>
+  <li><a href="#groups">Groups of variables</a></li>
   <li><a href="#required">Required variables</a></li>
   <li><a href="#log">Log</a></li>
   <li><a href="#debug">Debug</a></li>
@@ -66,7 +66,7 @@
 <p>Move the mouse over an icon, or reach it with the <code>Tab</code> key, to read its name. The first <code>Tab</code> finds <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#go"/></svg> <b>Skip to the content</b>, which goes to the open page without passing through the menu. In this guide every command has its icon next to it. The buttons that save, run, publish, activate or delete have their text too. In the pages and in the dialogs the buttons have a grey border; the green one is the main action.</p>
 <p>The Back and Forward buttons of the browser go from one page to another, as on any site; the tabs of the same page do not count. If you would lose unsaved changes, the console asks first, as when you use the menu. An open dialog closes, as with <b>Cancel</b>. Every page has its own address, which you can keep among your bookmarks. The one of the dashboard also remembers the period and <b>Include test runs</b>. To open an entry of the menu, or a name, in another tab, click it while you hold <code>Ctrl</code>, or <code>Cmd</code> on a Mac: the page you are on stays as it is. The new tab asks for the token again, because each tab remembers only its own.</p>
 <p>Next to each function an icon says how it starts: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#http"/></svg> with an HTTP call, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#schedule"/></svg> on a schedule. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#pause"/></svg> next to a deployment means that a scheduled function is suspended there.</p>
-<p>In the pages a name is in a label, together with its version. The colour says what it is: green a function, purple a chain, blue a deployment, ochre a group of variables. A label can have other signs, and with the mouse over them you read what they mean:</p>
+<p>In the pages a name is in a label, together with its version. The colour says what it is: green a function, purple a chain, blue a deployment, ochre the variables and their groups. A label can have other signs, and with the mouse over them you read what they mean:</p>
 <ul>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#newer"/></svg> the arrow up: the project has something more recent, that is a new version of the function or a changed chain;</li>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#go"/></svg> the arrow to the right: the version goes from the grey one to the one on a solid background;</li>
@@ -113,7 +113,7 @@
 <p>This saves the draft and runs it: whoever calls a deployment notices nothing.</p>
 
 <h2 id="test">Save a test</h2>
-<p>In the <b>Test</b> tab type a name and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save</b>. You find it in the <b>Test:</b> menu at the bottom. The attached files are saved too, and so is the name of the group chosen next to it, under <b>with the variables:</b>. When you open the test again, the menu goes back to that group. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Run</b> and <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Publish</b> save files and settings, but not the test.</p>
+<p>In the <b>Test</b> tab type a name and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save</b>. You find it in the <b>Test:</b> menu at the bottom. The attached files are saved too, and so is the name of the variables chosen next to it, under <b>with the variables:</b>. When you open the test again, the menu goes back to that name. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Run</b> and <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Publish</b> save files and settings, but not the test.</p>
 <p>A real call can become a test too: <a href="/console/guide/en.html#debug">Debug</a> says how.</p>
 
 <h2 id="publish">Publish it</h2>
@@ -199,7 +199,7 @@ def handler(event, context):
         raise Failure("invalid signature", 401)
     context.log.info("request from GitHub")
 </code></pre>
-<p>The signature is computed on <code>event.body</code>, that is on the bytes as they arrived, not on the JSON already read. The password is in a group of variables, here with the name <code>WEBHOOK_SECRET</code>. The comparison uses <code>hmac.compare_digest</code> and not <code>==</code>, which is faster when the signature is very wrong and so helps to guess it. Other services use another header or another format: look at their documentation. This function is ready-made in the template <b>Receives a webhook</b>, which also refuses everything if the variable is missing or empty.</p>
+<p>The signature is computed on <code>event.body</code>, that is on the bytes as they arrived, not on the JSON already read. The password is in the variables, here with the name <code>WEBHOOK_SECRET</code>. The comparison uses <code>hmac.compare_digest</code> and not <code>==</code>, which is faster when the signature is very wrong and so helps to guess it. Other services use another header or another format: look at their documentation. This function is ready-made in the template <b>Receives a webhook</b>, which also refuses everything if the variable is missing or empty.</p>
 
 <h2 id="schedule">Start it on a schedule</h2>
 <p>A morning report or a nightly clean-up need nobody to call them. In the <b>Settings</b> tab of the function, under <b>Start</b>, choose <b>On a schedule</b> and the <b>Time zone</b>.</p>
@@ -269,24 +269,24 @@ mylibrary==1.0</code></pre>
 <p>A folder of sources, such as <code>./mylibrary</code>, cannot be installed: usually this means writing inside it, and there you can only read.</p>
 
 <h2 id="variables">Variables and passwords</h2>
-<p>Passwords and keys do not belong in the code. Next to <b>Variables</b> press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New group of variables</b>. In the <b>List</b> tab each variable has a name, a value and, if you like, a description of what it is for; <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Add variable</b> adds a row. Then press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save</b>. You can have several groups, for example <code>production</code> and <code>test</code>. This is how the code reads them:</p>
+<p>Passwords and keys do not belong in the code. Next to <b>Variables</b> press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New variables</b> and write one name for all those of an environment. In the <b>List</b> tab each variable has a name, a value and, if you like, a description of what it is for; <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Add variable</b> adds a row. Then press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save</b>. You can have them under several names, for example <code>production</code> and <code>test</code>. This is how the code reads them:</p>
 <pre><code class="python">def handler(event, context):
     key = context.env["API_KEY"]
     return {"length": len(key)}
 </code></pre>
 <p>Mark passwords and keys with the padlock at the end of the row: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#lock"/></svg> means sensitive, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#unlock"/></svg> normal. The value of a sensitive variable stays hidden, and <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#show"/></svg> shows it and lets you edit it; the others are visible at once. A variable is not sensitive until you mark it: check those you paste from a file.</p>
 <p>A deleted row stays struck through until you save, and <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg> <b>Restore</b> brings it back.</p>
-<p>The <b>Text</b> tab shows the same group as a file, with visible values: one <code>NAME=value</code> line for each variable. If the group has a sensitive value, the text is covered until you press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#show"/></svg> <b>Show the text</b>. Use this tab to paste a whole <code>.env</code> file. The description is the comment after the value; if it starts with <code>[secret]</code>, the variable is sensitive.</p>
+<p>The <b>Text</b> tab shows the same variables as a file, with visible values: one <code>NAME=value</code> line for each variable. If there is a sensitive value, the text is covered until you press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#show"/></svg> <b>Show the text</b>. Use this tab to paste a whole <code>.env</code> file. The description is the comment after the value; if it starts with <code>[secret]</code>, the variable is sensitive.</p>
 <pre><code># Database
 HOST=db.example.com # address
 PASSWORD="two #words" # [secret] ask Anna for it</code></pre>
 <p>After a value, a space and <code>#</code> start the comment, which the function does not receive. If they are part of the value, as in the password above, write it in quotes; in the <b>List</b> the console does it for you. Comments on a line of their own, like the title above, stay in the file but are not descriptions.</p>
-<p>The mark keeps a value from appearing on the screen by mistake, and does not change what the function receives. The value stays in plain text in the files of LiteFunc, whoever can open the group can always show it, and a function can write it in the log.</p>
-<p>Trials use the group chosen under <b>with the variables:</b>, next to the <b>Test:</b> menu, which is saved with the test; calls use that of the deployment. Trying a version of a deployment uses the group of that version too, even if the test has another one. If the group of a test no longer exists, the trial stops and says so. At the bottom of the page of a group you read which deployments and which tests use it.</p>
-<p>Careful: a group can be edited while it is in use, and it applies from the next call. In that case, before saving, the console says which deployments change. The earlier values cannot be recovered.</p>
+<p>The mark keeps a value from appearing on the screen by mistake, and does not change what the function receives. The value stays in plain text in the files of LiteFunc, whoever can open the variables can always show it, and a function can write it in the log.</p>
+<p>Trials use the variables chosen under <b>with the variables:</b>, next to the <b>Test:</b> menu, which are saved with the test; calls use those of the deployment. Trying a version of a deployment uses the variables of that version too, even if the test has others. If those of a test no longer exist, the trial stops and says so. At the bottom of their page you read which deployments and which tests use them.</p>
+<p>Careful: the variables can be edited while they are in use, and they apply from the next call. In that case, before saving, the console says which deployments change. The earlier values cannot be recovered.</p>
 
-<h2 id="metagroups">Metagroups</h2>
-<p>A metagroup puts several groups one after the other, and is chosen where a group is chosen: in a deployment, in a trial, in a test. It is for when the same values belong in several groups: you write them only once, in a common group. If a variable is in more than one group, that of the last one applies.</p>
+<h2 id="groups">Groups of variables</h2>
+<p>A group puts together the variables of several names, for example <code>common</code> and <code>mail-live</code>, one after the other. It is chosen where the variables are chosen: in a deployment, in a trial, in a test. It is for when the same values belong in several environments: you write them only once, among the common variables. If a variable is repeated, the last one applies.</p>
 <pre><code>live = common, then mail-live, then db-live
 
 common      SMTP_HOST=mail.test   LANG=it
@@ -295,19 +295,19 @@ db-live     DB_HOST=db.live
 
 Result      SMTP_HOST=mail.live   LANG=it   SMTP_USER=shop   DB_HOST=db.live</code></pre>
 <ol>
-  <li>Next to <b>Variables</b> press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#metagroups"/></svg> <b>New metagroup</b>, write the name and choose which group to start from.</li>
-  <li>Choose the others and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Add group</b>. The arrows change the order, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Remove</b> takes one away: the group stays.</li>
-  <li>Look at <b>Result</b>: it is what the function receives. For each variable it says which group it comes from and, under <b>Covers</b>, which values no longer count.</li>
+  <li>Next to <b>Variables</b> press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#groups"/></svg> <b>New group of variables</b>, write the name and choose which variables to start from.</li>
+  <li>Choose the others and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Add variables</b>. The arrows change the order, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Remove</b> takes them out of the group: the variables stay.</li>
+  <li>Look at <b>Result</b>: it is what the function receives. For each variable it says where it comes from and, under <b>Covers</b>, which values no longer count.</li>
   <li>Press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save</b>. If an active deployment uses it, the console first says what changes.</li>
 </ol>
 <ul>
-  <li>The metagroup has no values of its own: to change one press the name of its group.</li>
-  <li>An empty value counts like the others: if the last group has <code>LANG=</code>, the function receives an empty text.</li>
-  <li>Changes apply from the next call, also those to the order. If you save a group, the console also lists the deployments that use it through a metagroup, and the variables that are covered there and so do not change.</li>
+  <li>The group has no values of its own: to change one press the name of the variables it comes from.</li>
+  <li>An empty value counts like the others: if the last variables have <code>LANG=</code>, the function receives an empty text.</li>
+  <li>Changes apply from the next call, also those to the order. If you save some variables, the console also lists the deployments that use them through a group, and those that are covered there and so do not change.</li>
   <li>Sensitive values stay hidden until you press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#show"/></svg> <b>Show the sensitive values</b>.</li>
-  <li>A metagroup contains only groups of the same project, not other metagroups, and cannot have the name of a group.</li>
-  <li>A group that is part of a metagroup cannot be deleted. If its file disappears from the disk, the calls stop and say which one is missing.</li>
-  <li>To move a deployment from a group to a metagroup you need a new version, to be activated like the others.</li>
+  <li>A group contains only variables of the same project, not other groups, and cannot have the same name as some variables.</li>
+  <li>Variables that are part of a group cannot be deleted. If their file disappears from the disk, the calls stop and say which ones are missing.</li>
+  <li>To move a deployment from plain variables to a group you need a new version, to be activated like the others.</li>
 </ul>
 
 <h2 id="required">Required variables</h2>
@@ -317,16 +317,16 @@ Result      SMTP_HOST=mail.live   LANG=it   SMTP_USER=shop   DB_HOST=db.live</co
   <tbody>
     <tr><td>You create a version of the deployment</td><td>A warning, in the page that opens right after</td><td>The version is not created</td></tr>
     <tr><td>You activate it</td><td>A warning among the things to check</td><td>You cannot activate it</td></tr>
-    <tr><td>You remove the variable from the group, empty it or rename it</td><td>A warning before saving</td><td>The group is not saved, if the function is in service</td></tr>
+    <tr><td>You remove the variable, empty it or rename it</td><td>A warning before saving</td><td>It is not saved, if the function is in service</td></tr>
     <tr><td>You try the function</td><td colspan="2">The name of what is missing, next to the outcome. The trial runs all the same</td></tr>
   </tbody>
 </table>
 <ul>
-  <li>With a <a href="/console/guide/en.html#metagroups">metagroup</a> it is the result that counts: you can remove a variable from a group if another one provides it.</li>
-  <li>It is a check, not a limit: the function always receives the whole group, and a variable that you forget to list reaches it all the same.</li>
+  <li>With a <a href="/console/guide/en.html#groups">group</a> it is the result that counts: you can remove a variable from one place if it comes from another.</li>
+  <li>It is a check, not a limit: the function always receives all the variables, and one that you forget to list reaches it all the same.</li>
   <li>List only the essential ones. One that has a default value in the code stays out.</li>
   <li>Calls and scheduled starts are never stopped by this check, not even if a variable disappears from the disk.</li>
-  <li>To really remove a blocked variable, publish the function without that name in the list, activate the updated deployment, then delete the variable from the group.</li>
+  <li>To really remove a blocked variable, publish the function without that name in the list, activate the updated deployment, then delete the variable.</li>
   <li>To go back to an old version that requires one removed meanwhile, put it back first: the message says which one.</li>
 </ul>
 <p>In <code>function.yaml</code> they are written like this, and they apply to that version of the function:</p>
@@ -385,7 +385,7 @@ def handler(event, context):
 <p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save as test</b>, next to the three tabs, saves the request among the tests of the function, with the name you choose, and opens the function on that test. With <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Run</b> you repeat it on the draft.</p>
 <ul>
   <li>Careful: unlike the recording, the test does not expire. It stays with the function, whoever has <code>read</code> can read it and, if the data is in Git, it ends up there too: remove the personal data right away.</li>
-  <li>The method, path, parameters, type and body are repeated. The other headers are not, for example the signature of a webhook. The attachments have to be added by hand. The trial uses the group chosen under <b>with the variables:</b>, not that of the deployment.</li>
+  <li>The method, path, parameters, type and body are repeated. The other headers are not, for example the signature of a webhook. The attachments have to be added by hand. The trial uses the variables chosen under <b>with the variables:</b>, not those of the deployment.</li>
   <li>A body that arrived without a type is sent as <code>application/octet-stream</code>. In a form with attachments the parameters of the address end up among the fields. A list with a single value, written in a chain or in a schedule, becomes a text; an empty one disappears.</li>
   <li>If the request cannot be repeated as it was the button turns off, and below it you read why: for example a part is missing, the body is not text, or it has the line breaks of Windows.</li>
 </ul>
@@ -417,9 +417,9 @@ steps:
 <ul>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#duplicate"/></svg> <b>Duplicate</b> creates a copy with another name, to start from something that already works. Of a function it copies draft and tests, not the versions.</li>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Delete</b> removes what is open for good. It asks for confirmation first. Throughout the console the buttons that delete have red text; the one that confirms is all red. Of a function it also removes versions and tests: to keep it, first press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Download zip</b>, in the same menu.</li>
-  <li>What is in use cannot be deleted, and the error says where: a function used by a chain or by a deployment, a group of variables used by a deployment, the active version of a deployment.</li>
+  <li>What is in use cannot be deleted, and the error says where: a function used by a chain or by a deployment, the variables used by a deployment or by a group, the active version of a deployment.</li>
   <li>To delete a project or a deployment, the console asks you to type its name again, exactly the same. A project can be deleted after its deployments. A program that uses the API does not have to type the name.</li>
-  <li>A group of variables used only by tests can be deleted: before doing it, the console names them.</li>
+  <li>Variables used only by tests can be deleted: before doing it, the console names the tests.</li>
   <li>A chain can always be deleted: the deployments have a copy of it. The log of past calls is removed by itself after 30 days, or after the time you have chosen.</li>
 </ul>
 
@@ -442,7 +442,7 @@ steps:
 <h3>Add your own</h3>
 <ul>
   <li>Open a function that already works, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#more"/></svg> <b>More</b> and then <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg> <b>Save as template</b>. Type a name and, if you like, a description: you will read it when you create a function.</li>
-  <li>The template contains code, settings, libraries and tests of the draft. The versions and the values of the variables are not there; the tests only remember the name of their group. If the function is open to <b>Anyone</b>, those created from it will be too.</li>
+  <li>The template contains code, settings, libraries and tests of the draft. The versions and the values of the variables are not there; the tests only remember their name. If the function is open to <b>Anyone</b>, those created from it will be too.</li>
   <li>Careful: whoever can create functions, in any project, can use the template and read its code. A password written in the code or in a test would be seen.</li>
   <li>A template cannot be edited: delete it and save it again. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Delete</b>, in the page <b>Templates</b>, removes one of yours; the functions already created do not change. Those from LiteFunc cannot be deleted.</li>
   <li>Adding and deleting is done from the console, or from a program with a token whose <b>Type</b> is “Management”.</li>
@@ -450,7 +450,7 @@ steps:
 
 <h2 id="zip">Download and upload zips</h2>
 <ul>
-  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Download zip</b>, under <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#more"/></svg> <b>More</b> in the open function, saves draft, tests and latest published version. You can add the logs and the version history. The variables are never there: the tests only carry the name of their group, which must be created in the other console, or chosen again.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#download"/></svg> <b>Download zip</b>, under <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#more"/></svg> <b>More</b> in the open function, saves draft, tests and latest published version. You can add the logs and the version history. The variables are never there: the tests only carry their name: in the other console they must be created, or chosen again.</li>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg> <b>Upload zip</b>, on the left, creates in the open project the functions contained in the zip. First it shows you what will happen. What already exists is not touched; logs and earlier versions are not uploaded. To use the uploaded functions, include them in a deployment. Libraries are not in the zip: they are installed at the first call, which needs the Internet.</li>
   <li>To prepare a zip by hand, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#upload"/></svg> <b>Upload zip</b> and then <b>Download the template</b>.</li>
 </ul>
@@ -472,7 +472,7 @@ steps:
   <tbody>
     <tr><td>Its code and the files that go with it</td><td>Only read them.</td></tr>
     <tr><td>Its libraries</td><td>Only read them.</td></tr>
-    <tr><td>The variables of the group in use</td><td>Read them.</td></tr>
+    <tr><td>The variables in use</td><td>Read them.</td></tr>
     <tr><td>The request and the files received</td><td>Read them. They disappear when the call ends.</td></tr>
     <tr><td>The temporary files</td><td>Read and write them. Only that call sees them, and at the end they disappear.</td></tr>
     <tr><td>The programs and the system settings of the container, in <code>/usr</code> and <code>/etc</code></td><td>Use them, without changing them.</td></tr>
@@ -570,7 +570,7 @@ def handler(event, context):
     <tr><td><code>call</code></td><td>Calling the functions and the chains in service, and nothing else.</td><td>Yes. Whoever has it sees only what the functions answer, and their errors.</td></tr>
     <tr><td><code>read</code></td><td>Reading code, tests, versions, deployments, logs and statistics. Never the values of the variables.</td><td>Yes. But if a function writes a password to the log, it can be read.</td></tr>
     <tr><td><code>deploy</code></td><td>Publishing the draft that is already there; creating, trying and activating versions of the deployments; suspending and resuming.</td><td>Yes, but it runs code written by others with the variables of the deployment. If that code returns them or writes them to the log, they can be read.</td></tr>
-    <tr><td><code>secrets</code></td><td>Reading and changing the groups of variables and the metagroups.</td><td>Yes, if the <a href="/console/guide/en.html#isolation">isolation</a> is active. Whoever changes the variables can make commands run, but only inside that project.</td></tr>
+    <tr><td><code>secrets</code></td><td>Reading and changing the variables and their groups.</td><td>Yes, if the <a href="/console/guide/en.html#isolation">isolation</a> is active. Whoever changes the variables can make commands run, but only inside that project.</td></tr>
     <tr><td><code>write</code></td><td>Changing, trying and deleting functions, chains and tests; uploading zips; deleting deployments.</td><td>Yes, if the <a href="/console/guide/en.html#isolation">isolation</a> is active. Whoever writes the code can run it, and so also reads the variables of that project.</td></tr>
     <tr><td><code>monitor</code></td><td>Reading the state of LiteFunc for a monitoring system, and nothing else. Only on all projects.</td><td>Yes. Whoever has it sees the names of projects, deployments, functions and chains.</td></tr>
   </tbody>
@@ -585,8 +585,8 @@ def handler(event, context):
   <li>A project: with all its deployments.</li>
   <li>A single deployment, for example “only live”: here you can give only <code>call</code> and <code>deploy</code>, because functions, chains and variables belong to the project.</li>
 </ul>
-<p>For example, the project <code>shop</code> has two deployments: <code>live</code>, which the customers use, and <code>prova</code>, for trying things out. You give the site <code>call</code> on “only live”. You give the script that releases the changes <code>deploy</code> on “only prova”: it can activate what it likes in <code>prova</code> and nothing in <code>live</code>, and it cannot use in <code>prova</code> a group of variables that this deployment never had.</p>
-<p>The two deployments, though, share the drafts and the groups of variables, because these belong to the project: a change to the draft or to a group concerns both. And whoever has <code>deploy</code> on <code>prova</code> reads the whole project, the logs of <code>live</code> included. To keep them fully apart you need two projects.</p>
+<p>For example, the project <code>shop</code> has two deployments: <code>live</code>, which the customers use, and <code>prova</code>, for trying things out. You give the site <code>call</code> on “only live”. You give the script that releases the changes <code>deploy</code> on “only prova”: it can activate what it likes in <code>prova</code> and nothing in <code>live</code>, and it cannot use in <code>prova</code> variables that this deployment never had.</p>
+<p>The two deployments, though, share the drafts and the variables, because these belong to the project: a change to the draft or to the variables concerns both. And whoever has <code>deploy</code> on <code>prova</code> reads the whole project, the logs of <code>live</code> included. To keep them fully apart you need two projects.</p>
 
 <h3>Change it or revoke it</h3>
 <p>A token cannot be edited: you create another one. They can have the same name, so you prepare a new one before removing the old one; to tell them apart there is the <b>Identifier</b>, which is not secret. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Revoke</b> applies from the next request; one already in progress goes on to the end. An expired token no longer works, and stays in the list until you revoke it. What a revoked token did stays in <a href="/console/guide/en.html#activity">Activity</a>, with its name.</p>
@@ -600,7 +600,7 @@ def handler(event, context):
 
 <h2 id="activity">Activity</h2>
 <p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#activity"/></svg> <b>Activity</b>, in the menu under <b>Server</b>, says which token did what, where and when, starting from the latest. Use it to find out what changed before something broke, to check the scripts that have a token, and to see what a stolen token did before you revoked it.</p>
-<p>Whatever changes something or runs code is recorded, for example publishing a function, activating a version, saving a file, running a trial, creating or revoking a token. What is only read is not, except the values of a group of variables and the recordings of the <a href="/console/guide/en.html#debug">debug</a>. An attempt that does not succeed is recorded too, unless the request had no valid token: nobody knows whose it is. The calls to the functions are in the <a href="/console/guide/en.html#log">Log</a>.</p>
+<p>Whatever changes something or runs code is recorded, for example publishing a function, activating a version, saving a file, running a trial, creating or revoking a token. What is only read is not, except the values of the variables and the recordings of the <a href="/console/guide/en.html#debug">debug</a>. An attempt that does not succeed is recorded too, unless the request had no valid token: nobody knows whose it is. The calls to the functions are in the <a href="/console/guide/en.html#log">Log</a>.</p>
 <ul>
   <li><b>Token</b>: the name and, next to it, the identifier, because two tokens can have the same name. <b>Terminal</b>, without an identifier, stands for the commands <code>litefunc token create</code> and <code>litefunc publish</code>, which are recorded only if they succeed.</li>
   <li><b>Action</b>: what was done. Below it there can be a detail: the version of before and the one of after, such as <code>0001 → 0002</code>, the number of a new version, a new name, the files, the permissions of a new token. If there are more than five files you read the first five and how many the others are. The secrets of the tokens and the content of the files are never written there: if somebody puts the secret of a token in an address by mistake, in its place there is <code>?</code>. Nor are the values of the variables, apart from one case, explained below.</li>
@@ -608,13 +608,13 @@ def handler(event, context):
   <li><b>Outcome</b>: “Refused 403” means that the token did not have the permission. Any other error is “Failed”, with its number.</li>
 </ul>
 <p>For a trial the detail is the number of its call, to be looked for in the <b>Log</b>. If the trial was refused before starting, for example because of a method that is not allowed, that number is not in the <b>Log</b>. If it is the function itself that answers 403 you read “Failed 403”, not “Refused”: the trial did start.</p>
-<p>With <b>Kind</b>, <b>Project</b> and <b>Token</b> you choose which lines to see; among the tokens there are the revoked ones too. At first saves and trials are hidden, because they are the most numerous: to see them tick <b>Saves and trials too</b>. The saves are the changes to a draft, to a chain or to the tests. A saved group of variables is not one of them, because it applies at once where it is in use: it is shown from the start, and so is every refused attempt. The page has the latest 100 lines, and <b>Show the previous 100</b> adds the earlier ones.</p>
+<p>With <b>Kind</b>, <b>Project</b> and <b>Token</b> you choose which lines to see; among the tokens there are the revoked ones too. At first saves and trials are hidden, because they are the most numerous: to see them tick <b>Saves and trials too</b>. The saves are the changes to a draft, to a chain or to the tests. Saved variables are not among them, because they apply at once where they are in use: they are shown from the start, and so is every refused attempt. The page has the latest 100 lines, and <b>Show the previous 100</b> adds the earlier ones.</p>
 
 <h3>The names of the variables</h3>
-<p>When a group is saved, the detail has only the names of the variables: <code>+</code> before those added, <code>~</code> before those changed, <code>-</code> before those deleted. In place of a name that could be a piece of a secret there is <code>?</code>, for example <code>+API_KEY, +?</code>. The reason is that the end of a secret pasted on two lines can look like a variable, and that piece would stay in the log.</p>
+<p>When some variables are saved, the detail has only their names: <code>+</code> before those added, <code>~</code> before those changed, <code>-</code> before those deleted. In place of a name that could be a piece of a secret there is <code>?</code>, for example <code>+API_KEY, +?</code>. The reason is that the end of a secret pasted on two lines can look like a variable, and that piece would stay in the log.</p>
 <ul>
   <li>A name is written only if it is made of letters without accents, digits and <code>_</code>, and does not start with a digit. Besides, one of its values, before or after, must have at least a letter or a digit, and not start with <code>=</code>, <code>;</code>, <code>&amp;</code>, a comma or a quotation mark. A variable created empty is therefore shown as <code>+?</code>.</li>
-  <li>A <code>?</code> alone means that the earlier content of the group could not be read: nobody knows what changed.</li>
+  <li>A <code>?</code> alone means that the earlier content could not be read: nobody knows what changed.</li>
   <li>Careful: a piece of a secret followed by <code>=</code> and by what looks like a value, such as <code>abc=def</code>, cannot be told from a variable, and is written.</li>
 </ul>
 
@@ -695,7 +695,7 @@ networks:
     <tr><td>“LiteFunc: schedules are not being checked”</td><td>The engine is on, but for 5 minutes it has not checked its schedules: no scheduled function starts.</td><td>Read the messages of the container of the engine, <code>litefunc</code>, and restart it.</td></tr>
     <tr><td>“LiteFunc: the monitoring token is about to expire”</td><td>The token of Zabbix expires in less than 14 days.</td><td>Replace the token, as explained below.</td></tr>
     <tr><td>“LiteFunc: calls are being refused”</td><td>In the last 5 minutes some calls got 503: too many were already running or waiting.</td><td>Open <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b> and look for functions that are slow or called too often. If there is enough memory, raise <b>Calls that run together</b> in <a href="/console/guide/en.html#server">Settings and maintenance</a>.</td></tr>
-    <tr><td>“LiteFunc: deployment live cannot answer”</td><td>Something that the whole deployment needs is missing or cannot be read, for example the version or the group of variables. It also happens if the list of the suspended functions cannot be read or, to deployments with schedules, the file of the settings of the server: then the calls do answer, and only the schedules stand still.</td><td>Open the deployment: the page gives the reason.</td></tr>
+    <tr><td>“LiteFunc: deployment live cannot answer”</td><td>Something that the whole deployment needs is missing or cannot be read, for example the version or the variables. It also happens if the list of the suspended functions cannot be read or, to deployments with schedules, the file of the settings of the server: then the calls do answer, and only the schedules stand still.</td><td>Open the deployment: the page gives the reason.</td></tr>
     <tr><td>“LiteFunc: disk data is almost full”</td><td>Less than 10% of the disk is free.</td><td>Open <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>: it tells what takes up the space.</td></tr>
     <tr><td>“LiteFunc: live/orders is failing”</td><td>In the last 5 minutes at least one call ended with an error, from 500 up. Trials from the console and scheduled starts do not count.</td><td>Look at the <b>Log</b> of the function, or of the chain.</td></tr>
     <tr><td>“LiteFunc: live/orders cannot answer”</td><td>Every call stops before starting, because something the function needs is missing or damaged.</td><td>Open the deployment: the page gives the reason.</td></tr>
@@ -772,7 +772,7 @@ docker compose start</code></pre>
 <p>An archive with today's date in its name appears in your home folder. Do it every now and then, and always before updating LiteFunc.</p>
 <ul>
   <li>While it is stopped, LiteFunc answers nobody. The scheduled starts of those moments are not made up for, and a line in the log says so: choose a quiet moment.</li>
-  <li>The archive contains the passwords of the groups of variables in clear: treat it as a password. Keep a copy on another computer, or you lose it together with the server.</li>
+  <li>The archive contains in clear the passwords that are in the variables: treat it as a password. Keep a copy on another computer, or you lose it together with the server.</li>
   <li>If you have used the <a href="/console/guide/en.html#debug">debug</a>, the archive also contains the recordings that are there at that moment, and there they do not expire: before stopping LiteFunc delete them with <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Delete the recordings</b>. To see whether there are any, choose <b>Only recorded</b> in the <b>Log</b> of each deployment.</li>
   <li>If <code>tar</code> says “Permission denied”, some files belong to another user and are missing from the copy: repeat with <code>sudo</code> before <code>tar</code> and <code>chmod</code>.</li>
   <li>Outside <code>data/</code> there are <code>compose.yaml</code>, if you changed it, the file <code>.env</code>, if there is one, and the configuration of the proxy: copy them separately. The libraries are not needed: they are installed again at the first call, which needs the Internet.</li>
@@ -867,15 +867,15 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td><code>POST /api/projects/shop/<wbr>functions/orders/<wbr>files-delete</code></td><td>Deletes several files of the draft, all or none: <code>{"items": [{"path": "a.txt", "fingerprint": "…"}]}</code>.</td><td><code>write</code></td></tr>
     <tr><td><code>GET /api/projects/shop/<wbr>functions/orders/<wbr>package</code></td><td>Downloads the zip of the function.</td><td><code>read</code></td></tr>
     <tr><td><code>POST /api/projects/shop/<wbr>packages</code></td><td>Uploads a zip, which is the body of the request: with <code>curl</code>, <code>--data-binary @orders.zip</code>. What already exists is not touched.</td><td><code>write</code></td></tr>
-    <tr><td><code>POST /api/projects/shop/<wbr>variables</code></td><td>Creates an empty group of variables: <code>{"name": "production"}</code>.</td><td><code>secrets</code></td></tr>
-    <tr><td><code>GET /api/projects/shop/<wbr>variables/production</code></td><td>Reads the group, values included: <code>text</code> and <code>fingerprint</code>.</td><td><code>secrets</code></td></tr>
-    <tr><td><code>PUT /api/projects/shop/<wbr>variables/production</code></td><td>Writes the group: <code>{"text": "API_KEY=…", "fingerprint": "…"}</code>. It applies at once where it is in use.</td><td><code>secrets</code></td></tr>
-    <tr><td><code>DELETE /api/projects/shop/<wbr>variables/production</code></td><td>Deletes the group, if no deployment and no metagroup uses it.</td><td><code>secrets</code></td></tr>
-    <tr><td><code>GET /api/projects/shop/<wbr>metagroups</code></td><td>Lists the <a href="/console/guide/en.html#metagroups">metagroups</a>.</td><td><code>read</code></td></tr>
-    <tr><td><code>POST /api/projects/shop/<wbr>metagroups</code></td><td>Creates a metagroup: <code>{"name": "live", "groups": ["common", "mail-live"]}</code>. The last group wins.</td><td><code>secrets</code></td></tr>
-    <tr><td><code>GET /api/projects/shop/<wbr>metagroups/live</code></td><td>Reads the metagroup: <code>groups</code>, <code>fingerprint</code> and, in <code>texts</code>, the content of its groups, values included.</td><td><code>secrets</code></td></tr>
-    <tr><td><code>PUT /api/projects/shop/<wbr>metagroups/live</code></td><td>Changes the groups and their order: <code>{"groups": ["common"], "fingerprint": "…"}</code>. It applies at once where it is in use.</td><td><code>secrets</code></td></tr>
-    <tr><td><code>DELETE /api/projects/shop/<wbr>metagroups/live</code></td><td>Deletes the metagroup, if no deployment uses it. Its groups stay.</td><td><code>secrets</code></td></tr>
+    <tr><td><code>POST /api/projects/shop/<wbr>variables</code></td><td>Creates some variables, still empty: <code>{"name": "production"}</code>.</td><td><code>secrets</code></td></tr>
+    <tr><td><code>GET /api/projects/shop/<wbr>variables/production</code></td><td>Reads the variables, values included: <code>text</code> and <code>fingerprint</code>.</td><td><code>secrets</code></td></tr>
+    <tr><td><code>PUT /api/projects/shop/<wbr>variables/production</code></td><td>Writes the variables: <code>{"text": "API_KEY=…", "fingerprint": "…"}</code>. They apply at once where they are in use.</td><td><code>secrets</code></td></tr>
+    <tr><td><code>DELETE /api/projects/shop/<wbr>variables/production</code></td><td>Deletes the variables, if no deployment and no group uses them.</td><td><code>secrets</code></td></tr>
+    <tr><td><code>GET /api/projects/shop/<wbr>groups</code></td><td>Lists the <a href="/console/guide/en.html#groups">groups of variables</a>.</td><td><code>read</code></td></tr>
+    <tr><td><code>POST /api/projects/shop/<wbr>groups</code></td><td>Creates a group: <code>{"name": "live", "variables": ["common", "mail-live"]}</code>. The last name wins.</td><td><code>secrets</code></td></tr>
+    <tr><td><code>GET /api/projects/shop/<wbr>groups/live</code></td><td>Reads the group: <code>variables</code>, <code>fingerprint</code> and, in <code>texts</code>, the content of each, values included.</td><td><code>secrets</code></td></tr>
+    <tr><td><code>PUT /api/projects/shop/<wbr>groups/live</code></td><td>Changes the variables and their order: <code>{"variables": ["common"], "fingerprint": "…"}</code>. It applies at once where it is in use.</td><td><code>secrets</code></td></tr>
+    <tr><td><code>DELETE /api/projects/shop/<wbr>groups/live</code></td><td>Deletes the group, if no deployment uses it. Its variables stay.</td><td><code>secrets</code></td></tr>
     <tr><td><code>GET /api/deployments/live</code></td><td>The state of a deployment: the active version, what each one contains, what cannot answer, the calls of the last 24 hours and, in <code>debug</code>, the functions whose debug is on.</td><td><code>read</code></td></tr>
     <tr><td><code>GET /api/deployments/live/<wbr>calls</code><br><code>GET /api/projects/shop/<wbr>functions/orders/<wbr>calls</code><br><code>GET /api/projects/shop/<wbr>chains/invoices/<wbr>calls</code></td><td>The latest 100 calls of a deployment, of a function or of a chain. With <code>?errors=1</code> at the end, the latest 100 errors, that is the outcomes from 400 on, looked for in the whole log. <code>token</code> and <code>token_name</code> are the identifier and the name of the token that called, or <code>null</code>. Only for a deployment, <code>recorded</code> says whether the call has a recording of the debug; with <code>?recorded=1</code> there are all those that have one, even more than 100. For only the errors among them write <code>?errors=1&amp;recorded=1</code>.</td><td><code>read</code></td></tr>
     <tr><td><code>GET /api/calls/…</code></td><td>A call with its log, and with <code>token</code> and <code>token_name</code>. In place of the dots goes its number, which the caller receives in <code>x-call-id</code>.</td><td><code>read</code></td></tr>
@@ -891,7 +891,7 @@ ask("POST", "/deployments/live/activate", change)
 <ul>
   <li><code>fingerprint</code> identifies the file as you read it, and you send it back when you write or delete the file. If somebody changed it in the meantime the answer is 409, so that you do not erase their work. For a new file write <code>null</code>.</li>
   <li>With <code>deploy</code> the text of a chain must be the one saved in the project, or one already in that deployment. For a different text you also need <code>write</code>.</li>
-  <li>With <code>deploy</code> on a single deployment, the group of variables must be one that this deployment has already used, or none.</li>
+  <li>With <code>deploy</code> on a single deployment, the variables must be among those that this deployment has already used, or none.</li>
   <li>In <code>GET /api/actions</code> each line has <code>time</code>, in seconds since 1970; <code>token</code> and <code>name</code>, the identifier and the name of the token, both <code>null</code> for the terminal; <code>action</code>, for example <code>deployment.activate</code>; <code>project</code>, <code>target</code>, that is what the action was about, and <code>detail</code>, which can be <code>null</code>; <code>status</code>, the number of the outcome. Next to the lines there are the choices for the filters, <code>tokens</code> and <code>projects</code>: the projects that exist now, and those with at least one line whose outcome is not 403. <code>damaged</code> says how many lines cannot be read.</li>
   <li>In <code>GET /api/deployments/live</code>, <code>debug</code> has for each function <code>until</code>, the time when the debug turns off, in seconds since 1970; <code>calls</code>, how many calls it can record; <code>recorded</code>, how many it has recorded. They are also the answer to whoever turns it on.</li>
   <li>A recording has <code>version</code>, the version of the function, <code>request</code>, <code>response</code> and <code>error</code>, the error of the function or <code>null</code>. In the request there are <code>method</code>, <code>path</code>, <code>params</code>, <code>headers</code> and <code>files</code>, that is the attachments, each with <code>field</code>, <code>name</code>, <code>type</code> and <code>size</code>; in the response <code>status</code>, <code>type</code> and <code>headers</code>. Both have <code>body</code>, which is <code>null</code> if the body is not text, and for every <code>multipart/form-data</code> form, also without attachments; <code>size</code>, the bytes of the whole body; <code>cut</code>, which says whether a part is missing. <code>params</code> and <code>headers</code> are lists of pairs, name and value; in place of a hidden value there is <code>null</code>.</li>
@@ -931,7 +931,7 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td>Empty 404, from another computer</td><td>The proxy stopped the request, before LiteFunc. If the address starts with <code>/api</code>, usually the token is missing: check that the variable that holds it is not empty, and that you use the name of the console, not that of the functions.</td></tr>
     <tr><td>403, a permission is needed</td><td>The token is valid but cannot do that thing in that place. The message says which permission is missing: create a token that has it.</td></tr>
     <tr><td>With a token, 404: the deployment has no active version</td><td>Open the deployment and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Activate</b> in the row of the version you want.</td></tr>
-    <tr><td>In the console a deployment is “not answering”</td><td>Something is missing for its active version, for example the group of variables or a version of a function. The reason is written in the page of the deployment: put back what is missing, or activate another version.</td></tr>
+    <tr><td>In the console a deployment is “not answering”</td><td>Something is missing for its active version, for example the variables or a version of a function. The reason is written in the page of the deployment: put back what is missing, or activate another version.</td></tr>
     <tr><td>With a token, 404: the deployment does not contain that name</td><td>Create a <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New version</b> that includes the function or the chain, then activate it.</td></tr>
     <tr><td>With a token, 404: the function starts on a schedule</td><td>A scheduled function does not answer at its address. To call it choose <b>HTTP call</b> in the <b>Settings</b> tab, publish and update the deployment.</td></tr>
     <tr><td>A scheduled function did not start</td><td>Look at the page of the deployment: it says whether the function is suspended, by itself or with every schedule, and when it will start. If it shows no times, the active version is an earlier one: update the deployment. If LiteFunc was off, that start is not made up for: the log has a line that says from when to when it was not running.</td></tr>

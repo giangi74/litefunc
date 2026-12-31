@@ -36,7 +36,7 @@ from litefunc.metrics import WINDOW
 from litefunc.monitor import Monitor
 from litefunc.options import LOG_DAYS, Options, read_options, write_options
 from litefunc.places import Places
-from litefunc.projects import project_folder, read_group
+from litefunc.projects import project_folder, read_variables
 from litefunc.scheduler import Scheduler, Start
 from litefunc.schedules import last_run
 from litefunc.state import engine_folder, write_state
@@ -47,8 +47,8 @@ from litefunc.tokens import TOKEN_HEADER, Tokens
 SANDBOX = "sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads"
 # handled by the server: repeating them would produce an invalid HTTP response
 IGNORED = {"content-length", "transfer-encoding", "connection"}
-# how the console says what to use in a trial: a group of variables, and versions such as "one=0001, two=0003"
-GROUP_HEADER, VERSIONS_HEADER = "x-litefunc-variables", "x-litefunc-versions"
+# how the console says what to use in a trial: the name of the variables, and versions such as "one=0001, two=0003"
+VARIABLES_HEADER, VERSIONS_HEADER = "x-litefunc-variables", "x-litefunc-versions"
 TRIALS, TRIALS_WAITING = 2, 20  # places of the console, which take none from the calls
 MAX_QUOTE = 500  # characters of a function's response repeated in an error
 
@@ -122,7 +122,7 @@ async def read_request(request: Request, path: str, exchange: Path, max_mb: int,
     files = await read_form(request, exchange, params, max_mb)
     headers = {k: ", ".join(request.headers.getlist(k)) for k in request.headers if k != TOKEN_HEADER}
     if test:
-        for name in ("cookie", GROUP_HEADER, VERSIONS_HEADER):  # the first belongs to the address of the console, not to the test
+        for name in ("cookie", VARIABLES_HEADER, VERSIONS_HEADER):  # the first belongs to the address of the console, not to the test
             headers.pop(name, None)
     return FunctionRequest(request.method, path, params, headers, files)
 
@@ -493,7 +493,7 @@ class Engine:
                 raise EngineError(404, t("deployment.not_included", name=name))
             version, project = release.functions[name], project_folder(self.data, release.project)
             folder = draft_folder(project, name) if version == "draft" else version_folder(project, name, version)
-            return name, version, folder, read_settings(folder), read_group(project, release.variables)
+            return name, version, folder, read_settings(folder), read_variables(project, release.variables)
         except EngineError as e:
             if release.deployment:  # deleted by hand: it is not the caller who asked for something wrong
                 e.code, e.private = 500, True

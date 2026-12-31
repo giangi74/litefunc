@@ -82,16 +82,16 @@ curl -H "X-LiteFunc-Token: $TOKEN" -d '{"text": "Light as a feather"}' localhost
 
 | What | What it is for |
 | --- | --- |
-| **Project** | Holds functions, chains and groups of variables. Two projects can have functions with the same name |
+| **Project** | Holds functions, chains and variables. Two projects can have functions with the same name |
 | **Function** | Answers an HTTP call or starts on a schedule. It has a draft, which you edit and run, and numbered versions that never change |
 | **Chain** | Runs several functions in a row. It has no versions |
-| **Group of variables** | Passwords and settings, outside the code |
+| **Variables** | Passwords and settings, outside the code. A group puts several of them together |
 | **Deployment** | A list of exact versions. It answers at `/<deployment>/<function or chain>` and starts the scheduled functions; the name is unique among all the projects |
 | **Token** | The key of whoever opens the console, or of a program: it says what it can do, where and until when |
 
 Publishing a function, or editing a chain, does not change what callers get. For that you create a new version of the deployment, which starts with the choices of the active one: you try it while the earlier one still answers, then you activate it. The versions of a deployment never change either, and to go back you just activate an earlier one.
 
-A deployment keeps the version numbers of the functions and a copy of the text of the chains, not of the code: this is why a function in use cannot be deleted. Of the variables it keeps only the name of the group, which can still be edited: a new value applies from the next call, for the versions already created too. Before saving, the console warns you and says which deployments change.
+A deployment keeps the version numbers of the functions and a copy of the text of the chains, not of the code: this is why a function in use cannot be deleted. Of the variables it keeps only the name, and they can still be edited: a new value applies from the next call, for the versions already created too. Before saving, the console warns you and says which deployments change.
 
 Every response has the header `x-call-id`, the number of the call. Whoever sends a token with `call` also gets `x-version` and `x-deployment`, for example `demo/0002`.
 

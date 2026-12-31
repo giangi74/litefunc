@@ -30,7 +30,7 @@ from litefunc.drafts import TEMPLATES, save_template, translate
 from litefunc.executor import Outcome
 from litefunc.functions import Required, parse_variables, publish, read_settings
 from litefunc.i18n import t
-from litefunc.projects import create_group, create_metagroup, group_file, members
+from litefunc.projects import create_group, create_variables, members, variables_file
 from litefunc.sandbox import Isolation
 from litefunc.schedules import Retry, Time, next_run
 from litefunc.state import engine_folder
@@ -41,7 +41,7 @@ expect = sync_api.expect
 if not (STATIC / "monaco").exists():
     pytest.skip("the Monaco editor is not installed", allow_module_level=True)
 
-MODULES = ("console.js", "deployments.js", "overview.js", "activation.js", "compose.js", "group.js", "metagroup.js", "variables.js", "schedule.js", "tokens.js", "activity.js", "templates.js", "settings.js", "files.js", "theme.js")
+MODULES = ("console.js", "deployments.js", "overview.js", "activation.js", "compose.js", "variables-page.js", "group.js", "variables.js", "schedule.js", "tokens.js", "activity.js", "templates.js", "settings.js", "files.js", "theme.js")
 SCRIPTS = "\n".join((STATIC / name).read_text(encoding="utf-8") for name in MODULES)
 
 
@@ -353,14 +353,14 @@ def test_required_variables_in_the_settings(console, project):
 
 def test_a_trial_names_the_missing_variables(console, project, make):
     make("alfa", yaml="variables: { names: [KEY, SERVE], strict: true }")
-    create_group(project, "prod")
-    group_file(project, "prod").write_text("KEY=valore")
+    create_variables(project, "prod")
+    variables_file(project, "prod").write_text("KEY=valore")
     console.reload()
     console.wait_for_selector(".view-line")
-    console.select_option("#group-choice", "prod")
+    console.select_option("#variables-choice", "prod")
     console.click("#run")
     expect(console.locator("#outcome")).to_have_text(re.compile(r"^OK 200, \d+ ms · variabili che mancano: SERVE$"))
-    group_file(project, "prod").write_text("KEY=valore\nSERVE=1")
+    variables_file(project, "prod").write_text("KEY=valore\nSERVE=1")
     console.click("#run")
     expect(console.locator("#outcome")).to_have_text(re.compile(r"^OK 200, \d+ ms$"))
 
@@ -570,11 +570,11 @@ def test_a_broken_file_is_rewritten_only_on_request(console, project):
 
 
 def test_an_untouched_test_is_not_saved(console, project):
-    create_group(project, "prod")
+    create_variables(project, "prod")
     console.reload()
     console.wait_for_selector(".view-line")
     section(console, "Test")
-    console.select_option("#group-choice", "prod")  # without a saved test it is only for the trials
+    console.select_option("#variables-choice", "prod")  # without a saved test it is only for the trials
     expect_marks(console)
     edit(console, "handler.py", "handler = 1")
     assert not (project / "functions/alfa/tests").exists()
@@ -985,7 +985,7 @@ def test_the_editor_has_the_room_it_had(console, project, make, write_chain):
 def test_the_variables_of_the_trials_are_next_to_the_test(console, project, make):
     long = "g" * 63
     open_with_tests(console, project, make, **{"t" * 60: {"variables": long}})
-    create_group(project, long)
+    create_variables(project, long)
     console.reload()
     console.wait_for_selector(".view-line")
     choice = console.get_by_role("combobox", name="con le variabili:")
@@ -994,7 +994,7 @@ def test_the_variables_of_the_trials_are_next_to_the_test(console, project, make
         console.set_viewport_size({"width": width, "height": height})
         console.click("#run")
         expect(console.locator("#outcome")).to_contain_text("OK 200")
-        boxes = [console.locator(which).bounding_box() for which in ("#test-choice", "#group-choice", "#outcome", "#result-tabs")]
+        boxes = [console.locator(which).bounding_box() for which in ("#test-choice", "#variables-choice", "#outcome", "#result-tabs")]
         for box, after in zip(boxes, boxes[1:]):
             assert box["x"] + box["width"] <= after["x"] or box["y"] + box["height"] <= after["y"] + 1, width
         assert all(box["x"] + box["width"] <= width for box in boxes)
@@ -1207,7 +1207,7 @@ def test_zip_is_uploaded_after_a_preview(console, project, tmp_path):
     console.click("#dialog-buttons .primary")
     expect(console.locator("#dialog-title")).to_have_text("pacchetto.zip")
     preview = console.locator("#dialog-content")
-    for text in ("Esiste già una funzione o una catena", "da aggiungere a un gruppo del progetto: KEY", "Nome non valido", "versioni precedenti"):
+    for text in ("Esiste già una funzione o una catena", "da aggiungere a quelle del progetto: KEY", "Nome non valido", "versioni precedenti"):
         expect(preview).to_contain_text(text)
     expect(preview).not_to_contain_text("segreto")
     assert not (project / "functions/nuova").exists()
@@ -1527,7 +1527,7 @@ def test_the_menu_puts_the_server_last(console):
     assert found == [
         "open-home", "project-choice", "new-project", "open-project", "open-dashboard",
         "deployments-toggle", "new-deployment", "functions-toggle", "upload", "new-function", "functions/alfa",
-        "chains-toggle", "new-chain", "variables-toggle", "new-group",
+        "chains-toggle", "new-chain", "variables-toggle", "new-variables",
         "server-toggle", "open-monitor", "open-tokens", "open-activity", "open-templates", "open-settings", "guide", "language", "theme", "logout",
     ]  # fmt: skip
     line = "(({ borderTopWidth, borderTopStyle }) => [borderTopWidth, borderTopStyle])(getComputedStyle(document.querySelector('.group.server')))"
@@ -1613,7 +1613,7 @@ def test_icons_have_a_name(console):
 def test_every_page_has_one_title(console, shop):
     for button, page in (
         ("#open-home", "home-page"), ("#open-project", "project-page"), ("#open-dashboard", "dashboard"), ("#open-monitor", "monitor"), ("#open-tokens", "tokens"),
-        ("#add-token", "new-token"), ("#open-activity", "activity"), ("#open-templates", "templates"), ("#open-settings", "settings"), ("#variables >> text=prod", "group-page"),
+        ("#add-token", "new-token"), ("#open-activity", "activity"), ("#open-templates", "templates"), ("#open-settings", "settings"), ("#variables >> text=prod", "variables-page"),
         ("#deployments >> text=shop", "deployment-page"), ("#deployment-versions >> text=Attiva", "activation-page"), ("#functions >> text=alfa", "work"),
     ):  # fmt: skip
         console.click(button)
@@ -1812,7 +1812,7 @@ def test_every_action_has_an_icon(console, project):
     console.check("#files-all")
     check("files")
     console.click("#close-files")
-    for button in ("#new-function", "#new-chain", "#upload", "#save-template", "#delete", "#new-project", "#new-group"):
+    for button in ("#new-function", "#new-chain", "#upload", "#save-template", "#delete", "#new-project", "#new-variables"):
         more(console, button) if button in MORE else console.click(button)
         check(button)
         console.click("#dialog-buttons >> text=Annulla")
@@ -1821,8 +1821,8 @@ def test_every_action_has_an_icon(console, project):
         console.click(button)
         expect(console.locator(page)).to_be_visible()
         check(page)
-    new_group(console, "prod")
-    check("#group-page")
+    new_variables(console, "prod")
+    check("#variables-page")
     new_deployment(console, "negozio")
     for name in ("Prova", "Log", "Versioni"):
         console.click(f"#deployment-tabs >> text={name}")
@@ -2101,12 +2101,12 @@ def test_projects_are_separate(console, data):
 
 @pytest.mark.parametrize("button, taken, error", [
     ("#new-project", "p", "il progetto «p» esiste già"), ("#new-function", "alfa", "la funzione «alfa» esiste già"),
-    ("#new-chain", "festa", "la catena «festa» esiste già"), ("#new-group", "prod", "il gruppo di variabili «prod» esiste già"),
+    ("#new-chain", "festa", "la catena «festa» esiste già"), ("#new-variables", "prod", "le variabili «prod» esistono già"),
     ("#duplicate", "alfa", "la funzione «alfa» esiste già"), ("#save-template", "json", "esiste già un modello chiamato «json»"),
 ])  # fmt: skip
 def test_a_refused_name_keeps_the_dialog(console, project, write_chain, button, taken, error):
     write_chain("festa", "alfa")
-    create_group(project, "prod")
+    create_variables(project, "prod")
     more(console, button) if button in MORE else console.click(button)
     field, problem = console.locator("#dialog-content input").first, console.locator("#dialog-error")
     field.fill(taken)
@@ -2233,7 +2233,7 @@ def test_function_with_the_name_of_a_section(console):
     expect(console.locator("#publish")).to_be_visible()
 
 
-# ---------- groups of variables ----------
+# ---------- variables, and their groups ----------
 
 
 def variables_js(page, code, args):
@@ -2374,40 +2374,40 @@ def test_wrong_rows(console):
     rows = [row("A"), row(""), row("", ""), row("A"), row("a=b"), row("#a"), row(" a"), row("B", "x\u2028y"), row("C", "1", "d=1"), row("D", deleted=True), row("D"), row("E", "a\" #b' #c")]
     keys = [{k: v for k, v in e.items() if v} for e in variables_js(console, "m.rowErrors(a)", rows)]
     assert keys == [
-        {}, {"name": "group.name_missing"}, {}, {"name": "group.name_repeated"}, {"name": "group.name_equals"}, {"name": "group.name_hash"},
-        {"name": "group.name_spaces"}, {"value": "group.one_line"}, {"description": "group.description_equals"}, {}, {}, {"value": "group.value_quotes"},
+        {}, {"name": "variables.name_missing"}, {}, {"name": "variables.name_repeated"}, {"name": "variables.name_equals"}, {"name": "variables.name_hash"},
+        {"name": "variables.name_spaces"}, {"value": "variables.one_line"}, {"description": "variables.description_equals"}, {}, {}, {"value": "variables.value_quotes"},
     ]  # fmt: skip
 
 
-def new_group(page, name):
-    page.click("#new-group")
+def new_variables(page, name):
+    page.click("#new-variables")
     page.fill("#dialog-content input", name)
     page.click("#dialog-buttons .primary")
-    expect(page.locator("#group-title")).to_have_text(name)
+    expect(page.locator("#variables-title")).to_have_text(name)
 
 
-def group_tab(page, name):
-    page.click(f"#group-tabs >> text={name}")
+def variables_tab(page, name):
+    page.click(f"#variables-tabs >> text={name}")
 
 
 @pytest.fixture
 def deployed(console, data, project):
-    """Puts alfa in the active deployment "negozio", with the group "prod" (KEY=uno)."""
+    """Puts alfa in the active deployment "negozio", with the variables "prod" (KEY=uno)."""
     publish(project, "alfa")
-    create_group(project, "prod")
-    group_file(project, "prod").write_text("KEY=uno")
+    create_variables(project, "prod")
+    variables_file(project, "prod").write_text("KEY=uno")
     create_deployment(data, "p", "negozio", {"functions": {"alfa": "0001"}, "chains": {}, "variables": "prod"})
     activate(data, "negozio", "0001")
     console.reload()
     console.wait_for_selector(".view-line")
 
 
-def test_saving_a_group_in_use_warns(console, deployed, project):
+def test_saving_variables_in_use_warns(console, deployed, project):
     console.click("#variables >> text=prod")
-    expect(console.locator("#group-deployments li")).to_have_text(["negozio 0001 (attiva)"])
-    group_tab(console, "Testo")
-    console.fill("#group-text", "KEY=due\nALTRO=x")
-    console.click("#save-group")
+    expect(console.locator("#variables-deployments li")).to_have_text(["negozio 0001 (attiva)"])
+    variables_tab(console, "Testo")
+    console.fill("#variables-text", "KEY=due\nALTRO=x")
+    console.click("#save-variables")
     expect(console.locator("#dialog-content")).to_contain_text("negozio")
     expect(console.locator("#dialog-content")).to_contain_text("KEY")
     expect(console.locator("#dialog-content")).to_contain_text("ALTRO")
@@ -2415,17 +2415,17 @@ def test_saving_a_group_in_use_warns(console, deployed, project):
     expect(console.locator("#dialog-content")).not_to_contain_text("due")
     console.click("#dialog-buttons >> text=Annulla")
     assert (project / "variables/prod.env").read_text() == "KEY=uno"
-    console.click("#save-group")
+    console.click("#save-variables")
     console.click("#dialog-buttons .primary")
     expect(console.locator("#toast")).to_contain_text("salvat")
     assert (project / "variables/prod.env").read_text() == "KEY=due\nALTRO=x"
 
-    console.fill("#group-text", "# solo un commento\nKEY=due\nALTRO=x")  # nothing changes for who uses it
-    console.click("#save-group")
+    console.fill("#variables-text", "# solo un commento\nKEY=due\nALTRO=x")  # nothing changes for who uses it
+    console.click("#save-variables")
     expect(console.locator("#dialog")).to_be_hidden()
     expect(console.locator("#toast")).to_contain_text("salvat")
 
-    console.click("#delete-group")
+    console.click("#delete-variables")
     console.click("#dialog-buttons .primary")
     expect(console.locator("#toast")).to_contain_text("negozio/0001")
     assert (project / "variables/prod.env").exists()
@@ -2437,46 +2437,46 @@ def test_removing_a_variable_that_a_function_needs(console, deployed, data, proj
     create_version(data, "negozio", {"functions": {"alfa": publish(project, "alfa")}, "chains": {}, "variables": "prod"})
     activate(data, "negozio", "0002")
     console.click("#variables >> text=prod")
-    console.click("#group-rows .delete-row")
-    console.click("#save-group")
+    console.click("#variables-rows .delete-row")
+    console.click("#save-variables")
     expect(console.locator("#dialog-content .warnings")).to_contain_text("«alfa», in servizio nel deployment «negozio»: KEY")
     expect(console.locator("#dialog-title")).to_have_text("«prod» non si può salvare" if strict else "Salvare «prod»?")
     expect(console.locator("#dialog-buttons button")).to_have_text(["Annulla"] if strict else ["Annulla", "Salva"])
     console.locator("#dialog-buttons button").last.click()
     expect(console.locator("#dialog")).to_be_hidden()
     if strict:
-        assert group_file(project, "prod").read_text() == "KEY=uno"
-        expect(console.locator("#group-rows .restore-row")).to_be_visible()  # the edit stays, to be put right
+        assert variables_file(project, "prod").read_text() == "KEY=uno"
+        expect(console.locator("#variables-rows .restore-row")).to_be_visible()  # the edit stays, to be put right
     else:
         expect(console.locator("#toast")).to_contain_text("salvat")
-        assert group_file(project, "prod").read_text() == ""
+        assert variables_file(project, "prod").read_text() == ""
 
 
 @pytest.fixture
 def both(console, project):
-    """The metagroup "both", open: "common" and then "live", which wins. There is also the group "extra"."""
+    """The group "both", open: "common" and then "live", which wins. There are also the variables "extra"."""
     for name, text in (("common", "HOST=uno\nLANG=it"), ("live", "HOST=due # [secret]\nUSER="), ("extra", "LANG=en")):
-        create_group(project, name)
-        group_file(project, name).write_text(text)
-    create_metagroup(project, "both", ["common", "live"])
+        create_variables(project, name)
+        variables_file(project, name).write_text(text)
+    create_group(project, "both", ["common", "live"])
     console.reload()
     console.wait_for_selector(".view-line")
     console.click("#variables >> text=both")
-    expect(console.locator("#metagroup-title")).to_have_text("both")
+    expect(console.locator("#group-title")).to_have_text("both")
     return console
 
 
 def order_of(page):
-    return page.locator("#metagroup-order .chip")
+    return page.locator("#group-order .chip")
 
 
 def result_of(page):
-    return page.locator("#metagroup-rows tr")
+    return page.locator("#group-rows tr")
 
 
-def test_a_metagroup_shows_where_each_value_comes_from(both):
+def test_a_group_shows_where_each_value_comes_from(both):
     expect(both.locator("#variables li")).to_have_text(["both", "common", "extra", "live"])
-    expect(both.locator("#variables [aria-label=Metagruppo]")).to_have_count(1)
+    expect(both.locator("#variables [aria-label='Gruppo di variabili']")).to_have_count(1)
     expect(both).to_have_url(re.compile("#/p/variables/both$"))
     dots = "•" * 8
     expect(result_of(both)).to_have_text([f"HOST{dots}livecommon uno", "LANGitcommon", "USERvuotolive"])
@@ -2486,110 +2486,110 @@ def test_a_metagroup_shows_where_each_value_comes_from(both):
     both.keyboard.press("Enter")
     expect(order_of(both)).to_have_text(["live", "common"])
     expect(result_of(both).first).to_have_text("HOSTunocommonlive due")
-    expect(both.locator("#metagroup-order li:first-child .down")).to_be_focused()  # the other one is off
+    expect(both.locator("#group-order li:first-child .down")).to_be_focused()  # the other one is off
     both.click("#show-values")
     expect(result_of(both).first).to_have_text(f"HOSTunocommonlive {dots}")  # also what is covered
-    both.click("#metagroup-order >> text=live")
+    both.click("#group-order >> text=live")
     expect(both.locator("#dialog-content")).to_contain_text("«both»")
     both.click("#dialog-buttons >> text=Scarta")
-    expect(both.locator("#group-title")).to_have_text("live")
+    expect(both.locator("#variables-title")).to_have_text("live")
 
 
-def test_changing_a_metagroup(both, project):
-    both.select_option("#metagroup-choice", "extra")
-    both.click("#add-group")
+def test_changing_a_group(both, project):
+    both.select_option("#group-choice", "extra")
+    both.click("#add-to-group")
     expect(order_of(both)).to_have_text(["common", "live", "extra"])
-    expect(both.locator("#metagroup-more")).to_be_hidden()  # there are no others
+    expect(both.locator("#group-more")).to_be_hidden()  # there are no others
     expect(result_of(both).nth(1)).to_have_text("LANGenextracommon it")
-    both.click("#metagroup-order li:first-child .remove")
-    expect(both.locator("#metagroup-order li:first-child .remove")).to_be_focused()
+    both.click("#group-order li:first-child .remove")
+    expect(both.locator("#group-order li:first-child .remove")).to_be_focused()
     assert members(project, "both") == ["common", "live"]
     both.keyboard.press("ControlOrMeta+s")
     expect(both.locator("#toast")).to_have_text("«both» salvato")
     assert members(project, "both") == ["live", "extra"]
 
-    (project / "variables/both.yaml").write_text("groups: [common]")
-    both.click("#metagroup-order li:first-child .remove")
-    both.click("#save-metagroup")
+    (project / "variables/both.yaml").write_text("variables: [common]")
+    both.click("#group-order li:first-child .remove")
+    both.click("#save-group")
     expect(both.locator("#dialog-title")).to_be_visible()
     both.click("#dialog-buttons [value=disk]")
     expect(order_of(both)).to_have_text(["common"])
     both.click(".remove")
-    both.click("#save-metagroup")
-    expect(both.locator("#toast")).to_contain_text("almeno un gruppo")
+    both.click("#save-group")
+    expect(both.locator("#toast")).to_contain_text("non può essere vuoto")
     assert members(project, "both") == ["common"]
 
 
 def test_a_double_click_acts_once(both, project):
-    create_group(project, "constructor")
+    create_variables(project, "constructor")
     both.reload()
-    expect(both.locator("#metagroup-choice option")).to_have_text(["constructor", "extra"])
-    both.select_option("#metagroup-choice", "constructor")
-    both.dblclick("#add-group")
+    expect(both.locator("#group-choice option")).to_have_text(["constructor", "extra"])
+    both.select_option("#group-choice", "constructor")
+    both.dblclick("#add-to-group")
     expect(order_of(both)).to_have_text(["common", "live", "constructor"])
-    both.dblclick("#metagroup-order li:first-child .remove")
+    both.dblclick("#group-order li:first-child .remove")
     expect(order_of(both)).to_have_text(["live", "constructor"])
 
 
 def test_an_empty_value_that_covers_another_is_seen(both, project):
-    """Also if it is sensitive, as in the page of its group."""
-    group_file(project, "live").write_text("HOST= # [secret]")
+    """Also if it is sensitive, as in the page of its variables."""
+    variables_file(project, "live").write_text("HOST= # [secret]")
     both.reload()
     expect(result_of(both).first).to_have_text("HOSTvuotolivecommon uno")
 
 
-def test_a_metagroup_with_a_group_that_cannot_be_read(both, project):
-    group_file(project, "live").write_text("solo un segreto")
+def test_a_group_with_variables_that_cannot_be_read(both, project):
+    variables_file(project, "live").write_text("solo un segreto")
     both.click("#variables >> text=common")
     both.click("#variables >> text=both")
-    expect(both.locator("#metagroup-order li").nth(1)).to_contain_text("riga 1")
-    expect(both.locator("#metagroup-result")).to_be_hidden()
-    expect(both.locator("#metagroup-page")).not_to_contain_text("segreto")
-    both.click("#metagroup-order li:last-child .remove")
+    expect(both.locator("#group-order li").nth(1)).to_contain_text("riga 1")
+    expect(both.locator("#group-result")).to_be_hidden()
+    expect(both.locator("#group-page")).not_to_contain_text("segreto")
+    both.click("#group-order li:last-child .remove")
     expect(result_of(both)).to_have_text(["HOSTunocommon", "LANGitcommon"])
 
 
-def test_creating_and_deleting_a_metagroup(console, project):
-    expect(console.locator("#new-metagroup")).to_be_disabled()  # there are no groups
-    create_group(project, "prod")
+def test_creating_and_deleting_a_group(console, project):
+    expect(console.locator("#new-group")).to_be_disabled()  # there are no variables
+    create_variables(project, "prod")
     console.reload()
-    console.click("#new-metagroup")
+    console.click("#new-group")
     console.fill("#dialog-content input", "prod")
     console.click("#dialog-buttons .primary")
-    expect(console.locator("#dialog-error")).to_contain_text("esiste già")
+    expect(console.locator("#dialog-error")).to_contain_text("esistono già")
     console.fill("#dialog-content input", "tutto")
     console.click("#dialog-buttons .primary")
-    expect(console.locator("#metagroup-title")).to_have_text("tutto")
+    expect(console.locator("#group-title")).to_have_text("tutto")
     expect(order_of(console)).to_have_text(["prod"])
     console.click("#variables >> text=prod")
-    console.click("#delete-group")
+    console.click("#delete-variables")
     console.click("#dialog-buttons .primary")
-    expect(console.locator("#toast")).to_contain_text("metagruppi: tutto")
+    expect(console.locator("#toast")).to_contain_text("gruppi: tutto")
     console.click("#variables >> text=tutto")
-    console.click("#delete-metagroup")
+    console.click("#delete-group")
     console.click("#dialog-buttons .primary")
     expect(console.locator("#variables li")).to_have_text(["prod"])
     assert not (project / "variables/tutto.yaml").exists()
 
 
-def test_a_group_used_through_a_metagroup(both, data, project):
+def test_variables_used_through_a_group(both, data, project):
     publish(project, "alfa")
     create_deployment(data, "p", "negozio", {"functions": {"alfa": "0001"}, "chains": {}, "variables": "both"})
     activate(data, "negozio", "0001")
     both.click("#variables >> text=common")
-    expect(both.locator("#group-deployments li")).to_have_text(["negozio 0001 (attiva) both"])
+    expect(both.locator("#variables-deployments li")).to_have_text(["negozio 0001 (attiva) both"])
     field(both, 0, "value").fill("tre")
     field(both, 1, "value").fill("en")
-    both.click("#save-group")
+    both.click("#save-variables")
     said = both.locator("#dialog-content")
     expect(said).to_contain_text("negozio (attraverso both)")
-    expect(said).to_contain_text("Nel metagruppo «both»:Cambiate: LANGHOST è coperta da «live»: non cambia")
+    expect(said).to_contain_text("Nel gruppo «both»:Cambiate: LANGHOST è coperta da «live»: non cambia")
     both.click("#dialog-buttons .primary")
     expect(both.locator("#toast")).to_contain_text("salvat")
     both.click("#variables >> text=both")
-    both.click("#metagroup-order li:first-child .remove")
-    both.click("#save-metagroup")
-    expect(said).to_contain_text("Questo metagruppo è usato da deployment attivi: negozio.Eliminate: LANG")
+    both.click("#group-order li:first-child .remove")
+    both.click("#save-group")
+    expect(said).to_contain_text("Questo gruppo è usato da deployment attivi: negozio.Eliminate: LANG")
     both.click("#dialog-buttons >> text=Annulla")
     assert members(project, "both") == ["common", "live"]
     both.click("#open-project")
@@ -2597,33 +2597,33 @@ def test_a_group_used_through_a_metagroup(both, data, project):
     expect(both.locator("#overview-variables tr").first).to_have_text(re.compile("^both3negozio"))
 
 
-def test_a_trial_with_a_metagroup(both, make):
+def test_a_trial_with_a_group(both, make):
     make("beta", "def handler(event, context): return context.env['LANG']")
     both.reload()
     both.click("#functions >> text=beta")
-    both.select_option("#group-choice", "both")
+    both.select_option("#variables-choice", "both")
     both.click("#run")
     expect(both.locator("#outcome")).to_have_text(re.compile(r"^OK 200"))
     expect(both.locator("#result")).to_contain_text("it")
 
 
-def test_unused_group_is_saved_without_asking(console, project):
-    new_group(console, "test")
+def test_unused_variables_are_saved_without_asking(console, project):
+    new_variables(console, "test")
     expect(console.locator("#variables-count")).to_have_text("1")
-    group_tab(console, "Testo")
-    console.fill("#group-text", "senza-valore")
-    console.click("#save-group")
+    variables_tab(console, "Testo")
+    console.fill("#variables-text", "senza-valore")
+    console.click("#save-variables")
     expect(console.locator("#toast")).to_contain_text("riga 1")
-    console.fill("#group-text", "KEY=uno")
+    console.fill("#variables-text", "KEY=uno")
     console.keyboard.press("ControlOrMeta+s")
     expect(console.locator("#toast")).to_contain_text("salvat")
     expect(console.locator("#dialog")).to_be_hidden()
     assert (project / "variables/test.env").read_text() == "KEY=uno"
     console.reload()  # the address keeps it open
-    expect(console.locator("#group-title")).to_have_text("test")
-    group_tab(console, "Testo")
-    expect(console.locator("#group-text")).to_have_value("KEY=uno")
-    console.click("#delete-group")
+    expect(console.locator("#variables-title")).to_have_text("test")
+    variables_tab(console, "Testo")
+    expect(console.locator("#variables-text")).to_have_value("KEY=uno")
+    console.click("#delete-variables")
     expect(console.locator("#dialog-title")).to_contain_text("«test»")
     console.click("#dialog-buttons .primary")
     expect(console.locator("#project-page")).to_be_visible()
@@ -2631,46 +2631,46 @@ def test_unused_group_is_saved_without_asking(console, project):
     assert not (project / "variables/test.env").exists()
 
 
-def test_group_changed_outside_asks_which_to_keep(console, project):
-    new_group(console, "test")
+def test_variables_changed_outside_ask_which_to_keep(console, project):
+    new_variables(console, "test")
     file = project / "variables/test.env"
-    group_tab(console, "Testo")
+    variables_tab(console, "Testo")
     file.write_text("A=disco")
     console.evaluate("window.dispatchEvent(new Event('focus'))")
-    expect(console.locator("#group-text")).to_have_value("A=disco")
+    expect(console.locator("#variables-text")).to_have_value("A=disco")
     for choice, disk, kept in (("Usa quella su disco", "A=2", "A=2"), ("Tieni la mia", "A=3", "A=mia")):
-        console.fill("#group-text", "A=mia")
+        console.fill("#variables-text", "A=mia")
         file.write_text(disk)
-        console.click("#save-group")
+        console.click("#save-variables")
         expect(console.locator("#dialog-title")).to_have_text("Quale copia tenere?")
         console.click(f"#dialog-buttons >> text={choice}")
         expect(console.locator("#toast")).to_contain_text("salvat")
-        expect(console.locator("#group-text")).to_have_value(kept)
+        expect(console.locator("#variables-text")).to_have_value(kept)
         assert file.read_text() == kept
         console.reload()
-        group_tab(console, "Testo")
-        expect(console.locator("#group-text")).to_have_value(kept)
+        variables_tab(console, "Testo")
+        expect(console.locator("#variables-text")).to_have_value(kept)
 
 
-def test_unsaved_group_is_protected(console, data, project):
+def test_unsaved_variables_are_protected(console, data, project):
     (data / "projects/altro").mkdir()
-    create_group(project, "uno")
-    create_group(project, "due")
+    create_variables(project, "uno")
+    create_variables(project, "due")
     console.reload()
     console.wait_for_selector(".view-line")
     console.click("#editor .view-lines")
     console.keyboard.insert_text("mia")
     console.click("#variables >> text=uno")  # the function stays open behind, with its edits
-    expect(console.locator("#group-title")).to_have_text("uno")
-    group_tab(console, "Testo")
-    console.fill("#group-text", "A=1")
+    expect(console.locator("#variables-title")).to_have_text("uno")
+    variables_tab(console, "Testo")
+    console.fill("#variables-text", "A=1")
     console.click("#open-monitor")
     console.click("#variables >> text=uno")
-    expect(console.locator("#group-text")).to_have_value("A=1")
+    expect(console.locator("#variables-text")).to_have_value("A=1")
     console.click("#variables >> text=due")
     expect(console.locator("#dialog-content")).to_contain_text("«uno»")
     console.click("#dialog-buttons >> text=Annulla")
-    expect(console.locator("#group-title")).to_have_text("uno")
+    expect(console.locator("#variables-title")).to_have_text("uno")
 
     console.click("#functions >> text=alfa")
     expect(console.locator("#editor .view-lines")).to_contain_text("mia")
@@ -2689,36 +2689,36 @@ PROD = "API_KEY=segreto-1 # [secret] Chiave del fornitore\n# VALUTA=segreto-2\nV
 
 @pytest.fixture
 def prod(console, project):
-    """The group "prod", open. Returns its file."""
-    create_group(project, "prod")
-    group_file(project, "prod").write_text(PROD)
+    """The variables "prod", open. Returns their file."""
+    create_variables(project, "prod")
+    variables_file(project, "prod").write_text(PROD)
     console.reload()
     console.click("#variables >> text=prod")
-    expect(console.locator("#group-rows tr")).to_have_count(3)
-    return group_file(project, "prod")
+    expect(console.locator("#variables-rows tr")).to_have_count(3)
+    return variables_file(project, "prod")
 
 
 def field(page, row, name):
-    return page.locator("#group-rows tr").nth(row).locator(f"[data-field={name}]")
+    return page.locator("#variables-rows tr").nth(row).locator(f"[data-field={name}]")
 
 
 def test_only_the_secrets_are_hidden(console, prod):
-    assert "segreto" not in console.content() and console.input_value("#group-text") == ""
+    assert "segreto" not in console.content() and console.input_value("#variables-text") == ""
     assert [field(console, i, "name").input_value() for i in range(3)] == ["API_KEY", "VALUTA", "VUOTA"]
     assert [field(console, i, "value").inner_text() for i in (0, 2)] == ["••••••••", "vuoto"]
     expect(field(console, 1, "value")).to_have_value("EUR")
-    assert [console.locator("#group-rows tr").nth(i).locator(".reveal").count() for i in range(3)] == [1, 0, 1]
+    assert [console.locator("#variables-rows tr").nth(i).locator(".reveal").count() for i in range(3)] == [1, 0, 1]
     expect(field(console, 0, "description")).to_have_value("Chiave del fornitore")
-    expect(console.locator("#group-comments")).to_contain_text("1 commento")
+    expect(console.locator("#variables-comments")).to_contain_text("1 commento")
     field(console, 0, "value").click()
     expect(field(console, 0, "value")).to_have_value("segreto-1")
     expect(field(console, 0, "value")).to_be_focused()
-    console.click("#group-rows .reveal >> nth=0")
+    console.click("#variables-rows .reveal >> nth=0")
     expect(field(console, 0, "value")).to_have_text("••••••••")
 
 
 def test_marking_a_secret(console, prod):
-    lock = lambda row: console.locator("#group-rows tr").nth(row).locator(".secret-row")  # noqa: E731
+    lock = lambda row: console.locator("#variables-rows tr").nth(row).locator(".secret-row")  # noqa: E731
     expect(lock(0)).to_have_attribute("aria-pressed", "true")
     expect(lock(1)).to_have_attribute("aria-pressed", "false")
     expect(lock(1)).to_have_attribute("aria-label", "Sensibile: VALUTA")
@@ -2726,14 +2726,14 @@ def test_marking_a_secret(console, prod):
     lock(1).click()
     expect(field(console, 1, "value")).to_have_text("••••••••")
     expect(lock(1)).to_be_focused()
-    assert "USD" not in console.locator("#group-rows").inner_html()
+    assert "USD" not in console.locator("#variables-rows").inner_html()
     lock(0).click()
     expect(field(console, 0, "value")).to_have_value("segreto-1")
     console.click("#add-variable")
     lock(3).click()  # nothing to hide yet: it can still be written
     field(console, 3, "name").fill("NUOVA")
     field(console, 3, "value").fill("x")
-    console.click("#save-group")
+    console.click("#save-variables")
     expect(console.locator("#toast")).to_contain_text("salvato")
     expect(field(console, 3, "value")).to_have_text("••••••••")
     assert prod.read_text() == (
@@ -2743,27 +2743,27 @@ def test_marking_a_secret(console, prod):
 
 def test_marking_alone_does_not_warn(console, deployed, project):
     console.click("#variables >> text=prod")
-    console.click("#group-rows .secret-row")
-    console.click("#save-group")
+    console.click("#variables-rows .secret-row")
+    console.click("#save-variables")
     expect(console.locator("#toast")).to_contain_text("salvato")
     expect(console.locator("#dialog")).to_be_hidden()
-    assert group_file(project, "prod").read_text() == "KEY=uno # [secret]"
+    assert variables_file(project, "prod").read_text() == "KEY=uno # [secret]"
 
 
 def test_only_what_changed_is_saved(console, prod):
     field(console, 0, "value").click()
     field(console, 1, "value").fill(" nuovo")
     console.click("#add-variable")
-    expect(console.locator("#group-rows tr >> nth=1")).to_contain_text("inizia o finisce con uno spazio")
+    expect(console.locator("#variables-rows tr >> nth=1")).to_contain_text("inizia o finisce con uno spazio")
     expect(field(console, 3, "name")).to_be_focused()
     field(console, 3, "name").fill("ALTRA")
     field(console, 3, "value").fill("x=1")
     field(console, 3, "description").fill("A che serve")
     console.click("#add-variable")  # left empty: ignored
-    console.click("#save-group")
+    console.click("#save-variables")
     expect(console.locator("#toast")).to_contain_text("salvato")
     assert prod.read_text() == PROD.replace("VALUTA=EUR", 'VALUTA=" nuovo"') + "ALTRA=x=1 # A che serve\n"
-    expect(console.locator("#group-rows tr")).to_have_count(4)
+    expect(console.locator("#variables-rows tr")).to_have_count(4)
     expect(field(console, 0, "value")).to_have_text("••••••••")
     expect(field(console, 1, "value")).to_have_value(" nuovo")
 
@@ -2772,18 +2772,18 @@ def test_wrong_rows_are_not_saved(console, prod, data):
     (data / "projects/altro").mkdir()
     console.reload()
     field(console, 1, "name").fill("API_KEY")
-    console.click("#save-group")
+    console.click("#save-variables")
     expect(field(console, 1, "name")).to_be_focused()
     expect(field(console, 1, "name")).to_have_attribute("aria-invalid", "true")
-    expect(console.locator("#group-rows .error:visible")).to_have_text("«API_KEY» c'è già: tienine una sola")
-    group_tab(console, "Testo")  # a repeated name can be put right there too
+    expect(console.locator("#variables-rows .error:visible")).to_have_text("«API_KEY» c'è già: tienine una sola")
+    variables_tab(console, "Testo")  # a repeated name can be put right there too
     console.click("#show-text")
-    expect(console.locator("#group-text")).to_be_visible()
-    group_tab(console, "Elenco")
-    expect(console.locator("#group-rows .error:visible")).to_have_count(1)
+    expect(console.locator("#variables-text")).to_be_visible()
+    variables_tab(console, "Elenco")
+    expect(console.locator("#variables-rows .error:visible")).to_have_count(1)
     field(console, 1, "name").fill("a=b")
-    group_tab(console, "Testo")
-    expect(console.locator("#group-list")).to_be_visible()
+    variables_tab(console, "Testo")
+    expect(console.locator("#variables-list")).to_be_visible()
     assert prod.read_text() == PROD
 
     console.click("#open-monitor")  # saving from another page brings back to what is wrong
@@ -2793,27 +2793,27 @@ def test_wrong_rows_are_not_saved(console, prod, data):
 
 
 def test_deleted_row_is_restored_until_saved(console, prod):
-    console.click("#group-rows .delete-row >> nth=0")
-    expect(console.locator("#group-rows tr >> nth=0")).to_contain_text("sarà eliminata al salvataggio")
-    console.click("#group-rows .restore-row")
+    console.click("#variables-rows .delete-row >> nth=0")
+    expect(console.locator("#variables-rows tr >> nth=0")).to_contain_text("sarà eliminata al salvataggio")
+    console.click("#variables-rows .restore-row")
     expect(field(console, 0, "name")).to_have_value("API_KEY")
-    console.click("#group-rows .delete-row >> nth=0")
-    console.click("#save-group")
-    expect(console.locator("#group-rows tr")).to_have_count(2)
+    console.click("#variables-rows .delete-row >> nth=0")
+    console.click("#save-variables")
+    expect(console.locator("#variables-rows tr")).to_have_count(2)
     assert prod.read_text() == PROD.removeprefix("API_KEY=segreto-1 # [secret] Chiave del fornitore\n")
 
 
 def test_list_and_text_have_the_same_edits(console, prod):
     field(console, 2, "description").fill("Riempire")
-    group_tab(console, "Testo")
+    variables_tab(console, "Testo")
     console.click("#show-text")
-    expect(console.locator("#group-text")).to_have_value(PROD.replace("VUOTA= # [secret]", 'VUOTA="" # [secret] Riempire'))
-    console.fill("#group-text", PROD + "rotta-segreto")
-    group_tab(console, "Elenco")
+    expect(console.locator("#variables-text")).to_have_value(PROD.replace("VUOTA= # [secret]", 'VUOTA="" # [secret] Riempire'))
+    console.fill("#variables-text", PROD + "rotta-segreto")
+    variables_tab(console, "Elenco")
     expect(console.locator("#toast")).to_have_text("riga 5: serve la forma NOME=valore")
-    expect(console.locator("#group-text")).to_be_visible()
-    console.fill("#group-text", PROD + "NUOVA=1")
-    group_tab(console, "Elenco")
+    expect(console.locator("#variables-text")).to_be_visible()
+    console.fill("#variables-text", PROD + "NUOVA=1")
+    variables_tab(console, "Elenco")
     expect(field(console, 3, "name")).to_have_value("NUOVA")
     assert prod.read_text() == PROD
 
@@ -2825,83 +2825,83 @@ def test_saving_while_writing_a_value_keeps_the_place(console, prod):
         console.keyboard.type("xyz")
         with console.expect_response(lambda r: r.request.method == "PUT"):
             console.keyboard.press("ControlOrMeta+s")
-        expect(console.locator("#save-group")).to_be_enabled()
+        expect(console.locator("#save-variables")).to_be_enabled()
         console.keyboard.type("più parole")
         expect(field(console, row, "value")).to_have_value(f"{before}xyzpiù parole")
-    console.click("#save-group")
+    console.click("#save-variables")
     expect(field(console, 0, "value")).to_have_text("••••••••")
 
 
 def test_text_with_secrets_is_covered(console, prod):
-    group_tab(console, "Testo")
-    expect(console.locator("#group-text")).to_be_hidden()
-    assert "segreto" not in console.content() and console.input_value("#group-text") == ""
+    variables_tab(console, "Testo")
+    expect(console.locator("#variables-text")).to_be_hidden()
+    assert "segreto" not in console.content() and console.input_value("#variables-text") == ""
     console.click("#show-text")
-    expect(console.locator("#group-text")).to_be_focused()
-    expect(console.locator("#group-text")).to_have_value(PROD)
-    console.fill("#group-text", PROD + "NUOVA=1")
-    console.click("#save-group")
+    expect(console.locator("#variables-text")).to_be_focused()
+    expect(console.locator("#variables-text")).to_have_value(PROD)
+    console.fill("#variables-text", PROD + "NUOVA=1")
+    console.click("#save-variables")
     expect(console.locator("#toast")).to_contain_text("salvato")
-    expect(console.locator("#group-text")).to_have_value(PROD + "NUOVA=1")  # still uncovered
-    group_tab(console, "Elenco")
-    group_tab(console, "Testo")
-    expect(console.locator("#group-text")).to_be_hidden()
+    expect(console.locator("#variables-text")).to_have_value(PROD + "NUOVA=1")  # still uncovered
+    variables_tab(console, "Elenco")
+    variables_tab(console, "Testo")
+    expect(console.locator("#variables-text")).to_be_hidden()
     prod.write_text("A=segreto # [secret]\nrotta")
     console.reload()
-    expect(console.locator("#group-wrong")).to_have_text("riga 2: serve la forma NOME=valore")
-    expect(console.locator("#group-text")).to_be_hidden()
+    expect(console.locator("#variables-wrong")).to_have_text("riga 2: serve la forma NOME=valore")
+    expect(console.locator("#variables-text")).to_be_hidden()
     console.click("#show-text")
-    expect(console.locator("#group-text")).to_have_value("A=segreto # [secret]\nrotta")
+    expect(console.locator("#variables-text")).to_have_value("A=segreto # [secret]\nrotta")
 
 
 def test_secrets_that_arrive_from_outside_are_covered(console, prod):
     prod.write_text("A=1")
     console.reload()
-    group_tab(console, "Testo")
-    expect(console.locator("#group-text")).to_have_value("A=1")
+    variables_tab(console, "Testo")
+    expect(console.locator("#variables-text")).to_have_value("A=1")
     prod.write_text("A=segreto # [secret]")
     console.evaluate("window.dispatchEvent(new Event('focus'))")
     expect(console.locator("#show-text")).to_be_visible()
-    assert "segreto" not in console.input_value("#group-text")
+    assert "segreto" not in console.input_value("#variables-text")
 
 
 def test_text_is_not_covered_while_writing(console, prod):
     prod.write_text("A=1")
     console.reload()
-    group_tab(console, "Testo")
-    console.fill("#group-text", "A=1 # [secret]")
-    console.click("#save-group")
+    variables_tab(console, "Testo")
+    console.fill("#variables-text", "A=1 # [secret]")
+    console.click("#save-variables")
     expect(console.locator("#toast")).to_contain_text("salvato")
-    expect(console.locator("#group-text")).to_have_value("A=1 # [secret]")
-    expect(console.locator("#group-text")).to_be_visible()
+    expect(console.locator("#variables-text")).to_have_value("A=1 # [secret]")
+    expect(console.locator("#variables-text")).to_be_visible()
 
 
 def test_pasted_file_with_comments_after_the_values(console, prod):
-    group_tab(console, "Testo")
+    variables_tab(console, "Testo")
     console.click("#show-text")
-    expect(console.locator("#group-cut")).to_be_empty()
+    expect(console.locator("#variables-cut")).to_be_empty()
     pasted = "HOST=db # indirizzo\nPORT=5432\nPASS=ab #cd\n"
-    console.fill("#group-text", pasted)
-    expect(console.locator("#group-cut")).to_contain_text("controllare: 3 (PASS).")
-    group_tab(console, "Elenco")
+    console.fill("#variables-text", pasted)
+    expect(console.locator("#variables-cut")).to_contain_text("controllare: 3 (PASS).")
+    variables_tab(console, "Elenco")
     expect(field(console, 0, "description")).to_have_value("indirizzo")
     field(console, 0, "value").click()
     expect(field(console, 0, "value")).to_have_value("db")
     field(console, 2, "value").click()
     field(console, 2, "value").fill("ab #cd")
     field(console, 2, "description").fill("")
-    console.click("#save-group")
+    console.click("#save-variables")
     expect(console.locator("#toast")).to_contain_text("salvato")
     assert prod.read_text() == 'HOST=db # indirizzo\nPORT=5432\nPASS="ab #cd"\n'
-    group_tab(console, "Testo")
-    expect(console.locator("#group-cut")).to_be_empty()
+    variables_tab(console, "Testo")
+    expect(console.locator("#variables-cut")).to_be_empty()
 
 
-def test_broken_group_opens_as_text(console, prod):
+def test_broken_variables_open_as_text(console, prod):
     prod.write_text("A=1\nsegreto")
     console.reload()
-    expect(console.locator("#group-text")).to_have_value("A=1\nsegreto")
-    expect(console.locator("#group-wrong")).to_have_text("riga 2: serve la forma NOME=valore")
+    expect(console.locator("#variables-text")).to_have_value("A=1\nsegreto")
+    expect(console.locator("#variables-wrong")).to_have_text("riga 2: serve la forma NOME=valore")
 
 
 def test_coming_back_to_the_window_changes_nothing(console, prod):
@@ -2910,7 +2910,7 @@ def test_coming_back_to_the_window_changes_nothing(console, prod):
     with console.expect_response("**/variables/prod"):
         console.evaluate("window.dispatchEvent(new Event('focus'))")
     console.wait_for_timeout(200)  # nothing must happen: there is nothing to wait for
-    expect(console.locator("#group-rows tr")).to_have_count(4)
+    expect(console.locator("#variables-rows tr")).to_have_count(4)
     expect(field(console, 0, "value")).to_have_value("segreto-1")
 
 
@@ -2925,14 +2925,14 @@ def test_windows_line_ends_stay(console, prod):
     prod.write_bytes(b"A=1\r\n\r\nB=2\r\n")
     console.reload()
     field(console, 1, "description").fill("Due")
-    console.click("#save-group")
+    console.click("#save-variables")
     expect(console.locator("#toast")).to_contain_text("salvato")
     assert prod.read_bytes() == b"A=1\r\n\r\nB=2 # Due\r\n"
-    group_tab(console, "Testo")
-    console.fill("#group-text", "A=1\n\nB=3 # Due\n")
+    variables_tab(console, "Testo")
+    console.fill("#variables-text", "A=1\n\nB=3 # Due\n")
     with console.expect_response(lambda r: r.request.method == "PUT"):
-        console.click("#save-group")
-    expect(console.locator("#group-text")).to_have_value("A=1\n\nB=3 # Due\n")
+        console.click("#save-variables")
+    expect(console.locator("#variables-text")).to_have_value("A=1\n\nB=3 # Due\n")
     assert prod.read_bytes() == b"A=1\r\n\r\nB=3 # Due\r\n"
 
 
@@ -2940,7 +2940,7 @@ def test_what_is_written_while_saving_stays(console, prod):
     waiting = []
     console.route("**/variables/prod", lambda route: waiting.append(route) if route.request.method == "PUT" else route.continue_())
     field(console, 0, "description").fill("Prima")
-    console.click("#save-group")
+    console.click("#save-variables")
     console.wait_for_timeout(300)
     [route] = waiting
     field(console, 1, "description").fill("Durante")
@@ -2950,55 +2950,55 @@ def test_what_is_written_while_saving_stays(console, prod):
     assert prod.read_text() == PROD.replace("Chiave del fornitore", "Prima")
     console.unroute("**/variables/prod")
     with console.expect_response(lambda r: r.request.method == "PUT"):
-        console.click("#save-group")
+        console.click("#save-variables")
     assert prod.read_text() == PROD.replace("Chiave del fornitore", "Prima").replace("VALUTA=EUR", "VALUTA=EUR # Durante")
 
 
-def test_group_names_the_tests_that_use_it(console, prod, project):
+def test_variables_name_the_tests_that_use_them(console, prod, project):
     console.click("#functions >> text=alfa")
     section(console, "Test")
-    console.select_option("#group-choice", "prod")
+    console.select_option("#variables-choice", "prod")
     console.fill("#test-name", "prova uno")
     console.click("#save")
     expect(console.locator("#toast")).to_have_text("Bozza e test «prova uno» salvati")
     console.click("#variables >> text=prod")
-    expect(console.locator("#group-tests li")).to_have_text(["alfa · prova uno"])
-    console.click("#delete-group")
+    expect(console.locator("#variables-tests li")).to_have_text(["alfa · prova uno"])
+    console.click("#delete-variables")
     expect(console.locator("#dialog-content")).to_contain_text("alfa · prova uno")
     console.click("#dialog-buttons >> text=Annulla")
-    console.click("#group-tests a")
+    console.click("#variables-tests a")
     expect(console.locator("#tab-test")).to_be_visible()
 
 
-def test_trial_uses_the_chosen_group(console, project, make):
+def test_trial_uses_the_chosen_variables(console, project, make):
     make("alfa", "def handler(event, context):\n    return context.env.get('KEY', 'niente')\n")
-    create_group(project, "prod")
-    group_file(project, "prod").write_text("KEY=valore")
+    create_variables(project, "prod")
+    variables_file(project, "prod").write_text("KEY=valore")
     console.reload()
     console.wait_for_selector(".view-line")
-    expect(console.locator("#group-choice")).to_have_value("")
+    expect(console.locator("#variables-choice")).to_have_value("")
     console.click("#run")
     expect(console.locator("#result-body")).to_contain_text("niente")
-    console.select_option("#group-choice", "prod")
+    console.select_option("#variables-choice", "prod")
     console.reload()
-    expect(console.locator("#group-choice")).to_have_value("prod")
+    expect(console.locator("#variables-choice")).to_have_value("prod")
     console.wait_for_selector(".view-line")
     console.click("#run")
     expect(console.locator("#result-body")).to_contain_text("valore")
-    group_file(project, "prod").unlink()
+    variables_file(project, "prod").unlink()
     console.reload()
     console.wait_for_selector(".view-line")
-    expect(console.locator("#group-choice")).to_have_value("")
+    expect(console.locator("#variables-choice")).to_have_value("")
     console.click("#run")
     expect(console.locator("#result-body")).to_contain_text("niente")
 
 
 def open_with_tests(page, project, make, **tests):
-    """Reopens alfa, which answers with KEY, with the groups dev and prod and the given saved tests."""
+    """Reopens alfa, which answers with KEY, with the variables dev and prod and the given saved tests."""
     make("alfa", "def handler(event, context):\n    return context.env.get('KEY', 'niente')\n")
     for name in ("dev", "prod"):
-        create_group(project, name)
-        group_file(project, name).write_text(f"KEY=valore-{name}")
+        create_variables(project, name)
+        variables_file(project, name).write_text(f"KEY=valore-{name}")
     folder = project / "functions/alfa/tests"
     folder.mkdir()
     for name, content in tests.items():
@@ -3008,60 +3008,60 @@ def open_with_tests(page, project, make, **tests):
     return folder
 
 
-def test_group_is_saved_with_the_test(console, project, make):
+def test_variables_are_saved_with_the_test(console, project, make):
     tests = open_with_tests(console, project, make)
     section(console, "Test")
-    for name, group in (("sviluppo", "dev"), ("produzione", "prod"), ("senza", "")):
-        console.select_option("#group-choice", group)
+    for name, variables in (("sviluppo", "dev"), ("produzione", "prod"), ("senza", "")):
+        console.select_option("#variables-choice", variables)
         console.fill("#test-name", name)
         console.click("#save")
         expect(console.locator("#toast")).to_have_text(f"Bozza e test «{name}» salvati")
-        assert json.loads((tests / f"{name}.json").read_text())["variables"] == group
-    for name, group, answer in (("sviluppo", "dev", "valore-dev"), ("senza", "", "niente"), ("produzione", "prod", "valore-prod")):
+        assert json.loads((tests / f"{name}.json").read_text())["variables"] == variables
+    for name, variables, answer in (("sviluppo", "dev", "valore-dev"), ("senza", "", "niente"), ("produzione", "prod", "valore-prod")):
         console.select_option("#test-choice", name)
-        expect(console.locator("#group-choice")).to_have_value(group)
+        expect(console.locator("#variables-choice")).to_have_value(variables)
         console.click("#run")
         expect(console.locator("#result-body")).to_contain_text(answer)
 
 
-def test_group_of_a_test_does_not_replace_the_one_chosen_by_hand(console, project, make):
-    open_with_tests(console, project, make, a={}, b={"variables": "prod"})  # the first was saved before tests had a group
+def test_variables_of_a_test_do_not_replace_those_chosen_by_hand(console, project, make):
+    open_with_tests(console, project, make, a={}, b={"variables": "prod"})  # the first was saved before tests had variables
     console.evaluate("localStorage.setItem('litefunc-group-p', 'dev')")
     console.reload()
     console.wait_for_selector(".view-line")
-    expect(console.locator("#group-choice")).to_have_value("dev")
+    expect(console.locator("#variables-choice")).to_have_value("dev")
     console.select_option("#test-choice", "b")
-    expect(console.locator("#group-choice")).to_have_value("prod")
-    console.click("#new-group")  # reads the groups again
+    expect(console.locator("#variables-choice")).to_have_value("prod")
+    console.click("#new-variables")  # reads the variables again
     console.fill("#dialog-content input", "altro")
     confirm(console)
-    expect(console.locator("#group-title")).to_have_text("altro")
+    expect(console.locator("#variables-title")).to_have_text("altro")
     console.click("#functions >> text=alfa")
-    expect(console.locator("#group-choice")).to_have_value("prod")
+    expect(console.locator("#variables-choice")).to_have_value("prod")
     console.select_option("#test-choice", "a")
-    expect(console.locator("#group-choice")).to_have_value("dev")
+    expect(console.locator("#variables-choice")).to_have_value("dev")
 
 
-def test_group_changed_in_a_saved_test_is_an_unsaved_edit(console, project, make):
+def test_variables_changed_in_a_saved_test_are_an_unsaved_edit(console, project, make):
     make("beta")
     tests = open_with_tests(console, project, make, a={"variables": "prod"})
-    console.select_option("#group-choice", "dev")
+    console.select_option("#variables-choice", "dev")
     console.click("#functions >> text=beta")
     console.click("#dialog-buttons >> text=Salva")
     expect(console.locator("#title")).to_have_text("beta")
     assert json.loads((tests / "a.json").read_text())["variables"] == "dev"
-    console.select_option("#group-choice", "prod")  # without a saved test there is nothing to save
+    console.select_option("#variables-choice", "prod")  # without a saved test there is nothing to save
     console.click("#functions >> text=alfa")
     expect(console.locator("#title")).to_have_text("alfa")
 
 
-def test_group_of_a_test_no_longer_there_stops_the_trial(console, project, make):
+def test_variables_of_a_test_no_longer_there_stop_the_trial(console, project, make):
     """Running without variables, or with others, would pass for the saved test."""
     open_with_tests(console, project, make, a={"variables": "sparito"})
-    expect(console.locator("#group-choice")).to_have_value("sparito")
+    expect(console.locator("#variables-choice")).to_have_value("sparito")
     console.click("#run")
     expect(console.locator("#outcome")).to_contain_text("Errore 404")
-    expect(console.locator("#result-body")).to_contain_text("il gruppo di variabili «sparito» non esiste")
+    expect(console.locator("#result-body")).to_contain_text("le variabili «sparito» non esistono")
 
 
 def test_chain_is_tried_with_the_chosen_versions(chain, make):
@@ -3390,7 +3390,7 @@ def test_a_version_prepared_before_another_was_activated(console, shop, data):
 def test_what_is_gone_from_the_project_stays_in_the_list(console, shop, data, project):
     (project / "chains/festa.yaml").unlink()
     shutil.rmtree(project / "functions/beta")
-    group_file(project, "prod").unlink()
+    variables_file(project, "prod").unlink()
     compose(console, "shop")
     for name in ("functions/beta", "chains/festa"):
         expect(console.locator(f"[data-include='{name}']")).to_be_checked()
@@ -3618,7 +3618,7 @@ def test_compose_fits(service, data, project, make, write_chain, locale, scheme)
     name, chain, unpublished = "w" * 63, "m" * 63, "b" * 63
     make(name), make(unpublished)
     publish(project, name), publish(project, name)
-    create_group(project, "g" * 63)
+    create_variables(project, "g" * 63)
     old = "steps:\n- function: " + name
     write_chain(chain, text=old + "\n# due\n")
     create_deployment(data, "p", name, {"functions": {name: "0001"}, "chains": {chain: old}, "variables": "g" * 63})
@@ -3772,8 +3772,8 @@ def test_deployment_is_tried_with_a_saved_test(console, make, project):
     (project / "functions/alfa/tests").mkdir()
     (project / "functions/alfa/tests/uno.json").write_text('{"params": {"a": "x"}}')
     publish(project, "alfa")
-    create_group(project, "prod")
-    group_file(project, "prod").write_text("KEY=-prod")
+    create_variables(project, "prod")
+    variables_file(project, "prod").write_text("KEY=-prod")
     console.reload()
     console.wait_for_selector(".view-line")
     console.click("#new-deployment")
@@ -3888,14 +3888,14 @@ def test_dashboard_opens_the_log_of_a_chain_that_is_only_deployed(chain, data, p
 
 
 def test_every_page_says_what_it_shows(chain, project, deploy):
-    create_group(project, "prod")
+    create_variables(project, "prod")
     deploy()
     chain.reload()
     chain.wait_for_selector(".view-line")
     for click, kind, name, title in (
         ("#functions >> text=alfa", "Funzione HTTP · Con token · p", "alfa", "alfa · p – LiteFunc"),
         ("#chains >> text=festa", "Catena · Con token · p", "festa", "festa · p – LiteFunc"),
-        ("#variables >> text=prod", "Gruppo di variabili · p", "prod", "prod · p – LiteFunc"),
+        ("#variables >> text=prod", "Variabili · p", "prod", "prod · p – LiteFunc"),
         ("#deployments a", "Deployment · p", "d", "d · p – LiteFunc"),
         ("#open-dashboard", "Progetto · p", "Dashboard", "Dashboard · p – LiteFunc"),
         ("#open-monitor", "Tutti i progetti", "Monitor", "Monitor – LiteFunc"),
@@ -4083,8 +4083,8 @@ def shop(console, data, project, make, write_chain):
         if name == "alfa":
             draft(project, "handler.py").write_text("def handler(event, context):\n    return 'nuovo'\n")
     for name, text in (("prod", "KEY=segreto-1\nALTRO=segreto-2"), ("prova", "KEY=segreto-3")):
-        create_group(project, name)
-        group_file(project, name).write_text(text)
+        create_variables(project, name)
+        variables_file(project, name).write_text(text)
     old, new = "steps:\n- function: alfa\n", "steps:\n- function: alfa\n- function: gamma\n"
     create_deployment(data, "p", "shop", {"functions": {"alfa": "0001", "beta": "0001"}, "chains": {"festa": old}, "variables": "prod"})
     activate(data, "shop", "0001")
@@ -4097,8 +4097,8 @@ def shop(console, data, project, make, write_chain):
 def test_project_page_shows_what_it_contains(console, shop, data, project, make, calls):
     make("bozza")
     (project / "chains/rotta.yaml").write_text("steps: [")
-    create_group(project, "guasto")
-    group_file(project, "guasto").write_text("solo-un-segreto")
+    create_variables(project, "guasto")
+    variables_file(project, "guasto").write_text("solo-un-segreto")
     create_deployment(data, "p", "fermo", {"functions": {"alfa": "0001"}, "chains": {}, "variables": "prova"})
     calls.get(f"{console.base}/shop/alfa")
     console.click("#open-project")
@@ -4161,7 +4161,7 @@ def test_the_parts_of_a_label_are_readable(console, shop, data, scheme):
     """On every page, and also in a row under the mouse: a label must not take its colour and disappear."""
     create_deployment(data, "p", "fermo", {"functions": {"alfa": "0001"}, "chains": {}, "variables": "prova"})
     activate(data, "fermo", "0001")
-    group_file(data / "projects/p", "prova").unlink()
+    variables_file(data / "projects/p", "prova").unlink()
     console.emulate_media(color_scheme=scheme)
     seen = set()
     pages = ["#/", "#/p", "#/p/functions/alfa/code", "#/p/deployments/shop/versions", "#/p/deployments/shop/activate/0002", "#/p/deployments/shop/new-version", "#/p/variables/prod"]
@@ -4247,10 +4247,10 @@ def test_deployment_page_shows_what_answers(console, shop, project, calls):
     expect(title).to_have_text("Versione 0001 attiva, ma non tutto risponde")
     expect(beta).to_contain_text("non risponde: la versione")
     expect(festa).to_contain_text("non è più nel progetto")
-    group_file(project, "prod").unlink()
+    variables_file(project, "prod").unlink()
     console.click("#deployments >> text=shop")
     expect(title).to_have_text("Versione 0001 attiva, ma non risponde")
-    expect(card).to_contain_text("«prod» non esiste")
+    expect(card).to_contain_text("le variabili «prod» non esistono")
 
 
 @pytest.mark.parametrize("after, expected", [
@@ -4364,18 +4364,18 @@ def test_activation_without_the_variables_that_a_function_needs(console, shop, d
     for name, strict in (("alfa", "true"), ("gamma", "false")):
         make(name, yaml=f"variables: {{ names: [ALTRO, SERVE], strict: {strict} }}")
         publish(project, name)
-    group = group_file(project, "prod")
-    before = group.read_text()
-    group.write_text("ALTRO=segreto\nSERVE=segreto")
+    file = variables_file(project, "prod")
+    before = file.read_text()
+    file.write_text("ALTRO=segreto\nSERVE=segreto")
     create_version(data, "shop", {"functions": {"alfa": "0003", "gamma": "0002"}, "chains": {}, "variables": "prod"})
-    group.write_text("ALTRO=segreto")
+    file.write_text("ALTRO=segreto")
     console.goto(f"{console.base}/console#/p/deployments/shop/activate/0003")
     console.reload()
     warnings = console.locator("#activation-warnings li")
-    expect(warnings.first).to_have_text("«alfa» non può andare in servizio. Variabili che mancano nel gruppo «prod»: SERVE")
+    expect(warnings.first).to_have_text("«alfa» non può andare in servizio. Variabili che mancano in «prod»: SERVE")
     expect(warnings.filter(has_text="Variabili che servono a «gamma» e non ci sono: SERVE.")).to_have_count(1)
     expect(console.locator("#activation-confirm")).to_be_disabled()
-    group.write_text("ALTRO=segreto\nSERVE=segreto")
+    file.write_text("ALTRO=segreto\nSERVE=segreto")
     console.reload()
     expect(warnings.filter(has_text="SERVE")).to_have_count(0)
     expect(console.locator("#activation-confirm")).to_be_enabled()
@@ -4548,10 +4548,10 @@ def test_the_summary_says_what_needs_attention(console, data, project):
     draft(project, "function.yaml").write_text("")
     publish(project, "alfa")
     for name, version, variables in (("aperto", "0001", None), ("buono", "0002", None), ("rotto", "0002", "manca")):
-        create_group(project, "manca") if variables else None
+        create_variables(project, "manca") if variables else None
         create_deployment(data, "p", name, {"functions": {"alfa": version}, "chains": {}, "variables": variables})
         activate(data, name, "0001")
-    group_file(project, "manca").unlink()
+    variables_file(project, "manca").unlink()
     console.reload()
     summary = console.get_by_role("button", name="3 deployment non risponde: 1 Risponde a chiunque, senza token: 1 da aggiornare: 1")
     expect(summary).to_be_visible()
@@ -4596,11 +4596,11 @@ def test_put_in_for_each_deployment_that_is_behind(console, shop, data):
     for name, version in (("vecchio", "0001"), ("nuovo", "0002"), ("rotto", "0001")):
         create_deployment(data, "p", name, {"functions": {"alfa": version}, "chains": {}, "variables": "prova" if name == "rotto" else None})
         activate(data, name, "0001")
-    group_file(data / "projects/p", "prova").unlink()
+    variables_file(data / "projects/p", "prova").unlink()
     console.reload()
     expect(uses(console).locator(".put-in")).to_have_text(["Metti in rotto", "Metti in shop", "Metti in vecchio"])
     expect(uses(console)).to_contain_text("rotto non risponde")
-    console.click("text=Metti in rotto")  # its group is gone: the service refuses the version, and the user chooses another one
+    console.click("text=Metti in rotto")  # its variables are gone: the service refuses the version, and the user chooses another one
     expect(console.locator("#compose-error")).to_contain_text("prova")
     expect(console.locator("#compose-error")).to_be_focused()
     expect(console.locator("[data-function=alfa]")).to_have_value("0002")
@@ -4856,7 +4856,7 @@ def test_console_opens_on_the_home(console, shop, data):
     shutil.copytree(data / "projects/p", data / "projects/magazzino")
     create_deployment(data, "magazzino", "scorte", {"functions": {"alfa": "0001"}, "chains": {}, "variables": "prova"})
     activate(data, "scorte", "0001")
-    group_file(data / "projects/magazzino", "prova").unlink()
+    variables_file(data / "projects/magazzino", "prova").unlink()
     console.goto(f"{console.base}/console")
     console.reload()
     expect(console.locator("#home-page")).to_be_visible()
@@ -4923,18 +4923,18 @@ def test_variables_and_put_in_with_the_keyboard_only(console, shop, data, projec
             console.keyboard.press(key)
 
     focused = console.locator(":focus")
-    group_file(project, "prova").write_text("KEY=segreto-3 # [secret]")
+    variables_file(project, "prova").write_text("KEY=segreto-3 # [secret]")
     console.locator("#variables a", has_text="prova").focus()
     press("Enter")
-    expect(console.locator("#group-title")).to_have_text("prova")
-    console.locator("#group-rows [data-field=name]").focus()
+    expect(console.locator("#variables-title")).to_have_text("prova")
+    console.locator("#variables-rows [data-field=name]").focus()
     press("Tab", "Enter")  # the hidden value, that opens to be edited
     expect(focused).to_have_value("segreto-3")
     press("ControlOrMeta+a")
     console.keyboard.type("nuovo")
     press("Tab", "Enter")  # the eye
     expect(focused).to_have_attribute("data-field", "value")
-    expect(console.locator("#group-rows")).not_to_contain_text("nuovo")
+    expect(console.locator("#variables-rows")).not_to_contain_text("nuovo")
     press("Tab", "Tab", "Tab", "Tab", "Enter")  # past the eye, the description and the lock, the bin
     expect(focused).to_have_text("Ripristina")
     press("Enter")
@@ -4946,7 +4946,7 @@ def test_variables_and_put_in_with_the_keyboard_only(console, shop, data, projec
     console.keyboard.type("due")
     press("ControlOrMeta+s")
     expect(console.locator("#toast")).to_contain_text("«prova» salvato")
-    assert group_file(project, "prova").read_text() == "KEY=nuovo # [secret]\nALTRO=due\n"
+    assert variables_file(project, "prova").read_text() == "KEY=nuovo # [secret]\nALTRO=due\n"
 
     console.locator("#functions a", has_text="alfa").focus()
     press("Enter")
@@ -5036,7 +5036,7 @@ def test_coming_back_to_the_window_keeps_what_can_be_clicked(console, shop, addr
     """When nothing changed. One made again while it is pressed would lose the click."""
     console.goto(f"{console.base}/console#/p/{address}")
     console.reload()
-    expect(console.locator("#title:visible, #group-title:visible")).to_have_text(address.split("/")[1])
+    expect(console.locator("#title:visible, #variables-title:visible")).to_have_text(address.split("/")[1])
     console.wait_for_load_state("networkidle")
     controls = "[...document.querySelectorAll('main :is(a, button, select, input)')].filter((c) => c.checkVisibility())"
     assert console.evaluate(f"() => {{ const found = {controls}; for (const c of found) c.seen = true; return found.length; }}") > 5
@@ -5048,12 +5048,12 @@ def test_coming_back_to_the_window_keeps_what_can_be_clicked(console, shop, addr
 
 
 def test_saving_from_a_field_keeps_the_place(console, prod):
-    console.click("#group-rows .delete-row >> nth=0")
+    console.click("#variables-rows .delete-row >> nth=0")
     field(console, 2, "description").click()
     console.keyboard.type("Uno")
     with console.expect_response(lambda r: r.request.method == "PUT"):
         console.keyboard.press("ControlOrMeta+s")
-    expect(console.locator("#group-rows tr")).to_have_count(2)
+    expect(console.locator("#variables-rows tr")).to_have_count(2)
     expect(field(console, 1, "description")).to_be_focused()
     console.keyboard.press("End")
     console.keyboard.type(" e due")
@@ -5201,9 +5201,9 @@ def test_back_with_unsaved_edits(console, shop, data, work):
     elif work == "variables":
         console.click("#variables >> text=prova")
         console.click("#variables >> text=prod")
-        expect(console.locator("#group-title")).to_have_text("prod")
-        console.locator("#group-rows [data-field=name]").first.fill("DA_SALVARE")
-        before, here = ("/p/variables/prova", "group-page"), ("/p/variables/prod", "group-page")
+        expect(console.locator("#variables-title")).to_have_text("prod")
+        console.locator("#variables-rows [data-field=name]").first.fill("DA_SALVARE")
+        before, here = ("/p/variables/prova", "variables-page"), ("/p/variables/prod", "variables-page")
     else:
         console.select_option("#project-choice", "altro")
         console.click("#functions >> text=sola")
@@ -5233,13 +5233,13 @@ def test_back_with_unsaved_edits(console, shop, data, work):
     elif work == "function":
         expect(console.locator("#editor .view-lines")).to_contain_text("da salvare")
     elif work == "variables":
-        expect(console.locator("#group-rows [data-field=name]").first).to_have_value("DA_SALVARE")
+        expect(console.locator("#variables-rows [data-field=name]").first).to_have_value("DA_SALVARE")
     console.go_back()
     console.click("#dialog-buttons >> text=Scarta")
     at(console, *before)
     expect(console.locator("#project-choice")).to_have_value("altro" if work == "project" else "p")
     if work != "settings":
-        title = "#group-title" if work == "variables" else "#title"
+        title = "#variables-title" if work == "variables" else "#title"
         expect(console.locator(title)).to_have_text({"function": "beta", "variables": "prova", "project": "sola"}[work])
     assert console.evaluate("() => dispatchEvent(new Event('beforeunload', {cancelable: true}))")  # nothing is left to lose
 
@@ -5354,7 +5354,7 @@ def test_an_address_written_by_hand(console, shop, data):
         ("/p/functions/alfa/versions", "/p/functions/alfa/versions", "work"),
         ("/p/functions/alfa/nowhere", "/p/functions/alfa/versions", "work"),
         ("/p/chains/festa/settings", "/p/chains/festa/code", "work"),
-        ("/p/variables/prod", "/p/variables/prod", "group-page"),
+        ("/p/variables/prod", "/p/variables/prod", "variables-page"),
         ("/p/deployments/shop/activate/0002", "/p/deployments/shop/activate/0002", "activation-page"),
         ("/p/deployments/shop/activate/0001", "/p/deployments/shop/versions", "deployment-page"),  # it is already active
         ("/p/deployments/shop/new-version", "/p/deployments/shop/new-version", "compose-page"),
@@ -5773,7 +5773,7 @@ def test_every_place_is_a_link(console, shop, calls):
     calls.get(f"{console.base}/shop/alfa")
     assert console.evaluate("[...document.querySelectorAll('#sidebar button')].map((b) => b.id)") == [
         "toggle-sidebar", "new-project", "deployments-shortcut", "functions-shortcut", "chains-shortcut", "variables-shortcut", "deployments-toggle",
-        "functions-toggle", "upload", "new-function", "chains-toggle", "new-chain", "variables-toggle", "new-metagroup", "new-group", "server-toggle", "theme", "logout",
+        "functions-toggle", "upload", "new-function", "chains-toggle", "new-chain", "variables-toggle", "new-group", "new-variables", "server-toggle", "theme", "logout",
     ]  # fmt: skip
     inside = ["#/p/chains/festa", "#/p/deployments/shop", "#/p/functions/alfa", "#/p/functions/beta", "#/p/functions/gamma", "#/p/variables/prod", "#/p/variables/prova"]
     for opener, page, places in (
@@ -5782,7 +5782,7 @@ def test_every_place_is_a_link(console, shop, calls):
         ("#open-project", "#project-page", inside),
         ("#open-dashboard", "#dashboard", ["#/p/functions/alfa/log"]),
         ("#functions >> text=alfa", "#work", ["#/p/deployments/shop"]),
-        ("#variables >> text=prod", "#group-page", ["#/p/deployments/shop"]),
+        ("#variables >> text=prod", "#variables-page", ["#/p/deployments/shop"]),
         ("#deployments >> text=shop", "#deployment-page", ["#/p/chains/festa", "#/p/functions/alfa", "#/p/functions/beta", "#/p/variables/prod"]),
     ):
         for place in places:

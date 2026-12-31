@@ -8,7 +8,7 @@
 - Inside a function `psutil.Process()` and `/proc/<os.getpid()>` give an error or read another process; `/proc/self` works. 32-bit programs do not start.
 - A response cannot be larger than the memory of the function, and never more than 512 MB; an error message, 8 MB.
 - If `data/` is on another disk, connect it before deleting the unused libraries: if there is an empty folder in its place those in use are deleted too, and are installed again at the first call.
-- `live` and `prova` in the same project share drafts and groups of variables, and whoever has `deploy` on just one of them still reads the whole project, the logs of the other included. To keep them fully apart you need two projects.
+- `live` and `prova` in the same project share drafts and variables, and whoever has `deploy` on just one of them still reads the whole project, the logs of the other included. To keep them fully apart you need two projects.
 - `read` shows logs and saved tests: if a function writes a secret to the log, or if you save as a test a recorded call that contains it, it can be read. It also shows what was published through a link put by hand in the draft to a file outside, because publishing copies its content. Zips with links are refused.
 - Permissions follow the name of the project: if you delete it and create another one with the same name, the earlier tokens apply to that one too. The same goes for the libraries, which stay on the disk until you press **Delete unused libraries**. If you deleted the project because of a harmful library, give the new one another name: the button leaves the libraries installed in the last hour, and a harmful one can change its own date in order to stay.
 - The **Activity** page says which token did something, not which person: if two people use the same one, they cannot be told apart. It is better to create one for each, with a name you recognise.
@@ -31,7 +31,7 @@
 - Calls waiting for a new attempt leave their place to the others, and there is no limit on how many can wait.
 - When the service stops, the calls in progress have 5 seconds to finish; then they are interrupted, and the attempts still to be made are not made. If a scheduled function was running, the log says that it was interrupted.
 - A scheduled function that is in two active deployments, or on two instances, starts in each: to stop one there is **Suspend**.
-- Changing a value in a group of variables immediately changes the deployments that use it, and the console cannot go back to the earlier value.
+- Changing the value of a variable immediately changes the deployments that use it, and the console cannot go back to the earlier value.
 - Security updates of the libraries do not arrive by themselves: you have to publish the function again and update the deployment.
 - The version of Python and the system programs are those of the container, the same for everyone: a new image can change them for existing deployments too.
 - LiteFunc does not check that there is HTTPS in front of it: without it, the tokens travel in clear.

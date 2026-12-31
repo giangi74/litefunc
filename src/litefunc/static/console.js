@@ -3,18 +3,18 @@ import { connectActivity, showActivity } from "./activity.js";
 import { connectCompose, openCompose } from "./compose.js";
 import { closePages, connectPages, openDeployment, putIn } from "./deployments.js";
 import { closeFiles, connectFiles, drawFiles } from "./files.js";
-import { canLeaveGroup, connectGroupPage, groupHasUnsaved, openGroup } from "./group.js";
-import { connectMetagroupPage, openMetagroup } from "./metagroup.js";
+import { connectGroupPage, openGroup } from "./group.js";
 import { pausedNotice, showHome, showProject, silentNotice } from "./overview.js";
 import { connectSettings, showSettings } from "./settings.js";
 import { connectSchedule, readRetry, readSchedule, showRetry, showSchedule } from "./schedule.js";
 import { showTemplates } from "./templates.js";
 import { connectTokens, forgetSecret, showNewToken, showTokens } from "./tokens.js";
+import { canLeaveVariables, connectVariablesPage, openVariables, variablesHaveUnsaved } from "./variables-page.js";
 
 export {
-  $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, contentsText, countText, defaultTest, diffFile, dotted, download, editForm, editor, el, encodePath, errorText, FIXED, fn, forgetFile, FORM, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, groups, holdFocus, icon, isChain, isDirty, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
+  $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, contentsText, countText, defaultTest, diffFile, dotted, download, editForm, editor, el, encodePath, errorText, FIXED, fn, forgetFile, FORM, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, holdFocus, icon, isChain, isDirty, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
   nameInput, nameOf, newerPart, noResult, notIsolated, offerToSave, openFile, openForm, openTabs, openTest, parsePairs, part, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, saveFile, serviceChips,
-  setAddress, setContent, showPage, stoppedPart, syncWithDisk, t, toast, usualOrigin, variablesChip, versionChip,
+  setAddress, setContent, showPage, stoppedPart, syncWithDisk, t, toast, usualOrigin, variables, variablesChip, versionChip,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -167,7 +167,7 @@ function accessSign(open, named = false) {
 /** What comes after the name in a label. If it is not clear by itself `hint` says it, also to who cannot see it. */
 const part = (look, content, hint) => el("span", { class: look, ...(hint && { role: "img", title: hint, "aria-label": hint }) }, ...[content].flat());
 
-/** The label of a deployment, a function, a chain or a group of variables. With `href` it opens its page. */
+/** The label of a deployment, a function, a chain or some variables. With `href` it opens its page. */
 const chip = (kind, name, parts = [], { href, image = icon(kind) } = {}) =>
   el(href ? "a" : "span", { class: `${href ? "place " : ""}chip ${kind}`, href }, el("span", { class: "who" }, image, name), ...parts.filter(Boolean).flatMap((p) => [" ", p]));
 
@@ -609,8 +609,8 @@ async function openAddress(address = location.hash, anew = false) {
 async function loadSidebar(...wanted) {
   const projects = await api("GET", "/projects");
   const chosen = [...wanted, project, projects[0]].find((name) => projects.includes(name)) ?? null;
-  const kinds = ["functions", "chains", "variables", "metagroups", "deployments"];
-  const [found, chains, foundGroups, foundMetagroups, deployments] = await Promise.all(kinds.map((kind) => (chosen ? api("GET", `/projects/${chosen}/${kind}`) : [])));
+  const kinds = ["functions", "chains", "variables", "groups", "deployments"];
+  const [found, chains, foundVariables, foundGroups, deployments] = await Promise.all(kinds.map((kind) => (chosen ? api("GET", `/projects/${chosen}/${kind}`) : [])));
   // only now that everything has been read: what is open must always belong to the open project
   if (chosen !== project) {
     closeFunction();
@@ -620,24 +620,24 @@ async function loadSidebar(...wanted) {
   if (project) localStorage.setItem(PROJECT_KEY, project);
   $("project-choice").replaceChildren(...projects.map((name) => el("option", {}, name)));
   $("project-choice").value = project ?? "";
-  for (const id of ["project-choice", "upload", "new-function", "new-chain", "new-group"]) $(id).disabled = !project;
+  for (const id of ["project-choice", "upload", "new-function", "new-chain", "new-variables"]) $(id).disabled = !project;
   renderProjectPlaces();
 
   functions = found;
+  variables = foundVariables;
   groups = foundGroups;
-  metagroups = foundMetagroups;
-  $("new-metagroup").disabled = !groups.length; // it is made of groups
+  $("new-group").disabled = !variables.length; // it is made of them
   const pauseSign = ({ paused }) => (Object.keys(paused).length ? sign(icon("pause"), t("paused.title")) : "");
   const items = {
     deployments: deployments.map((d) => sidebarItem(`deployments/${d.name}`, "", pauseSign(d))),
     chains: chains.map((c) => sidebarItem(`chains/${c.name}`)),
-    variables: [...metagroups.map((name) => sidebarItem(`variables/${name}`, sign(icon("metagroups"), t("metagroup.title")))), ...groups.map((name) => sidebarItem(`variables/${name}`))],
+    variables: [...groups.map((name) => sidebarItem(`variables/${name}`, sign(icon("groups"), t("group.title")))), ...variables.map((name) => sidebarItem(`variables/${name}`))],
   };
   for (const [kind, nodes] of Object.entries(items)) {
     $(kind).replaceChildren(...nodes);
     $(`${kind}-count`).textContent = nodes.length;
   }
-  renderGroupChoice(fn ? $("group-choice").value : undefined);
+  renderVariablesChoice(fn ? $("variables-choice").value : undefined);
   renderFunctions();
 }
 
@@ -650,17 +650,17 @@ function renderProjectPlaces() {
   }
 }
 
-const groupKey = () => `litefunc-group-${project}`; // the variables chosen by hand for the trials
+const choiceKey = () => `litefunc-group-${project}`; // the variables chosen by hand for the trials
 
-/** The variables for the trials: the wanted group or, without one, the last chosen by hand. */
-function renderGroupChoice(wanted) {
-  const remembered = localStorage.getItem(groupKey());
-  const known = [...metagroups, ...groups];
+/** The variables for the trials: the wanted ones or, without a name, the last chosen by hand. */
+function renderVariablesChoice(wanted) {
+  const remembered = localStorage.getItem(choiceKey());
+  const known = [...groups, ...variables];
   const chosen = wanted ?? (known.includes(remembered) ? remembered : "");
-  // a wanted group that no longer exists stays in the menu: the trial then says so, instead of using other variables
+  // a wanted name that no longer exists stays in the menu: the trial then says so, instead of using other variables
   const names = !chosen || known.includes(chosen) ? known : [...known, chosen];
-  $("group-choice").replaceChildren(el("option", { value: "" }, t("run.no_variables")), ...names.map((name) => el("option", {}, name)));
-  $("group-choice").value = chosen;
+  $("variables-choice").replaceChildren(el("option", { value: "" }, t("run.no_variables")), ...names.map((name) => el("option", {}, name)));
+  $("variables-choice").value = chosen;
 }
 
 async function changeProject() {
@@ -699,8 +699,8 @@ async function deleteProject() {
 
 const sidebarItems = () => [...$("sidebar").querySelectorAll("[data-id]")];
 let functions = []; // all of them, as last read from the service
-let groups = []; // of variables, likewise
-let metagroups = []; // likewise. They have other names than the groups, and are chosen in the same places
+let variables = []; // their names, likewise
+let groups = []; // of variables, likewise. They have other names than the variables, and are chosen in the same places
 let chosenTag = null;
 
 function openItem(id, tab, version) {
@@ -708,8 +708,8 @@ function openItem(id, tab, version) {
   if (kind === "deployments" && tab === "activate" && version) return openActivation(name, version);
   if (kind === "deployments" && tab === "new-version") return openCompose({ deployment: name });
   if (kind === "deployments") return openDeployment(name, tab);
-  if (metagroups.includes(name) && kind === "variables") return openMetagroup(name);
-  return kind === "variables" ? openGroup(name) : openFunction(id, tab);
+  if (groups.includes(name) && kind === "variables") return openGroup(name);
+  return kind === "variables" ? openVariables(name) : openFunction(id, tab);
 }
 
 const sidebarItem = (id, before = "", after = "") =>
@@ -785,7 +785,7 @@ function markCurrent() {
 
 let shown = null; // the item of the sidebar that the page belongs to
 let shownPage = null;
-/** Shows one of the pages. The open function and group stay open behind the others, with their unsaved edits. */
+/** Shows one of the pages. The open function and variables stay open behind the others, with their unsaved edits. */
 function showPage(page, id = null) {
   if (page !== shownPage || id !== shown) closeFiles(); // it is about the function of before
   if (page !== shownPage) {
@@ -794,7 +794,7 @@ function showPage(page, id = null) {
   }
   shown = id;
   shownPage = page;
-  for (const other of ["home-page", "project-page", "group-page", "metagroup-page", "deployment-page", "activation-page", "compose-page", "work", "dashboard", "monitor", "tokens", "new-token", "activity", "templates", "settings"]) $(other).hidden = other !== page;
+  for (const other of ["home-page", "project-page", "variables-page", "group-page", "deployment-page", "activation-page", "compose-page", "work", "dashboard", "monitor", "tokens", "new-token", "activity", "templates", "settings"]) $(other).hidden = other !== page;
   if (page !== "new-token") forgetSecret();
   document.querySelector(".menu:popover-open")?.hidePopover(); // it is about the page of before
   for (const node of document.querySelectorAll("[data-project]")) node.textContent = project;
@@ -844,13 +844,13 @@ function markUnsaved() {
 let openForm = null;
 /**
  * The form of the shown page whose edits would be lost by leaving it: { name, save, discard }, or null. Functions and
- * groups do not need it, they stay open behind the other pages. Without `save` the edits can only be discarded; `discard`
+ * variables do not need it, they stay open behind the other pages. Without `save` the edits can only be discarded; `discard`
  * puts the form back as it was, because the page may stay: the user can still stop at the next question. With `leave` it
  * is the form that asks, and says whether the page can be left.
  */
 const editForm = (form) => (openForm = form);
 
-const hasUnsaved = () => functionHasUnsaved() || groupHasUnsaved() || Boolean(openForm);
+const hasUnsaved = () => functionHasUnsaved() || variablesHaveUnsaved() || Boolean(openForm);
 
 /** The user has chosen to lose the edits: the page can be left. */
 function forgetUnsaved() {
@@ -871,7 +871,7 @@ async function offerToSave(name, save) {
 }
 
 const canLeaveFunction = async () => !functionHasUnsaved() || (await offerToSave(fn.name, saveEverything));
-const canLeave = async () => (await canLeavePage()) && (await canLeaveFunction()) && (await canLeaveGroup());
+const canLeave = async () => (await canLeavePage()) && (await canLeaveFunction()) && (await canLeaveVariables());
 
 /** Before showing another page, or this one again. False if the user stopped. */
 async function canLeavePage() {
@@ -1005,7 +1005,7 @@ async function putOpenIn(deployment) {
 /** The label of something in the sidebar, which opens its page. */
 const itemChip = (id, parts, image) => chip(id.split("/")[0], nameOf(id), parts, { href: `#/${project}/${id}`, image });
 const variablesChip = (name) => {
-  const image = metagroups.includes(name) ? sign(icon("metagroups"), t("metagroup.title")) : sign(icon("variables"), t("sidebar.variables"));
+  const image = groups.includes(name) ? sign(icon("groups"), t("group.title")) : sign(icon("variables"), t("sidebar.variables"));
   return itemChip(`variables/${name}`, [], image);
 };
 
@@ -1744,7 +1744,7 @@ function chooseTest(name) {
   $("test-type").value = test.type;
   $("test-body").value = test.type === FORM ? formatPairs(test.fields) : test.body;
   fn.testFiles = test.files;
-  renderGroupChoice(test.variables);
+  renderVariablesChoice(test.variables);
   renderTestBody();
 }
 
@@ -1797,7 +1797,7 @@ function renderTestBody() {
 
 function currentTest() {
   const type = $("test-type").value;
-  const test = { method: $("test-method").value, path: $("test-path").value.trim(), params: parsePairs($("test-params").value), type, variables: $("group-choice").value };
+  const test = { method: $("test-method").value, path: $("test-path").value.trim(), params: parsePairs($("test-params").value), type, variables: $("variables-choice").value };
   if (type === FORM) return { ...test, fields: parsePairs($("test-body").value), files: fn.testFiles };
   return { ...test, body: type ? $("test-body").value : "" };
 }
@@ -1895,8 +1895,8 @@ async function refreshChain() {
 /** The headers that say what a trial must use. */
 function trialHeaders() {
   const versions = [...$("chain-versions").querySelectorAll("select")].map((select) => `${select.dataset.step}=${select.value}`);
-  const group = $("group-choice").value;
-  return { ...(group && { "x-litefunc-variables": group }), ...(versions.length && { "x-litefunc-versions": versions.join(",") }) };
+  const chosen = $("variables-choice").value;
+  return { ...(chosen && { "x-litefunc-variables": chosen }), ...(versions.length && { "x-litefunc-versions": versions.join(",") }) };
 }
 
 /* ---------- run and publish ---------- */
@@ -2584,8 +2584,8 @@ function connect() {
   $("new-chain").onclick = queued(newChain);
   connectPages();
   connectCompose();
+  connectVariablesPage();
   connectGroupPage();
-  connectMetagroupPage();
   connectSchedule();
   connectTokens();
   connectActivity();
@@ -2593,8 +2593,8 @@ function connect() {
   connectFiles();
   $("files").onscroll = fadeTabs;
   new ResizeObserver(fadeTabs).observe($("files"));
-  $("group-choice").onchange = () => {
-    localStorage.setItem(groupKey(), $("group-choice").value);
+  $("variables-choice").onchange = () => {
+    localStorage.setItem(choiceKey(), $("variables-choice").value);
     if (fn.test) fn.testDirty = true; // it is part of the saved test
   };
   $("refresh-log").onclick = $("only-errors").onchange = queued(loadCalls);
@@ -2634,8 +2634,8 @@ function connect() {
   for (const event of ["input", "change", "click"]) $("work").addEventListener(event, markUnsaved); // after the handler of the control
 
   window.addEventListener("focus", queued(async () => (await syncWithDisk()) && tab === "versions" && (await renderVersions())));
-  window.addEventListener("focus", queued(() => !$("app").hidden && !$("group-page").hidden && openGroup($("group-title").textContent), false));
-  window.addEventListener("focus", queued(() => !$("app").hidden && !$("metagroup-page").hidden && !openForm && openMetagroup($("metagroup-title").textContent), false));
+  window.addEventListener("focus", queued(() => !$("app").hidden && !$("variables-page").hidden && openVariables($("variables-title").textContent), false));
+  window.addEventListener("focus", queued(() => !$("app").hidden && !$("group-page").hidden && !openForm && openGroup($("group-title").textContent), false));
   // between the two events the browser takes the focus away if the address is also an id, as for the pages of the server
   window.addEventListener("popstate", () => window.addEventListener("hashchange", holdFocus(), { once: true }));
   window.addEventListener("hashchange", () => {
@@ -2651,7 +2651,7 @@ function connect() {
     (e) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || $("app").hidden || $("dialog").open || $("files-dialog").open) return;
       const commands = $("work").hidden ? {} : { s: save, Enter: action(run) };
-      for (const page of ["group", "metagroup"]) if (!$(`${page}-page`).hidden) commands.s = $(`save-${page}`).onclick;
+      for (const page of ["variables", "group"]) if (!$(`${page}-page`).hidden) commands.s = $(`save-${page}`).onclick;
       const command = commands[e.key];
       if (!command) return;
       e.preventDefault();

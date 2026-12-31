@@ -23,9 +23,9 @@ from litefunc.call_log import CallLog
 from litefunc.deployments import activate, active_version, create_deployment, create_version, delete_deployment, describe
 from litefunc.executor import Outcome
 from litefunc.functions import publish
-from litefunc.projects import create_group, create_metagroup, delete_project, group_file
+from litefunc.projects import create_group, create_variables, delete_project, variables_file
 from litefunc.sandbox import Isolation
-from litefunc.server import GROUP_HEADER, VERSIONS_HEADER
+from litefunc.server import VARIABLES_HEADER, VERSIONS_HEADER
 from litefunc.state import engine_folder
 from litefunc.tokens import ON_PROJECTS, PERMISSIONS, TOKEN_HEADER, Tokens
 
@@ -411,14 +411,14 @@ def test_an_uploaded_library_is_installed(client, make, add_wheel):
 def test_a_trial_says_which_variables_are_missing(client, deploy, project, write_chain):
     """It runs all the same, strict or not. A real call says nothing."""
     header = "x-missing-variables"
-    create_group(project, "v")
-    group_file(project, "v").write_text("A=1\nCITTÀ=1\nB=1")
+    create_variables(project, "v")
+    variables_file(project, "v").write_text("A=1\nCITTÀ=1\nB=1")
     deploy("f", yaml="variables: { names: [A, CITTÀ], strict: true }")
     deploy("g", yaml="variables: { names: [CITTÀ, B] }")
     write_chain("c", "f", "g", "f")
     deploy()
-    group_file(project, "v").write_text("A=secret-1")
-    r = client.post(f"{P}/functions/f/run", headers={GROUP_HEADER: "v"})
+    variables_file(project, "v").write_text("A=secret-1")
+    r = client.post(f"{P}/functions/f/run", headers={VARIABLES_HEADER: "v"})
     assert (r.status_code, json.loads(r.headers[header])) == (200, ["CITTÀ"])
     assert json.loads(client.post(f"{P}/functions/f/run").headers[header]) == ["A", "CITTÀ"]
     r = client.post("/api/deployments/d/versions/0003/run/c")
@@ -426,19 +426,19 @@ def test_a_trial_says_which_variables_are_missing(client, deploy, project, write
     for path in ("/d/f", "/d/c"):
         r = client.post(path)
         assert r.status_code == 200 and header not in r.headers
-    group_file(project, "v").write_text("A=1\nCITTÀ=1\nB=1")
+    variables_file(project, "v").write_text("A=1\nCITTÀ=1\nB=1")
     assert header not in client.post("/api/deployments/d/versions/0003/run/c").headers
 
 
-def test_run_with_the_chosen_group(client, make, project):
+def test_run_with_the_chosen_variables(client, make, project):
     make("f", "def handler(event, context): return [context.env.get('A'), [h for h in event.headers if 'litefunc' in h]]")
-    create_group(project, "test")
-    group_file(project, "test").write_text("A=uno")
+    create_variables(project, "test")
+    variables_file(project, "test").write_text("A=uno")
     url = "/api/projects/p/functions/f/run"
     assert client.get(url).json() == [None, []]
-    r = client.get(url, headers={GROUP_HEADER: "test"})
+    r = client.get(url, headers={VARIABLES_HEADER: "test"})
     assert r.json() == ["uno", []] and "x-deployment" not in r.headers
-    assert "«altro»" in error(client.get(url, headers={GROUP_HEADER: "altro"}), 404)["message"]
+    assert "«altro»" in error(client.get(url, headers={VARIABLES_HEADER: "altro"}), 404)["message"]
     assert [(c["project"], c["deployment"], c["test"]) for c in client.get("/api/projects/p/functions/f/calls").json()] == [("p", None, 1)] * 2
 
 
@@ -609,16 +609,16 @@ def test_run_a_chain_with_the_chosen_versions(client, chain, make, project):
     make("upper", "def handler(event, context): return event.text.upper() + context.env.get('END', '')")
     make("last", "def handler(event, context): return event.text + '.'")
     (project / "chains/c.yaml").write_text("steps: [{function: upper}, {function: last}, {function: upper}]")
-    create_group(project, "test")
-    group_file(project, "test").write_text("END=!")
+    create_variables(project, "test")
+    variables_file(project, "test").write_text("END=!")
 
     def run(**headers):
         r = client.post(f"{chain}/run", content="ciao", headers=headers)
         return r.text, r.headers["x-version"]
 
     assert run() == ("CIAO.", "draft, draft, draft")
-    assert run(**{GROUP_HEADER: "test"}) == ("CIAO!.!", "draft, draft, draft")
-    assert run(**{GROUP_HEADER: "test", VERSIONS_HEADER: "upper=0001"}) == ("CIAO.", "0001, draft, 0001")
+    assert run(**{VARIABLES_HEADER: "test"}) == ("CIAO!.!", "draft, draft, draft")
+    assert run(**{VARIABLES_HEADER: "test", VERSIONS_HEADER: "upper=0001"}) == ("CIAO.", "0001, draft, 0001")
     e = error(client.post(f"{chain}/run", headers={VERSIONS_HEADER: "last=0009"}), 404)
     assert (e["chain"], e["function"], e["step"]) == ("c", "last", 2)
     assert {c["test"] for c in client.get(f"{chain}/calls").json()} == {1}
@@ -790,16 +790,16 @@ def test_wrong_deployments(client, deploy):
 
 def test_trial_of_a_deployment(client, deploy, make, project, write_chain):
     """It uses what the version says, whatever the project and the request say now."""
-    create_group(project, "v")
-    create_group(project, "other")
-    group_file(project, "v").write_text("A=uno")
-    group_file(project, "other").write_text("A=due")
+    create_variables(project, "v")
+    create_variables(project, "other")
+    variables_file(project, "v").write_text("A=uno")
+    variables_file(project, "other").write_text("A=due")
     write_chain("c", "f")
     deploy("f", "def handler(e, c): return [c.env['A'], e.path, e.headers.get('cookie')]", "methods: [GET, POST, PATCH]")
     make("f", "broken")
     write_chain("c", text="steps: [")
     url = "/api/deployments/d/versions/0001/run"
-    headers = {GROUP_HEADER: "other", VERSIONS_HEADER: "f=draft"}
+    headers = {VARIABLES_HEADER: "other", VERSIONS_HEADER: "f=draft"}
     assert client.patch(f"{url}/f/a/b", headers=headers).json() == ["uno", "/a/b", None]
     r = client.post(f"{url}/c", headers=headers)
     assert (r.json(), r.headers["x-version"]) == (["uno", "", None], "0001")
@@ -824,7 +824,7 @@ def test_parts_of_a_project(client, make, project, write_chain):
     assert client.get(f"{P}/parts").json() == {"functions": [], "chains": {}, "variables": []}
     make("f"), make("g")
     publish(project, "f"), publish(project, "f")
-    create_group(project, "v")
+    create_variables(project, "v")
     text = write_chain("c", "g", "f", "g", "gone").read_text()
     assert client.get(f"{P}/parts").json() == {
         "functions": [{"name": "f", "versions": ["0002", "0001"]}, {"name": "g", "versions": []}], "chains": {"c": text}, "variables": ["v"],
@@ -837,7 +837,7 @@ def test_parts_of_a_project(client, make, project, write_chain):
     assert client.get(f"{P}/parts").json()["chains"] == {} and client.get(f"{P}/chains/c").json()["functions"] == []
 
 
-def test_group_in_use(client, deploy, project):
+def test_variables_in_use(client, deploy, project):
     assert client.post(f"{P}/variables", json={"name": "v"}).status_code == 201
     error(client.post(f"{P}/variables", json={"name": "v"}), 409)
     before = client.get(f"{P}/variables/v").json()
@@ -846,7 +846,7 @@ def test_group_in_use(client, deploy, project):
     deploy("f", "def handler(e, c): return c.env['A']")
     deploy()
     changes = client.post(f"{P}/variables/v/changes", json={"text": "A=secret-2\nB=1"})
-    assert changes.json() == {"added": ["B"], "changed": ["A"], "removed": [], "deployments": [{"name": "d", "version": "0002"}], "metagroups": [], "required": []}  # only the active one
+    assert changes.json() == {"added": ["B"], "changed": ["A"], "removed": [], "deployments": [{"name": "d", "version": "0002"}], "groups": [], "required": []}  # only the active one
     assert "secret" not in changes.text
     e = error(client.put(f"{P}/variables/v", json={"text": "secret-3", "fingerprint": saved["fingerprint"]}), 422)
     assert "riga 1" in e["message"] and "secret" not in e["message"]
@@ -865,8 +865,8 @@ def test_group_in_use(client, deploy, project):
 
 def test_a_variable_that_is_needed_cannot_be_removed(client, data, deploy, project):
     """Only by a function in service, and only if it is strict. Its value can change."""
-    create_group(project, "v")
-    file = group_file(project, "v")
+    create_variables(project, "v")
+    file = variables_file(project, "v")
     file.write_text("A=secret-1\nB=secret-2\nC=secret-3\nOLD=secret-4")
     deploy("old", yaml="variables: { names: [OLD], strict: true }")
     shutil.rmtree(project / "functions/old")  # from here on, only in a version that is not active
@@ -900,29 +900,29 @@ def test_a_variable_that_is_needed_cannot_be_removed(client, data, deploy, proje
     assert save("NEW=1")[1].status_code == 200
 
 
-META = f"{P}/metagroups"
+GROUPS = f"{P}/groups"
 
 
 @pytest.fixture
 def groups(project):
-    """Two groups that share a name, and the metagroup `both`, where the second one wins."""
+    """Variables with two names, which share one, and the group `both`, where the second ones win."""
     for name, text in (("common", "HOST=secret-1\nLANG=it"), ("live", "HOST=secret-2 # [secret]")):
-        create_group(project, name)
-        group_file(project, name).write_text(text)
-    create_metagroup(project, "both", ["common", "live"])
+        create_variables(project, name)
+        variables_file(project, name).write_text(text)
+    create_group(project, "both", ["common", "live"])
 
 
-def put_group(client, name, text):
+def put_variables(client, name, text):
     return client.put(f"{P}/variables/{name}", json={"text": text, "fingerprint": client.get(f"{P}/variables/{name}").json()["fingerprint"]})
 
 
-def put_metagroup(client, *names):
-    return client.put(f"{META}/both", json={"groups": names, "fingerprint": client.get(f"{META}/both").json()["fingerprint"]})
+def put_group(client, *names):
+    return client.put(f"{GROUPS}/both", json={"variables": names, "fingerprint": client.get(f"{GROUPS}/both").json()["fingerprint"]})
 
 
 @pytest.fixture
 def serve(make, data, project):
-    """Puts f in service in the deployment d, with the metagroup `both`."""
+    """Puts f in service in the deployment d, with the group `both`."""
 
     def _serve(code="def handler(event, context): return 1", yaml=""):
         make("f", code, yaml)
@@ -933,142 +933,142 @@ def serve(make, data, project):
     return _serve
 
 
-def test_metagroups(client, project, groups):
-    assert client.get(META).json() == ["both"] and client.get(f"{P}/variables").json() == ["common", "live"]
+def test_groups(client, project, groups):
+    assert client.get(GROUPS).json() == ["both"] and client.get(f"{P}/variables").json() == ["common", "live"]
     assert client.get(f"{P}/parts").json()["variables"] == ["both", "common", "live"]
-    found = client.get(f"{META}/both").json()
-    assert (found["groups"], found["error"], found["deployments"], found["tests"]) == (["common", "live"], None, [], [])
+    found = client.get(f"{GROUPS}/both").json()
+    assert (found["variables"], found["error"], found["deployments"], found["tests"]) == (["common", "live"], None, [], [])
     assert found["texts"] == {"common": "HOST=secret-1\nLANG=it", "live": "HOST=secret-2 # [secret]"}
 
-    assert client.post(META, json={"name": "other", "groups": ["live"]}).status_code == 201
-    assert list(client.get(f"{META}/other").json()["texts"]) == ["live"]  # only of its groups
+    assert client.post(GROUPS, json={"name": "other", "variables": ["live"]}).status_code == 201
+    assert list(client.get(f"{GROUPS}/other").json()["texts"]) == ["live"]  # only of its variables
     for name, names, code in (("other", ["live"], 409), ("live", ["live"], 409), ("no", ["both"], 422), ("no", [], 422), ("no", [["live"]], 422), ("no", "live", 400)):
-        error(client.post(META, json={"name": name, "groups": names}), code)
+        error(client.post(GROUPS, json={"name": name, "variables": names}), code)
     error(client.post(f"{P}/variables", json={"name": "both"}), 409)
 
-    assert put_metagroup(client, "live", "common").status_code == 200
-    assert client.get(f"{META}/both").json()["groups"] == ["live", "common"]
-    error(client.put(f"{META}/both", json={"groups": ["live"], "fingerprint": found["fingerprint"]}), 409)
+    assert put_group(client, "live", "common").status_code == 200
+    assert client.get(f"{GROUPS}/both").json()["variables"] == ["live", "common"]
+    error(client.put(f"{GROUPS}/both", json={"variables": ["live"], "fingerprint": found["fingerprint"]}), 409)
     for wrong in (["live", "live"], [], ["missing"], ["other"]):
-        error(put_metagroup(client, *wrong), 422)
-        error(client.post(f"{META}/both/changes", json={"groups": wrong}), 422)
+        error(put_group(client, *wrong), 422)
+        error(client.post(f"{GROUPS}/both/changes", json={"variables": wrong}), 422)
     for method, url in (("GET", ""), ("DELETE", ""), ("PUT", ""), ("POST", "/changes")):
         for name in ("missing", "live"):
-            error(client.request(method, f"{META}/{name}{url}", json={"groups": ["live"], "fingerprint": "x"}), 404)
-    assert client.delete(f"{META}/other").status_code == 204 and client.get(META).json() == ["both"]
+            error(client.request(method, f"{GROUPS}/{name}{url}", json={"variables": ["live"], "fingerprint": "x"}), 404)
+    assert client.delete(f"{GROUPS}/other").status_code == 204 and client.get(GROUPS).json() == ["both"]
 
 
-def test_a_damaged_metagroup_can_be_put_right(client, project, groups):
-    (project / "variables/both.yaml").write_text("groups: [common, common]")
-    found = client.get(f"{META}/both").json()
-    assert found["groups"] == [] and "«both»" in found["error"]
+def test_a_damaged_group_can_be_put_right(client, project, groups):
+    (project / "variables/both.yaml").write_text("variables: [common, common]")
+    found = client.get(f"{GROUPS}/both").json()
+    assert found["variables"] == [] and "«both»" in found["error"]
     assert client.get(f"{P}/overview").status_code == 200
-    assert put_metagroup(client, "live").status_code == 200 and client.get(f"{META}/both").json()["error"] is None
-    group_file(project, "live").unlink()  # by hand
-    found = client.get(f"{META}/both").json()
-    assert found["groups"] == ["live"] and found["texts"] == {"live": None}
-    assert put_metagroup(client, "common").status_code == 200
+    assert put_group(client, "live").status_code == 200 and client.get(f"{GROUPS}/both").json()["error"] is None
+    variables_file(project, "live").unlink()  # by hand
+    found = client.get(f"{GROUPS}/both").json()
+    assert found["variables"] == ["live"] and found["texts"] == {"live": None}
+    assert put_group(client, "common").status_code == 200
 
 
-def test_calls_and_trials_with_a_metagroup(client, groups, serve):
+def test_calls_and_trials_with_a_group(client, groups, serve):
     serve("def handler(event, context): return {name: context.env.get(name) for name in ('HOST', 'LANG')}")
     assert client.get("/d/f").json() == {"HOST": "secret-2", "LANG": "it"}
-    assert client.get(f"{P}/functions/f/run", headers={GROUP_HEADER: "both"}).json() == {"HOST": "secret-2", "LANG": "it"}
-    assert put_metagroup(client, "live", "common").status_code == 200
+    assert client.get(f"{P}/functions/f/run", headers={VARIABLES_HEADER: "both"}).json() == {"HOST": "secret-2", "LANG": "it"}
+    assert put_group(client, "live", "common").status_code == 200
     assert client.get("/d/f").json()["HOST"] == "secret-1"  # from the next call
 
 
-def test_a_metagroup_that_cannot_be_read_is_not_saved(client, project, groups, serve):
+def test_a_group_that_cannot_be_read_is_not_saved(client, project, groups, serve):
     """Also without the page, which asks for the changes first: the calls would stop."""
     serve(yaml="variables: { names: [HOST], strict: true }")
-    create_group(project, "hand")
-    group_file(project, "hand").write_text("only-a-secret")
-    for r in (put_metagroup(client, "hand"), client.post(f"{META}/both/changes", json={"groups": ["common", "hand"]})):
+    create_variables(project, "hand")
+    variables_file(project, "hand").write_text("only-a-secret")
+    for r in (put_group(client, "hand"), client.post(f"{GROUPS}/both/changes", json={"variables": ["common", "hand"]})):
         assert "«hand»" in error(r, 422)["message"] and "secret" not in r.text
     assert client.get("/d/f").status_code == 200
 
 
-@pytest.mark.parametrize("text", ["HOST=a\nFROM=Shop: secret-3", "groups: [common]\nPASSWORD=secret-3: x", "groups: [common\nPASSWORD: 'secret-3'"])
-def test_a_damaged_metagroup_does_not_show_its_content(client, project, groups, serve, text):
-    """It can be a group with the wrong extension: the values would reach who can only call, and the log."""
+@pytest.mark.parametrize("text", ["HOST=a\nFROM=Shop: secret-3", "variables: [common]\nPASSWORD=secret-3: x", "variables: [common\nPASSWORD: 'secret-3'"])
+def test_a_damaged_group_does_not_show_its_content(client, project, groups, serve, text):
+    """It can be variables with the wrong extension: the values would reach who can only call, and the log."""
     serve()
     (project / "variables/both.yaml").write_text(text)
-    for r in (client.get("/d/f"), client.get(f"{P}/overview"), client.get(f"{META}/both")):
+    for r in (client.get("/d/f"), client.get(f"{P}/overview"), client.get(f"{GROUPS}/both")):
         assert "«both»" in r.text and "secret-3" not in r.text
 
 
-def test_putting_a_group_right_says_what_is_still_missing(client, project, groups, serve):
+def test_putting_variables_right_says_what_is_still_missing(client, project, groups, serve):
     """While it could not be read nobody could tell. It does not block: the calls are stopped, and would stay so."""
     serve(yaml="variables: { names: [LANG], strict: true }")
-    group_file(project, "live").write_text("by hand, and wrong")
-    assert put_group(client, "common", "HOST=1").status_code == 200
+    variables_file(project, "live").write_text("by hand, and wrong")
+    assert put_variables(client, "common", "HOST=1").status_code == 200
     lost = client.post(f"{P}/variables/live/changes", json={"text": "HOST=2"}).json()["required"]
     assert lost == [{"deployment": "d", "function": "f", "names": ["LANG"], "strict": False}]
-    assert put_group(client, "live", "HOST=2").status_code == 200
+    assert put_variables(client, "live", "HOST=2").status_code == 200
 
 
-def test_who_uses_a_group_through_a_metagroup(client, project, groups, serve):
+def test_who_uses_variables_through_a_group(client, project, groups, serve):
     serve()
     (project / "functions/f/tests").mkdir(exist_ok=True)
     (project / "functions/f/tests/uno.json").write_text('{"variables": "both"}')
     use = {"name": "d", "version": "0001", "active": True}
-    whole, part = client.get(f"{META}/both").json(), client.get(f"{P}/variables/common").json()
+    whole, part = client.get(f"{GROUPS}/both").json(), client.get(f"{P}/variables/common").json()
     assert whole["deployments"] == [use] and part["deployments"] == [use | {"through": "both"}]
     assert whole["tests"] == [{"id": "functions/f", "test": "uno"}] and part["tests"] == [{"id": "functions/f", "test": "uno", "through": "both"}]
     found = client.get(f"{P}/overview").json()
     assert [(g["name"], g["used"], len(g["deployments"])) for g in found["variables"]] == [("common", True, 1), ("live", True, 1)]
-    assert [(g["name"], g["count"], g["used"], len(g["deployments"])) for g in found["metagroups"]] == [("both", 2, True, 1)]
+    assert [(g["name"], g["count"], g["used"], len(g["deployments"])) for g in found["groups"]] == [("both", 2, True, 1)]
 
-    assert "metagruppi: both" in error(client.delete(f"{P}/variables/common"), 409)["message"]
-    assert "d/0001" in error(client.delete(f"{META}/both"), 409)["message"]
+    assert "gruppi: both" in error(client.delete(f"{P}/variables/common"), 409)["message"]
+    assert "d/0001" in error(client.delete(f"{GROUPS}/both"), 409)["message"]
 
 
-def test_what_a_group_changes_in_its_metagroups(client, project, groups, serve):
-    create_metagroup(project, "idle", ["live", "common"])  # no deployment uses it
+def test_what_some_variables_change_in_their_groups(client, project, groups, serve):
+    create_group(project, "idle", ["live", "common"])  # no deployment uses it
     serve()
     r = client.post(f"{P}/variables/common/changes", json={"text": "HOST=secret-3\nLANG=en\nNEW=1"})
     assert r.json() == {
         "added": ["NEW"], "changed": ["HOST", "LANG"], "removed": [], "required": [],
         "deployments": [{"name": "d", "version": "0001", "through": "both"}],
-        "metagroups": [{"name": "both", "added": ["NEW"], "changed": ["LANG"], "removed": [], "covered": {"HOST": "live"}}],
+        "groups": [{"name": "both", "added": ["NEW"], "changed": ["LANG"], "removed": [], "covered": {"HOST": "live"}}],
     }  # fmt: skip
-    [both] = client.post(f"{P}/variables/live/changes", json={"text": ""}).json()["metagroups"]
+    [both] = client.post(f"{P}/variables/live/changes", json={"text": ""}).json()["groups"]
     assert both == {"name": "both", "added": [], "changed": ["HOST"], "removed": [], "covered": {}}  # that of common is back
-    r = client.post(f"{META}/both/changes", json={"groups": ["live"]})
+    r = client.post(f"{GROUPS}/both/changes", json={"variables": ["live"]})
     assert r.json() == {"added": [], "changed": [], "removed": ["LANG"], "deployments": [{"name": "d", "version": "0001"}], "required": []}
     assert "secret" not in r.text
 
 
-def test_a_needed_variable_cannot_be_lost_in_a_metagroup(client, project, groups, serve):
+def test_a_needed_variable_cannot_be_lost_in_a_group(client, project, groups, serve):
     serve(yaml="variables: { names: [HOST, LANG], strict: true }")
-    create_group(project, "blank")
-    group_file(project, "blank").write_text("LANG=")
-    assert put_group(client, "live", "").status_code == 200  # the one of common is back
-    for refused in (put_group(client, "common", "LANG=it"), put_metagroup(client, "live"), put_metagroup(client, "common", "blank")):
+    create_variables(project, "blank")
+    variables_file(project, "blank").write_text("LANG=")
+    assert put_variables(client, "live", "").status_code == 200  # the one of common is back
+    for refused in (put_variables(client, "common", "LANG=it"), put_group(client, "live"), put_group(client, "common", "blank")):
         assert "«f»" in error(refused, 422)["message"]
-    assert put_metagroup(client, "blank", "common").status_code == 200  # an empty value that is covered
-    [lost] = client.post(f"{META}/both/changes", json={"groups": ["common", "blank"]}).json()["required"]
+    assert put_group(client, "blank", "common").status_code == 200  # an empty value that is covered
+    [lost] = client.post(f"{GROUPS}/both/changes", json={"variables": ["common", "blank"]}).json()["required"]
     assert lost == {"deployment": "d", "function": "f", "names": ["LANG"], "strict": True}
-    group_file(project, "common").write_text("only-a-secret")  # its calls are already stopped
-    assert put_group(client, "common", "NEW=1").status_code == 200
+    variables_file(project, "common").write_text("only-a-secret")  # its calls are already stopped
+    assert put_variables(client, "common", "NEW=1").status_code == 200
 
 
-def test_group_linked_outside_cannot_be_edited(client, make, tmp_path, project):
+def test_variables_linked_outside_cannot_be_edited(client, make, tmp_path, project):
     make("f", "def handler(event, context): return context.env['A']")
-    create_group(project, "v")
+    create_variables(project, "v")
     (tmp_path / "shared.env").write_text("A=1")
-    group_file(project, "v").unlink()
+    variables_file(project, "v").unlink()
     (project / "variables/v.env").symlink_to(tmp_path / "shared.env")
     found = client.get(f"{P}/variables/v").json()
     assert (found["text"], found["fingerprint"]) == (None, None)
-    assert client.get(f"{P}/functions/f/run", headers={GROUP_HEADER: "v"}).text == "1"
+    assert client.get(f"{P}/functions/f/run", headers={VARIABLES_HEADER: "v"}).text == "1"
     error(client.put(f"{P}/variables/v", json={"text": "A=2", "fingerprint": "x"}), 422)
     assert (tmp_path / "shared.env").read_text() == "A=1"
 
 
 def test_overview(client, data, deploy, make, project, write_chain):
-    create_group(project, "v")
-    group_file(project, "v").write_text("KEY=secret-1\nOTHER=x")
+    create_variables(project, "v")
+    variables_file(project, "v").write_text("KEY=secret-1\nOTHER=x")
     write_chain("c", "f")
     deploy("f")
     publish(project, "f")
@@ -1097,8 +1097,8 @@ def test_overview(client, data, deploy, make, project, write_chain):
 
 
 def test_home(client, data, deploy, make, project, write_chain):
-    create_group(project, "v")
-    group_file(project, "v").write_text("KEY=secret-1")
+    create_variables(project, "v")
+    variables_file(project, "v").write_text("KEY=secret-1")
     write_chain("c", "f")
     deploy("f")
     client.post("/d/c")
@@ -1112,7 +1112,7 @@ def test_home(client, data, deploy, make, project, write_chain):
     assert r.json() == [p, {"name": "rotto"} | nothing, {"name": "vuoto"} | nothing]
     assert "secret" not in r.text and "KEY" not in r.text
 
-    group_file(project, "v").unlink()
+    variables_file(project, "v").unlink()
     [first, *_] = client.get("/api/home").json()
     assert first["deployments"][0]["problem"] and first["variables"] == 0
 
@@ -1163,10 +1163,10 @@ def test_unreadable_active_version_stops_only_its_deployment(client, data, deplo
 
 
 def test_overview_survives_files_broken_by_hand(client, data, deploy, project, tmp_path, write_chain):
-    create_group(project, "good")
-    create_group(project, "v")
+    create_variables(project, "good")
+    create_variables(project, "v")
     deploy("f")
-    group_file(project, "v").write_text("only-a-secret")
+    variables_file(project, "v").write_text("only-a-secret")
     write_chain("bytes").write_bytes(b"\xff")
     write_chain("shape", text="steps: [")
     (tmp_path / "outside.yaml").write_text("steps: [{function: f}]")
@@ -1190,12 +1190,12 @@ def test_overview_survives_files_broken_by_hand(client, data, deploy, project, t
 
 def test_files_without_read_permission(client, data, deploy, project, write_chain):
     """Each one spoils its own row, and another version can still be activated: it is the way out."""
-    create_group(project, "v")
-    create_group(project, "w")
+    create_variables(project, "v")
+    create_variables(project, "w")
     chain = write_chain("c", "f")
     deploy("f")
     create_version(data, "d", {"functions": {"f": "0001"}, "chains": {}, "variables": "w"})
-    group_file(project, "v").chmod(0)
+    variables_file(project, "v").chmod(0)
     chain.chmod(0)
     r = client.get(f"{P}/overview")
     assert r.status_code == 200 and str(project) not in r.text
@@ -1206,8 +1206,8 @@ def test_files_without_read_permission(client, data, deploy, project, write_chai
     assert found.status_code == 200 and found.json()["missing"] == [] and not found.json()["problems"]["variables"]
 
 
-def test_group_lists_the_tests_that_use_it(client, make, project, write_chain):
-    create_group(project, "v")
+def test_variables_name_the_tests_that_use_them(client, make, project, write_chain):
+    create_variables(project, "v")
     make("f")
     write_chain("c", "f")
     for path, content in {
@@ -1227,8 +1227,8 @@ def test_group_lists_the_tests_that_use_it(client, make, project, write_chain):
 
 def test_what_an_activation_changes(client, data, deploy, project, write_chain):
     for name, text in (("v", "A=secret-1\nB=secret-2"), ("w", "A=secret-3")):
-        create_group(project, name)
-        group_file(project, name).write_text(text)
+        create_variables(project, name)
+        variables_file(project, name).write_text(text)
     write_chain("c", "f")
     deploy("f")
     text = "steps: [{function: f}, {function: f}]"
@@ -1253,7 +1253,7 @@ def test_what_an_activation_changes(client, data, deploy, project, write_chain):
     error(activate("0002", None), 409)
     error(activate("0002", "0002"), 409)
     assert activate("0002", "0001").status_code == 204
-    group_file(project, "w").write_text("only-a-secret")
+    variables_file(project, "w").write_text("only-a-secret")
     assert "only-a-secret" not in error(activate("0002", "0002"), 422)["message"]
     detail = client.get("/api/deployments/d").json()
     assert detail["problems"]["variables"] and detail["calls"] == {}  # only trials so far
@@ -1262,8 +1262,8 @@ def test_what_an_activation_changes(client, data, deploy, project, write_chain):
 
 def test_activation_without_something_to_compare(client, data, deploy, project):
     """A first activation, and one that replaces a version that cannot be read."""
-    create_group(project, "v")
-    group_file(project, "v").write_text("A=1")
+    create_variables(project, "v")
+    variables_file(project, "v").write_text("A=1")
     deploy("f")
     client.get("/d/f")
     assert client.get("/api/deployments/d").json()["calls"] == {"f": {"calls": 1, "errors": 0}}
@@ -1282,19 +1282,19 @@ def test_activation_without_something_to_compare(client, data, deploy, project):
 
 
 def test_activation_says_which_variables_are_missing(client, data, deploy, project):
-    create_group(project, "v")
-    group_file(project, "v").write_text("A=secret-1\nB=secret-2")
+    create_variables(project, "v")
+    variables_file(project, "v").write_text("A=secret-1\nB=secret-2")
     deploy("f", yaml="variables: { names: [A, B], strict: true }")
     deploy("g", yaml="variables: { names: [A, C] }")
     create_version(data, "d", {"functions": {"f": "0001", "g": "0001"}, "chains": {}, "variables": "v"})
     url = "/api/deployments/d/versions/0003/activation"
     assert client.get(url).json()["required"] == {"g": {"names": ["C"], "strict": False}}
-    group_file(project, "v").write_text("A=secret-1\nB=")
+    variables_file(project, "v").write_text("A=secret-1\nB=")
     r = client.get(url)
     assert r.json()["required"] == {"f": {"names": ["B"], "strict": True}, "g": {"names": ["C"], "strict": False}}
     refused = client.post("/api/deployments/d/activate", json={"version": "0003", "active": "0002"})
     assert "«f»" in error(refused, 422)["message"] and "secret" not in r.text + refused.text
-    group_file(project, "v").write_text("=")  # nobody knows which ones there are: `problems` says why
+    variables_file(project, "v").write_text("=")  # nobody knows which ones there are: `problems` says why
     assert client.get(url).json()["required"] == {} and client.get(url).json()["problems"]["variables"]
 
 
@@ -1380,7 +1380,7 @@ NEEDS = {  # the table of the design, written out by hand and not taken from the
         "GET /projects/{project}/overview",
         "GET /projects/{project}/dashboard",
         "GET /projects/{project}/variables",
-        "GET /projects/{project}/metagroups",
+        "GET /projects/{project}/groups",
         "GET /projects/{project}/deployments",
         "GET /projects/{project}/functions",
         "GET /projects/{project}/chains",
@@ -1409,15 +1409,15 @@ NEEDS = {  # the table of the design, written out by hand and not taken from the
     ],
     "secrets": [
         "POST /projects/{project}/variables",
-        "GET /projects/{project}/variables/{group}",
-        "PUT /projects/{project}/variables/{group}",
-        "DELETE /projects/{project}/variables/{group}",
-        "POST /projects/{project}/variables/{group}/changes",
-        "POST /projects/{project}/metagroups",
-        "GET /projects/{project}/metagroups/{group}",
-        "PUT /projects/{project}/metagroups/{group}",
-        "DELETE /projects/{project}/metagroups/{group}",
-        "POST /projects/{project}/metagroups/{group}/changes",
+        "GET /projects/{project}/variables/{name}",
+        "PUT /projects/{project}/variables/{name}",
+        "DELETE /projects/{project}/variables/{name}",
+        "POST /projects/{project}/variables/{name}/changes",
+        "POST /projects/{project}/groups",
+        "GET /projects/{project}/groups/{name}",
+        "PUT /projects/{project}/groups/{name}",
+        "DELETE /projects/{project}/groups/{name}",
+        "POST /projects/{project}/groups/{name}/changes",
     ],
     "write": [
         "DELETE /projects/{project}",
@@ -1503,7 +1503,7 @@ def test_an_operation_cannot_exist_without_a_permission(data, environments, monk
 @pytest.fixture
 def ask(data, deploy, project, write_chain):
     """Asks for an operation of the table, without a body, on the project p: it has one thing of each kind."""
-    create_group(project, "v")
+    create_variables(project, "v")
     write_chain("c", "f")
     deploy("f")
     log_call(data, "of-p", "p")
@@ -1512,9 +1512,9 @@ def ask(data, deploy, project, write_chain):
         if not (data / "deployments/d").exists():
             deploy()
         method, path = operation.split(" ")
-        names = {"deployments": "d", "chains": "c"}
+        names = {"deployments": "d", "chains": "c", "variables": "v"}
         values = {
-            "project": "p", "name": next((names[part] for part in path.split("/") if part in names), "f"), "group": "v", "version": "0001",
+            "project": "p", "name": next((names[part] for part in path.split("/") if part in names), "f"), "version": "0001",
             "function": "f", "target": "f", "path": "" if "/run" in path else "x", "test": "t", "id": "of-p" if "/calls/" in path else "x",
             "before": "0001", "after": "draft",
         }  # fmt: skip
@@ -1650,10 +1650,10 @@ def test_a_release_token_cannot_write_chains(client, data, deploy, using, write_
 
 
 def test_releasing_with_a_token(client, data, make, project, using, write_chain):
-    """The example of the design, with a chain and a group of variables."""
+    """The example of the design, with a chain and some variables."""
     make("orders", "def handler(event, context): return 'old'")
     publish(project, "orders")
-    create_group(project, "prod")
+    create_variables(project, "prod")
     text = write_chain("c", "orders").read_text()
     create_deployment(data, "p", "live", {"functions": {"orders": "0001"}, "chains": {"c": text}, "variables": "prod"})
     activate(data, "live", "0001")
@@ -1677,18 +1677,18 @@ def test_releasing_with_a_token(client, data, make, project, using, write_chain)
 def test_a_token_for_one_deployment(data, make, project, using):
     make("f", yaml=EVERY_DAY)
     publish(project, "f")
-    for name, group in (("live", "prod"), ("trial", "test")):
-        create_group(project, group)
-        create_deployment(data, "p", name, {"functions": {"f": "0001"}, "chains": {}, "variables": group})
+    for name, variables in (("live", "prod"), ("trial", "test")):
+        create_variables(project, variables)
+        create_deployment(data, "p", name, {"functions": {"f": "0001"}, "chains": {}, "variables": variables})
         activate(data, name, "0001")
     limited, whole = using({"p/trial": ["deploy"]}), using({"p": ["deploy"]})
 
-    def create(caller, name, group):
-        return caller.post(f"/api/deployments/{name}/versions", json={"functions": {"f": "0001"}, "chains": {}, "variables": group})
+    def create(caller, name, variables):
+        return caller.post(f"/api/deployments/{name}/versions", json={"functions": {"f": "0001"}, "chains": {}, "variables": variables})
 
     assert limited.post(f"{P}/functions/f/publish").status_code == 200
-    for group in ("test", None):
-        assert create(limited, "trial", group).status_code == 201
+    for variables in ("test", None):
+        assert create(limited, "trial", variables).status_code == 201
     assert error(create(limited, "trial", "prod"), 403)["message"] == "serve il permesso deploy sul progetto «p»"
     error(create(limited, "trial", "missing"), 403)
     assert create(whole, "trial", "prod").status_code == 201
@@ -2052,9 +2052,9 @@ def rows(data):
 
 def test_what_changes_something_is_an_action(app):
     """Whoever adds an operation chooses: an action, or a place among those that change nothing."""
-    nothing = {"POST /syntax", "POST /schedule/next", "POST /projects/{project}/packages/inspect", "POST /projects/{project}/variables/{group}/changes", "POST /projects/{project}/metagroups/{group}/changes"}
+    nothing = {"POST /syntax", "POST /schedule/next", "POST /projects/{project}/packages/inspect", "POST /projects/{project}/variables/{name}/changes", "POST /projects/{project}/groups/{name}/changes"}
     found = {operation: endpoint.action for operation, endpoint in declared(app)}
-    private = {"GET /projects/{project}/variables/{group}", "GET /projects/{project}/metagroups/{group}", "GET /calls/{id}/recording"}  # they show the values, and the requests
+    private = {"GET /projects/{project}/variables/{name}", "GET /projects/{project}/groups/{name}", "GET /calls/{id}/recording"}  # they show the values, and the requests
     expected = {operation for operation in found if not operation.startswith("GET ")} - nothing | private
     assert {operation for operation, action in found.items() if action} == expected and nothing < found.keys()
     assert len(expected) == 54 and actions.MINOR < set(found.values())
@@ -2120,10 +2120,10 @@ def test_details(app, client, data, monkeypatch):
     for text in ("KEY=1", "# only a note\nKEY=1", "KEY=2\nB=1", "B=2\nC=1\nA=1"):
         found = do("GET", f"{variables}/prod").json()
         do("PUT", f"{variables}/prod", {"text": text, "fingerprint": found["fingerprint"]})
-    do("POST", "/projects/shop/metagroups", {"name": "all", "groups": ["prod"]})
-    found = do("GET", "/projects/shop/metagroups/all").json()
-    do("PUT", "/projects/shop/metagroups/all", {"groups": ["prod"], "fingerprint": found["fingerprint"]})
-    do("DELETE", "/projects/shop/metagroups/all")
+    do("POST", "/projects/shop/groups", {"name": "all", "variables": ["prod"]})
+    found = do("GET", "/projects/shop/groups/all").json()
+    do("PUT", "/projects/shop/groups/all", {"variables": ["prod"], "fingerprint": found["fingerprint"]})
+    do("DELETE", "/projects/shop/groups/all")
     do("DELETE", f"{variables}/prod")
 
     parts = {"functions": {"f": "0001", "g": "0001"}, "chains": {}, "variables": None}
@@ -2198,10 +2198,10 @@ def test_details(app, client, data, monkeypatch):
         ("variables.save", "prod", "+B, ~KEY"),
         ("variables.read", "prod", None),
         ("variables.save", "prod", "+A, +C, ~B, -KEY"),
-        ("metagroup.create", None, "all: prod"),
-        ("metagroup.read", "all", "prod"),
-        ("metagroup.save", "all", "prod"),
-        ("metagroup.delete", "all", None),
+        ("variables.create_group", None, "all: prod"),
+        ("variables.read_group", "all", "prod"),
+        ("variables.save_group", "all", "prod"),
+        ("variables.delete_group", "all", None),
         ("variables.delete", "prod", None),
         ("deployment.create", None, "live 0001"),
         ("deployment.version", "live", "0002"),
@@ -2239,7 +2239,7 @@ def test_details(app, client, data, monkeypatch):
 
 def test_nothing_secret_is_written(client, data, make, project, using):
     make("f", "def handler(event, context): raise ValueError(event.text)")
-    create_group(project, "v")
+    create_variables(project, "v")
     hidden, url, code = "s3cr3t", f"{P}/variables/v", f"{P}/functions/f/files/handler.py"
 
     def fingerprint(url):
@@ -2257,7 +2257,7 @@ def test_nothing_secret_is_written(client, data, make, project, using):
     error(client.post(f"{P}/functions/f/run", content=hidden), 500)
     secret = client.post("/api/tokens", json=NEW_TOKEN).json()["token"]
     error(client.post("/api/tokens", json=NEW_TOKEN | {"name": hidden, "type": hidden}), 422)
-    assert len(rows(data)) == 13  # also the two readings of the group
+    assert len(rows(data)) == 13  # also the two readings of the variables
     half = secret[: len(secret) // 2]
     for caller in (client, using({"p": ["read"]})):
         for piece in (secret, half):  # by mistake, instead of the identifier or of a name
@@ -2311,8 +2311,8 @@ def test_an_action_on_a_deployment_that_cannot_be_read(client, data, reserved, u
 
 def test_variables_that_could_not_be_read(client, data, project):
     """What a save has changed is not known: better to say so than wrong names, or nothing as if nothing had changed."""
-    create_group(project, "v")
-    file, url = group_file(project, "v"), f"{P}/variables/v"
+    create_variables(project, "v")
+    file, url = variables_file(project, "v"), f"{P}/variables/v"
     for before in (b"KEY=1\nwrong", b"KEY=\xff"):
         file.write_bytes(before)
         fingerprint = hashlib.sha256(before).hexdigest()[:16]
@@ -2330,8 +2330,8 @@ def test_variables_that_could_not_be_read(client, data, project):
 
 @pytest.fixture
 def save_variables(client, data, project):
-    """Saves each text in the same group, one after the other, and returns what their rows say."""
-    create_group(project, "v")
+    """Saves each text in the same variables, one after the other, and returns what their rows say."""
+    create_variables(project, "v")
     url = f"{P}/variables/v"
 
     def _save(*texts):

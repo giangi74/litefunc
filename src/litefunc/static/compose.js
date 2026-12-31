@@ -45,10 +45,10 @@ function fill(found, base, { functions, chains, variables }) {
   $("compose-name").value = "";
   showWhere();
 
-  const groups = ["", ...found.variables].map((name) => [name, name || t("run.no_variables")]);
+  const choices = ["", ...found.variables].map((name) => [name, name || t("run.no_variables")]);
   // what is gone stays in the menu, for the service to refuse it: it must not be left out without saying so
-  if (variables && !found.variables.includes(variables)) groups.push([variables, `${variables} (${t("deployment.gone")})`]);
-  $("compose-variables").replaceChildren(...options(groups));
+  if (variables && !found.variables.includes(variables)) choices.push([variables, `${variables} (${t("deployment.gone")})`]);
+  $("compose-variables").replaceChildren(...options(choices));
   $("compose-variables").value = variables ?? "";
 
   const versions = new Map(found.functions.map((f) => [f.name, f.versions]));

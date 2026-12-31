@@ -62,6 +62,12 @@ def test_filters(data):
         {"id": "3f9c1a2b", "name": "ci"}, {"id": "bb42380c", "name": "release script"}, {"id": "terminal", "name": None}]  # fmt: skip
 
 
+def test_groups_of_variables_under_their_first_name(data):
+    """They were called metagroups: the rows written then have the text, and the filter, of those of today."""
+    actions.add(data, "metagroup.create", 201, project="p")
+    assert [row["action"] for row in actions.read(data, kind="variables")["actions"]] == ["variables.create_group"]
+
+
 def test_saves_and_trials_are_asked_for(data):
     actions.add(data, "function.save", 200)
     actions.add(data, "function.run", 200, detail="id1")

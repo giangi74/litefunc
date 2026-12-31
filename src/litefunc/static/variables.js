@@ -1,5 +1,5 @@
 /**
- * The text of a group of variables as rows, and back, with the same rules as `parse_variables` in the service.
+ * The text of some variables as rows, and back, with the same rules as `parse_variables` in the service.
  * The description of a variable is the comment after its value. With "[secret]" at its start, or after any "#", the value is sensitive.
  */
 
@@ -82,16 +82,16 @@ export function readText(text) {
 }
 
 /**
- * What a metagroup gives: the variables of its groups one after the other, and the last one wins. Each one says from which `group`
+ * What a group gives: its variables one after the other, and the last one wins. Each one says `from` which name
  * it comes, and in `covered` what it takes the place of. In the same order in which the service puts them together.
  */
 export function combine(order, texts) {
   const found = new Map();
-  for (const group of order) {
-    for (const { name, value, secret } of readText(texts[group]).rows) {
+  for (const from of order) {
+    for (const { name, value, secret } of readText(texts[from]).rows) {
       const before = found.get(name);
-      const covered = !before ? [] : before.group === group ? before.covered : [...before.covered, before]; // twice in a group: the second one
-      found.set(name, { name, value, secret, group, covered });
+      const covered = !before ? [] : before.from === from ? before.covered : [...before.covered, before]; // twice in the same text: the second one
+      found.set(name, { name, value, secret, from, covered });
     }
   }
   return [...found.values()];
@@ -136,15 +136,15 @@ export function rowErrors(rows) {
     if (row.deleted || isBlank(row)) return {};
     const { name, value, description } = row;
     const errors = {};
-    if (!name) errors.name = "group.name_missing";
-    else if (name.search(LINE_ENDS) >= 0) errors.name = "group.one_line";
-    else if (name.includes("=")) errors.name = "group.name_equals";
-    else if (name.startsWith("#")) errors.name = "group.name_hash";
-    else if (edgeSpaces(name)) errors.name = "group.name_spaces";
-    else if (names.has(name)) errors.name = "group.name_repeated";
-    if (value.search(LINE_ENDS) >= 0) errors.value = "group.one_line";
-    else if (quote(value) === undefined) errors.value = "group.value_quotes";
-    if (describe(description).includes("=")) errors.description = "group.description_equals";
+    if (!name) errors.name = "variables.name_missing";
+    else if (name.search(LINE_ENDS) >= 0) errors.name = "variables.one_line";
+    else if (name.includes("=")) errors.name = "variables.name_equals";
+    else if (name.startsWith("#")) errors.name = "variables.name_hash";
+    else if (edgeSpaces(name)) errors.name = "variables.name_spaces";
+    else if (names.has(name)) errors.name = "variables.name_repeated";
+    if (value.search(LINE_ENDS) >= 0) errors.value = "variables.one_line";
+    else if (quote(value) === undefined) errors.value = "variables.value_quotes";
+    if (describe(description).includes("=")) errors.description = "variables.description_equals";
     names.add(name);
     return errors;
   });

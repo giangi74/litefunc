@@ -15,8 +15,8 @@ from litefunc.call_log import CallLog
 from litefunc.executor import Outcome
 from litefunc.functions import EngineError, is_valid_name, publish
 from litefunc.i18n import LANGUAGES, language
-from litefunc.projects import create_group, group_file
-from litefunc.server import GROUP_HEADER
+from litefunc.projects import create_variables, variables_file
+from litefunc.server import VARIABLES_HEADER
 
 BASE = "http://localhost:8080"
 HANDLER = "def handler(event, context):\n    print('=riga')\n    return context.env.get('KEY', 'none')\n"
@@ -60,8 +60,8 @@ def function(client, make, deploy, project):
     folder = project / "functions/f"
     (folder / "tests").mkdir()
     (folder / "tests/uno.json").write_text("{}")
-    create_group(project, "v")
-    group_file(project, "v").write_text("KEY=segreto")
+    create_variables(project, "v")
+    variables_file(project, "v").write_text("KEY=segreto")
     deploy()
     assert client.get("/d/f").text == "segreto"
     drafts.stash_draft(project, "f")  # never in a zip
@@ -113,7 +113,7 @@ def test_export_files(make, tmp_path):
 @pytest.mark.parametrize("code, delimiter", [("it", ";"), ("en", ",")])
 def test_export_logs(client, function, code, delimiter):
     client.headers["accept-language"] = code
-    client.post("/api/projects/p/functions/f/run", headers={GROUP_HEADER: "v"})
+    client.post("/api/projects/p/functions/f/run", headers={VARIABLES_HEADER: "v"})
     text = download(client, "?logs=1").read("f/logs/calls.csv").decode("utf-8-sig")
     rows = list(csv.DictReader(io.StringIO(text), delimiter=delimiter))
     assert list(rows[0]) == ["id", "date_utc", "version", "status", "duration_ms", "cpu_ms", "memory_bytes", "error", "log"]

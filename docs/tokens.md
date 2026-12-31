@@ -9,7 +9,7 @@ You create and revoke a token in the **Tokens** page of the console, and send it
 | `call` | Calling the functions and the chains in service | Yes |
 | `read` | Reading code, tests, versions, deployments, logs and statistics; never the values of the variables | Yes |
 | `deploy` | Publishing the draft that is already there; creating, trying and activating versions of the deployments | Yes, but it runs code written by others with the variables of the deployment: if that code returns them or writes them to the log, they can be read |
-| `secrets` | Reading and changing the groups of variables and the metagroups | Yes, if function isolation is active. Whoever changes the variables can make commands run, but only inside that project |
+| `secrets` | Reading and changing the variables and their groups | Yes, if function isolation is active. Whoever changes the variables can make commands run, but only inside that project |
 | `write` | Changing, trying and deleting functions, chains and tests; uploading zips; deleting deployments | Yes, if function isolation is active. Whoever writes the code can run it, and so also reads the variables of that project |
 | `monitor` | Reading the state of LiteFunc for a monitoring system, and nothing else | Yes. Whoever has it sees the names of projects, deployments, functions and chains |
 

@@ -8,7 +8,7 @@
 - Dentro una funzione `psutil.Process()` e `/proc/<os.getpid()>` danno errore o leggono un altro processo; `/proc/self` funziona. I programmi a 32 bit non partono.
 - Una risposta non può superare la memoria della funzione, e mai 512 MB; un messaggio d'errore, 8 MB.
 - Se `data/` è su un altro disco, collegalo prima di eliminare le librerie non usate: se al suo posto c'è una cartella vuota si eliminano anche quelle in uso, e si installano di nuovo alla prima chiamata.
-- `live` e `prova` nello stesso progetto condividono bozze e gruppi di variabili, e chi ha `deploy` su uno solo dei due legge comunque tutto il progetto, compresi i log dell'altro. Per tenerli separati del tutto servono due progetti.
+- `live` e `prova` nello stesso progetto condividono bozze e variabili, e chi ha `deploy` su uno solo dei due legge comunque tutto il progetto, compresi i log dell'altro. Per tenerli separati del tutto servono due progetti.
 - `read` mostra log e test salvati: se una funzione scrive un segreto nel log, o se salvi come test una chiamata registrata che lo contiene, si legge. Mostra anche ciò che si è pubblicato attraverso un collegamento messo a mano nella bozza verso un file esterno, perché pubblicare ne copia il contenuto. Gli zip con dei collegamenti sono rifiutati.
 - I permessi seguono il nome del progetto: se lo elimini e ne crei un altro uguale, i token di prima valgono anche per quello. Lo stesso vale per le librerie, che restano sul disco finché non premi **Elimina le librerie non usate**. Se hai eliminato il progetto per una libreria dannosa, dai a quello nuovo un altro nome: il pulsante lascia le librerie installate nell'ultima ora, e una dannosa può cambiare la propria data per restare.
 - La pagina **Attività** dice quale token ha fatto una cosa, non quale persona: se in due usano lo stesso, non si distinguono. Conviene crearne uno a testa, con un nome che si riconosce.
@@ -31,7 +31,7 @@
 - Le chiamate che aspettano un nuovo tentativo lasciano il posto alle altre, e non c'è un limite a quante possono aspettare.
 - Quando il servizio si ferma, le chiamate in corso hanno 5 secondi per finire; poi si interrompono, e i tentativi che mancano non si fanno. Se era in corso una funzione a orario, il log dice che è stata interrotta.
 - Una funzione a orario presente in due deployment attivi, o su due istanze, parte in ognuno: per fermarne uno c'è **Sospendi**.
-- Cambiare un valore in un gruppo di variabili cambia subito i deployment che lo usano, e dalla console non si torna al valore di prima.
+- Cambiare il valore di una variabile cambia subito i deployment che la usano, e dalla console non si torna al valore di prima.
 - Gli aggiornamenti di sicurezza delle librerie non arrivano da soli: bisogna pubblicare di nuovo la funzione e aggiornare il deployment.
 - La versione di Python e i programmi di sistema sono quelli del container, uguali per tutti: un'immagine nuova può cambiarli anche per i deployment esistenti.
 - LiteFunc non controlla che davanti ci sia HTTPS: senza, i token viaggiano in chiaro.

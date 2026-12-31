@@ -1,4 +1,4 @@
-"""Projects: folders that hold functions, chains and groups of environment variables."""
+"""Projects: folders that hold functions, chains and environment variables."""
 
 import shutil
 import uuid
@@ -39,25 +39,25 @@ def delete_project(data: Path, name: str) -> None:
     shutil.rmtree(aside)
 
 
-# ---------- groups of environment variables ----------
+# ---------- environment variables ----------
 
 
-def list_groups(project: Path) -> list[str]:
+def list_variables(project: Path) -> list[str]:
     return sorted(f.stem for f in (project / "variables").glob("*.env") if is_valid_name(f.stem))
 
 
-def group_file(project: Path, group: str) -> Path:
-    file = project / "variables" / f"{group}.env"
-    if not is_valid_name(group) or not file.is_file():
-        raise EngineError(404, t("group.not_found", name=group))
+def variables_file(project: Path, name: str) -> Path:
+    file = project / "variables" / f"{name}.env"
+    if not is_valid_name(name) or not file.is_file():
+        raise EngineError(404, t("variables.not_found", name=name))
     return file
 
 
 def _check_new(project: Path, name: str) -> None:
-    """Groups and metagroups are chosen in the same way, so they share the names."""
+    """Variables and their groups are chosen in the same way, so they share the names."""
     if not is_valid_name(name):
         raise EngineError(422, t("name.invalid"))
-    for suffix, key in ((".env", "group.exists"), (".yaml", "metagroup.exists")):
+    for suffix, key in ((".env", "variables.exists"), (".yaml", "group.exists")):
         if (project / "variables" / f"{name}{suffix}").exists():
             raise EngineError(409, t(key, name=name))
 
@@ -71,122 +71,123 @@ def _create(file: Path, text: str, key: str) -> None:
         raise EngineError(409, t(key, name=file.stem)) from None
 
 
-def create_group(project: Path, group: str) -> None:
-    _check_new(project, group)
-    _create(project / "variables" / f"{group}.env", "", "group.exists")
+def create_variables(project: Path, name: str) -> None:
+    _check_new(project, name)
+    _create(project / "variables" / f"{name}.env", "", "variables.exists")
 
 
-def _read_variables(project: Path, group: str) -> dict[str, str]:
-    file = group_file(project, group)
+def _read_file(project: Path, name: str) -> dict[str, str]:
+    file = variables_file(project, name)
     try:
         return parse_variables(file.read_text(encoding="utf-8"))
     except UnicodeDecodeError as e:  # its message would show some of the content
-        raise EngineError(500, t("group.unreadable", name=group, reason=e.reason)) from None
+        raise EngineError(500, t("variables.unreadable", name=name, reason=e.reason)) from None
     except ValueError as e:
-        raise EngineError(500, t("group.unreadable", name=group, reason=e)) from e
+        raise EngineError(500, t("variables.unreadable", name=name, reason=e)) from e
     except OSError as e:  # its message would show the path on the disk
-        raise EngineError(500, t("group.unreadable", name=group, reason=e.strerror)) from e
+        raise EngineError(500, t("variables.unreadable", name=name, reason=e.strerror)) from e
 
 
-def read_group(project: Path, group: str | None, edited: dict | None = None) -> dict[str, str]:
+def read_variables(project: Path, name: str | None, edited: dict | None = None) -> dict[str, str]:
     """
-    The variables of a group, or of a metagroup: those of its groups one after the other, and the last one wins. No group,
-    no variables. `edited` has what a group (its variables) or a metagroup (its groups) would hold after a change not yet saved.
+    The variables with a name, or those of a group: its members one after the other, and the last one wins. No name, no
+    variables. `edited` has what some variables (their values) or a group (its members) would hold after a change not yet saved.
     """
     edited = edited or {}
-    if group is None:
+    if name is None:
         return {}
-    if not is_metagroup(project, group):
-        return edited[group] if group in edited else _read_variables(project, group)
+    if not is_group(project, name):
+        return edited[name] if name in edited else _read_file(project, name)
     variables = {}
-    for name in edited[group] if group in edited else members(project, group):
+    for member in edited[name] if name in edited else members(project, name):
         try:
-            variables |= edited[name] if name in edited else _read_variables(project, name)
+            variables |= edited[member] if member in edited else _read_file(project, member)
         except EngineError as e:  # going on without it would give wrong values in silence
-            raise EngineError(e.code, t("metagroup.member", name=group, reason=e.message)) from e
+            raise EngineError(e.code, t("group.member", name=name, reason=e.message)) from e
     return variables
 
 
-# ---------- metagroups: groups one after the other ----------
+# ---------- groups: variables one after the other ----------
 
 
-def is_metagroup(project: Path, name: str) -> bool:
-    """Not if there is a group with that name, and the other was written by hand: the group goes on as before."""
+def is_group(project: Path, name: str) -> bool:
+    """Not if there are variables with that name, and the group was written by hand: they go on as before."""
     file = project / "variables" / f"{name}.yaml"
     return is_valid_name(name) and not file.with_suffix(".env").exists() and file.is_file()
 
 
-def list_metagroups(project: Path) -> list[str]:
-    return sorted(f.stem for f in (project / "variables").glob("*.yaml") if is_metagroup(project, f.stem))
+def list_groups(project: Path) -> list[str]:
+    return sorted(f.stem for f in (project / "variables").glob("*.yaml") if is_group(project, f.stem))
 
 
-def metagroup_file(project: Path, name: str) -> Path:
-    if not is_metagroup(project, name):
-        raise EngineError(404, t("metagroup.not_found", name=name))
+def group_file(project: Path, name: str) -> Path:
+    if not is_group(project, name):
+        raise EngineError(404, t("group.not_found", name=name))
     return project / "variables" / f"{name}.yaml"
 
 
 def members(project: Path, name: str) -> list[str]:
-    """The groups of a metagroup, in order. A group has only itself."""
-    if not is_metagroup(project, name):
+    """The names of the variables of a group, in order. Plain variables have only themselves."""
+    if not is_group(project, name):
         return [name]
     try:
-        content = yaml.load(metagroup_file(project, name).read_text(encoding="utf-8"), Loader=yaml.BaseLoader)  # names are text, also 123
-        if not isinstance(content, dict) or content.keys() != {"groups"} or not _are_members(content["groups"]):
+        content = yaml.load(group_file(project, name).read_text(encoding="utf-8"), Loader=yaml.BaseLoader)  # names are text, also 123
+        [(key, names)] = content.items() if isinstance(content, dict) else ()
+        if key not in ("variables", "groups") or not _are_members(names):  # "groups" is how the first ones were written
             raise ValueError
     except (yaml.YAMLError, RecursionError, ValueError):  # the message would show some of the content, which can have values if it was written by hand
-        raise EngineError(500, t("metagroup.unreadable", name=name, reason=t("metagroup.content"))) from None
+        raise EngineError(500, t("group.unreadable", name=name, reason=t("group.content"))) from None
     except OSError as e:
-        raise EngineError(500, t("metagroup.unreadable", name=name, reason=e.strerror)) from e
-    return content["groups"]
+        raise EngineError(500, t("group.unreadable", name=name, reason=e.strerror)) from e
+    return names
 
 
-def _are_members(groups: object) -> bool:
+def _are_members(names: object) -> bool:
     """At least one, and none twice."""
-    return isinstance(groups, list) and all(isinstance(name, str) for name in groups) and 0 < len(groups) == len(set(groups))
+    return isinstance(names, list) and all(isinstance(name, str) for name in names) and 0 < len(names) == len(set(names))
 
 
-def metagroup_text(project: Path, groups: list[str]) -> str:
-    """The content of the file. EngineError 422 if it cannot hold these groups: not another metagroup, for example."""
-    if not _are_members(groups):
-        raise EngineError(422, t("metagroup.shape"))
-    if unknown := [name for name in groups if name not in list_groups(project)]:
-        raise EngineError(422, t("metagroup.unknown", names=", ".join(unknown)))
-    return yaml.safe_dump({"groups": groups}, sort_keys=False)
+def group_text(project: Path, names: list[str]) -> str:
+    """The content of the file. EngineError 422 if it cannot hold these names: that of another group, for example."""
+    if not _are_members(names):
+        raise EngineError(422, t("group.shape"))
+    if unknown := [name for name in names if name not in list_variables(project)]:
+        raise EngineError(422, t("group.unknown", names=", ".join(unknown)))
+    return yaml.safe_dump({"variables": names})
 
 
-def create_metagroup(project: Path, name: str, groups: list[str]) -> None:
+def create_group(project: Path, name: str, names: list[str]) -> None:
     _check_new(project, name)
-    _create(project / "variables" / f"{name}.yaml", metagroup_text(project, groups), "metagroup.exists")
+    _create(project / "variables" / f"{name}.yaml", group_text(project, names), "group.exists")
 
 
-def users_of(project: Path, group: str) -> list[str]:
-    """The names that lead to a group: its own, and those of the metagroups that hold it. One that cannot be read is left out."""
-    found = [group]
-    for name in list_metagroups(project):
+def users_of(project: Path, name: str) -> list[str]:
+    """The names that lead to some variables: their own, and those of the groups that hold them. One that cannot be read is left out."""
+    found = [name]
+    for group in list_groups(project):
         with suppress(EngineError):
-            if group in members(project, name):
-                found.append(name)
+            if name in members(project, group):
+                found.append(group)
     return found
 
 
 def results(project: Path, names: list[str], edited: dict | None = None) -> dict[str, dict[str, str]]:
-    """What each group or metagroup gives, as in `read_group`. One that cannot be read is left out: its calls are already stopped."""
+    """What each name gives, as in `read_variables`. One that cannot be read is left out: its calls are already stopped."""
     found = {}
     for name in names:
         with suppress(EngineError):
-            found[name] = read_group(project, name, edited)
+            found[name] = read_variables(project, name, edited)
     return found
 
 
-def covering(project: Path, name: str, group: str) -> dict[str, str]:
-    """In a metagroup, the variables of the groups that come after one, each with the group that wins."""
-    groups = members(project, name)
-    return {variable: later for later in groups[groups.index(group) + 1 :] for variable in _read_variables(project, later)}
+def covering(project: Path, group: str, name: str) -> dict[str, str]:
+    """In a group, what the members after one of them set: each variable with the name of the member that wins."""
+    names = members(project, group)
+    return {variable: later for later in names[names.index(name) + 1 :] for variable in _read_file(project, later)}
 
 
 def changed_variables(before: str, after: str) -> dict[str, list[str]]:
-    """What a new content changes in a group: only the names, never the values."""
+    """What a new content changes in some variables: only the names, never the values."""
     new = parse_variables(after)
     try:
         return compared(parse_variables(before), new)

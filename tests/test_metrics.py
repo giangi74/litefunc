@@ -18,7 +18,7 @@ from litefunc.call_log import CallLog
 from litefunc.deployments import activate, create_deployment, delete_deployment, pause
 from litefunc.executor import Outcome
 from litefunc.functions import publish
-from litefunc.projects import create_group
+from litefunc.projects import create_variables
 from litefunc.tokens import TOKEN_HEADER, Tokens
 
 BASE = "http://localhost:8080"
@@ -150,7 +150,7 @@ def metrics_of(app, data) -> dict:
 
 def service(project, make, write_chain, deploy) -> str:
     """The function f, the chain c and report, which has a schedule."""
-    create_group(project, "v")
+    create_variables(project, "v")
     make("f")
     publish(project, "f")
     write_chain("c", "f")
@@ -245,7 +245,7 @@ def handler(event, context):
         assert metrics_of(app, data)["queue"]["refused"] == 0
 
 
-def test_missing_group(client, data, project, make, write_chain, deploy):
+def test_missing_variables(client, data, project, make, write_chain, deploy):
     service(project, make, write_chain, deploy)
     (project / "variables/v.env").unlink()
     found = metrics_of(client.app, data)
@@ -466,7 +466,7 @@ def test_nothing_private_comes_out_of_the_log(client, data, deploy, column, sche
 
 
 def test_nothing_private_comes_out(client, data, project, write_chain, deploy):
-    create_group(project, "v")
+    create_variables(project, "v")
     (project / "variables/v.env").write_text("KEY=SECRET-variable\n")
     write_chain("c", "f")
     deploy("f", "def handler(event, context):\n    print('SECRET-log')\n    raise RuntimeError('SECRET-error')  # SECRET-code\n")

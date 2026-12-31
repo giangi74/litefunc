@@ -17,7 +17,7 @@ from litefunc.call_log import CallLog, Spool
 from litefunc.deployments import activate, create_deployment, create_version, pause
 from litefunc.executor import Outcome
 from litefunc.options import Options
-from litefunc.projects import create_group, group_file
+from litefunc.projects import create_variables, variables_file
 from litefunc.scheduler import Scheduler, due
 from litefunc.server import Engine
 from litefunc.state import engine_folder
@@ -73,8 +73,8 @@ def test_a_late_turn_starts_each_time_once(data, deploy):
 
 
 def test_params_and_variables_reach_the_function(play, deploy, project):
-    create_group(project, "v")
-    group_file(project, "v").write_text("KEY=secret")
+    create_variables(project, "v")
+    variables_file(project, "v").write_text("KEY=secret")
     deploy("report", """
         def handler(event, context):
             assert (event.method, event.path, event.params, event.headers, event.body) == ("POST", "", {"a": "1", "b": ["x", "y"]}, {}, b"")
@@ -179,9 +179,9 @@ def test_every_schedule_runs_even_if_the_service_is_busy(play, deploy):
 
 
 def test_what_cannot_start_is_in_the_log(play, deploy, project):
-    create_group(project, "v")
+    create_variables(project, "v")
     deploy("report", OK, SEVEN)
-    group_file(project, "v").unlink()
+    variables_file(project, "v").unlink()
     [row] = play((T - 60, T))
     assert (row["function"], row["version"], row["schedule"], row["status"]) == ("report", "0001", 1, 500) and "«v»" in row["error"]
 

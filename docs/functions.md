@@ -14,13 +14,13 @@ data/
       versions/            published copies, each with the full list of its libraries
       stash/               drafts set aside
     chains/<name>.yaml     chains
-    variables/<group>.env  variables and secrets, one NAME=value per line
-    variables/<name>.yaml  metagroups: several groups one after the other, groups: [common, live]
+    variables/<name>.env   variables and secrets, one NAME=value per line
+    variables/<name>.yaml  groups of variables: several names one after the other, variables: [common, live]
   deployments/<name>/
     active                 number of the active version
     paused.json            suspended scheduled functions, if any
     debug.json             functions whose debug is on, if any
-    versions/<number>.yaml functions, chains and group of variables of each version
+    versions/<number>.yaml functions, chains and name of the variables of each version
   templates/<name>/        your templates: draft/, tests/ and info.json with the description
   tokens.json              names, permissions and hashes of the tokens
   settings.json            settings of the server changed in the console
@@ -85,10 +85,10 @@ variables:                   # those it needs: the console checks that they are 
 ```
 
 - A cron expression has five fields: minute, hour, day of the month, month, day of the week (0 or 7 is Sunday). Write it in quotes: without them, an initial asterisk has another meaning in YAML. If both the day of the month and the day of the week are given, one of the two is enough.
-- The parameters arrive in `event.params`, always as text. They are part of the function and end up in Git: passwords belong in the group of variables.
+- The parameters arrive in `event.params`, always as text. They are part of the function and end up in Git: passwords belong in the variables.
 - A scheduled function does not answer at its address, not even with `public: true`, but it can be used in a chain. Chains do not start on a schedule.
 - `context.due` is the planned moment of the start and `context.previous` the planned start before it, of the same time: between the two is the period to work on, the same in every attempt. `context.last_attempt` says whether it is the last one.
-- `variables` is a check, not a limit: the function receives the whole group anyway. With `strict` a version of the deployment is not created and not activated if its group lacks one of them, or has it empty, and nobody can remove it while the function is in service. Calls are never stopped.
+- `variables` is a check, not a limit: the function receives all of them anyway. With `strict` a version of the deployment is not created and not activated if its variables lack one of them, or have it empty, and nobody can remove it while the function is in service. Calls are never stopped.
 - There is a new attempt after an exception, when time is up or when a process is interrupted; not after `InvalidData`, `Failure` with a code from 400 to 499 or a `Response` with an error code. Every attempt starts from the beginning, with the request as it was at first, and repeats what had already succeeded too. The caller waits for the outcome of the last one.
 
 Each function runs in a small container of its own, created inside the one of LiteFunc. It sees only its code, its libraries, its variables and the files of the call: not the other projects, and not even the other functions of its own project. How it works, and how to know whether it is active, is in the guide, under **Function isolation**.

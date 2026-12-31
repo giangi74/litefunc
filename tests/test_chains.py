@@ -11,7 +11,7 @@ from litefunc.chains import Step, check_chain, create_chain, list_chains, is_pub
 from litefunc.deployments import activate
 from litefunc.executor import Executor
 from litefunc.functions import EngineError
-from litefunc.projects import create_group, group_file
+from litefunc.projects import create_variables, variables_file
 from litefunc.tokens import Tokens
 
 BASE = "http://localhost:8080"
@@ -480,10 +480,10 @@ def test_what_a_step_says_to_the_caller(anonymous, deploy, write_chain, failure,
 
 def test_a_public_chain_that_cannot_start(anonymous, client, deploy, data, project, write_chain):
     """Whoever calls without a token is told to look in the log: the reason must be there."""
-    create_group(project, "v")
+    create_variables(project, "v")
     public_chain(write_chain, "f")
     deploy("f")
-    group_file(project, "v").unlink()  # by hand
+    variables_file(project, "v").unlink()  # by hand
     r = anonymous.post("/d/c")
     generic(r, 500)
     row = CallLog(data / "calls.db").get(r.headers["x-call-id"])

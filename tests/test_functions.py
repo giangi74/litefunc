@@ -44,7 +44,7 @@ def test_required_variables(make):
 @pytest.mark.parametrize("value", [
     "[A]", "A", "{}", "{ strict: true }", "{ names: [] }", "{ names: A }", "{ names: [A, A] }", "{ names: [[A]] }", "{ names: [A], other: 1 }",
     "{ names: [A], strict: 1 }", "{ names: [A], strict: 'true' }",
-    "{ names: [''] }", "{ names: ['A=B'] }", "{ names: ['#A'] }", "{ names: [' A'] }", '{ names: ["A\\nB"] }',  # no group could have them
+    "{ names: [''] }", "{ names: ['A=B'] }", "{ names: ['#A'] }", "{ names: [' A'] }", '{ names: ["A\\nB"] }',  # there can be no such variables
 ])  # fmt: skip
 def test_wrong_required_variables(make, value):
     with pytest.raises(ValueError, match="variables"):

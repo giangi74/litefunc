@@ -14,13 +14,13 @@ data/
       versions/            copie pubblicate, ognuna con l'elenco completo delle sue librerie
       stash/               bozze messe da parte
     chains/<nome>.yaml     catene
-    variables/<gruppo>.env variabili e segreti, una riga NOME=valore ciascuno
-    variables/<nome>.yaml  metagruppi: più gruppi uno dopo l'altro, groups: [common, live]
+    variables/<nome>.env   variabili e segreti, una riga NOME=valore ciascuno
+    variables/<nome>.yaml  gruppi di variabili: più nomi uno dopo l'altro, variables: [common, live]
   deployments/<nome>/
     active                 numero della versione attiva
     paused.json            funzioni a orario sospese, se ce ne sono
     debug.json             funzioni con il debug acceso, se ce ne sono
-    versions/<numero>.yaml funzioni, catene e gruppo di variabili di ogni versione
+    versions/<numero>.yaml funzioni, catene e nome delle variabili di ogni versione
   templates/<nome>/        i tuoi modelli: draft/, tests/ e info.json con la descrizione
   tokens.json              nomi, permessi e impronte dei token
   settings.json            impostazioni del server cambiate dalla console
@@ -85,10 +85,10 @@ variables:                   # quelle che servono: la console controlla che ci s
 ```
 
 - Un'espressione cron ha cinque campi: minuto, ora, giorno del mese, mese, giorno della settimana (0 o 7 è domenica). Scrivila tra virgolette: senza, un asterisco iniziale ha un altro significato in YAML. Se sono indicati sia il giorno del mese sia quello della settimana, basta che ne valga uno.
-- I parametri arrivano in `event.params`, sempre come testo. Fanno parte della funzione e finiscono in Git: le password vanno nel gruppo di variabili.
+- I parametri arrivano in `event.params`, sempre come testo. Fanno parte della funzione e finiscono in Git: le password vanno nelle variabili.
 - Una funzione a orario non risponde al suo indirizzo, neanche con `public: true`, ma si può usare in una catena. Le catene non partono a orario.
 - `context.due` è il momento previsto della partenza e `context.previous` la partenza prevista prima, dello stesso orario: tra i due c'è il periodo su cui lavorare, uguale in tutti i tentativi. `context.last_attempt` dice se è l'ultimo.
-- `variables` è un controllo, non un limite: la funzione riceve comunque tutto il gruppo. Con `strict` una versione del deployment non si crea e non si attiva se nel suo gruppo ne manca una, o è vuota, e nessuno può toglierla finché la funzione è in servizio. Le chiamate non vengono mai fermate.
+- `variables` è un controllo, non un limite: la funzione le riceve comunque tutte. Con `strict` una versione del deployment non si crea e non si attiva se tra le sue variabili ne manca una, o è vuota, e nessuno può toglierla finché la funzione è in servizio. Le chiamate non vengono mai fermate.
 - Si riprova dopo un'eccezione, il tempo scaduto o un processo interrotto; non dopo `InvalidData`, `Failure` con un codice da 400 a 499 o una `Response` con un codice d'errore. Ogni tentativo ricomincia da capo, con la richiesta com'era all'inizio, e ripete anche ciò che era già riuscito. Chi chiama aspetta l'esito dell'ultimo.
 
 Ogni funzione gira in un piccolo container tutto suo, creato dentro quello di LiteFunc. Vede solo il suo codice, le sue librerie, le sue variabili e i file della chiamata: non gli altri progetti, e nemmeno le altre funzioni del suo progetto. Come funziona, e come sapere se è attivo, è nella guida, alla voce **Isolamento delle funzioni**.
