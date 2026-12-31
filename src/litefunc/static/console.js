@@ -2293,7 +2293,7 @@ async function loadCalls() {
   const calls = await api("GET", functionPath(errors ? "/calls?errors=1" : "/calls"));
   if (owner !== fn) return;
   $("log-caption").textContent = errors ? t("log.caption_errors") : t("log.caption");
-  renderCalls(calls, errors, $("calls"), $("call-log"), (call) => {
+  renderCalls(calls, errors ? t("log.no_errors") : t("log.empty"), $("calls"), $("call-log"), (call) => {
     const { test, deployment, deployment_version: version } = call;
     const used = isChain(owner.id) || call.version === "draft" ? call.version.replaceAll("draft", t("log.draft")) : versionChip("functions", call.version);
     return [dotted(test && t("log.trial"), deployment && chip("deployments", deployment, [part("version", version)]), launchText(call), call.token_name), used];
@@ -2301,11 +2301,11 @@ async function loadCalls() {
 }
 
 /**
- * Fills a table of calls, which are only the errors if `errors` says so. `who` gives the contents of the second and third
- * column, and `head` is the name of the third. A click on a call shows its whole number and its log, then `open` gets the
- * call: null as long as none is chosen.
+ * Fills a table of calls, which says `empty` if there are none. `who` gives the contents of the second and third column,
+ * and `head` is the name of the third. A click on a call shows its whole number and its log, then `open` gets the call:
+ * null as long as none is chosen.
  */
-function renderCalls(calls, errors, table, text, who, head = t("log.version"), open = () => {}) {
+function renderCalls(calls, empty, table, text, who, head = t("log.version"), open = () => {}) {
   let chosen;
   text.textContent = t("log.choose");
   open(null);
@@ -2334,7 +2334,7 @@ function renderCalls(calls, errors, table, text, who, head = t("log.version"), o
       return row;
     }),
   );
-  if (!calls.length) table.replaceChildren(el("tr", {}, el("td", { colSpan: 8, class: "muted" }, errors ? t("log.no_errors") : t("log.empty"))));
+  if (!calls.length) table.replaceChildren(el("tr", {}, el("td", { colSpan: 8, class: "muted" }, empty)));
 }
 
 /* ---------- versions ---------- */

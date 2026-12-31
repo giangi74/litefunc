@@ -24,6 +24,7 @@ from litefunc.functions import publish
 from litefunc.projects import create_group, delete_project, group_file
 from litefunc.sandbox import Isolation
 from litefunc.server import GROUP_HEADER, VERSIONS_HEADER
+from litefunc.state import engine_folder
 from litefunc.tokens import ON_PROJECTS, PERMISSIONS, TOKEN_HEADER, Tokens
 
 VERSION = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text())["project"]["version"]
@@ -2282,6 +2283,39 @@ def test_an_expired_recording_is_not_shown(client, data, deploy):
         assert client.get(f"/api/calls/{id}/recording").status_code == code
         assert [row["recorded"] for row in client.get("/api/deployments/d/calls").json()] == [code == 200]
     assert file.exists()
+
+
+def test_all_the_recorded_calls(client, data, deploy):
+    """However many they are, and however many others have come after."""
+    deploy("f")
+    log, folder, now = client.app.state.console.history, engine_folder(data) / "debug/d/f" / ("0" * 32), time.time()
+    folder.mkdir(parents=True)
+
+    def add(id, ago, status=200, saved=True, **extra):
+        where = {"project": "p", "deployment": "d", "deployment_version": "0001"} | extra
+        log.add(id, "f", "0001", now - ago, Outcome(status, None, {}, b"", None, "", 1), **where)
+        if saved:
+            (folder / f"{id}.json").touch()
+
+    def found(query):
+        rows = client.get(f"/api/deployments/d/calls{query}").json()
+        assert "recorded" not in query or all(row["recorded"] for row in rows)
+        return [row["id"] for row in rows]
+
+    assert found("?recorded=1") == []
+    for i in range(150):
+        add(f"saved-{i}", 1000 + i, status=200 if i % 60 else 500)
+    for i in range(110):
+        add(f"later-{i}", 100 + i, status=404, saved=False)
+    for id, where in (("trial", {"test": True}), ("another", {"deployment": "e"}), ("before", {"project": "q"})):
+        add(id, 10, **where)
+    add("expired", 5000)
+    os.utime(folder / "expired.json", (now - 86460,) * 2)
+    assert found("?recorded=1") == [f"saved-{i}" for i in range(150)]
+    assert found("?recorded=1&errors=1") == ["saved-0", "saved-60", "saved-120"]
+    assert found("") == found("?errors=1") == [f"later-{i}" for i in range(100)]
+    assert client.delete(f"{DEBUG}/recordings").status_code == 204
+    assert found("?recorded=1") == found("?recorded=1&errors=1") == []
 
 
 def test_recordings_on_a_disk_that_does_not_answer(client, data, deploy, capsys):

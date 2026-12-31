@@ -594,10 +594,12 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     @api("GET", "/deployments/{name}/calls", needs="read")
     async def deployment_calls(request):
         found = describe(data, request.path_params["name"])
-        errors = "errors" in request.query_params
+        errors, only = "errors" in request.query_params, "recorded" in request.query_params
+        recorded = await run_in_threadpool(recordings.ids, data, found["name"]) if only else None
         # with the project, because another one may have used the name
-        rows = engine.history.recent(project=found["project"], deployment=found["name"], errors=errors)
-        recorded = await run_in_threadpool(recordings.ids, data, found["name"])
+        rows = engine.history.recent(project=found["project"], deployment=found["name"], errors=errors, among=recorded)
+        if not only:  # after the rows, or the latest call could be there without its mark
+            recorded = await run_in_threadpool(recordings.ids, data, found["name"])
         return [row | {"recorded": row["id"] in recorded} for row in rows]
 
     # ---------- functions ----------

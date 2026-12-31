@@ -264,20 +264,26 @@ class CallLog:
         return rows
 
     def recent(
-        self, function: str | None = None, limit: int = 100, *, project: str | None = None, deployment: str | None = None, errors: bool = False
-    ) -> list[dict]:
+        self, function: str | None = None, limit: int = 100, *, project: str | None = None, deployment: str | None = None, errors: bool = False,
+        among: set[str] | None = None,
+    ) -> list[dict]:  # fmt: skip
         """
         Latest calls first, without their log. With a deployment, only the real calls and not the trials. With `errors`,
-        only the outcomes from 400 on: they may be few and old, and have their own index.
+        only the outcomes from 400 on: they may be few and old, and have their own index. With `among`, only the calls with
+        these ids, and all of them: the limit does not count.
         """
         self.collect()
         failed = "status >= 400 AND" if errors else ""  # as in the index, or SQLite does not use it
+        chosen = "id IN (SELECT value FROM json_each(:among)) AND" if among is not None else ""  # one value: SQLite takes only so many
         rows = self._execute(
-            f"SELECT {SUMMARY} FROM calls WHERE {failed} (:function IS NULL OR function = :function)"
+            f"SELECT {SUMMARY} FROM calls WHERE {failed} {chosen} (:function IS NULL OR function = :function)"
             " AND (:project IS NULL OR project = :project)"
             " AND (:deployment IS NULL OR (deployment = :deployment AND NOT test)) ORDER BY start DESC LIMIT :limit",
-            {"function": function, "project": project, "deployment": deployment, "limit": limit},
-        )
+            {
+                "function": function, "project": project, "deployment": deployment,
+                "limit": limit if among is None else -1, "among": json.dumps(list(among or ())),
+            },
+        )  # fmt: skip
         return [dict(r) for r in rows]
 
     def all(self, function: str, project: str | None = None) -> Iterator[dict]:

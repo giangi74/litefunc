@@ -13,7 +13,7 @@ from test_server import BASE, RETRY, client, together  # noqa: F401  (client is 
 
 from litefunc import recordings
 from litefunc.call_log import CallLog
-from litefunc.deployments import Release, delete_deployment
+from litefunc.deployments import Release, activate, create_deployment, delete_deployment
 from litefunc.executor import FunctionRequest, Outcome
 from litefunc.functions import EngineError
 from litefunc.recordings import KEPT, LIMIT, Recorder, clean, debugging, delete, find, ids, recorded, start, stop
@@ -394,6 +394,32 @@ def test_cleaning_stays_in_its_folder(data, tmp_path):
     os.utime(folder(data) / "d/f/x/old.json", (0, 0))
     clean(data)
     assert (outside / "kept").exists() and [file.name for file in (tmp_path / "elsewhere/d/f").iterdir()] == ["linked"]
+
+
+def test_a_file_that_cannot_be_read_is_said_once(client, deploy, data, capsys):  # noqa: F811
+    deploy("f", ONE)
+    activate(data, "e", create_deployment(data, "p", "e", {"functions": {"f": "0001"}, "chains": {}, "variables": None}))
+    f, other = "/d/f", "/e/f"
+    broken, others = (data / "deployments" / name / "debug.json" for name in "de")
+
+    def said(*urls):
+        for url in urls:
+            assert client.get(url).text == "1"
+        return capsys.readouterr().err.splitlines()
+
+    broken.mkdir()
+    [line] = said(f, f, f)  # nobody is debugging it
+    assert "«d»" in line and "Is a directory" in line
+    others.mkdir()
+    [line] = said(other, f, other)  # one does not silence the other
+    assert "«e»" in line
+    broken.rmdir()
+    start(data, "d", "f", 60, 100)
+    assert said(f) == [] and len(files(data)) == 1
+    broken.unlink()
+    broken.mkdir()
+    [line] = said(f, f, other)  # it is another time
+    assert "«d»" in line
 
 
 def test_the_engine_cleans_once_a_minute(data, environments, monkeypatch, capsys):

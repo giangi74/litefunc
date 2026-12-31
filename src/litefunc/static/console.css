@@ -502,6 +502,7 @@ a.link:hover { background: none; text-decoration: underline; }
   .calls td:first-child { flex-basis: 100%; }
 }
 .calls td:first-child .sign { margin-left: 6px; color: var(--variables); }
+#deployment-tab-log > .bar { flex-wrap: wrap; row-gap: 4px; padding-block: 2px; }
 .call { display: flex; flex-direction: column; overflow: auto; } /* it scrolls only where little room is left for the log */
 .call > .bar { flex-wrap: wrap; }
 .call > .bar > button { white-space: normal; }

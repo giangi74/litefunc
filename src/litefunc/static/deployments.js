@@ -385,10 +385,14 @@ async function runDeployment() {
 }
 
 async function loadDeploymentCalls() {
-  const errors = $("only-deployment-errors").checked;
-  const calls = await api("GET", deploymentPath(errors ? "/calls?errors=1" : "/calls"));
-  $("deployment-log-caption").textContent = errors ? t("deployment.log_caption_errors") : t("deployment.log_caption");
-  renderCalls(calls, errors, $("deployment-calls"), $("deployment-call-log"), (call) => {
+  const [errors, only] = [$("only-deployment-errors").checked, $("only-recorded").checked];
+  const query = [errors && "errors=1", only && "recorded=1"].filter(Boolean).join("&");
+  const calls = await api("GET", deploymentPath(`/calls${query && `?${query}`}`));
+  const [caption, empty] = only
+    ? errors ? [t("deployment.log_caption_recorded_errors"), t("log.no_recorded_errors")] : [t("deployment.log_caption_recorded"), t("log.no_recorded")]
+    : errors ? [t("deployment.log_caption_errors"), t("log.no_errors")] : [t("deployment.log_caption"), t("log.empty")];
+  $("deployment-log-caption").textContent = caption;
+  renderCalls(calls, empty, $("deployment-calls"), $("deployment-call-log"), (call) => {
     const chain = isChain(call.function);
     return [dotted(chip(chain ? "chains" : "functions", nameOf(call.function), [!chain && part("version", call.version)]), launchText(call), call.token_name), versionChip("deployments", call.deployment_version)];
   }, t("log.deployment"), openCall);
@@ -432,6 +436,9 @@ function readRecording(owner) {
       if (recorded === owner) showNoTest(e.message);
     }
     return found;
+  }, (e) => {
+    if (recorded === owner) showNoTest(errorText(e), "error");
+    throw e;
   }));
 }
 
@@ -483,7 +490,7 @@ function bodyParts({ body, size, cut }, type, isForm = false) {
  * The test that repeats a recorded request, in the shape that `readTest` reads. An error, with the reason, if the function would
  * receive something else: not all of it was recorded, or the form of the tests, the browser or the engine would change it.
  */
-export function testFrom(request) {
+function testFrom(request) {
   const { method, path, body, size } = request;
   const type = typeOf(request) ?? "";
   const kind = type.split(";")[0].trim().toLowerCase();
@@ -524,7 +531,7 @@ async function saveAsTest() {
   const owner = recorded;
   if (owner.saving) return; // pressed twice: Enter in the dialog also presses the button again
   owner.saving = true;
-  await readRecording(owner).catch((e) => recorded === owner && showNoTest(errorText(e), "error"));
+  await readRecording(owner).catch(() => {}); // it has already said why
   const isThere = () => recorded === owner && $("save-recording").checkVisibility(); // or the user has moved on
   await queued(() => owner.test && isThere() && askTest(owner), false)();
   owner.saving = false;
@@ -576,5 +583,5 @@ export function connectPages() {
   $("run-deployment").onclick = action(runDeployment);
   for (const id of ["deployment-version", "deployment-target"]) $(id).onchange = queued(() => (clearTrial(), renderTrial()), false);
   $("deployment-test").onchange = clearTrial;
-  $("only-deployment-errors").onchange = queued(loadDeploymentCalls, false);
+  $("only-deployment-errors").onchange = $("only-recorded").onchange = queued(loadDeploymentCalls, false);
 }

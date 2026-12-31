@@ -82,6 +82,7 @@ def service(browser, data, project, environments, make):
         page.on("console", lambda m: errors.append(m.text) if "Content Security Policy" in m.text or "web worker" in m.text else None)
         page.sent, page.data, page.app = [], data, app
         page.on("request", page.sent.append)
+        page.on("requestfailed", lambda r: print(r.url, r.failure))  # with a test that fails: a fault of the computer, or of the code?
         page.set_default_timeout(8000)
         page.base = f"http://{host}:{port}"
         page.goto(f"{page.base}/console#/p/functions/alfa/code")
@@ -6381,6 +6382,76 @@ def test_reading_the_log_again_also_updates_the_notice(mirror, calls, data):
     expect(mirror.locator("#deployment-tabs [aria-selected=true]")).to_have_text("Log")
 
 
+def test_the_recorded_calls_are_found_among_many(recorded, calls, data):
+    """The list has the latest 100 calls of the whole deployment: later ones do not hide the recordings, nor how to delete them."""
+    page, url = recorded, f"{recorded.base}/d/alfa"
+    failed, fine = call_id(calls.post(f"{url}?fail=1")), call_id(calls.post(url, data="ciao"))
+    log = CallLog(data / "calls.db")
+
+    def add(id, status):
+        log.add(id, "beta", "0001", time.time() + 1, Outcome(status, None, {}, b"", None, "", 1), project="p", deployment="d", deployment_version="0001")
+
+    for i in range(105):
+        add(f"later-{i}", 200)
+    open_log(page)
+    rows, caption = page.locator("#deployment-calls tr"), page.locator("#deployment-log-caption")
+    errors, only = page.get_by_role("checkbox", name="Solo errori"), page.get_by_role("checkbox", name="Solo registrate")
+    expect(rows).to_have_count(100)
+    expect(rows.locator(".sign")).to_have_count(0)
+    expect(caption).to_have_text("Ultime 100 chiamate, escluse le prove")
+    only.focus()
+    page.keyboard.press("Space")
+    expect(rows.locator("code")).to_have_text([fine, failed])
+    expect(rows.locator(".sign")).to_have_count(2)
+    expect(caption).to_have_text("Tutte le chiamate registrate")
+    errors.check()
+    expect(rows.locator("code")).to_have_text([failed])
+    expect(caption).to_have_text("Tutte le chiamate registrate con un errore")
+    another = call_id(calls.post(f"{url}?fail=1"))
+    page.click("#refresh-deployment-log")
+    expect(rows.locator("code")).to_have_text([another, failed])
+    expect(only).to_be_checked()
+    only.uncheck()
+    expect(caption).to_have_text("Ultimi 100 errori, escluse le prove")
+    add("not-saved", 500)
+    page.click("#refresh-deployment-log")
+    expect(rows.locator("code")).to_have_text(["not-saved", another, failed])
+    only.check()
+    errors.uncheck()
+
+    choose_call(page, fine)
+    recording_tab(page, "Richiesta")
+    expect(page.locator("#deployment-call-log")).to_contain_text("ciao")
+    page.click("#delete-recordings")
+    page.click("#dialog-buttons .primary")
+    expect(rows).to_have_text(["Nessuna chiamata registrata."])
+    assert recordings.ids(data, "d") == set()
+    errors.check()
+    expect(rows).to_have_text(["Nessuna chiamata registrata con un errore."])
+
+
+@pytest.mark.parametrize("locale", ["it-IT", "en-GB"])
+def test_the_bar_of_the_log_of_a_deployment_on_a_phone(service, deploy, locale):
+    deploy("alfa")
+    page = service(locale=locale)
+    log_in(page)
+    page.set_viewport_size({"width": 390, "height": 800})
+    page.click("#toggle-sidebar")
+    page.goto(f"{page.base}/console#/p/deployments/d/log")
+    page.reload()
+    page.locator("#only-deployment-errors").check()
+    page.locator("#only-recorded").check()
+    expect(page.locator("#deployment-log-caption")).to_have_text(re.compile("registrate con un errore|recorded calls with an error"))
+    bar = page.locator("#deployment-tab-log > .bar")
+    assert bar.evaluate("""bar => {
+        const boxes = [...bar.querySelectorAll("#deployment-log-caption, label, button")].map(part => part.getBoundingClientRect());
+        const apart = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+        const oneLine = [...bar.querySelectorAll("label")].every(label => label.offsetHeight < 30);
+        return bar.scrollWidth <= bar.clientWidth && oneLine && boxes.every((a, i) => boxes.slice(i + 1).every(b => apart(a, b)));
+    }""")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
 def test_a_double_click_opens_a_call_once(recorded, calls):
     id = call_id(calls.post(f"{recorded.base}/d/alfa", data="ciao"))
     open_log(recorded)
@@ -6446,6 +6517,9 @@ def test_a_recording_that_cannot_be_read_says_why(recorded, calls, data, damage,
     for name in ("Richiesta", "Risposta"):
         recording_tab(recorded, name)
         expect(panel.locator(".error")).to_have_text(reason)
+        expect(recorded.locator("#save-recording")).to_be_disabled()
+        expect(recorded.locator("#no-test")).to_have_text(reason)
+        expect(recorded.locator("#no-test")).to_have_class("error")
     recording_tab(recorded, "Messaggi")
     expect(panel).to_contain_text("un messaggio")
     expect(recorded.locator("#toast")).to_be_hidden()
@@ -6729,7 +6803,7 @@ def test_a_form_with_attachments_becomes_a_test_without_them(echo, project):
 
 
 def test_a_request_that_a_test_cannot_repeat_says_why(echo):
-    lines, path = "un parametro cambierebbe nel modulo dei test", "il percorso ha «.», «..» o uno spazio in fondo"
+    lines, path = "un parametro cambierebbe nel modulo dei test", "il percorso ha «.», «..», un ritorno a capo o, in fondo, uno spazio"
     cases = [
         (("POST", "", "image/png", b"\x89PNG\r\n\x1a\n\x00"), "il corpo non è testo"),
         (("POST", "", "multipart/mixed; boundary=xx", UPLOAD), "il corpo non è testo"),
@@ -6785,15 +6859,15 @@ def test_the_reason_is_there_as_soon_as_a_tab_has_read(echo):
     expect(echo.locator("#no-test")).to_be_visible()
 
     held = hold(echo, f"**/calls/{image}/recording")
-    choose_call(echo, image)
-    expect(echo.locator("#no-test")).to_be_empty()
-    recording_tab(echo, "Richiesta")
-    choose_call(echo, text)
-    with echo.expect_response(f"**/calls/{image}/recording"):
-        held.pop().continue_()
-    echo.wait_for_timeout(200)
-    expect(save_test(echo)).to_be_enabled()  # the reason was about the other one
-    expect(echo.locator("#no-test")).to_be_empty()
+    for arrive in ("continue_", "abort"):  # it is read, or it cannot be
+        choose_call(echo, image)
+        expect(echo.locator("#no-test")).to_be_empty()
+        recording_tab(echo, "Richiesta")
+        choose_call(echo, text)
+        getattr(held.pop(), arrive)()
+        echo.wait_for_timeout(300)
+        expect(save_test(echo)).to_be_enabled()  # the reason was about the other one
+        expect(echo.locator("#no-test")).to_be_empty()
 
 
 def test_a_step_of_a_chain_becomes_a_test(echo, deploy, write_chain, make, project):

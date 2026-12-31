@@ -276,9 +276,9 @@ def _response(outcome: Outcome) -> dict:
     return {"status": outcome.status, "type": type, "headers": headers, "body": body, "size": size, "cut": texts.cut}
 
 
-def _not_recorded(function: str, e: Exception) -> None:
+def _warn(key: str, name: str, e: Exception) -> None:
     with suppress(Exception):  # nobody may be reading the messages either
-        print(t("debug.not_recorded", name=function, reason=explained(e)), file=sys.stderr)
+        print(t(key, name=name, reason=explained(e)), file=sys.stderr)
 
 
 class Recorder:
@@ -287,6 +287,7 @@ class Recorder:
     def __init__(self, data: Path):
         self.data = data
         self.running: list[str] = []  # the id of the debug of each call that is running: when it ends there will be a file more
+        self.unreadable: set[str] = set()  # the deployments whose debug.json could not be read the last time
 
     @contextmanager
     def recording(self, release: Release, name: str, request: FunctionRequest, exchange: Path) -> Iterator[Callable[[str, str, Outcome], None]]:
@@ -301,7 +302,7 @@ class Recorder:
                     copied = _request(request, exchange)
             except Exception as e:
                 debug = None
-                _not_recorded(name, e)
+                _warn("debug.not_recorded", name, e)
         if debug is None:
             yield lambda id, version, outcome: None
             return
@@ -311,7 +312,7 @@ class Recorder:
                 content = {"version": version, "request": copied, "response": _response(outcome)}
                 self._save(release.deployment, name, debug, id, json.dumps(content, ensure_ascii=False).encode(errors="replace"))
             except Exception as e:
-                _not_recorded(name, e)
+                _warn("debug.not_recorded", name, e)
 
         self.running.append(debug.id)
         try:
@@ -319,16 +320,28 @@ class Recorder:
         finally:
             self.running.remove(debug.id)
 
+    def _written(self, deployment: str, function: str) -> Debug | None:
+        """Also if its time is over. None if it cannot be read: it is said once, because every call to the deployment looks here."""
+        try:
+            found = _read(self.data, deployment)
+        except OSError as e:
+            if deployment not in self.unreadable:
+                _warn("debug.unreadable", deployment, e)
+            self.unreadable.add(deployment)
+            return None
+        self.unreadable.discard(deployment)
+        return found.get(function)
+
     def _debug(self, deployment: str, function: str) -> Debug | None:
         """None also if there is no place left, counting the calls that are running."""
-        debug = _read(self.data, deployment).get(function)
+        debug = self._written(deployment, function)
         if debug is None or debug.until <= time.time():
             return None
         return debug if self.running.count(debug.id) + recorded(self.data, deployment, function, debug) < debug.calls else None
 
     def _is_on(self, deployment: str, function: str, debug: Debug) -> bool:
         """Whether nobody has turned it off, or on again, since then. That its time is over does not matter."""
-        found = _read(self.data, deployment).get(function)
+        found = self._written(deployment, function)
         return found is not None and found.id == debug.id
 
     def _save(self, deployment: str, function: str, debug: Debug, call: str, content: bytes) -> None:

@@ -127,6 +127,20 @@ def test_errors_are_found_without_reading_the_others(tmp_path):
     assert plan == ["SCAN calls USING INDEX calls_errors"]
 
 
+@pytest.mark.parametrize("errors", [False, True])
+def test_chosen_calls_are_found_without_reading_the_others(tmp_path, errors):
+    log = CallLog(tmp_path / "calls.db")
+    for i in range(5):
+        log.add(f"{i}", "f", "0001", time.time() - i, Outcome(500 if i % 2 else 200, None, {}, b"", None, "", 1), project="p", deployment="d")
+    asked = []
+    log.db.set_trace_callback(asked.append)
+    found = log.recent(project="p", deployment="d", errors=errors, limit=1, among={"0", "3", "4", "gone"})
+    log.db.set_trace_callback(None)
+    assert [row["id"] for row in found] == (["3"] if errors else ["0", "3", "4"])  # all of them, whatever the limit
+    plan = [row["detail"] for row in log.db.execute(f"EXPLAIN QUERY PLAN {asked[0]}")]
+    assert "SEARCH calls USING INDEX sqlite_autoindex_calls_1 (id=?)" in plan
+
+
 def test_recent_errors(tmp_path):
     """Looks for them in the whole log, not among the latest calls."""
     log = CallLog(tmp_path / "calls.db")
