@@ -1,4 +1,4 @@
-FROM python:3.13-slim AS monaco
+FROM python:3.15-slim AS monaco
 ADD --checksum=sha256:253af1cef64c21ada6743ab7b6786116fa00e30a0a42107f860e7a745d0ebfde \
     https://registry.npmjs.org/monaco-editor/-/monaco-editor-0.58.0.tgz /tmp/monaco.tgz
 RUN mkdir /monaco && tar xzf /tmp/monaco.tgz -C /monaco --no-same-owner --strip-components=1 \
@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3-seccomp
 COPY docker /docker
 RUN mkdir /filters && /usr/bin/python3 -I /docker/filters.py /docker/seccomp.json /filters
 
-FROM python:3.13-slim AS base
+FROM python:3.15-slim AS base
 RUN apt-get update && apt-get install -y --no-install-recommends bubblewrap && rm -rf /var/lib/apt/lists/*
 # this image has no bytecode, and a function cannot save it: every call would compile the standard library again
 RUN python -m compileall -q -j 0 /usr/local/lib/python3.*

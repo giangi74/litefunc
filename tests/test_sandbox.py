@@ -229,7 +229,8 @@ with sqlite3.connect("/tmp/data.db") as db:
 ZoneInfo("Europe/Rome")
 assert ssl.create_default_context().get_ca_certs()
 """
-    done = run_boxed(folders, sys.executable, "-c", code)
+    # not the environment of the service: it looks for /app/src, which is not in the box, and from Python 3.15 it says so
+    done = run_boxed(folders, os.path.realpath(sys.executable), "-c", code)
     assert done.returncode == 0 and not done.stderr, done.stderr
     assert (folders / "exchange/result").read_text() == "the result" and (folders / "tmp/x").read_text() == "temporary"
 
