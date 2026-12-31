@@ -65,7 +65,7 @@ methods: [GET, POST]
 tags: []             # labels to filter the list in the console
 ```
 
-Three entries are optional:
+Four entries are optional:
 
 ```yaml
 public: true                 # without it, it answers only those who have a token
@@ -78,12 +78,16 @@ retry:                       # without it, there are no new attempts
   attempts: 3                # new attempts, from 1 to 10
   wait: 10                   # seconds, from 0 to 3600
   policy: doubling           # the wait doubles every time, up to one hour; with fixed it is always the same
+variables:                   # those it needs: the console checks that they are there
+  names: [SMTP_HOST, SMTP_USER]
+  strict: true               # without it, there is only a warning
 ```
 
 - A cron expression has five fields: minute, hour, day of the month, month, day of the week (0 or 7 is Sunday). Write it in quotes: without them, an initial asterisk has another meaning in YAML. If both the day of the month and the day of the week are given, one of the two is enough.
 - The parameters arrive in `event.params`, always as text. They are part of the function and end up in Git: passwords belong in the group of variables.
 - A scheduled function does not answer at its address, not even with `public: true`, but it can be used in a chain. Chains do not start on a schedule.
 - `context.due` is the planned moment of the start and `context.previous` the planned start before it, of the same time: between the two is the period to work on, the same in every attempt. `context.last_attempt` says whether it is the last one.
+- `variables` is a check, not a limit: the function receives the whole group anyway. With `strict` a version of the deployment is not created and not activated if its group lacks one of them, or has it empty, and nobody can remove it while the function is in service. Calls are never stopped.
 - There is a new attempt after an exception, when time is up or when a process is interrupted; not after `InvalidData`, `Failure` with a code from 400 to 499 or a `Response` with an error code. Every attempt starts from the beginning, with the request as it was at first, and repeats what had already succeeded too. The caller waits for the outcome of the last one.
 
 Each function runs in a small container of its own, created inside the one of LiteFunc. It sees only its code, its libraries, its variables and the files of the call: not the other projects, and not even the other functions of its own project. How it works, and how to know whether it is active, is in the guide, under **Function isolation**.

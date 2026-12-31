@@ -23,6 +23,8 @@ Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò
 - Una data dentro ciò che una funzione restituisce diventa testo, come `2026-12-30`. Prima dava un errore 500.
 - Nella guida l'esempio di `event.param` chiede la data con il fuso: nel container l'ora è UTC, e subito dopo mezzanotte `date.today()` dà il giorno prima.
 - Una partenza a orario non si perde più dove il cambio d'ora salta la mezzanotte, come a Nuuk.
+- Una funzione può dire quali variabili le servono, con **Variabili richieste** nelle impostazioni o `variables` in `function.yaml`. Se ne manca una nel gruppo del deployment la console avvisa; con **Blocca se mancano** la versione non si crea e non si attiva, e nessuno può togliere la variabile finché la funzione è in servizio. Le chiamate non vengono mai fermate.
+- I modelli «Manda un'email» e «Riceve un webhook» dichiarano le loro variabili, e senza non vanno in servizio. Le funzioni già create da quei modelli non cambiano.
 - Nel job di Nomad un programma acceso che non risponde più riparte da solo, senza fermare l'altro. `docs/nomad.it.md` spiega che cosa aggiungere se più server condividono i dati.
 - Il README è più corto, con l'inglese in `README.md` e l'italiano in `README.it.md`. Nomad, proxy, limiti e il resto sono in `docs/`.
 
@@ -135,6 +137,8 @@ Up to 0.11.0 this is a summary, written afterwards. **Warning** marks what chang
 - A date in what a function returns becomes text, such as `2026-12-30`. It used to give a 500 error.
 - In the guide the example of `event.param` asks for the date with the time zone: in the container the time is UTC, and just after midnight `date.today()` gives the day before.
 - A scheduled start is no longer lost where the change of the clocks skips midnight, as in Nuuk.
+- A function can say which variables it needs, with **Required variables** in the settings or `variables` in `function.yaml`. If one is missing from the group of the deployment the console warns you; with **Block if they are missing** the version is not created and not activated, and nobody can remove the variable while the function is in service. Calls are never stopped.
+- The templates “Sends an email” and “Receives a webhook” declare their variables, and do not go into service without them. The functions already created from those templates do not change.
 - In the Nomad job, a program that is running but no longer answers is started again by itself, without stopping the other one. `docs/nomad.md` says what to add if several servers share the data.
 - The README is shorter, with English in `README.md` and Italian in `README.it.md`. Nomad, proxy, limits and the rest are in `docs/`.
 

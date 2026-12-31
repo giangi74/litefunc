@@ -130,7 +130,7 @@
   <li>Leggi <b>Da controllare prima</b>, se c'è, e conferma in basso con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> «Attiva la 0001»: da quel momento la versione risponde alle chiamate. Con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#cancel"/></svg> <b>Annulla</b> la versione resta nel deployment e la attivi quando vuoi, con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Attiva</b> nella sua riga.</li>
 </ol>
 <p>Se qualcosa non va, per esempio un nome già usato, la pagina dice perché e le scelte restano. Se passi a un'altra pagina prima di averla creata, la console chiede se scartare ciò che hai scelto.</p>
-<p>Prima di attivare, la pagina avvisa se un indirizzo smetterà di rispondere, se risponderà a chiunque o solo a chi ha un token, se una funzione torna a una versione più vecchia, se mancheranno delle variabili, quali funzioni partiranno a orario, quali non partiranno più o resteranno sospese, e se qualcosa non è mai stato provato o ha fallito l'ultima prova. <b>Vedi le modifiche</b> mostra le righe cambiate. Una versione che non può rispondere non si può attivare, e la pagina dice perché.</p>
+<p>Prima di attivare, la pagina avvisa se un indirizzo smetterà di rispondere, se risponderà a chiunque o solo a chi ha un token, se una funzione torna a una versione più vecchia, se mancheranno delle variabili o quelle richieste da una funzione, quali funzioni partiranno a orario, quali non partiranno più o resteranno sospese, e se qualcosa non è mai stato provato o ha fallito l'ultima prova. <b>Vedi le modifiche</b> mostra le righe cambiate. Una versione che non può rispondere non si può attivare, e la pagina dice perché.</p>
 <p>Nella scheda <b>Versioni</b> del deployment, in alto c'è la versione che risponde adesso, con gli indirizzi e, per le funzioni a orario, le partenze. Sotto, per ognuna delle altre, che cosa cambierebbe attivandola.</p>
 <p>Una versione di deployment non si modifica. Per aggiornare una funzione sola il modo più rapido è «Metti in negozio», nell'elenco che si apre in alto nella pagina della funzione. Per scegliere tutto, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova versione</b>: le scelte partono da quelle della versione attiva, e <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#newer"/></svg> accanto a una funzione dice qual è la più recente, se non è quella scelta. Quello che non è più nel progetto resta nell'elenco, segnato. Se esiste già una versione uguale alle tue scelte, la console usa quella; se è la versione in servizio, lo dice. Con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b> la esegui prima di attivarla, mentre chi chiama usa ancora quella di prima.</p>
 <p>La scheda <b>Log</b> del deployment elenca le chiamate vere, senza le prove. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#debug"/></svg> accanto a una chiamata vuol dire che il <a href="/console/guide/it.html#debug">debug</a> ne ha registrato la richiesta e la risposta.</p>
@@ -224,6 +224,7 @@ def handler(event, context):
 <p>Nella scheda <b>Impostazioni</b> scegli tempo massimo, memoria, dimensione delle richieste, come parte la funzione, chi può chiamarla, i metodi HTTP e che cosa fare se fallisce. Valgono per la bozza: come per il codice, per usarli davvero pubblica e aggiorna il deployment.</p>
 <p>Alla voce <b>Chi può chiamarla</b> la scelta iniziale è <b>Chi ha un token</b>. Con <b>Chiunque</b> la funzione risponde a tutta Internet, se il server è raggiungibile: i passi sono in <a href="/console/guide/it.html#call">Chiamarla da un programma</a>. La voce non c'è se la funzione parte a orario, perché non ha un indirizzo.</p>
 <p>In <b>Tag, separati da virgole</b> puoi scrivere delle etichette, per esempio <code>email, clienti</code>. Compaiono sopra la lista delle funzioni: un clic mostra solo quelle con quel tag, un altro clic le mostra di nuovo tutte. Valgono appena salvi, senza pubblicare.</p>
+<p>In <b>Variabili richieste</b> scrivi quelle di cui la funzione non può fare a meno: la console controlla che ci siano. I passi sono in <a href="/console/guide/it.html#required">Le variabili richieste</a>.</p>
 <p>Le impostazioni stanno nel file <code>function.yaml</code>, che puoi anche scrivere a mano nella scheda <b>Codice</b>. Se contiene un errore, la scheda <b>Impostazioni</b> dice quale: correggi il file, oppure premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#edit"/></svg> <b>Riscrivi function.yaml</b> per riscriverlo con i valori che vedi lì. Fino ad allora <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva</b> salva tutto il resto, ma non quei valori.</p>
 
 <h2 id="retry">Riprovare dopo un errore</h2>
@@ -281,6 +282,28 @@ PASSWORD="due #parole" # [secret] chiedila ad Anna</code></pre>
 <p>Il segno serve a non mostrare un valore sullo schermo per sbaglio, e non cambia ciò che riceve la funzione. Il valore resta in chiaro nei file di LiteFunc, chi può aprire il gruppo può sempre mostrarlo, e una funzione può scriverlo nel log.</p>
 <p>Nelle prove si usa il gruppo scelto alla voce <b>con le variabili:</b>, accanto al menu <b>Test:</b>, che si salva con il test; nelle chiamate, quello del deployment. Anche la prova di una versione di deployment usa il gruppo di quella versione, pure se il test ne ha un altro. Se il gruppo di un test non esiste più, la prova si ferma e lo dice. In fondo alla pagina di un gruppo leggi quali deployment e quali test lo usano.</p>
 <p>Attenzione: un gruppo si può modificare anche quando è in uso, e vale dalla chiamata successiva. In quel caso, prima di salvare, la console dice quali deployment cambiano. I valori di prima non si recuperano.</p>
+<h3 id="required">Le variabili richieste</h3>
+<p>Una funzione può dire quali variabili le servono: nella scheda <b>Impostazioni</b> scrivile in <b>Variabili richieste</b>, una per riga. Così scopri che ne manca una prima di metterla in servizio, e non alla prima chiamata. Se manca, o è vuota, la console avvisa. Con <b>Blocca se mancano</b> non si va avanti.</p>
+<table>
+  <thead><tr><th>Quando</th><th>Che cosa succede</th><th>Con <b>Blocca se mancano</b></th></tr></thead>
+  <tbody>
+    <tr><td>Crei una versione del deployment</td><td>Un avviso, nella pagina che si apre subito dopo</td><td>La versione non viene creata</td></tr>
+    <tr><td>La attivi</td><td>Un avviso tra le cose da controllare</td><td>Non puoi attivarla</td></tr>
+    <tr><td>Togli la variabile dal gruppo, la svuoti o le cambi nome</td><td>Un avviso prima di salvare</td><td>Il gruppo non si salva, se la funzione è in servizio</td></tr>
+    <tr><td>Provi la funzione</td><td colspan="2">Il nome di ciò che manca, accanto all'esito. La prova parte lo stesso</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>È un controllo, non un limite: la funzione riceve sempre tutto il gruppo, e una variabile che dimentichi di elencare le arriva lo stesso.</li>
+  <li>Elenca solo quelle indispensabili. Una che nel codice ha un valore predefinito resta fuori.</li>
+  <li>Le chiamate e le partenze a orario non vengono mai fermate da questo controllo, nemmeno se una variabile sparisce dal disco.</li>
+  <li>Per togliere davvero una variabile bloccata, pubblica la funzione senza quel nome nell'elenco, attiva il deployment aggiornato, poi elimina la variabile dal gruppo.</li>
+  <li>Per tornare a una versione vecchia che ne richiede una tolta nel frattempo, prima rimettila: il messaggio dice quale.</li>
+</ul>
+<p>In <code>function.yaml</code> si scrivono così, e valgono per quella versione della funzione:</p>
+<pre><code>variables:
+  names: [SMTP_HOST, SMTP_USER]
+  strict: true  # senza, avvisa soltanto</code></pre>
 
 <h2 id="log">Log</h2>
 <p>La scheda <b>Log</b> elenca le ultime 100 chiamate, prove comprese. Con <b>Solo errori</b> elenca invece gli ultimi 100 errori, cioè gli esiti da 400 in su, anche se sono più vecchi. Accanto alla data c'è l'inizio del numero della chiamata, lo stesso che chi chiama riceve in <code>x-call-id</code>. Scegli una chiamata per vedere il numero intero e i messaggi scritti con <code>context.log</code> o <code>print</code>. Una che non è nell'elenco si legge con <code>GET /api/calls/&lt;numero&gt;</code> e un token che ha <code>read</code> sul progetto in cui è avvenuta: come si fa è in «Comandare LiteFunc da un programma». Le chiamate restano nel registro per 30 giorni, o di più se lo scegli in <a href="/console/guide/it.html#server">Impostazioni e manutenzione</a>; il contenuto di richieste e risposte non viene conservato, a meno di accendere il <a href="/console/guide/it.html#debug">debug</a>: allora si legge nel <b>Log</b> del deployment.</p>

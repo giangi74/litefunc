@@ -65,7 +65,7 @@ methods: [GET, POST]
 tags: []             # etichette per filtrare la lista nella console
 ```
 
-Tre voci sono facoltative:
+Quattro voci sono facoltative:
 
 ```yaml
 public: true                 # senza, risponde solo a chi ha un token
@@ -78,12 +78,16 @@ retry:                       # senza, non si riprova
   attempts: 3                # nuovi tentativi, da 1 a 10
   wait: 10                   # secondi, da 0 a 3600
   policy: doubling           # l'attesa raddoppia ogni volta, fino a un'ora; con fixed è sempre uguale
+variables:                   # quelle che servono: la console controlla che ci siano
+  names: [SMTP_HOST, SMTP_USER]
+  strict: true               # senza, avvisa soltanto
 ```
 
 - Un'espressione cron ha cinque campi: minuto, ora, giorno del mese, mese, giorno della settimana (0 o 7 è domenica). Scrivila tra virgolette: senza, un asterisco iniziale ha un altro significato in YAML. Se sono indicati sia il giorno del mese sia quello della settimana, basta che ne valga uno.
 - I parametri arrivano in `event.params`, sempre come testo. Fanno parte della funzione e finiscono in Git: le password vanno nel gruppo di variabili.
 - Una funzione a orario non risponde al suo indirizzo, neanche con `public: true`, ma si può usare in una catena. Le catene non partono a orario.
 - `context.due` è il momento previsto della partenza e `context.previous` la partenza prevista prima, dello stesso orario: tra i due c'è il periodo su cui lavorare, uguale in tutti i tentativi. `context.last_attempt` dice se è l'ultimo.
+- `variables` è un controllo, non un limite: la funzione riceve comunque tutto il gruppo. Con `strict` una versione del deployment non si crea e non si attiva se nel suo gruppo ne manca una, o è vuota, e nessuno può toglierla finché la funzione è in servizio. Le chiamate non vengono mai fermate.
 - Si riprova dopo un'eccezione, il tempo scaduto o un processo interrotto; non dopo `InvalidData`, `Failure` con un codice da 400 a 499 o una `Response` con un codice d'errore. Ogni tentativo ricomincia da capo, con la richiesta com'era all'inizio, e ripete anche ciò che era già riuscito. Chi chiama aspetta l'esito dell'ultimo.
 
 Ogni funzione gira in un piccolo container tutto suo, creato dentro quello di LiteFunc. Vede solo il suo codice, le sue librerie, le sue variabili e i file della chiamata: non gli altri progetti, e nemmeno le altre funzioni del suo progetto. Come funziona, e come sapere se è attivo, è nella guida, alla voce **Isolamento delle funzioni**.

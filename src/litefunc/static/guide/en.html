@@ -130,7 +130,7 @@
   <li>Read <b>Check before activating</b>, if it is there, and confirm at the bottom with <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> “Activate 0001”: from then on the version answers the calls. With <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#cancel"/></svg> <b>Cancel</b> the version stays in the deployment and you activate it whenever you want, with <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Activate</b> in its row.</li>
 </ol>
 <p>If something is wrong, for example a name already in use, the page says why and the choices stay. If you go to another page before creating it, the console asks whether to discard what you chose.</p>
-<p>Before you activate, the page warns you if an address will stop answering, if it will answer anyone or only those who have a token, if a function goes back to an older version, if some variables will be missing, which functions will start on a schedule, which will no longer start or will stay suspended, and if something was never tried or failed its last trial. <b>See the changes</b> shows the changed lines. A version that cannot answer cannot be activated, and the page says why.</p>
+<p>Before you activate, the page warns you if an address will stop answering, if it will answer anyone or only those who have a token, if a function goes back to an older version, if some variables will be missing or those that a function requires, which functions will start on a schedule, which will no longer start or will stay suspended, and if something was never tried or failed its last trial. <b>See the changes</b> shows the changed lines. A version that cannot answer cannot be activated, and the page says why.</p>
 <p>In the <b>Versions</b> tab of the deployment, at the top is the version that answers now, with the addresses and, for the scheduled functions, when they start. Below, for each of the others, what activating it would change.</p>
 <p>A version of a deployment cannot be edited. To update a single function, the quickest way is “Put in shop”, in the list that opens at the top of the page of the function. To choose everything, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New version</b>: the choices start from those of the active version, and <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#newer"/></svg> next to a function says which one is the most recent, if it is not the chosen one. What is no longer in the project stays in the list, marked. If there is already a version equal to your choices, the console uses that one; if it is the version in service, it says so. With <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Run</b> you try it before activating it, while callers still use the earlier one.</p>
 <p>The <b>Log</b> tab of the deployment lists the real calls, without the trials. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#debug"/></svg> next to a call means that the <a href="/console/guide/en.html#debug">debug</a> has recorded its request and its response.</p>
@@ -224,6 +224,7 @@ def handler(event, context):
 <p>In the <b>Settings</b> tab you choose timeout, memory, request size, how the function starts, who can call it, the HTTP methods and what to do if it fails. They apply to the draft: as with the code, to really use them publish and update the deployment.</p>
 <p>Under <b>Who can call it</b> the initial choice is <b>Those with a token</b>. With <b>Anyone</b> the function answers the whole Internet, if the server can be reached: the steps are in <a href="/console/guide/en.html#call">Call it from a program</a>. The entry is not there if the function starts on a schedule, because it has no address.</p>
 <p>In <b>Tags, separated by commas</b> you can write labels, for example <code>email, customers</code>. They appear above the list of functions: a click shows only the functions with that tag, another click shows them all again. They apply as soon as you save, without publishing.</p>
+<p>In <b>Required variables</b> write those that the function cannot do without: the console checks that they are there. The steps are in <a href="/console/guide/en.html#required">Required variables</a>.</p>
 <p>The settings are in the file <code>function.yaml</code>, which you can also write by hand in the <b>Code</b> tab. If it contains an error, the <b>Settings</b> tab says which one: fix the file, or press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#edit"/></svg> <b>Rewrite function.yaml</b> to rewrite it with the values you see there. Until then <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save</b> saves everything else, but not those values.</p>
 
 <h2 id="retry">Try again after an error</h2>
@@ -281,6 +282,28 @@ PASSWORD="two #words" # [secret] ask Anna for it</code></pre>
 <p>The mark keeps a value from appearing on the screen by mistake, and does not change what the function receives. The value stays in plain text in the files of LiteFunc, whoever can open the group can always show it, and a function can write it in the log.</p>
 <p>Trials use the group chosen under <b>with the variables:</b>, next to the <b>Test:</b> menu, which is saved with the test; calls use that of the deployment. Trying a version of a deployment uses the group of that version too, even if the test has another one. If the group of a test no longer exists, the trial stops and says so. At the bottom of the page of a group you read which deployments and which tests use it.</p>
 <p>Careful: a group can be edited while it is in use, and it applies from the next call. In that case, before saving, the console says which deployments change. The earlier values cannot be recovered.</p>
+<h3 id="required">Required variables</h3>
+<p>A function can say which variables it needs: in the <b>Settings</b> tab write them in <b>Required variables</b>, one per line. This way you find out that one is missing before putting it in service, and not at the first call. If it is missing, or empty, the console warns you. With <b>Block if they are missing</b> you cannot go on.</p>
+<table>
+  <thead><tr><th>When</th><th>What happens</th><th>With <b>Block if they are missing</b></th></tr></thead>
+  <tbody>
+    <tr><td>You create a version of the deployment</td><td>A warning, in the page that opens right after</td><td>The version is not created</td></tr>
+    <tr><td>You activate it</td><td>A warning among the things to check</td><td>You cannot activate it</td></tr>
+    <tr><td>You remove the variable from the group, empty it or rename it</td><td>A warning before saving</td><td>The group is not saved, if the function is in service</td></tr>
+    <tr><td>You try the function</td><td colspan="2">The name of what is missing, next to the outcome. The trial runs all the same</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>It is a check, not a limit: the function always receives the whole group, and a variable that you forget to list reaches it all the same.</li>
+  <li>List only the essential ones. One that has a default value in the code stays out.</li>
+  <li>Calls and scheduled starts are never stopped by this check, not even if a variable disappears from the disk.</li>
+  <li>To really remove a blocked variable, publish the function without that name in the list, activate the updated deployment, then delete the variable from the group.</li>
+  <li>To go back to an old version that requires one removed meanwhile, put it back first: the message says which one.</li>
+</ul>
+<p>In <code>function.yaml</code> they are written like this, and they apply to that version of the function:</p>
+<pre><code>variables:
+  names: [SMTP_HOST, SMTP_USER]
+  strict: true  # without it, there is only a warning</code></pre>
 
 <h2 id="log">Log</h2>
 <p>The <b>Log</b> tab lists the latest 100 calls, test runs included. With <b>Errors only</b> it lists instead the latest 100 errors, that is the outcomes from 400 on, even if they are older. Next to the date there is the start of the number of the call, the same that the caller receives in <code>x-call-id</code>. Choose a call to see the whole number and the messages written with <code>context.log</code> or <code>print</code>. You read one that is not in the list with <code>GET /api/calls/&lt;number&gt;</code> and a token that has <code>read</code> on the project where it happened: “Control LiteFunc from a program” says how. Calls stay in the log for 30 days, or longer if you choose so in <a href="/console/guide/en.html#server">Settings and maintenance</a>; the content of requests and responses is not kept, unless you turn on the <a href="/console/guide/en.html#debug">debug</a>: then you read it in the <b>Log</b> of the deployment.</p>
