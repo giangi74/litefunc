@@ -493,24 +493,25 @@ def handler(event, context):
 <p>Whatever changes something or runs code is recorded, for example publishing a function, activating a version, saving a file, running a trial, creating or revoking a token. What is only read is not, except the values of a group of variables. An attempt that does not succeed is recorded too, unless the request had no valid token: nobody knows whose it is. The calls to the functions are in the <a href="/console/guide/en.html#log">Log</a>.</p>
 <ul>
   <li><b>Token</b>: the name and, next to it, the identifier, because two tokens can have the same name. <b>Terminal</b>, without an identifier, stands for the commands <code>litefunc token create</code> and <code>litefunc publish</code>, which are recorded only if they succeed.</li>
-  <li><b>Action</b>: what was done. Below it there can be a detail: the version of before and the one of after, such as <code>0001 → 0002</code>, the number of a new version, a new name, the files, the permissions of a new token. If there are more than five files you read the first five and how many the others are. The secrets of the tokens and the content of the files are never written there. Nor are the values of the variables, apart from one case, explained below.</li>
+  <li><b>Action</b>: what was done. Below it there can be a detail: the version of before and the one of after, such as <code>0001 → 0002</code>, the number of a new version, a new name, the files, the permissions of a new token. If there are more than five files you read the first five and how many the others are. The secrets of the tokens and the content of the files are never written there: if somebody puts a secret in an address by mistake, in its place there is <code>?</code>. Nor are the values of the variables, apart from one case, explained below.</li>
   <li><b>Where</b>: the project, and what the action was about.</li>
   <li><b>Outcome</b>: “Refused 403” means that the token did not have the permission. Any other error is “Failed”, with its number.</li>
 </ul>
-<p>For a trial the detail is the number of its call, to be looked for in the <b>Log</b>. If the trial was refused before starting, for example because of a method that is not allowed, that number is not in the <b>Log</b>.</p>
+<p>For a trial the detail is the number of its call, to be looked for in the <b>Log</b>. If the trial was refused before starting, for example because of a method that is not allowed, that number is not in the <b>Log</b>. If it is the function itself that answers 403 you read “Failed 403”, not “Refused”: the trial did start.</p>
 <p>With <b>Kind</b>, <b>Project</b> and <b>Token</b> you choose which lines to see; among the tokens there are the revoked ones too. At first saves and trials are hidden, because they are the most numerous: to see them tick <b>Saves and trials too</b>. The saves are the changes to a draft, to a chain or to the tests. A saved group of variables is not one of them, because it applies at once where it is in use: it is shown from the start, and so is every refused attempt. The page has the latest 100 lines, and <b>Show the previous 100</b> adds the earlier ones.</p>
 
 <h3>The names of the variables</h3>
 <p>When a group is saved, the detail has only the names of the variables: <code>+</code> before those added, <code>~</code> before those changed, <code>-</code> before those deleted. In place of a name that could be a piece of a secret there is <code>?</code>, for example <code>+API_KEY, +?</code>. The reason is that the end of a secret pasted on two lines can look like a variable, and that piece would stay in the log.</p>
 <ul>
-  <li>A name is written only if it is made of letters, digits and <code>_</code>, and if one of its values, before or after, has at least a letter or a digit. A variable created empty is therefore shown as <code>+?</code>.</li>
+  <li>A name is written only if it is made of letters without accents, digits and <code>_</code>, and does not start with a digit. Besides, one of its values, before or after, must have at least a letter or a digit, and not start with <code>=</code>, <code>;</code> or <code>&amp;</code>. A variable created empty is therefore shown as <code>+?</code>.</li>
   <li>A <code>?</code> alone means that the earlier content of the group could not be read: nobody knows what changed.</li>
-  <li>Careful: a piece of a secret that has a letter or a digit after an <code>=</code> cannot be told from a variable, and is written.</li>
+  <li>Careful: a piece of a secret followed by <code>=</code> and by what looks like a value, such as <code>abc=def</code>, cannot be told from a variable, and is written.</li>
 </ul>
 
 <h3>How long it lasts</h3>
 <p>The lines stay for 12 months besides the current one. <b>Keep the log for</b> does not count here: it is about the calls. Nobody can delete them sooner, neither from the console nor with the operations for programs: this way a stolen token cannot remove its own traces. If you delete a project, its lines stay.</p>
 <p>They are in <code>data/actions</code>, in a text file for each month. If a line cannot be written, for example because the disk is full, the action succeeds all the same, and the reason is in <code>docker compose logs console</code>. If some lines are damaged the page skips them, and says how many they are.</p>
+<p>Every refused attempt has its line, and there is no limit to how many they can be: a stolen token can fill the disk with them, until you revoke it.</p>
 
 <h3>What it does not say</h3>
 <ul>
@@ -772,6 +773,7 @@ ask("POST", "/deployments/live/activate", change)
   <li><code>fingerprint</code> identifies the file as you read it, and you send it back when you write or delete the file. If somebody changed it in the meantime the answer is 409, so that you do not erase their work. For a new file write <code>null</code>.</li>
   <li>With <code>deploy</code> the text of a chain must be the one saved in the project, or one already in that deployment. For a different text you also need <code>write</code>.</li>
   <li>With <code>deploy</code> on a single deployment, the group of variables must be one that this deployment has already used, or none.</li>
+  <li>In <code>GET /api/actions</code> each line has <code>time</code>, in seconds since 1970; <code>token</code> and <code>name</code>, the identifier and the name of the token, both <code>null</code> for the terminal; <code>action</code>, for example <code>deployment.activate</code>; <code>project</code>, <code>target</code>, that is what the action was about, and <code>detail</code>, which can be <code>null</code>; <code>status</code>, the number of the outcome. Next to the lines there are the choices for the filters, <code>tokens</code> and <code>projects</code>: the projects that exist now, and those with at least one line whose outcome is not 403. <code>damaged</code> says how many lines cannot be read.</li>
 </ul>
 <p>The answer of <code>GET /api/metrics</code> looks like this:</p>
 <pre><code>{

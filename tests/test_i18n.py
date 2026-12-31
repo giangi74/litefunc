@@ -198,8 +198,11 @@ def test_the_guide_explains_the_activity(code):
     assert ids[ids.index("tokens") + 1] == "activity"
     text, texts = html.unescape(guide_section(code, "activity")), LANGUAGES[code]
     names = [f"<b>{texts[key]}</b>" for key in ("activity.kind", "project.title", "login.token", "activity.minor", "activity.more")]
-    names += ["data/actions", "12", *(f"<code>{sign}</code>" for sign in "+~-?")]
+    names += ["data/actions", "12 mesi" if code == "it" else "12 months", *(f"<code>{sign}</code>" for sign in "+~-?=;&")]
     assert [n for n in names if n not in text] == []
+    row = ("time", "token", "name", "action", "project", "target", "detail", "status")
+    [fields] = [point for point in guide_section(code, "api").split("<li>") if "1970" in point]
+    assert [n for n in (*row, "projects") if f"<code>{n}</code>" not in fields] == []
 
 
 @pytest.mark.parametrize("code", LANGUAGES)
