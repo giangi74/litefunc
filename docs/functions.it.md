@@ -18,13 +18,14 @@ data/
   deployments/<nome>/
     active                 numero della versione attiva
     paused.json            funzioni a orario sospese, se ce ne sono
+    debug.json             funzioni con il debug acceso, se ce ne sono
     versions/<numero>.yaml funzioni, catene e gruppo di variabili di ogni versione
   templates/<nome>/        i tuoi modelli: draft/, tests/ e info.json con la descrizione
   tokens.json              nomi, permessi e impronte dei token
   settings.json            impostazioni del server cambiate dalla console
   actions/                 registro delle azioni, quale token ha fatto che cosa: un file per ogni mese
   calls.db                 registro delle chiamate, scritto dalla console
-  engines/main/            ciò che scrive il motore: il suo stato, gli orari e le chiamate da portare nel registro
+  engines/main/            ciò che scrive il motore: il suo stato, gli orari, le chiamate da portare nel registro e le registrazioni del debug
 ```
 
 I nomi usano lettere minuscole, cifre e trattini. Git tiene bozze, test, catene e modelli; variabili, versioni, deployment e token restano solo su questo computer: per conservarli fai un backup della cartella `data/`. I passi, anche per ripristinarlo, sono nella guida, alla voce **Fare un backup**.

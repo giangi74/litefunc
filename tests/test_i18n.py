@@ -12,7 +12,7 @@ from starlette.routing import Match
 from starlette.testclient import TestClient
 
 import litefunc
-from litefunc import drafts, main
+from litefunc import drafts, main, recordings
 from litefunc.i18n import LANGUAGES, choose_language, language, t
 from litefunc.tokens import PERMISSIONS, TOKEN_HEADER
 
@@ -201,8 +201,25 @@ def test_the_guide_explains_the_activity(code):
     names += ["data/actions", "12 mesi" if code == "it" else "12 months", *(f"<code>{sign}</code>" for sign in "+~-?=;&")]
     assert [n for n in names if n not in text] == []
     row = ("time", "token", "name", "action", "project", "target", "detail", "status")
-    [fields] = [point for point in guide_section(code, "api").split("<li>") if "1970" in point]
+    [fields] = [point for point in guide_section(code, "api").split("<li>") if "<code>damaged</code>" in point]
     assert [n for n in (*row, "projects") if f"<code>{n}</code>" not in fields] == []
+
+
+@pytest.mark.parametrize("code", LANGUAGES)
+def test_the_guide_explains_the_debug(code):
+    """Its buttons and limits, what stays hidden, where the recordings are, and that a backup contains them."""
+    ids = re.findall(r'<h2 id="([^"]+)"', guide(code, ""))
+    assert ids[ids.index("log") + 1] == "debug"
+    text, texts, hours = html.unescape(guide_section(code, "debug")), LANGUAGES[code], "ore" if code == "it" else "hours"
+    buttons = ("title", "start", "stop", "stop_short", "messages", "request", "response", "save_test", "delete")
+    names = [f"<b>{texts[f'debug.{key}']}</b>" for key in buttons] + [f"<code>{name.title()}</code>" for name in recordings.HIDDEN]
+    names += [f"{recordings.MAX_MINUTES // 60} {hours}", str(recordings.MAX_CALLS), f"{recordings.LIMIT // 1024} KB", f"{recordings.KEPT // 3600} {hours}"]
+    assert [n for n in (*names, "data/engines/main/debug", "context.log") if n not in text] == []
+    for id in ("log", "tokens", "activity", "backup", "api"):
+        assert '#debug"' in guide_section(code, id), id
+    [fields] = [point for point in guide_section(code, "api").split("<li>") if "<code>cut</code>" in point]
+    shape = ("version", "request", "response", "error", "method", "path", "params", "headers", "files", "body", "size", "status", "type")
+    assert [n for n in shape if f"<code>{n}</code>" not in fields] == []
 
 
 @pytest.mark.parametrize("code", LANGUAGES)
@@ -266,7 +283,7 @@ def test_operations_of_the_guide(code, data, environments):
             asked = {"publish": "deploy", "token": None, "management": None}.get(route.endpoint.needs, route.endpoint.needs)
             assert asked == (permission and permission[1]), (method, path)
             found.append(f"{method} {route.path}")
-    assert len(found) == len(set(found)) == 46
+    assert len(found) == len(set(found)) == 50
 
 
 @pytest.mark.parametrize("code", LANGUAGES)

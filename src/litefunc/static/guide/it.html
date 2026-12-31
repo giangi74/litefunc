@@ -33,6 +33,7 @@
   <li><a href="#libraries">Librerie</a></li>
   <li><a href="#variables">Variabili e password</a></li>
   <li><a href="#log">Log</a></li>
+  <li><a href="#debug">Debug</a></li>
   <li><a href="#chains">Catene</a></li>
   <li><a href="#manage">Duplicare ed eliminare</a></li>
   <li><a href="#templates">Modelli</a></li>
@@ -76,7 +77,7 @@
 <h2 id="projects">Progetti</h2>
 <p>Un progetto tiene insieme ciò che serve a un lavoro: funzioni, catene, variabili e deployment. Le funzioni di progetti diversi non si vedono tra loro, e possono avere lo stesso nome.</p>
 <ul>
-  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#home"/></svg> <b>Home</b>, in cima al menu, è la pagina che si apre per prima. Per ogni progetto dice quali deployment sono in servizio, che cosa contiene e quante chiamate ed errori ha avuto nelle ultime 24 ore. Un nome o un deployment si apre con un clic; «non risponde» accanto a un deployment vuol dire che qualcosa gli manca, e la sua pagina dice che cosa. Senza progetti, la Home dice da dove cominciare. Se in un progetto una funzione a orario è sospesa, un avviso in alto dice quale e da quando. Un altro avviso compare se le funzioni <a href="/console/guide/it.html#isolation">non sono isolate</a>.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#home"/></svg> <b>Home</b>, in cima al menu, è la pagina che si apre per prima. Per ogni progetto dice quali deployment sono in servizio, che cosa contiene e quante chiamate ed errori ha avuto nelle ultime 24 ore. Un nome o un deployment si apre con un clic; «non risponde» accanto a un deployment vuol dire che qualcosa gli manca, e la sua pagina dice che cosa. Senza progetti, la Home dice da dove cominciare. Se in un progetto una funzione a orario è sospesa, un avviso in alto dice quale e da quando. Un altro avviso compare finché è acceso il <a href="/console/guide/it.html#debug">debug</a> di una funzione, e un altro se le funzioni <a href="/console/guide/it.html#isolation">non sono isolate</a>.</li>
   <li>Il menu sotto <b>Home</b> sceglie il progetto aperto. Accanto, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuovo progetto</b> ne crea un altro.</li>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg> <b>Progetto</b> apre la sua pagina: per ogni deployment dice quale versione risponde, a quale indirizzo e quante chiamate ha avuto, per ogni funzione dove è in servizio. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#public"/></svg> accanto a una funzione o a una catena vuol dire che risponde a chiunque, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> che serve un token. Se il progetto è vuoto, dice da dove cominciare. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Elimina progetto</b> lo cancella con tutto il contenuto. Se ha dei deployment, prima elimina quelli.</li>
 </ul>
@@ -111,6 +112,7 @@
 
 <h2 id="test">Salvare un test</h2>
 <p>Nella scheda <b>Test</b> scrivi un nome e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva</b>. Lo ritrovi nel menu <b>Test:</b>, in basso. Vengono salvati anche i file allegati e il nome del gruppo scelto lì accanto, alla voce <b>con le variabili:</b>. Quando riapri il test, il menu torna su quel gruppo. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b> e <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Pubblica</b> salvano file e impostazioni, ma non il test.</p>
+<p>Anche una chiamata vera può diventare un test: come si fa è in <a href="/console/guide/it.html#debug">Debug</a>.</p>
 
 <h2 id="publish">Pubblicarla</h2>
 <p>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Pubblica</b>. La console crea una versione numerata, che non cambia più. Le modifiche che fai dopo restano nella bozza finché non pubblichi di nuovo.</p>
@@ -131,7 +133,7 @@
 <p>Prima di attivare, la pagina avvisa se un indirizzo smetterà di rispondere, se risponderà a chiunque o solo a chi ha un token, se una funzione torna a una versione più vecchia, se mancheranno delle variabili, quali funzioni partiranno a orario, quali non partiranno più o resteranno sospese, e se qualcosa non è mai stato provato o ha fallito l'ultima prova. <b>Vedi le modifiche</b> mostra le righe cambiate. Una versione che non può rispondere non si può attivare, e la pagina dice perché.</p>
 <p>Nella scheda <b>Versioni</b> del deployment, in alto c'è la versione che risponde adesso, con gli indirizzi e, per le funzioni a orario, le partenze. Sotto, per ognuna delle altre, che cosa cambierebbe attivandola.</p>
 <p>Una versione di deployment non si modifica. Per aggiornare una funzione sola il modo più rapido è «Metti in negozio», nell'elenco che si apre in alto nella pagina della funzione. Per scegliere tutto, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova versione</b>: le scelte partono da quelle della versione attiva, e <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#newer"/></svg> accanto a una funzione dice qual è la più recente, se non è quella scelta. Quello che non è più nel progetto resta nell'elenco, segnato. Se esiste già una versione uguale alle tue scelte, la console usa quella; se è la versione in servizio, lo dice. Con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b> la esegui prima di attivarla, mentre chi chiama usa ancora quella di prima.</p>
-<p>La scheda <b>Log</b> del deployment elenca le chiamate vere, senza le prove.</p>
+<p>La scheda <b>Log</b> del deployment elenca le chiamate vere, senza le prove. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#debug"/></svg> accanto a una chiamata vuol dire che il <a href="/console/guide/it.html#debug">debug</a> ne ha registrato la richiesta e la risposta.</p>
 
 <h2 id="restore">Tornare a una versione precedente</h2>
 <p>Apri il deployment e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Attiva</b> nella riga della versione che andava bene, poi conferma nella pagina che si apre. Le altre restano in elenco. Tornano funzioni e catene di allora; le variabili invece sono quelle di adesso, e una funzione a orario sospesa resta sospesa.</p>
@@ -280,10 +282,65 @@ PASSWORD="due #parole" # [secret] chiedila ad Anna</code></pre>
 <p>Attenzione: un gruppo si può modificare anche quando è in uso, e vale dalla chiamata successiva. In quel caso, prima di salvare, la console dice quali deployment cambiano. I valori di prima non si recuperano.</p>
 
 <h2 id="log">Log</h2>
-<p>La scheda <b>Log</b> elenca le ultime 100 chiamate, prove comprese. Con <b>Solo errori</b> elenca invece gli ultimi 100 errori, cioè gli esiti da 400 in su, anche se sono più vecchi. Accanto alla data c'è l'inizio del numero della chiamata, lo stesso che chi chiama riceve in <code>x-call-id</code>. Scegli una chiamata per vedere il numero intero e i messaggi scritti con <code>context.log</code> o <code>print</code>. Una che non è nell'elenco si legge con <code>GET /api/calls/&lt;numero&gt;</code> e un token che ha <code>read</code> sul progetto in cui è avvenuta: come si fa è in «Comandare LiteFunc da un programma». Le chiamate restano nel registro per 30 giorni, o di più se lo scegli in <a href="/console/guide/it.html#server">Impostazioni e manutenzione</a>; il contenuto di richieste e risposte non viene conservato.</p>
+<p>La scheda <b>Log</b> elenca le ultime 100 chiamate, prove comprese. Con <b>Solo errori</b> elenca invece gli ultimi 100 errori, cioè gli esiti da 400 in su, anche se sono più vecchi. Accanto alla data c'è l'inizio del numero della chiamata, lo stesso che chi chiama riceve in <code>x-call-id</code>. Scegli una chiamata per vedere il numero intero e i messaggi scritti con <code>context.log</code> o <code>print</code>. Una che non è nell'elenco si legge con <code>GET /api/calls/&lt;numero&gt;</code> e un token che ha <code>read</code> sul progetto in cui è avvenuta: come si fa è in «Comandare LiteFunc da un programma». Le chiamate restano nel registro per 30 giorni, o di più se lo scegli in <a href="/console/guide/it.html#server">Impostazioni e manutenzione</a>; il contenuto di richieste e risposte non viene conservato, a meno di accendere il <a href="/console/guide/it.html#debug">debug</a>.</p>
 <p>Accanto al deployment, «orario 2» vuol dire che la funzione è partita da sola al secondo dei suoi orari, e «tentativo 3» che era la terza volta che provava. Anche una partenza saltata, persa, interrotta o impossibile ha la sua riga, con il motivo.</p>
 <p>Nella stessa riga leggi anche il nome del token che ha chiamato; il suo identificativo compare con i messaggi, quando scegli la chiamata. Il nome c'è anche per le prove, per ogni passo di una catena e per ogni nuovo tentativo. Non c'è per le partenze a orario, né per una funzione pubblica chiamata senza token, o con uno che lì non ha <code>call</code>. I nomi li vede chi ha <code>read</code> sul progetto, come il resto del log. Nello zip con i log non ci sono.</p>
 <p>Per ogni chiamata vedi anche il tempo di <b>CPU</b> e il picco di <b>Memoria</b>. Una durata lunga con poca CPU vuol dire che la funzione ha aspettato, per esempio un sito. Se scegli il limite di memoria guardando il picco, lascia un buon margine: il limite conta la memoria prenotata, che può essere più di quella usata. Un trattino indica un valore sconosciuto.</p>
+
+<h2 id="debug">Debug</h2>
+<p>Il log dice con quale errore è finita una chiamata e che cosa ha scritto la funzione, ma non che cosa è arrivato né che cosa è stato risposto. Per saperlo si accende il debug di quella funzione: per un po' LiteFunc registra la richiesta e la risposta di ogni chiamata. Non serve pubblicare né attivare niente, e chi chiama riceve le stesse risposte.</p>
+<ol>
+  <li>Apri il deployment. Nella scheda <b>Versioni</b>, accanto alla funzione, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#debug"/></svg> <b>Debug</b>.</li>
+  <li>Scegli per quanto tempo, da 15 minuti a 12 ore, e per quante chiamate, da 1 a 500. All'inizio la finestra propone un'ora e 100 chiamate. Poi premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#debug"/></svg> <b>Accendi il debug</b>.</li>
+  <li>Quando la chiamata è arrivata, apri la scheda <b>Log</b> del deployment: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#debug"/></svg> segna quelle registrate.</li>
+  <li>Scegline una. <b>Messaggi</b> è il suo log, <b>Richiesta</b> ciò che la funzione ha ricevuto, <b>Risposta</b> ciò che ha risposto.</li>
+</ol>
+<p>Si spegne da solo al primo dei due limiti. Per spegnerlo prima premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#cancel"/></svg> <b>Spegni il debug</b>, che prende il posto di <b>Debug</b>, oppure <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#cancel"/></svg> <b>Spegni</b> nell'avviso che compare nella Home e nella pagina del deployment: lì leggi anche fino a quando dura e quante chiamate ha registrato. Il tempo e il conto li tiene LiteFunc: vanno avanti anche se chiudi la console, e un riavvio non li azzera. Quando lo accendi di nuovo ripartono da zero, con i limiti nuovi; le registrazioni di prima restano.</p>
+<p>Solo un token di <b>Tipo</b> «Gestione» accende e spegne il debug, legge le registrazioni e le elimina. Chi ha <code>read</code> sul progetto vede, con le operazioni per i programmi, che è acceso, fino a quando e quante chiamate ha registrato, ma non le registrazioni. Accendere, spegnere, leggere una registrazione ed eliminarle lasciano ognuna una riga in <a href="/console/guide/it.html#activity">Attività</a>.</p>
+
+<h3>Quali chiamate</h3>
+<ul>
+  <li>Quelle in cui la funzione parte in quel deployment: dal suo indirizzo, a orario o in una catena. Ogni nuovo tentativo conta come una chiamata. Se intanto attivi un'altra versione, il debug continua.</li>
+  <li>Una catena non ha una registrazione sua: ce l'ha ogni passo, se il debug della sua funzione è acceso. La richiesta di un passo è la risposta di quello prima.</li>
+  <li>Non le prove dalla console, né le chiamate rifiutate prima che la funzione parta, per esempio senza token o con un metodo non ammesso. Nemmeno una che è ancora in corso quando spegni il debug.</li>
+</ul>
+
+<h3>Che cosa si registra</h3>
+<ul>
+  <li>Della richiesta metodo, percorso, parametri, intestazioni e corpo; della risposta stato, tipo, intestazioni e corpo. Se la funzione è fallita c'è l'errore.</li>
+  <li>Fino a 256 KB di testi in tutto per la richiesta, e altrettanti per la risposta. Il resto si taglia, e la pagina dice che manca. Di un corpo che non è testo, come un'immagine, restano tipo e dimensione; di un allegato nome, tipo e dimensione.</li>
+  <li>Restano nascosti i valori delle intestazioni <code>Authorization</code>, <code>Cookie</code>, <code>Proxy-Authorization</code> e <code>Set-Cookie</code>: si vede solo che c'erano. Il token mandato con <code>X-LiteFunc-Token</code> non viene registrato.</li>
+  <li>Attenzione: <strong>tutto il resto si legge</strong>, per esempio una password nel corpo o in un parametro, una chiave in un'altra intestazione, i dati personali nella risposta. Chi chiama non sa che la sua richiesta viene registrata: ne rispondi tu.</li>
+</ul>
+
+<h3>Che cosa fa la funzione fuori</h3>
+<p>Un'email inviata, una riga scritta in un database, la risposta di un altro sito: il debug non le vede. Scrivile tu con <code>context.log</code>, prima e dopo, e le trovi in <b>Messaggi</b>:</p>
+<pre><code class="python">import urllib.request
+
+
+def handler(event, context):
+    url = "https://example.com/"
+    context.log.info("chiamo %s", url)
+    with urllib.request.urlopen(url, timeout=10) as answer:
+        text = answer.read().decode()
+    context.log.info("risposta %s: %s", answer.status, text[:200])
+    return {"length": len(text)}
+</code></pre>
+<p>Se la seconda riga manca, la funzione si è fermata lì. Per un'email scrivi a chi è andata, per un database quante righe sono cambiate. Le password no: quei messaggi li legge chi ha <code>read</code>, e durano quanto il log.</p>
+
+<h3>Ripetere una chiamata sulla bozza</h3>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva come test</b>, accanto alle tre schede, salva la richiesta tra i test della funzione, con il nome che scegli, e apre la funzione su quel test. Con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b> la ripeti sulla bozza.</p>
+<ul>
+  <li>Attenzione: a differenza della registrazione il test non scade. Resta con la funzione, lo legge chi ha <code>read</code> e, se i dati sono in Git, finisce anche lì: togli subito i dati personali.</li>
+  <li>Si ripetono metodo, percorso, parametri, tipo e corpo. Non le altre intestazioni, per esempio la firma di un webhook. Gli allegati vanno aggiunti a mano. La prova usa il gruppo scelto alla voce <b>con le variabili:</b>, non quello del deployment.</li>
+  <li>Un corpo arrivato senza tipo viene mandato come <code>application/octet-stream</code>. In un modulo con allegati i parametri dell'indirizzo finiscono tra i campi.</li>
+  <li>Se la richiesta non si può ripetere uguale il pulsante si spegne, e lì sotto leggi perché: per esempio ne manca una parte, il corpo non è testo, o va a capo come su Windows.</li>
+</ul>
+
+<h3>Quanto durano le registrazioni</h3>
+<p>Dopo 24 ore il motore le elimina da solo. Se è fermo restano sul disco finché non riparte, ma non si vedono più. Per eliminarle prima scegli una chiamata registrata e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Elimina le registrazioni</b>: toglie tutte quelle della funzione in quel deployment e, se il debug è acceso, lo spegne. I test salvati restano. Se vuoi eliminare il deployment fallo prima: dopo non si può più.</p>
+<p>Sono in chiaro in <code>data/engines/main/debug</code>, un file per ogni chiamata. Le può leggere chi amministra il server e, se l'<a href="/console/guide/it.html#isolation">isolamento</a> non è attivo, anche un'altra funzione. Finiscono anche in un <a href="/console/guide/it.html#backup">backup</a> fatto intanto.</p>
+<p>Mentre LiteFunc scrive quel file le altre chiamate aspettano: 1,7 millesimi di secondo su un Mac, con 256 KB di richiesta e altrettanti di risposta. Su un disco in rete non è stato misurato, e può essere di più. Se il file non si può scrivere, per esempio perché il disco è pieno, chi chiama riceve lo stesso la sua risposta, e il motivo è in <code>docker compose logs litefunc</code>.</p>
 
 <h2 id="chains">Catene</h2>
 <p>Una catena esegue più funzioni in fila: il risultato di una diventa la richiesta della successiva. Accanto a <b>Catene</b> premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuova catena</b> ed elenca i passi:</p>
@@ -466,7 +523,7 @@ def handler(event, context):
   </tbody>
 </table>
 <p>Attenzione: <code>secrets</code> e <code>write</code> permettono di eseguire codice. Prima di darli guarda <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>. Se l'isolamento non è attivo, quel codice arriva a tutto: anche alle password degli altri progetti, e a crearsi un token senza limiti. In quel caso dalli solo a chi daresti un token di gestione. Se è attivo resta nel progetto, ma può ancora uscirne da una pagina con una propria <code>Content-Security-Policy</code>. Se la apri allo stesso indirizzo della console, i suoi script possono prendere il tuo token.</p>
-<p>Creare e revocare token, leggere <a href="/console/guide/it.html#activity">Attività</a>, aggiungere o eliminare <a href="/console/guide/it.html#templates">modelli</a> e usare <a href="/console/guide/it.html#server">Impostazioni e manutenzione</a>, lo può fare solo un token di <b>Tipo</b> «Gestione».</p>
+<p>Creare e revocare token, leggere <a href="/console/guide/it.html#activity">Attività</a>, usare il <a href="/console/guide/it.html#debug">debug</a>, aggiungere o eliminare <a href="/console/guide/it.html#templates">modelli</a> e usare <a href="/console/guide/it.html#server">Impostazioni e manutenzione</a>, lo può fare solo un token di <b>Tipo</b> «Gestione».</p>
 <p><code>deploy</code>, <code>secrets</code> e <code>write</code> comprendono <code>read</code> sul progetto. <code>call</code> va sempre scelto a parte: nessun altro permesso lo comprende. Chi ha <code>read</code> su tutti i progetti, anche attraverso uno degli altri tre, può leggere lo stato senza avere <code>monitor</code>.</p>
 
 <h3>Dove valgono</h3>
@@ -490,7 +547,7 @@ def handler(event, context):
 
 <h2 id="activity">Attività</h2>
 <p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#activity"/></svg> <b>Attività</b>, nel menu sotto <b>Server</b>, dice quale token ha fatto che cosa, dove e quando, a partire dall'ultima. Serve a scoprire che cosa è cambiato prima di un guasto, a controllare gli script che hanno un token, e a vedere che cosa ha fatto un token rubato prima della revoca.</p>
-<p>Si registra tutto ciò che cambia qualcosa o esegue codice, per esempio pubblicare una funzione, attivare una versione, salvare un file, fare una prova, creare o revocare un token. Ciò che si legge soltanto no, tranne i valori di un gruppo di variabili. Si registra anche un tentativo che non riesce, a meno che la richiesta non avesse un token valido: non si sa di chi è. Le chiamate alle funzioni sono nel <a href="/console/guide/it.html#log">Log</a>.</p>
+<p>Si registra tutto ciò che cambia qualcosa o esegue codice, per esempio pubblicare una funzione, attivare una versione, salvare un file, fare una prova, creare o revocare un token. Ciò che si legge soltanto no, tranne i valori di un gruppo di variabili e le registrazioni del <a href="/console/guide/it.html#debug">debug</a>. Si registra anche un tentativo che non riesce, a meno che la richiesta non avesse un token valido: non si sa di chi è. Le chiamate alle funzioni sono nel <a href="/console/guide/it.html#log">Log</a>.</p>
 <ul>
   <li><b>Token</b>: il nome e, accanto, l'identificativo, perché due token possono avere lo stesso nome. <b>Terminale</b>, senza identificativo, indica i comandi <code>litefunc token create</code> e <code>litefunc publish</code>, che si registrano solo se riescono.</li>
   <li><b>Azione</b>: che cosa è stato fatto. Sotto ci può essere un dettaglio: la versione di prima e quella di dopo, come <code>0001 → 0002</code>, il numero di una versione nuova, un nome nuovo, i file, i permessi di un token nuovo. Se i file sono più di cinque leggi i primi cinque e quanti sono gli altri. I segreti dei token e il contenuto dei file non ci sono mai: se qualcuno mette per sbaglio il segreto di un token in un indirizzo, al suo posto c'è <code>?</code>. Nemmeno i valori delle variabili, tranne in un caso, spiegato più sotto.</li>
@@ -663,6 +720,7 @@ docker compose start</code></pre>
 <ul>
   <li>Finché è fermo, LiteFunc non risponde a nessuno. Le partenze a orario di quei momenti non si recuperano, e nel log resta una riga che lo dice: scegli un momento tranquillo.</li>
   <li>L'archivio contiene in chiaro le password dei gruppi di variabili: trattalo come una password. Tienine una copia su un altro computer, o la perdi insieme al server.</li>
+  <li>Se hai usato il <a href="/console/guide/it.html#debug">debug</a>, l'archivio contiene anche le registrazioni che ci sono in quel momento, e lì non scadono: prima di fermare LiteFunc eliminale con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Elimina le registrazioni</b>.</li>
   <li>Se <code>tar</code> dice «Permission denied», alcuni file sono di un altro utente e nella copia mancano: ripeti con <code>sudo</code> davanti a <code>tar</code> e a <code>chmod</code>.</li>
   <li>Fuori da <code>data/</code> restano <code>compose.yaml</code>, se lo hai modificato, il file <code>.env</code>, se c'è, e la configurazione del proxy: copiali a parte. Le librerie invece non servono: si installano di nuovo alla prima chiamata, e lì serve Internet.</li>
   <li>Se fai l'archivio su un Mac per portarlo su un server Linux, scrivi <code>COPYFILE_DISABLE=1</code> davanti a <code>tar</code>: senza, sul server compaiono dei file in più, che iniziano con <code>._</code>.</li>
@@ -735,6 +793,8 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td><code>GET /api/deployments/live/<wbr>versions/0012/run/orders</code></td><td>Prova una funzione o una catena di quella versione, senza attivarla. Metodo e dati sono quelli di una chiamata vera.</td><td><code>deploy</code></td></tr>
     <tr><td><code>POST /api/deployments/live/<wbr>activate</code></td><td>Attiva una versione: <code>{"version": "0012", "active": "0011"}</code>. In <code>active</code> va quella attiva adesso, o <code>null</code> se non ce n'è.</td><td><code>deploy</code></td></tr>
     <tr><td><code>PUT /api/deployments/live/<wbr>paused/report</code><br><code>DELETE /api/deployments/live/<wbr>paused/report</code></td><td>Sospende una funzione a orario, o la riprende.</td><td><code>deploy</code></td></tr>
+    <tr><td><code>PUT /api/deployments/live/<wbr>debug/orders</code><br><code>DELETE /api/deployments/live/<wbr>debug/orders</code></td><td>Accende il <a href="/console/guide/it.html#debug">debug</a> di una funzione, o lo spegne. Per accenderlo si mandano i due limiti, <code>{"minutes": 60, "calls": 100}</code>: al massimo 720 minuti e 500 chiamate. Se è già acceso riparte da zero.</td><td>un token di gestione</td></tr>
+    <tr><td><code>DELETE /api/deployments/live/<wbr>debug/orders/<wbr>recordings</code></td><td>Elimina le registrazioni della funzione in quel deployment, e spegne il debug se è acceso.</td><td>un token di gestione</td></tr>
     <tr><td><code>GET /api/projects</code></td><td>I nomi dei progetti che il token può leggere.</td><td>uno qualsiasi</td></tr>
     <tr><td><code>POST /api/projects</code></td><td>Crea un progetto: <code>{"name": "shop"}</code>.</td><td><code>write</code> su tutti i progetti</td></tr>
     <tr><td><code>DELETE /api/projects/shop</code></td><td>Elimina il progetto, se non ha deployment.</td><td><code>write</code></td></tr>
@@ -758,9 +818,10 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td><code>GET /api/projects/shop/<wbr>variables/produzione</code></td><td>Legge il gruppo, valori compresi: <code>text</code> e <code>fingerprint</code>.</td><td><code>secrets</code></td></tr>
     <tr><td><code>PUT /api/projects/shop/<wbr>variables/produzione</code></td><td>Scrive il gruppo: <code>{"text": "API_KEY=…", "fingerprint": "…"}</code>. Vale subito dove è in uso.</td><td><code>secrets</code></td></tr>
     <tr><td><code>DELETE /api/projects/shop/<wbr>variables/produzione</code></td><td>Elimina il gruppo, se nessun deployment lo usa.</td><td><code>secrets</code></td></tr>
-    <tr><td><code>GET /api/deployments/live</code></td><td>Lo stato di un deployment: la versione attiva, che cosa contiene ognuna, che cosa non può rispondere e le chiamate delle ultime 24 ore.</td><td><code>read</code></td></tr>
-    <tr><td><code>GET /api/deployments/live/<wbr>calls</code><br><code>GET /api/projects/shop/<wbr>functions/orders/<wbr>calls</code><br><code>GET /api/projects/shop/<wbr>chains/invoices/<wbr>calls</code></td><td>Le ultime 100 chiamate di un deployment, di una funzione o di una catena. Con <code>?errors=1</code> alla fine, gli ultimi 100 errori, cioè gli esiti da 400 in su, cercati in tutto il registro. <code>token</code> e <code>token_name</code> sono l'identificativo e il nome del token che ha chiamato, o <code>null</code>.</td><td><code>read</code></td></tr>
+    <tr><td><code>GET /api/deployments/live</code></td><td>Lo stato di un deployment: la versione attiva, che cosa contiene ognuna, che cosa non può rispondere, le chiamate delle ultime 24 ore e, in <code>debug</code>, le funzioni con il debug acceso.</td><td><code>read</code></td></tr>
+    <tr><td><code>GET /api/deployments/live/<wbr>calls</code><br><code>GET /api/projects/shop/<wbr>functions/orders/<wbr>calls</code><br><code>GET /api/projects/shop/<wbr>chains/invoices/<wbr>calls</code></td><td>Le ultime 100 chiamate di un deployment, di una funzione o di una catena. Con <code>?errors=1</code> alla fine, gli ultimi 100 errori, cioè gli esiti da 400 in su, cercati in tutto il registro. <code>token</code> e <code>token_name</code> sono l'identificativo e il nome del token che ha chiamato, o <code>null</code>. Solo per un deployment, <code>recorded</code> dice se la chiamata ha una registrazione del debug.</td><td><code>read</code></td></tr>
     <tr><td><code>GET /api/calls/…</code></td><td>Una chiamata con il suo log, e con <code>token</code> e <code>token_name</code>. Al posto dei puntini va il suo numero, che chi chiama riceve in <code>x-call-id</code>.</td><td><code>read</code></td></tr>
+    <tr><td><code>GET /api/calls/…/<wbr>recording</code></td><td>La registrazione di una chiamata. Se non c'è, o è scaduta, la risposta è 404.</td><td>un token di gestione</td></tr>
     <tr><td><code>GET /api/monitor</code><br><code>GET /api/monitor/disk</code></td><td>CPU e memoria dell'ultima ora e, in <code>isolation</code>, se l'<a href="/console/guide/it.html#isolation">isolamento delle funzioni</a> è attivo (<code>active</code>) e, se no, perché (<code>reason</code> e <code>detail</code>); spazio su disco.</td><td><code>read</code> su tutti i progetti</td></tr>
     <tr><td><code>GET /api/metrics</code></td><td>Lo stato di LiteFunc in una richiesta sola, per un sistema di monitoraggio: che cosa è in servizio e se può rispondere, le chiamate degli ultimi cinque minuti, gli orari, la coda e il disco.</td><td><code>monitor</code> su tutti i progetti</td></tr>
     <tr><td><code>GET /api/tokens</code></td><td>Elenca i token, senza i segreti.</td><td>un token di gestione</td></tr>
@@ -774,6 +835,8 @@ ask("POST", "/deployments/live/activate", change)
   <li>Con <code>deploy</code> il testo di una catena deve essere quello salvato nel progetto, o uno già presente in quel deployment. Per un testo diverso serve anche <code>write</code>.</li>
   <li>Con <code>deploy</code> su un solo deployment, il gruppo di variabili deve essere uno che quel deployment ha già usato, o nessuno.</li>
   <li>In <code>GET /api/actions</code> ogni riga ha <code>time</code>, in secondi dal 1970; <code>token</code> e <code>name</code>, l'identificativo e il nome del token, tutti e due <code>null</code> per il terminale; <code>action</code>, per esempio <code>deployment.activate</code>; <code>project</code>, <code>target</code>, cioè ciò che l'azione riguardava, e <code>detail</code>, che possono essere <code>null</code>; <code>status</code>, il numero dell'esito. Accanto alle righe ci sono le scelte per i filtri, <code>tokens</code> e <code>projects</code>: i progetti che esistono adesso, e quelli con almeno una riga il cui esito non è 403. <code>damaged</code> dice quante righe non si leggono.</li>
+  <li>In <code>GET /api/deployments/live</code>, <code>debug</code> ha per ogni funzione <code>until</code>, l'ora in cui il debug si spegne, in secondi dal 1970; <code>calls</code>, quante chiamate può registrare; <code>recorded</code>, quante ne ha registrate. Sono anche la risposta a chi lo accende.</li>
+  <li>Una registrazione ha <code>version</code>, la versione della funzione, <code>request</code>, <code>response</code> ed <code>error</code>, l'errore della funzione o <code>null</code>. Nella richiesta ci sono <code>method</code>, <code>path</code>, <code>params</code>, <code>headers</code> e <code>files</code>, cioè gli allegati; nella risposta <code>status</code>, <code>type</code> e <code>headers</code>. Tutte e due hanno <code>body</code>, che è <code>null</code> se il corpo non è testo o è un modulo con allegati; <code>size</code>, i byte del corpo intero; <code>cut</code>, che dice se manca una parte. <code>params</code> e <code>headers</code> sono elenchi di coppie, nome e valore; al posto di un valore nascosto c'è <code>null</code>.</li>
 </ul>
 <p>La risposta di <code>GET /api/metrics</code> è così:</p>
 <pre><code>{
@@ -820,7 +883,7 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td>405, metodo non ammesso</td><td>Aggiungi il metodo nella scheda <b>Impostazioni</b>, pubblica e aggiorna il deployment.</td></tr>
     <tr><td>413, richiesta troppo grande</td><td>Aumenta <b>Richiesta massima (MB)</b>, pubblica e aggiorna il deployment.</td></tr>
     <tr><td>422, dati non validi</td><td>La richiesta non è quella che la funzione si aspetta: leggi il messaggio.</td></tr>
-    <tr><td>500, errore nel codice</td><td>Fai una prova con gli stessi dati: <b>Errori</b> indica il file e la riga. Chi chiama senza token vede solo un messaggio generico e il numero della chiamata: cercalo nel <b>Log</b>.</td></tr>
+    <tr><td>500, errore nel codice</td><td>Fai una prova con gli stessi dati: <b>Errori</b> indica il file e la riga. Se non sai quali erano, accendi il <a href="/console/guide/it.html#debug">debug</a> e aspetta la prossima chiamata. Chi chiama senza token vede solo un messaggio generico e il numero della chiamata: cercalo nel <b>Log</b>.</td></tr>
     <tr><td>500, «Read-only file system»</td><td>La funzione prova a scrivere accanto al suo codice, o in un'altra cartella che può solo leggere. Usa <code>tempfile</code>: l'esempio è in <a href="/console/guide/it.html#isolation">Isolamento delle funzioni</a>.</td></tr>
     <tr><td>500, librerie non installate, con «Read-only file system»</td><td>Una libreria è accanto al codice come cartella di sorgenti: mettila come file <code>.whl</code>. Come si fa è in <a href="/console/guide/it.html#libraries">Librerie</a>.</td></tr>
     <tr><td>500, la funzione ha lasciato un risultato che non si può leggere</td><td>La risposta è troppo grande: il massimo è la memoria della funzione, e mai più di 512 MB. Oppure la funzione, o un processo che ha lasciato acceso, ha scritto nella cartella che LiteFunc usa per la chiamata: per i tuoi file usa solo <code>tempfile</code>.</td></tr>

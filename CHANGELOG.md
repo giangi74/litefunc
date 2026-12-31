@@ -16,6 +16,9 @@ Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò
 - Una pagina nuova, **Attività**, dice quale token ha fatto che cosa, dove e quando. Le righe restano per 12 mesi oltre a quello in corso, e nessuno può cancellarle prima dalla console o con le API.
 - Il **Log** dice il nome del token che ha chiamato. Lo vede chi ha `read` sul progetto, anche con le API: è in `token_name`, e l'identificativo in `token`. Le chiamate di prima restano senza nome.
 - Le API hanno un'operazione nuova per leggere il registro delle azioni, `GET /api/actions`. Serve un token di gestione.
+- **Debug**, accanto a ogni funzione di un deployment, registra per un po' le richieste e le risposte, e il **Log** le mostra accanto ai messaggi. Si spegne da solo, al più tardi dopo 12 ore o 500 chiamate, e le registrazioni si eliminano dopo 24 ore. Lo usa solo un token di gestione. All'inizio è spento: chi aggiorna non deve fare niente.
+- **Salva come test** fa di una chiamata registrata un test della funzione, per ripeterla sulla bozza.
+- Le API hanno quattro operazioni nuove per accendere e spegnere il debug, leggere una registrazione ed eliminarle. Chi ha `read` vede in `debug`, nello stato di un deployment, dove è acceso, e in `recorded` quali chiamate sono registrate.
 - Nel job di Nomad un programma acceso che non risponde più riparte da solo, senza fermare l'altro. `docs/nomad.it.md` spiega che cosa aggiungere se più server condividono i dati.
 - Il README è più corto, con l'inglese in `README.md` e l'italiano in `README.it.md`. Nomad, proxy, limiti e il resto sono in `docs/`.
 
@@ -121,6 +124,9 @@ Up to 0.11.0 this is a summary, written afterwards. **Warning** marks what chang
 - A new page, **Activity**, says which token did what, where and when. The lines stay for 12 months besides the current one, and nobody can delete them sooner from the console or with the API.
 - The **Log** says the name of the token that called. Whoever has `read` on the project sees it, with the API too: it is in `token_name`, and the identifier in `token`. The earlier calls stay without a name.
 - The API has a new operation to read the log of the actions, `GET /api/actions`. It takes a management token.
+- **Debug**, next to each function of a deployment, records the requests and the responses for a while, and the **Log** shows them next to the messages. It turns itself off, at the latest after 12 hours or 500 calls, and the recordings are deleted after 24 hours. Only a management token uses it. At first it is off: those who update have nothing to do.
+- **Save as test** turns a recorded call into a test of the function, to repeat it on the draft.
+- The API has four new operations to turn the debug on and off, to read a recording and to delete them. Whoever has `read` sees in `debug`, in the state of a deployment, where it is on, and in `recorded` which calls are recorded.
 - In the Nomad job, a program that is running but no longer answers is started again by itself, without stopping the other one. `docs/nomad.md` says what to add if several servers share the data.
 - The README is shorter, with English in `README.md` and Italian in `README.it.md`. Nomad, proxy, limits and the rest are in `docs/`.
 

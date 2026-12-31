@@ -18,13 +18,14 @@ data/
   deployments/<name>/
     active                 number of the active version
     paused.json            suspended scheduled functions, if any
+    debug.json             functions whose debug is on, if any
     versions/<number>.yaml functions, chains and group of variables of each version
   templates/<name>/        your templates: draft/, tests/ and info.json with the description
   tokens.json              names, permissions and hashes of the tokens
   settings.json            settings of the server changed in the console
   actions/                 log of the actions, which token did what: a file for each month
   calls.db                 log of the calls, written by the console
-  engines/main/            what the engine writes: its state, the schedules and the calls to take to the log
+  engines/main/            what the engine writes: its state, the schedules, the calls to take to the log and the recordings of the debug
 ```
 
 Names use lowercase letters, digits and hyphens. Git keeps drafts, tests, chains and templates; variables, versions, deployments and tokens stay only on this computer: to keep them, make a backup of the `data/` folder. The steps, also to restore it, are in the guide, under **Make a backup**.
