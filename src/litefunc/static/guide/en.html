@@ -32,6 +32,7 @@
   <li><a href="#files">The files of a function</a></li>
   <li><a href="#libraries">Libraries</a></li>
   <li><a href="#variables">Variables and passwords</a></li>
+  <li><a href="#required">Required variables</a></li>
   <li><a href="#log">Log</a></li>
   <li><a href="#debug">Debug</a></li>
   <li><a href="#chains">Chains</a></li>
@@ -282,7 +283,8 @@ PASSWORD="two #words" # [secret] ask Anna for it</code></pre>
 <p>The mark keeps a value from appearing on the screen by mistake, and does not change what the function receives. The value stays in plain text in the files of LiteFunc, whoever can open the group can always show it, and a function can write it in the log.</p>
 <p>Trials use the group chosen under <b>with the variables:</b>, next to the <b>Test:</b> menu, which is saved with the test; calls use that of the deployment. Trying a version of a deployment uses the group of that version too, even if the test has another one. If the group of a test no longer exists, the trial stops and says so. At the bottom of the page of a group you read which deployments and which tests use it.</p>
 <p>Careful: a group can be edited while it is in use, and it applies from the next call. In that case, before saving, the console says which deployments change. The earlier values cannot be recovered.</p>
-<h3 id="required">Required variables</h3>
+
+<h2 id="required">Required variables</h2>
 <p>A function can say which variables it needs: in the <b>Settings</b> tab write them in <b>Required variables</b>, one per line. This way you find out that one is missing before putting it in service, and not at the first call. If it is missing, or empty, the console warns you. With <b>Block if they are missing</b> you cannot go on.</p>
 <table>
   <thead><tr><th>When</th><th>What happens</th><th>With <b>Block if they are missing</b></th></tr></thead>
