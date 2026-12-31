@@ -51,7 +51,8 @@ def add(
             # the first newline closes a line that a full disk, or a sudden end, has cut
             f.write(b"\n" + json.dumps(row, ensure_ascii=False).encode(errors="replace") + b"\n")
     except OSError as e:
-        print(t("service.action_not_logged", action=action, reason=e.strerror or e), file=sys.stderr)
+        with suppress(OSError):  # nobody may be reading the messages either
+            print(t("service.action_not_logged", action=action, reason=e.strerror or e), file=sys.stderr)
         return
     if first:  # a new month: a year is kept besides it
         with suppress(OSError):

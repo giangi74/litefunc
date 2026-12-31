@@ -64,7 +64,8 @@ function actionRow({ time, token, name, action, project, target, detail, status 
     "tr",
     {},
     el("td", {}, formatDate(time)),
-    el("td", { "data-head": t("tokens.title") }, token ? name : t("activity.terminal")),
+    // two tokens can have the same name, and one can be called like the terminal
+    el("td", { "data-head": t("login.token") }, ...(token ? [name, " ", el("span", { class: "muted" }, token)] : [t("activity.terminal")])),
     el("td", {}, t(`activity.${action}`), ...(about ? [el("div", { class: "muted" }, about)] : [])),
     el("td", { "data-head": t("activity.place") }, [project, target].filter(Boolean).join(" / ") || "–"),
     el("td", { class: status < 400 ? "" : "error" }, t(outcome, { status })),

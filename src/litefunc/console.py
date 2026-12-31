@@ -453,14 +453,16 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     async def write_group(request):
         file, _ = requested_group(request)
         text, fingerprint = await fields(request, text=str, fingerprint=str)
-        new, old, changed = parse_variables(text), {}, {}
-        with suppress(OSError, ValueError):  # if what was there cannot be read nobody knows what changes: no names, better than wrong ones
+        new = parse_variables(text)
+        try:
             before = file.read_text(encoding="utf-8")
-            old = parse_variables(before)
-            changed = changed_variables(before, text)
+            old, changed = parse_variables(before), changed_variables(before, text)
+            marks = {"+": "added", "~": "changed", "-": "removed"}
+            detail = ", ".join(mark + logged_name(name, old, new) for mark, kind in marks.items() for name in changed[kind])
+        except (OSError, ValueError):
+            detail = "?"  # nobody knows what changes: better than wrong names
         saved = drafts.write(file.parent, file.name, text, fingerprint)
-        # added, changed and removed
-        request.state.detail = ", ".join(mark + logged_name(name, old, new) for mark, names in zip("+~-", changed.values()) for name in names)
+        request.state.detail = detail
         return saved
 
     @api("POST", "/projects/{project}/variables/{group}/changes", needs="secrets")
@@ -522,8 +524,8 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
 
     @api("DELETE", "/deployments/{name}/paused/{function}", needs="deploy", action="deployment.resume")
     async def resume_function(request):
-        resume(data, request.path_params["name"], request.path_params["function"])
-        request.state.detail = request.path_params["function"]
+        if resume(data, request.path_params["name"], request.path_params["function"]):  # otherwise it can be any name
+            request.state.detail = request.path_params["function"]
 
     @api("POST", "/schedule/next", needs="token")
     async def next_runs(request):
@@ -884,7 +886,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     @api("GET", "/calls/{id}", needs="read")
     async def call(request):
         found = logged_call(engine, request.path_params["id"])
-        del found["ended"]  # for the monitoring: this operation is guaranteed and answers as before
+        del found["ended"]  # the monitoring needs it, this operation does not promise it
         return found
 
     @api("POST", "/syntax", needs="token")

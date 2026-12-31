@@ -6101,6 +6101,7 @@ def test_the_log_does_not_scroll_sideways(failed, data, width):
         shown = failed.locator(".call-log:visible")
         expect(shown.locator(".muted")).to_contain_text(f"Token: {html} (0a1b2c3d)")
         assert shown.evaluate("box => box.scrollWidth <= box.clientWidth"), address
+        assert failed.evaluate("document.documentElement.scrollWidth <= innerWidth"), address
 
 
 def day(days=0) -> str:
@@ -6453,14 +6454,16 @@ def month(data):
 
 def test_activity_shows_who_did_what(browser, console, shop, data, monkeypatch):
     expect(console.locator("#open-tokens + #open-activity")).to_have_text("Attività")
-    release = browser.new_context(extra_http_headers={TOKEN_HEADER: Tokens(data).create("release script", "client", {"p": ["deploy"]}, None)[1]})
+    token, secret = Tokens(data).create("release script", "client", {"p": ["deploy"]}, None)
+    release, who = browser.new_context(extra_http_headers={TOKEN_HEADER: secret}), f"release script {token.id}"
     assert release.request.post(f"{console.base}/api/deployments/shop/activate", data={"version": "0002", "active": "0001"}).status == 204
     open_activity(console)
     expect(console.locator("#open-activity")).to_have_attribute("aria-current", "true")
     rows = console.locator("#action-rows tr")
-    activated = [re.compile(r"^\d\d/\d\d/\d\d, \d\d:\d\d:\d\d$"), "release script", "Versione attivata 0001 → 0002", "p / shop", "OK"]
+    activated = [re.compile(r"^\d\d/\d\d/\d\d, \d\d:\d\d:\d\d$"), who, "Versione attivata 0001 → 0002", "p / shop", "OK"]
     expect(rows).to_have_count(1)
     expect(rows.locator("td")).to_have_text(activated, use_inner_text=True)
+    expect(rows.locator("td:nth-child(2) .muted")).to_have_text(token.id)
 
     assert release.request.get(f"{console.base}/api/projects/p/variables/prod").status == 403
     assert release.request.post(f"{console.base}/api/deployments/shop/activate", data={"version": "0002", "active": "0001"}).status == 409
@@ -6471,8 +6474,8 @@ def test_activity_shows_who_did_what(browser, console, shop, data, monkeypatch):
     expect(rows).to_have_count(4)
     made, failed, refused = (rows.nth(i).locator("td") for i in range(3))
     expect(made).to_have_text([re.compile(","), "Terminale", re.compile(r"^Token creato\s+portatile \(\w{8}\): management$"), "–", "OK"], use_inner_text=True)
-    expect(failed).to_have_text([re.compile(","), "release script", "Versione attivata", "p / shop", "Non riuscita 409"], use_inner_text=True)
-    expect(refused).to_have_text([re.compile(","), "release script", "Variabili lette", "p / prod", "Rifiutata 403"], use_inner_text=True)
+    expect(failed).to_have_text([re.compile(","), who, "Versione attivata", "p / shop", "Non riuscita 409"], use_inner_text=True)
+    expect(refused).to_have_text([re.compile(","), who, "Variabili lette", "p / prod", "Rifiutata 403"], use_inner_text=True)
     expect(rows.nth(3).locator("td")).to_have_text(activated, use_inner_text=True)
     for cells, red in ((made, False), (failed, True), (refused, True)):
         expect(cells.last).to_have_css("color", "rgb(179, 38, 30)" if red else "rgb(29, 33, 31)")
@@ -6562,6 +6565,22 @@ def test_activity_goes_back_in_time(console, data):
     expect(more).to_be_visible()
 
 
+def test_the_previous_actions_that_cannot_be_read(console, data):
+    for number in range(101):
+        act(data, project="p", target=f"d{number}")
+    open_activity(console)
+    rows, more = console.locator("#action-rows tr"), console.locator("#more-actions")
+    expect(rows).to_have_count(100)
+    month(data).chmod(0o000)
+    more.click()
+    expect(console.locator("#toast")).to_contain_text("Permission denied")
+    expect(rows).to_have_count(100)
+    expect(more).to_be_visible()
+    month(data).chmod(0o600)
+    more.click()
+    expect(rows).to_have_count(101)
+
+
 def test_activity_that_cannot_be_read(console, data):
     act(data, project="p", target="shop")
     with month(data).open("ab") as file:
@@ -6591,9 +6610,9 @@ def test_activity_with_strange_names(console, data, width):
     open_activity(console)
     rows = console.locator("#action-rows tr")
     expect(rows).to_have_count(4)
-    expect(rows.nth(1).locator("td").nth(1)).to_have_text(html)
+    expect(rows.nth(1).locator("td").nth(1)).to_have_text(f"{html} {token.id}")
     expect(rows.nth(1).locator("td").nth(3)).to_have_text("<img src=x onerror=alert(1)> / riga altra")
-    expect(rows.nth(3).locator("td").nth(1)).to_have_text(long)
+    expect(rows.nth(3).locator("td").nth(1)).to_have_text(re.compile(rf"^{long} \w{{8}}$"))
     expect(console.locator("#activity :is(b, img)")).to_have_count(0)
     for chosen in ("", token.id, console.locator("#activity-token option", has_text=long).get_attribute("value")):
         console.select_option("#activity-token", chosen)

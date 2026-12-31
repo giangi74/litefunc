@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import stat
@@ -106,6 +107,14 @@ def test_damaged_lines(data):
     assert found["damaged"] == 4 and len(found["actions"]) == 2
 
 
+def test_after_a_line_cut_in_half(data):
+    """The disk was full: what comes after does not end in the same line."""
+    actions.add(data, "project.create", 201)
+    month(data).write_bytes(month(data).read_bytes()[:-20])
+    actions.add(data, "project.delete", 204)
+    assert codes(data) == ["project.delete"] and actions.read(data)["damaged"] == 1
+
+
 def test_long_and_strange_names(data):
     actions.add(data, "function.save", 404, project="p" * 5000, target="a\n<b>" + "x" * 5000, detail="d\ud800" * 5000)
     assert len([line for line in month(data).read_bytes().split(b"\n") if line]) == 1
@@ -128,6 +137,17 @@ def test_it_cannot_be_written(data, capsys):
     (data / "actions").touch()
     actions.add(data, "function.publish", 200)
     assert "function.publish" in capsys.readouterr().err
+
+
+def test_not_even_the_reason_can_be_written(data, monkeypatch):
+    class Closed(io.StringIO):
+        def write(self, text):
+            raise BrokenPipeError
+
+    data.mkdir()
+    (data / "actions").touch()
+    monkeypatch.setattr(sys, "stderr", Closed())
+    actions.add(data, "function.publish", 200)  # it has been published
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads everything")

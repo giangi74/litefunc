@@ -279,9 +279,9 @@ def test_pause_and_resume(data, shop):
     shop.write_text('{"report": "2026-12-27T09:40:00Z"}')
     pause(data, "shop", "report")
     assert now_paused(data) == {"report": "2026-12-27T09:40:00Z"} == in_service(data, "p")[0]["paused"]
-    resume(data, "shop", "clean")
+    assert not resume(data, "shop", "clean")
     assert list(now_paused(data)) == ["report"]
-    resume(data, "shop", "report")
+    assert resume(data, "shop", "report")
     assert now_paused(data) == {} and active_release(data, "shop").version == "0001"
 
 

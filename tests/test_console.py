@@ -1871,7 +1871,8 @@ def test_details(app, client, data, monkeypatch):
     do("POST", "/deployments/live/activate", {"version": "0002", "active": "0001"})
     do("DELETE", "/deployments/live/versions/0001")
     do("PUT", "/deployments/live/paused/g")
-    do("DELETE", "/deployments/live/paused/g")
+    for name in ("g", "g", "whatever"):  # only the first time there is something to resume
+        do("DELETE", f"/deployments/live/paused/{name}")
     released = do("POST", "/deployments/live/versions/0002/run/f", {"name": "Anna"}).headers["x-call-id"]
     do("DELETE", "/deployments/live")
 
@@ -1937,6 +1938,8 @@ def test_details(app, client, data, monkeypatch):
         ("deployment.delete_version", "live", "0001"),
         ("deployment.pause", "live", "g"),
         ("deployment.resume", "live", "g"),
+        ("deployment.resume", "live", None),
+        ("deployment.resume", "live", None),
         ("deployment.run", "live", released),
         ("deployment.delete", "live", None),
         ("function.import", None, "one, two"),
@@ -2023,7 +2026,7 @@ def test_an_action_on_a_deployment_that_cannot_be_read(client, data, reserved, u
 
 
 def test_variables_that_could_not_be_read(client, data, project):
-    """What a save has changed is not known: better no names than wrong ones."""
+    """What a save has changed is not known: better to say so than wrong names, or nothing as if nothing had changed."""
     create_group(project, "v")
     file, url = group_file(project, "v"), f"{P}/variables/v"
     for before in (b"KEY=1\nwrong", b"KEY=\xff"):
@@ -2036,7 +2039,9 @@ def test_variables_that_could_not_be_read(client, data, project):
         yield json.dumps({"text": "KEY=1", "fingerprint": "x"}).encode()
 
     assert error(client.put(url, content=slow()), 409)["current"] is None  # and not an error of the disk
-    assert [(row["action"], row["detail"], row["status"]) for row in rows(data)] == [("variables.save", None, code) for code in (200, 200, 409)]
+    assert [(row["action"], row["detail"], row["status"]) for row in rows(data)] == [
+        ("variables.save", "?", 200), ("variables.save", "?", 200), ("variables.save", None, 409),
+    ]  # fmt: skip
 
 
 @pytest.fixture

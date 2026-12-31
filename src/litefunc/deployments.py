@@ -322,11 +322,14 @@ def pause(data: Path, name: str, function: str) -> None:
     _write_pauses(data, name, {function: _now()} | _known_pauses(data, name))
 
 
-def resume(data: Path, name: str, function: str) -> None:
+def resume(data: Path, name: str, function: str) -> bool:
+    """Whether it was suspended."""
     found = _known_pauses(data, name)
-    if function in found:
-        del found[function]
-        _write_pauses(data, name, found)
+    if function not in found:
+        return False
+    del found[function]
+    _write_pauses(data, name, found)
+    return True
 
 
 def _known_pauses(data: Path, name: str) -> dict[str, str]:
