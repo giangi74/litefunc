@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from litefunc import main
+from litefunc import actions, main
 from litefunc.deployments import create_deployment
 from litefunc.functions import EngineError, publish
 from litefunc.tokens import ON_PROJECTS, PERMISSIONS, Tokens
@@ -235,3 +235,22 @@ def test_the_terminal_says_when_the_data_folder_cannot_be_used(tmp_path, monkeyp
     monkeypatch.setenv("LITEFUNC_DATA", str(tmp_path / "data"))
     with pytest.raises(SystemExit, match="operazione sul disco non riuscita"):
         main(["token", "create", "casa"])
+
+
+def test_the_terminal_leaves_a_row(data, environments, make, monkeypatch, capsys):
+    make("f")
+    monkeypatch.setenv("LITEFUNC_DATA", str(data))
+    monkeypatch.setenv("LITEFUNC_ENVIRONMENTS", str(environments))
+    main(["token", "create", "casa"])
+    secret = capsys.readouterr().out.strip()
+    main(["publish", "p/f"])
+    for wrong in (["token", "create", " casa"], ["publish", "p/missing"], ["publish", "f"]):
+        with pytest.raises(SystemExit):
+            main(wrong)
+    [token] = Tokens(data).list()
+    published, created = actions.read(data)["actions"]
+    del published["time"], created["time"]
+    nobody = {"token": None, "name": None}
+    assert created == nobody | {"action": "token.create", "project": None, "target": None, "detail": f"casa ({token.id}): management", "status": 201}
+    assert published == nobody | {"action": "function.publish", "project": "p", "target": "f", "detail": "0001", "status": 200}
+    assert all(secret.encode() not in file.read_bytes() for file in (data / "actions").iterdir())

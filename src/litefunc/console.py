@@ -24,7 +24,7 @@ from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Re
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from litefunc import drafts, metrics, packages
+from litefunc import actions, drafts, metrics, packages
 from litefunc.chains import (
     chain_file,
     chain_text,
@@ -117,16 +117,35 @@ def allowed(request: Request, permission: str, project: str | None = None, deplo
 
 
 class Endpoint:
-    """Wraps an API handler: checks who is asking, turns results and errors into JSON."""
+    """Wraps an API handler: checks who is asking, turns results and errors into JSON, records the action."""
 
-    def __init__(self, handler: Callable[[Request], Awaitable], engine: Engine, path: str, needs: str):
-        self.handler, self.engine, self.path, self.needs = handler, engine, path, needs
+    def __init__(self, handler: Callable[[Request], Awaitable], engine: Engine, path: str, needs: str, action: str | None = None):
+        self.handler, self.engine, self.path, self.needs, self.action = handler, engine, path, needs, action
 
     async def __call__(self, scope, receive, send):
         response = await self.respond(Request(scope, receive))
         await response(scope, receive, send)
 
     async def respond(self, request: Request) -> Response:
+        """The row of an action is written before its answer goes out, and also if an unexpected error leaves none."""
+        response = None
+        try:
+            response = await self.answer(request)
+            return response
+        finally:
+            if self.action and hasattr(request.state, "token"):
+                await run_in_threadpool(self.record, request, response)
+
+    def record(self, request: Request, response: Response | None) -> None:
+        """An operation that has more to say, once it has succeeded, leaves it in `request.state.detail`. A trial has its call."""
+        given, state = request.path_params, request.state
+        actions.add(
+            self.engine.data, self.action, response.status_code if response else 500, token=state.token, project=state.project,
+            target=next((given[key] for key in ("name", "group", "id") if key in given), None),
+            detail=getattr(state, "detail", None) or (response.headers.get("x-call-id") if response else None),
+        )  # fmt: skip
+
+    async def answer(self, request: Request) -> Response:
         self.engine.refresh()  # someone may have changed the file by hand: what is shown, or saved, starts from there
         language.set(choose_language(request.headers.get("accept-language", ""), self.engine.options.language or DEFAULT))
         try:
@@ -157,6 +176,8 @@ class Endpoint:
         if secret is None:
             raise EngineError(401, t("token.missing"))
         token = request.state.token = self.engine.tokens.check(secret)
+        if self.action:
+            request.state.project = self.project(request)  # now: a deployment that has been deleted does not say it any more
         if self.needs == "token":
             return
         if self.needs == "management":
@@ -169,6 +190,13 @@ class Endpoint:
             project, deployment, refusal = self.place(request)
             if not token.allows(self.needs, project, deployment):
                 raise EngineError(403, refusal)
+
+    def project(self, request: Request) -> str | None:
+        """Where an action happens, for its row."""
+        if self.path.startswith("/deployments/{name}"):
+            with suppress(Exception):  # whatever is wrong with its files, the operation answers as if nobody had asked
+                return deployment_project(self.engine.data, request.path_params["name"])
+        return request.path_params.get("project")
 
     def place(self, request: Request) -> tuple[str | None, str | None, str]:
         """The project and the deployment an operation is about, and the answer without the permission. No project means all of them."""
@@ -282,13 +310,14 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     data = engine.data
     routes = []
 
-    def api(method: str | None, path: str, needs: str):
+    def api(method: str | None, path: str, needs: str, action: str | None = None):
+        """`action` is the code of what changes something, runs code or shows the values of the variables."""
         if needs not in NEEDS:
             raise ValueError(f"{path}: unknown permission {needs}")
 
         def register(handler):
             methods = [method] if method else None
-            routes.append(Route(f"/api{path}", Endpoint(handler, engine, path, needs), methods=methods))
+            routes.append(Route(f"/api{path}", Endpoint(handler, engine, path, needs, action), methods=methods))
             return handler
 
         return register
@@ -358,13 +387,14 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     async def projects(request):
         return [name for name in list_projects(data) if allowed(request, "read", name)]
 
-    @api("POST", "/projects", needs="write")
+    @api("POST", "/projects", needs="write", action="project.create")
     async def new_project(request):
         [name] = await fields(request, name=str)
         create_project(data, name)
+        request.state.detail = name
         return JSONResponse({"name": name}, 201)
 
-    @api("DELETE", "/projects/{project}", needs="write")
+    @api("DELETE", "/projects/{project}", needs="write", action="project.delete")
     async def remove_project(request):
         name = project(request).name
         if used := list_deployments(data, name):
@@ -387,10 +417,11 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     async def groups(request):
         return list_groups(project(request))
 
-    @api("POST", "/projects/{project}/variables", needs="secrets")
+    @api("POST", "/projects/{project}/variables", needs="secrets", action="variables.create")
     async def new_group(request):
         [name] = await fields(request, name=str)
         create_group(project(request), name)
+        request.state.detail = name
         return JSONResponse({"name": name}, 201)
 
     def requested_group(request: Request) -> tuple[Path, list[dict]]:
@@ -398,7 +429,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         file = group_file(project(request), request.path_params["group"])
         return file, deployments_using(data, project(request).name, group=file.stem)
 
-    @api("GET", "/projects/{project}/variables/{group}", needs="secrets")
+    @api("GET", "/projects/{project}/variables/{group}", needs="secrets", action="variables.read")
     async def read_group_file(request):
         file, used = requested_group(request)
         try:
@@ -408,12 +439,20 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         tests = await run_in_threadpool(tests_using, project(request), file.stem)
         return {"name": file.stem, "text": state["text"], "fingerprint": state["fingerprint"], "deployments": used, "tests": tests}
 
-    @api("PUT", "/projects/{project}/variables/{group}", needs="secrets")
+    @api("PUT", "/projects/{project}/variables/{group}", needs="secrets", action="variables.save")
     async def write_group(request):
         file, _ = requested_group(request)
         text, fingerprint = await fields(request, text=str, fingerprint=str)
         parse_variables(text)
-        return drafts.write(file.parent, file.name, text, fingerprint)
+        changed = {}
+        with suppress(OSError, ValueError):  # if what was there cannot be read nobody knows what changes: no names, better than wrong ones
+            before = file.read_text(encoding="utf-8")
+            parse_variables(before)
+            changed = changed_variables(before, text)
+        saved = drafts.write(file.parent, file.name, text, fingerprint)
+        # added, changed and removed
+        request.state.detail = ", ".join(mark + name for mark, names in zip("+~-", changed.values()) for name in names)
+        return saved
 
     @api("POST", "/projects/{project}/variables/{group}/changes", needs="secrets")
     async def group_changes(request):
@@ -423,7 +462,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         active = [{"name": d["name"], "version": d["version"]} for d in used if d["active"]]
         return changed_variables(file.read_text(encoding="utf-8", errors="replace"), text) | {"deployments": active}
 
-    @api("DELETE", "/projects/{project}/variables/{group}", needs="secrets")
+    @api("DELETE", "/projects/{project}/variables/{group}", needs="secrets", action="variables.delete")
     async def delete_group(request):
         file, used = requested_group(request)
         if used:
@@ -452,26 +491,30 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
                 raise EngineError(403, t("access.project", permission="deploy", project=owned_by))
         return {"functions": functions, "chains": chains, "variables": variables}
 
-    @api("POST", "/projects/{project}/deployments", needs="deploy")
+    @api("POST", "/projects/{project}/deployments", needs="deploy", action="deployment.create")
     async def new_deployment(request):
         [name] = await fields(request, name=str)
-        return JSONResponse({"version": create_deployment(data, project(request).name, name, await requested_parts(request))}, 201)
+        version = create_deployment(data, project(request).name, name, await requested_parts(request))
+        request.state.detail = f"{name} {version}"
+        return JSONResponse({"version": version}, 201)
 
     @api("GET", "/deployments/{name}", needs="read")
     async def deployment(request):
         return deployment_state(data, request.path_params["name"], engine.history)
 
-    @api("DELETE", "/deployments/{name}", needs="write")
+    @api("DELETE", "/deployments/{name}", needs="write", action="deployment.delete")
     async def remove_deployment(request):
         delete_deployment(data, request.path_params["name"])
 
-    @api("PUT", "/deployments/{name}/paused/{function}", needs="deploy")
+    @api("PUT", "/deployments/{name}/paused/{function}", needs="deploy", action="deployment.pause")
     async def pause_function(request):
         pause(data, request.path_params["name"], request.path_params["function"])
+        request.state.detail = request.path_params["function"]
 
-    @api("DELETE", "/deployments/{name}/paused/{function}", needs="deploy")
+    @api("DELETE", "/deployments/{name}/paused/{function}", needs="deploy", action="deployment.resume")
     async def resume_function(request):
         resume(data, request.path_params["name"], request.path_params["function"])
+        request.state.detail = request.path_params["function"]
 
     @api("POST", "/schedule/next", needs="token")
     async def next_runs(request):
@@ -482,15 +525,17 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
             found.append(next_run(cron, timezone, found[-1]))
         return {"next": found[1:]}
 
-    @api("POST", "/deployments/{name}/versions", needs="deploy")
+    @api("POST", "/deployments/{name}/versions", needs="deploy", action="deployment.version")
     async def new_version(request):
-        return JSONResponse({"version": create_version(data, request.path_params["name"], await requested_parts(request))}, 201)
+        version = request.state.detail = create_version(data, request.path_params["name"], await requested_parts(request))
+        return JSONResponse({"version": version}, 201)
 
-    @api("DELETE", "/deployments/{name}/versions/{version}", needs="write")
+    @api("DELETE", "/deployments/{name}/versions/{version}", needs="write", action="deployment.delete_version")
     async def remove_version(request):
         delete_version(data, request.path_params["name"], request.path_params["version"])
+        request.state.detail = request.path_params["version"]
 
-    @api("POST", "/deployments/{name}/activate", needs="deploy")
+    @api("POST", "/deployments/{name}/activate", needs="deploy", action="deployment.activate")
     async def activate_version(request):
         """`active` is the version that this one replaces: what the user has read does not hold for another one."""
         name = request.path_params["name"]
@@ -499,12 +544,13 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         if active != active_version(data, name):
             raise EngineError(409, t("deployment.changed", name=name))
         activate(data, name, version)
+        request.state.detail = f"{active or '–'} → {version}"
 
     @api("GET", "/deployments/{name}/versions/{version}/activation", needs="read")
     async def before_activating(request):
         return activation(data, request.path_params["name"], request.path_params["version"], engine.history)
 
-    @api(None, "/deployments/{name}/versions/{version}/run/{target}{path:path}", needs="deploy")
+    @api(None, "/deployments/{name}/versions/{version}/run/{target}{path:path}", needs="deploy", action="deployment.run")
     async def run_deployment(request):
         name, version, target, path = (request.path_params[key] for key in ("name", "version", "target", "path"))
         return await engine.handle(request, lambda: replace(read_release(data, name, version), test=True), target, path)
@@ -522,13 +568,14 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     async def list_functions(request):
         return drafts.list_functions(project(request))
 
-    @api("POST", "/projects/{project}/functions", needs="write")
+    @api("POST", "/projects/{project}/functions", needs="write", action="function.create")
     async def create(request):
         name, template = await fields(request, name=str, template=str)
         drafts.create(data, project(request), name, template)
+        request.state.detail = name
         return JSONResponse({"name": name}, 201)
 
-    @api("DELETE", "/projects/{project}/functions/{name}", needs="write")
+    @api("DELETE", "/projects/{project}/functions/{name}", needs="write", action="function.delete")
     async def delete_function(request):
         name = request.path_params["name"]
         if used := chains_using(project(request), name):
@@ -537,10 +584,11 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
             raise EngineError(409, t("function.deployed", name=name, versions=listed(used)))
         drafts.delete_function(project(request), name)
 
-    @api("POST", "/projects/{project}/functions/{name}/duplicate", needs="write")
+    @api("POST", "/projects/{project}/functions/{name}/duplicate", needs="write", action="function.duplicate")
     async def duplicate(request):
         [name] = await fields(request, name=str)
         drafts.duplicate_function(project(request), request.path_params["name"], name)
+        request.state.detail = name
         return JSONResponse({"name": name}, 201)
 
     @api("GET", "/projects/{project}/functions/{name}/package", needs="read")
@@ -558,9 +606,11 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     async def inspect_package(request):
         return await read_package(request, lambda file: packages.inspect_package(project(request), file))
 
-    @api("POST", "/projects/{project}/packages", needs="write")
+    @api("POST", "/projects/{project}/packages", needs="write", action="function.import")
     async def import_package(request):
-        return await read_package(request, lambda file: packages.import_package(project(request), file))
+        created = await read_package(request, lambda file: packages.import_package(project(request), file))
+        request.state.detail = actions.few(created)
+        return created
 
     @api("GET", "/projects/{project}/functions/{name}", needs="read")
     async def detail(request):
@@ -593,16 +643,19 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     async def read_file(request):
         return drafts.read(draft_folder(project(request), request.path_params["name"]), request.path_params["path"])
 
-    @api("PUT", "/projects/{project}/functions/{name}/files/{path:path}", needs="write")
+    @api("PUT", "/projects/{project}/functions/{name}/files/{path:path}", needs="write", action="function.save")
     async def write_file(request):
         text, fingerprint = await fields(request, text=str, fingerprint=str | None)
         folder = draft_folder(project(request), request.path_params["name"])
-        return drafts.write(folder, request.path_params["path"], text, fingerprint)
+        saved = drafts.write(folder, request.path_params["path"], text, fingerprint)
+        request.state.detail = request.path_params["path"]
+        return saved
 
-    @api("DELETE", "/projects/{project}/functions/{name}/files/{path:path}", needs="write")
+    @api("DELETE", "/projects/{project}/functions/{name}/files/{path:path}", needs="write", action="function.delete_files")
     async def delete_file(request):
         [fingerprint] = await fields(request, fingerprint=str)
         drafts.delete(draft_folder(project(request), request.path_params["name"]), request.path_params["path"], fingerprint)
+        request.state.detail = request.path_params["path"]
 
     @api("GET", "/projects/{project}/functions/{name}/content", needs="read")
     async def download_files(request):
@@ -616,7 +669,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
             return FileResponse(file, media_type="application/octet-stream", filename=file.name, headers=headers)
         return await zip_response(f"{name}-files", lambda file: packages.export_files(draft, paths, file))
 
-    @api("PUT", "/projects/{project}/functions/{name}/content", needs="write")
+    @api("PUT", "/projects/{project}/functions/{name}/content", needs="write", action="function.upload")
     async def upload_file(request):
         draft, path = draft_folder(project(request), request.path_params["name"]), request.query_params.get("path")
         if path is None:
@@ -624,39 +677,48 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         received = draft.with_name(f".tmp-{uuid.uuid4().hex}")  # beside the draft: publishing meanwhile would copy half of it
         try:
             await save_body(request, received, drafts.MAX_FILE_MB)
-            return drafts.upload(draft, path, received, request.query_params.get("fingerprint"))
+            saved = drafts.upload(draft, path, received, request.query_params.get("fingerprint"))
+            request.state.detail = path
+            return saved
         finally:
             received.unlink(missing_ok=True)
 
-    @api("POST", "/projects/{project}/functions/{name}/files-move", needs="write")
+    @api("POST", "/projects/{project}/functions/{name}/files-move", needs="write", action="function.move_files")
     async def move_files(request):
         items = await file_items(request, "from", "to", "fingerprint")
         drafts.move_files(draft_folder(project(request), request.path_params["name"]), items)
+        request.state.detail = actions.few(f"{item['from']} → {item['to']}" for item in items)
 
-    @api("POST", "/projects/{project}/functions/{name}/files-delete", needs="write")
+    @api("POST", "/projects/{project}/functions/{name}/files-delete", needs="write", action="function.delete_files")
     async def delete_files(request):
         items = await file_items(request, "path", "fingerprint")
         drafts.delete_files(draft_folder(project(request), request.path_params["name"]), items)
+        request.state.detail = actions.few(item["path"] for item in items)
 
-    @api("PUT", "/projects/{project}/functions/{name}/settings", needs="write")
+    @api("PUT", "/projects/{project}/functions/{name}/settings", needs="write", action="function.settings")
     async def write_settings(request):
         values, fingerprint = await fields(request, values=dict, fingerprint=str | None)
-        return drafts.update_settings(draft_folder(project(request), request.path_params["name"]), values, fingerprint)
+        saved = drafts.update_settings(draft_folder(project(request), request.path_params["name"]), values, fingerprint)
+        request.state.detail = ", ".join(values)
+        return saved
 
-    @api("PUT", "/projects/{project}/functions/{name}/tests/{test}", needs="write")
-    @api("PUT", "/projects/{project}/chains/{name}/tests/{test}", needs="write")
+    @api("PUT", "/projects/{project}/functions/{name}/tests/{test}", needs="write", action="function.save_test")
+    @api("PUT", "/projects/{project}/chains/{name}/tests/{test}", needs="write", action="chain.save_test")
     async def write_test(request):
         text, fingerprint = await fields(request, text=str, fingerprint=str | None)
         json.loads(text)
-        return drafts.write(tests_folder(request), f"{request.path_params['test']}.json", text, fingerprint)
+        saved = drafts.write(tests_folder(request), f"{request.path_params['test']}.json", text, fingerprint)
+        request.state.detail = request.path_params["test"]
+        return saved
 
-    @api("DELETE", "/projects/{project}/functions/{name}/tests/{test}", needs="write")
-    @api("DELETE", "/projects/{project}/chains/{name}/tests/{test}", needs="write")
+    @api("DELETE", "/projects/{project}/functions/{name}/tests/{test}", needs="write", action="function.delete_test")
+    @api("DELETE", "/projects/{project}/chains/{name}/tests/{test}", needs="write", action="chain.delete_test")
     async def delete_test(request):
         [fingerprint] = await fields(request, fingerprint=str)
         drafts.delete(tests_folder(request), f"{request.path_params['test']}.json", fingerprint)
+        request.state.detail = request.path_params["test"]
 
-    @api(None, "/projects/{project}/functions/{name}/run{path:path}", needs="write")
+    @api(None, "/projects/{project}/functions/{name}/run{path:path}", needs="write", action="function.run")
     async def run(request):
         path = request.path_params["path"]
         if path and not path.startswith("/"):
@@ -665,23 +727,28 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         trial = Release(project(request).name, {name: "draft"}, variables=request.headers.get(GROUP_HEADER), test=True)
         return await engine.handle(request, lambda: trial, name, path)
 
-    @api("POST", "/projects/{project}/functions/{name}/publish", needs="publish")
+    @api("POST", "/projects/{project}/functions/{name}/publish", needs="publish", action="function.publish")
     async def publish(request):
-        return {"version": await publish_draft(engine.executor.environments, project(request), request.path_params["name"])}
+        version = request.state.detail = await publish_draft(engine.executor.environments, project(request), request.path_params["name"])
+        return {"version": version}
 
-    @api("POST", "/projects/{project}/functions/{name}/load", needs="write")
+    @api("POST", "/projects/{project}/functions/{name}/load", needs="write", action="function.load")
     async def load_draft(request):
         [side] = await fields(request, side=str)
-        return drafts.load_draft(project(request), request.path_params["name"], side)
+        loaded = drafts.load_draft(project(request), request.path_params["name"], side)
+        request.state.detail = side
+        return loaded
 
-    @api("POST", "/projects/{project}/functions/{name}/stash", needs="write")
+    @api("POST", "/projects/{project}/functions/{name}/stash", needs="write", action="function.stash")
     async def stash_draft(request):
         [label] = await fields(request, label=str)
-        return JSONResponse({"id": drafts.stash_draft(project(request), request.path_params["name"], label)}, 201)
+        id = request.state.detail = drafts.stash_draft(project(request), request.path_params["name"], label)
+        return JSONResponse({"id": id}, 201)
 
-    @api("DELETE", "/projects/{project}/functions/{name}/stash/{id}", needs="write")
+    @api("DELETE", "/projects/{project}/functions/{name}/stash/{id}", needs="write", action="function.delete_stash")
     async def delete_stash(request):
         drafts.delete_stash(project(request), request.path_params["name"], request.path_params["id"])
+        request.state.detail = request.path_params["id"]
 
     @api("GET", "/projects/{project}/functions/{name}/diff/{before}/{after}", needs="read")
     async def diff(request):
@@ -699,20 +766,22 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     async def chains(request):
         return list_chains(project(request))
 
-    @api("POST", "/projects/{project}/chains", needs="write")
+    @api("POST", "/projects/{project}/chains", needs="write", action="chain.create")
     async def new_chain(request):
         [name] = await fields(request, name=str)
         create_chain(project(request), name)
+        request.state.detail = name
         return JSONResponse({"name": name}, 201)
 
-    @api("DELETE", "/projects/{project}/chains/{name}", needs="write")
+    @api("DELETE", "/projects/{project}/chains/{name}", needs="write", action="chain.delete")
     async def remove_chain(request):
         delete_chain(project(request), request.path_params["name"])
 
-    @api("POST", "/projects/{project}/chains/{name}/duplicate", needs="write")
+    @api("POST", "/projects/{project}/chains/{name}/duplicate", needs="write", action="chain.duplicate")
     async def copy_chain(request):
         [name] = await fields(request, name=str)
         duplicate_chain(project(request), request.path_params["name"], name)
+        request.state.detail = name
         return JSONResponse({"name": name}, 201)
 
     @api("GET", "/projects/{project}/dashboard", needs="read")
@@ -773,14 +842,14 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         file = requested_chain_file(request)
         return drafts.read(file.parent, file.name)
 
-    @api("PUT", "/projects/{project}/chains/{name}/files/{path:path}", needs="write")
+    @api("PUT", "/projects/{project}/chains/{name}/files/{path:path}", needs="write", action="chain.save")
     async def write_chain_file(request):
         text, fingerprint = await fields(request, text=str, fingerprint=str | None)
         file = requested_chain_file(request)
         check_chain(project(request), text)
         return drafts.write(file.parent, file.name, text, fingerprint)
 
-    @api(None, "/projects/{project}/chains/{name}/run{path:path}", needs="write")
+    @api(None, "/projects/{project}/chains/{name}/run{path:path}", needs="write", action="chain.run")
     async def run_chain(request):
         name, path = request.path_params["name"], request.path_params["path"]
         if path and not path.startswith("/"):
@@ -820,33 +889,38 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     async def templates(request):
         return drafts.list_templates(data)
 
-    @api("POST", "/templates", needs="management")
+    @api("POST", "/templates", needs="management", action="server.save_template")
     async def new_template(request):
         name, description, source, function = await fields(request, name=str, description=str, project=str, function=str)
         drafts.save_template(data, project_folder(data, source), function, name, description)
+        request.state.detail = name
         return JSONResponse({"name": name}, 201)
 
-    @api("DELETE", "/templates/{name}", needs="management")
+    @api("DELETE", "/templates/{name}", needs="management", action="server.delete_template")
     async def remove_template(request):
         drafts.delete_template(data, request.path_params["name"])
 
     # ---------- options of the server and maintenance ----------
+
+    def shown_options() -> dict:
+        now = engine.options
+        return {
+            "name": now.name, "language": now.language or DEFAULT, "functions_url": now.functions_url,
+            "concurrent": now.concurrent, "waiting": now.waiting, "log_days": now.log_days,
+        }  # fmt: skip
 
     @api("GET", "/settings", needs="management")
     async def options(request):
         now, log = engine.options, engine.history
         stopped, error = in_force(engine)
         return {
-            "values": {
-                "name": now.name, "language": now.language or DEFAULT, "functions_url": now.functions_url,
-                "concurrent": now.concurrent, "waiting": now.waiting, "log_days": now.log_days,
-            },
+            "values": shown_options(),
             "error": error, "initial_url": functions_url, "stopped": stopped,
             "older": {str(days): await run_in_threadpool(log.older, days) for days in LOG_DAYS if days < now.log_days},
             "schedules": await run_in_threadpool(starting_by_themselves, data),
         }  # fmt: skip
 
-    @api("PUT", "/settings", needs="management")
+    @api("PUT", "/settings", needs="management", action="server.settings")
     async def set_options(request):
         expected = {"name": str, "language": str, "functions_url": str, "concurrent": int, "waiting": int, "log_days": int}
         values = dict(zip(expected, await fields(request, **expected), strict=True))
@@ -855,7 +929,9 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         try:
             if chosen.log_days < engine.options.log_days:
                 await run_in_threadpool(engine.history.keep, chosen.log_days)
+            before = shown_options()
             engine.set_options(replace(engine.options, **values))  # again: meanwhile the schedules may have been stopped
+            request.state.detail = ", ".join(name for name, value in values.items() if value != before[name])
         except sqlite3.Error as e:
             raise EngineError(500, t("service.disk", reason=e)) from e
         finally:
@@ -865,13 +941,13 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         if engine.options_error:  # the file may hold what can still be put right by hand: only who saves writes it again
             raise EngineError(409, t("options.save_first"))
 
-    @api("PUT", "/settings/schedules", needs="management")
+    @api("PUT", "/settings/schedules", needs="management", action="server.stop_schedules")
     async def stop_schedules(request):
         check_options()
         if engine.options.schedules_stopped is None:
             engine.set_options(replace(engine.options, schedules_stopped=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
 
-    @api("DELETE", "/settings/schedules", needs="management")
+    @api("DELETE", "/settings/schedules", needs="management", action="server.start_schedules")
     async def start_schedules(request):
         check_options()
         engine.set_options(replace(engine.options, schedules_stopped=None))
@@ -880,7 +956,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     async def unused_libraries(request):
         return {"bytes": await run_in_threadpool(unused, data, engine.executor.environments)}
 
-    @api("DELETE", "/libraries/unused", needs="management")
+    @api("DELETE", "/libraries/unused", needs="management", action="server.clean_libraries")
     async def clean_libraries(request):
         await clean(data, engine.executor.environments)
 
@@ -893,17 +969,33 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     async def tokens(request):
         return [token_fields(token) for token in engine.tokens.list()]
 
-    @api("POST", "/tokens", needs="management")
+    @api("POST", "/tokens", needs="management", action="token.create")
     async def new_token(request):
         values = await fields(request, name=str, type=str, permissions=dict, expires=str | None)
         engine.tokens.check(request.headers[TOKEN_HEADER])  # revoked or expired while the body was arriving, it must not leave another behind
         # in a thread: it waits for a lock and for the disk
         token, secret = await run_in_threadpool(engine.tokens.create, *values)
+        request.state.detail = actions.described(token)
         return JSONResponse(token_fields(token) | {"token": secret}, 201)
 
-    @api("DELETE", "/tokens/{id}", needs="management")
+    @api("DELETE", "/tokens/{id}", needs="management", action="token.revoke")
     async def revoke_token(request):
-        await run_in_threadpool(engine.tokens.revoke, request.path_params["id"])
+        token = await run_in_threadpool(engine.tokens.revoke, request.path_params["id"])
+        request.state.detail = token.name
+
+    # ---------- log of the actions ----------
+
+    @api("GET", "/actions", needs="management")
+    async def read_actions(request):
+        asked = request.query_params
+        try:
+            before = float(asked["before"]) if "before" in asked else None
+        except ValueError:
+            before = math.nan
+        if before is not None and not math.isfinite(before):
+            raise EngineError(400, t("request.field", name="before"))
+        filters = {name: asked.get(name) for name in ("kind", "project", "token")}
+        return await run_in_threadpool(actions.read, data, **filters, minor="minor" in asked, before=before)
 
     async def unknown(request):
         raise EngineError(404, t("address.not_found"))

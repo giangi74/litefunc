@@ -15,7 +15,7 @@ from conftest import Caller, create_app, management_token
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from litefunc import console, drafts, main, overview, packages, sandbox
+from litefunc import actions, console, drafts, main, overview, packages, sandbox
 from litefunc.call_log import CallLog
 from litefunc.deployments import activate, active_version, create_deployment, create_version, delete_deployment, describe
 from litefunc.executor import Outcome
@@ -1189,7 +1189,7 @@ NEEDS = {  # the table of the design, written out by hand and not taken from the
     "anyone": ["GET /languages"],
     "management": [
         "GET /tokens", "POST /tokens", "DELETE /tokens/{id}", "POST /templates", "DELETE /templates/{name}", "GET /settings", "PUT /settings",
-        "PUT /settings/schedules", "DELETE /settings/schedules", "GET /libraries/unused", "DELETE /libraries/unused",
+        "PUT /settings/schedules", "DELETE /settings/schedules", "GET /libraries/unused", "DELETE /libraries/unused", "GET /actions",
     ],  # fmt: skip
 }
 INCLUDED_IN = {"read": {"read", "deploy", "secrets", "write"}, "deploy": {"deploy"}, "secrets": {"secrets"}, "write": {"write"}}
@@ -1212,14 +1212,18 @@ def log_call(data, id, project, deployment=None):
     CallLog(data / "calls.db").add(id, "f", "0001", time.time(), outcome, project=project, deployment=deployment)
 
 
-def test_the_table_has_every_operation(app):
-    written = [operation for operations in NEEDS.values() for operation in operations]
-    found = [
-        f"{method} {route.path.removeprefix('/api')}"
+def declared(app):
+    """Each operation, written as in the table, and its endpoint."""
+    return [
+        (f"{method} {route.path.removeprefix('/api')}", route.endpoint)
         for route in app.routes if route.path.startswith("/api") and route.path != UNKNOWN
         for method in (route.methods or {"ANY"}) - {"HEAD"}
     ]  # fmt: skip
-    assert len(written) == 82 and sorted(found) == sorted(written)
+
+
+def test_the_table_has_every_operation(app):
+    written = [operation for operations in NEEDS.values() for operation in operations]
+    assert len(written) == 83 and sorted(operation for operation, _ in declared(app)) == sorted(written)
 
 
 def test_an_operation_cannot_exist_without_a_permission(data, environments, monkeypatch):
@@ -1228,16 +1232,15 @@ def test_an_operation_cannot_exist_without_a_permission(data, environments, monk
         create_app(data, environments)
 
 
-def test_who_can_use_each_operation(app, data, deploy, project, using, write_chain):
-    (data / "projects/q").mkdir()
+@pytest.fixture
+def ask(data, deploy, project, write_chain):
+    """Asks for an operation of the table, without a body, on the project p: it has one thing of each kind."""
     create_group(project, "v")
     write_chain("c", "f")
     deploy("f")
     log_call(data, "of-p", "p")
-    clients = {(scope, x): using({scope: [x]}) for scope in ("p", "q", "*") for x in (PERMISSIONS if scope == "*" else ON_PROJECTS)}
-    management, invented = using(), TestClient(app, base_url=BASE, headers={TOKEN_HEADER: "lf_invented"})
 
-    def ask(client, operation):
+    def _ask(client, operation):
         if not (data / "deployments/d").exists():
             deploy()
         method, path = operation.split(" ")
@@ -1250,6 +1253,13 @@ def test_who_can_use_each_operation(app, data, deploy, project, using, write_cha
         url = "/api" + re.sub(r"\{(\w+)(:path)?\}", lambda place: values[place[1]], path)
         return client.request("POST" if method == "ANY" else method, url)
 
+    return _ask
+
+
+def test_who_can_use_each_operation(app, data, ask, using):
+    (data / "projects/q").mkdir()
+    clients = {(scope, x): using({scope: [x]}) for scope in ("p", "q", "*") for x in (PERMISSIONS if scope == "*" else ON_PROJECTS)}
+    management, invented = using(), TestClient(app, base_url=BASE, headers={TOKEN_HEADER: "lf_invented"})
     for group, operations in NEEDS.items():
         permission, _, everywhere = group.partition(" ")
         for operation in operations:
@@ -1510,6 +1520,7 @@ def test_a_token_revoked_while_its_request_arrives(data, using):
 
     error(management.post("/api/tokens", content=slow()), 401)
     assert Tokens(data).list() == []
+    assert [(row["token"], row["action"], row["status"]) for row in rows(data)] == [(own, "token.create", 401)]  # it is known whose it was
 
 
 def test_a_token_survives_a_restart(client, data, environments):
@@ -1761,3 +1772,304 @@ def test_the_console_knows_the_limits():
     script = (console.STATIC / "files.js").read_text()
     assert int(re.search(r"const MAX_FILE_MB = (\d+);", script)[1]) == drafts.MAX_FILE_MB
     assert set(json.loads(re.search(r"const IGNORED = (\[.*?\]);", script)[1])) == packages.IGNORED
+
+
+# ---------- the log of the actions ----------
+
+
+def rows(data):
+    """All that is in the log, the first row first."""
+    return actions.read(data, minor=True)["actions"][::-1]
+
+
+def test_what_changes_something_is_an_action(app):
+    """Whoever adds an operation chooses: an action, or a place among those that change nothing."""
+    nothing = {"POST /syntax", "POST /schedule/next", "POST /projects/{project}/packages/inspect", "POST /projects/{project}/variables/{group}/changes"}
+    found = {operation: endpoint.action for operation, endpoint in declared(app)}
+    expected = {operation for operation in found if not operation.startswith("GET ")} - nothing | {"GET /projects/{project}/variables/{group}"}
+    assert {operation for operation, action in found.items() if action} == expected and nothing < found.keys()
+    assert len(expected) == 46 and actions.MINOR < set(found.values())
+
+
+def test_each_action_leaves_one_row(app, data, ask, using):
+    management = using()
+    for operation, endpoint in declared(app):
+        before = len(rows(data))
+        r = ask(management, operation)
+        found = [(row["name"], row["action"], row["project"], row["status"]) for row in rows(data)[before:]]
+        project = "p" if operation.split()[1].startswith(("/projects/{project}", "/deployments/{name}")) else None
+        assert found == ([("t", endpoint.action, project, r.status_code)] if endpoint.action else []), operation
+
+
+def test_details(app, client, data, monkeypatch):
+    """Every action once, on a new project: what each one leaves."""
+
+    async def nothing(*folders):
+        pass
+
+    monkeypatch.setattr(console, "clean", nothing)  # the libraries are shared with the other tests
+
+    def do(method, url, body=None, **options):
+        r = client.request(method, f"/api{url}", json=body, **options)
+        assert r.is_success, r.text
+        return r
+
+    functions, chains, variables = (f"/projects/shop/{kind}" for kind in ("functions", "chains", "variables"))
+    do("POST", "/projects", {"name": "shop"})
+    do("POST", functions, {"name": "f", "template": "json"})
+    do("POST", f"{functions}/f/duplicate", {"name": "g"})
+    x = do("PUT", f"{functions}/f/files/rules/a.txt", {"text": "x", "fingerprint": None}).json()["fingerprint"]
+    do("PUT", f"{functions}/f/content?path=b.bin", content=b"x")
+    do("POST", f"{functions}/f/files-move", {"items": [{"from": "rules/a.txt", "to": "a.txt", "fingerprint": x}]})
+    do("DELETE", f"{functions}/f/files/a.txt", {"fingerprint": x})
+    for n in range(6):
+        (data / f"projects/shop/functions/g/draft/{n}.txt").write_text("x")
+    do("POST", f"{functions}/g/files-delete", {"items": [{"path": f"{n}.txt", "fingerprint": x} for n in range(6)]})
+    do("POST", f"{functions}/g/files-delete", {"items": []})
+    settings = client.get(f"/api{functions}/g").json()["settings"]["fingerprint"]
+    every_day = {"timezone": "UTC", "times": [{"cron": "0 7 * * *"}]}
+    do("PUT", f"{functions}/g/settings", {"values": {"timeout": 5, "schedule": every_day}, "fingerprint": settings})
+    test = do("PUT", f"{functions}/f/tests/one", {"text": "{}", "fingerprint": None}).json()["fingerprint"]
+    do("DELETE", f"{functions}/f/tests/one", {"fingerprint": test})
+    stash = do("POST", f"{functions}/f/stash", {"label": "a note"}).json()["id"]
+    tried = do("POST", f"{functions}/f/run", {"name": "Anna"}).headers["x-call-id"]
+    for name in ("f", "g"):
+        do("POST", f"{functions}/{name}/publish")
+    do("POST", f"{functions}/f/load", {"side": "0001"})
+    do("DELETE", f"{functions}/f/stash/{stash}")
+
+    do("POST", chains, {"name": "c"})
+    do("POST", f"{chains}/c/duplicate", {"name": "d"})
+    file = client.get(f"/api{chains}/c/files/c.yaml").json()
+    do("PUT", f"{chains}/c/files/c.yaml", {"text": "steps: [{function: f}]", "fingerprint": file["fingerprint"]})
+    do("PUT", f"{chains}/c/tests/two", {"text": "{}", "fingerprint": None})
+    do("DELETE", f"{chains}/c/tests/two", {"fingerprint": test})
+    chained = do("POST", f"{chains}/c/run", {"name": "Anna"}).headers["x-call-id"]
+    do("DELETE", f"{chains}/d")
+
+    do("POST", variables, {"name": "prod"})
+    for text in ("KEY=1", "# only a note\nKEY=1", "KEY=2\nB=1", "B=2\nC=1\nA=1"):
+        found = do("GET", f"{variables}/prod").json()
+        do("PUT", f"{variables}/prod", {"text": text, "fingerprint": found["fingerprint"]})
+    do("DELETE", f"{variables}/prod")
+
+    parts = {"functions": {"f": "0001", "g": "0001"}, "chains": {}, "variables": None}
+    do("POST", "/projects/shop/deployments", {"name": "live"} | parts)
+    do("POST", "/deployments/live/versions", parts)
+    do("POST", "/deployments/live/activate", {"version": "0001", "active": None})
+    do("POST", "/deployments/live/activate", {"version": "0002", "active": "0001"})
+    do("DELETE", "/deployments/live/versions/0001")
+    do("PUT", "/deployments/live/paused/g")
+    do("DELETE", "/deployments/live/paused/g")
+    released = do("POST", "/deployments/live/versions/0002/run/f", {"name": "Anna"}).headers["x-call-id"]
+    do("DELETE", "/deployments/live")
+
+    package = io.BytesIO()
+    with zipfile.ZipFile(package, "w") as z:
+        for name in ("two", "one"):
+            z.writestr(f"{name}/draft/handler.py", "")
+    for _ in range(2):  # the second time there is nothing new
+        do("POST", "/projects/shop/packages", content=package.getvalue())
+    do("POST", "/templates", {"name": "mine", "description": "a note", "project": "shop", "function": "f"})
+    do("DELETE", "/templates/mine")
+    token = do("POST", "/tokens", NEW_TOKEN | {"permissions": {"shop": ["read", "deploy"]}}).json()["id"]
+    do("DELETE", f"/tokens/{token}")
+    values = client.get("/api/settings").json()["values"]
+    do("PUT", "/settings", values | {"log_days": 90})
+    do("PUT", "/settings", values | {"name": " Prova ", "log_days": 90, "waiting": 5})
+    do("PUT", "/settings/schedules")
+    do("DELETE", "/settings/schedules")
+    do("DELETE", "/libraries/unused")
+    do("DELETE", f"{functions}/g")
+    do("DELETE", "/projects/shop")
+
+    assert [(row["action"], row["target"], row["detail"]) for row in rows(data)] == [
+        ("project.create", None, "shop"),
+        ("function.create", None, "f"),
+        ("function.duplicate", "f", "g"),
+        ("function.save", "f", "rules/a.txt"),
+        ("function.upload", "f", "b.bin"),
+        ("function.move_files", "f", "rules/a.txt → a.txt"),
+        ("function.delete_files", "f", "a.txt"),
+        ("function.delete_files", "g", "0.txt, 1.txt, 2.txt, 3.txt, 4.txt, +1"),
+        ("function.delete_files", "g", None),
+        ("function.settings", "g", "timeout, schedule"),
+        ("function.save_test", "f", "one"),
+        ("function.delete_test", "f", "one"),
+        ("function.stash", "f", stash),
+        ("function.run", "f", tried),
+        ("function.publish", "f", "0001"),
+        ("function.publish", "g", "0001"),
+        ("function.load", "f", "0001"),
+        ("function.delete_stash", "f", stash),
+        ("chain.create", None, "c"),
+        ("chain.duplicate", "c", "d"),
+        ("chain.save", "c", None),
+        ("chain.save_test", "c", "two"),
+        ("chain.delete_test", "c", "two"),
+        ("chain.run", "c", chained),
+        ("chain.delete", "d", None),
+        ("variables.create", None, "prod"),
+        ("variables.read", "prod", None),
+        ("variables.save", "prod", "+KEY"),
+        ("variables.read", "prod", None),
+        ("variables.save", "prod", None),
+        ("variables.read", "prod", None),
+        ("variables.save", "prod", "+B, ~KEY"),
+        ("variables.read", "prod", None),
+        ("variables.save", "prod", "+A, +C, ~B, -KEY"),
+        ("variables.delete", "prod", None),
+        ("deployment.create", None, "live 0001"),
+        ("deployment.version", "live", "0002"),
+        ("deployment.activate", "live", "– → 0001"),
+        ("deployment.activate", "live", "0001 → 0002"),
+        ("deployment.delete_version", "live", "0001"),
+        ("deployment.pause", "live", "g"),
+        ("deployment.resume", "live", "g"),
+        ("deployment.run", "live", released),
+        ("deployment.delete", "live", None),
+        ("function.import", None, "one, two"),
+        ("function.import", None, None),
+        ("server.save_template", None, "mine"),
+        ("server.delete_template", "mine", None),
+        ("token.create", None, f"ci ({token}): shop: read, deploy"),
+        ("token.revoke", token, "ci"),
+        ("server.settings", None, "log_days"),
+        ("server.settings", None, "name, waiting"),
+        ("server.stop_schedules", None, None),
+        ("server.start_schedules", None, None),
+        ("server.clean_libraries", None, None),
+        ("function.delete", "g", None),
+        ("project.delete", None, None),
+    ]
+    assert {row["action"] for row in rows(data)} == {endpoint.action for _, endpoint in declared(app)} - {None}
+
+
+def test_nothing_secret_is_written(client, data, make, project):
+    make("f", "def handler(event, context): raise ValueError(event.text)")
+    create_group(project, "v")
+    hidden, url, code = "s3cr3t", f"{P}/variables/v", f"{P}/functions/f/files/handler.py"
+
+    def fingerprint(url):
+        return client.get(url).json()["fingerprint"]
+
+    assert client.put(url, json={"text": f"KEY={hidden}", "fingerprint": fingerprint(url)}).status_code == 200
+    error(client.put(url, json={"text": f"KEY=x\n{hidden}", "fingerprint": fingerprint(url)}), 422)
+    error(client.put(url, json={"text": f"{hidden}=x", "fingerprint": "old"}), 409)
+    text = (project / "functions/f/draft/handler.py").read_text()
+    assert client.put(code, json={"text": f"# {hidden}\n{text}", "fingerprint": fingerprint(code)}).status_code == 200
+    error(client.put(code, json={"text": hidden, "fingerprint": "old"}), 409)
+    error(upload(client, hidden, hidden.encode(), "old"), 409)
+    error(client.put(f"{P}/functions/f/tests/one", json={"text": hidden, "fingerprint": None}), 422)
+    error(client.put(f"{P}/functions/f/settings", json={"values": {hidden: 1}, "fingerprint": fingerprint(f"{P}/functions/f/files/function.yaml")}), 422)
+    error(client.post(f"{P}/functions/f/run", content=hidden), 500)
+    secret = client.post("/api/tokens", json=NEW_TOKEN).json()["token"]
+    error(client.post("/api/tokens", json=NEW_TOKEN | {"name": hidden, "type": hidden}), 422)
+    assert len(rows(data)) == 13  # also the two readings of the group
+    written = b"".join(file.read_bytes() for file in (data / "actions").iterdir())
+    assert not [word for word in (hidden, secret, hashlib.sha256(secret.encode()).hexdigest()) if word.encode() in written]
+
+
+def test_attempts(app, anonymous, client, data, make, monkeypatch, using):
+    (data / "projects/q").mkdir()
+    make("f", "from litefunc import Response\ndef handler(event, context): return Response('no', status=403)")
+    other = using({"q": ["write"]})
+    for caller in (anonymous, TestClient(app, base_url=BASE, headers={TOKEN_HEADER: "lf_invented"})):
+        error(caller.post("/api/projects", json={"name": "x"}), 401)
+    assert rows(data) == []
+    error(other.put(f"{P}/functions/f/files/x.py", json={"text": "", "fingerprint": None}), 403)
+    error(other.post("/api/projects", json={"name": "x"}), 403)
+    error(client.post("/api/projects", json={"name": "p"}), 409)
+    tried = client.get(f"{P}/functions/f/run")
+
+    def broken(*_):
+        raise RuntimeError
+
+    monkeypatch.setattr(drafts, "create", broken)
+    with pytest.raises(RuntimeError):
+        client.post(f"{P}/functions", json={"name": "g", "template": "json"})
+    assert [(row["name"], row["action"], row["project"], row["target"], row["detail"], row["status"]) for row in rows(data)] == [
+        ("t", "function.save", "p", "f", None, 403),
+        ("t", "project.create", None, None, None, 403),
+        ("console", "project.create", None, None, None, 409),
+        ("console", "function.run", "p", "f", tried.headers["x-call-id"], 403),  # the function said it: the trial was not refused
+        ("console", "function.create", "p", None, None, 500),
+    ]
+
+
+def test_an_action_on_a_deployment_that_cannot_be_read(client, data, reserved, using, capsys):
+    """Nobody knows its project. The answer is the one of before, and so is what is printed."""
+    versions = data / "deployments/other/versions"
+    (versions / "0001.yaml").chmod(0o644)
+    (versions / "0001.yaml").write_text("project: [reserved")
+    error(client.delete("/api/deployments/missing"), 404)
+    error(using({"p": ["deploy"]}).post("/api/deployments/other/activate"), 500)
+    assert capsys.readouterr().err.count("litefunc.functions.EngineError") == 1
+    (versions / "².yaml").touch()  # a digit, but not a number: what goes wrong is not an error of the engine
+    assert client.delete("/api/deployments/other").status_code == 204
+    assert [(row["target"], row["project"], row["status"]) for row in rows(data)] == [("missing", None, 404), ("other", None, 500), ("other", None, 204)]
+    assert capsys.readouterr().err == ""
+
+
+def test_variables_that_could_not_be_read(client, data, project):
+    """What a save has changed is not known: better no names than wrong ones."""
+    create_group(project, "v")
+    file, url = group_file(project, "v"), f"{P}/variables/v"
+    for before in (b"KEY=1\nwrong", b"KEY=\xff"):
+        file.write_bytes(before)
+        fingerprint = hashlib.sha256(before).hexdigest()[:16]
+        assert client.put(url, json={"text": "KEY=1", "fingerprint": fingerprint}).status_code == 200
+
+    def slow():
+        file.unlink()
+        yield json.dumps({"text": "KEY=1", "fingerprint": "x"}).encode()
+
+    assert error(client.put(url, content=slow()), 409)["current"] is None  # and not an error of the disk
+    assert [(row["action"], row["detail"], row["status"]) for row in rows(data)] == [("variables.save", None, code) for code in (200, 200, 409)]
+
+
+def test_the_row_comes_before_the_answer(app, data, using):
+    found = []
+
+    async def watched(scope, receive, send):
+        async def seen(message):
+            found.append(len(rows(data)))
+            await send(message)
+
+        await app(scope, receive, seen)
+
+    caller = TestClient(watched, base_url=BASE, headers=using().headers)
+    assert caller.put("/api/settings/schedules").status_code == 204 and found == [1, 1]
+
+
+def test_a_full_disk_does_not_stop_the_actions(client, data, project, capsys):
+    (data / "actions").touch()
+    assert client.post(f"{P}/functions", json={"name": "f", "template": "json"}).status_code == 201
+    assert client.post(f"{P}/functions/f/publish").json() == {"version": "0001"}
+    assert "function.publish" in capsys.readouterr().err
+    assert "Not a directory" in error(client.get("/api/actions"), 500)["message"]
+
+
+def test_read_the_actions(client, make, using):
+    make("f")
+    release, every = using({"p": ["deploy", "write"]}), using({"*": list(PERMISSIONS)})
+    save(release, "f", "a.txt", "x")
+    assert release.post(f"{P}/functions/f/publish").status_code == 200
+    assert client.post("/api/projects", json={"name": "q"}).status_code == 201
+
+    def codes(**filters):
+        found = client.get("/api/actions", params=filters)
+        assert found.status_code == 200, found.text
+        return [row["action"] for row in found.json()["actions"]]
+
+    found = client.get("/api/actions").json()
+    assert found.keys() == {"actions", "more", "damaged", "projects", "tokens"} and found["projects"] == ["p"]
+    assert [row["action"] for row in found["actions"]] == ["project.create", "function.publish"]
+    assert codes(minor="1") == ["project.create", "function.publish", "function.save"]
+    assert codes(kind="project") == ["project.create"] and codes(project="p") == ["function.publish"]
+    [id] = [token["id"] for token in found["tokens"] if token["name"] == "t"]
+    assert codes(token=id, minor="1") == ["function.publish", "function.save"]
+    assert codes(before=found["actions"][0]["time"]) == ["function.publish"]
+    for wrong in ("x", "", "nan"):
+        assert "before" in error(client.get("/api/actions", params={"before": wrong}), 400)["message"]
+    error(every.get("/api/actions"), 403)

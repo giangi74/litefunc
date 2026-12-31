@@ -151,10 +151,13 @@ class Tokens:
             entries[id] = token, _digest(secret)
         return token, secret
 
-    def revoke(self, id: str) -> None:
+    def revoke(self, id: str) -> Token:
+        """The token, which from now on is no longer in the file."""
         with self._changing() as entries:
-            if entries.pop(id, None) is None:
+            if id not in entries:
                 raise EngineError(404, t("token.not_found", id=id))
+            token, _ = entries.pop(id)
+        return token
 
     def check(self, secret: str) -> Token:
         digest = _digest(secret)

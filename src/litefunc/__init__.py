@@ -57,6 +57,7 @@ def main(arguments: list[str] | None = None) -> None:
         uvicorn.run(app, host=host, port=port, access_log=False, timeout_graceful_shutdown=5)
         return
 
+    from litefunc.actions import add, described
     from litefunc.functions import EngineError
 
     if choice.command == "token":
@@ -67,6 +68,7 @@ def main(arguments: list[str] | None = None) -> None:
             token, secret = Tokens(data).create(choice.name, "management", {}, expires)
         except EngineError as e:
             raise SystemExit(str(e)) from None
+        add(data, "token.create", 201, detail=described(token))
         # the secret alone on stdout, so that a script can collect it
         print(t("cli.token_created", id=token.id, name=token.name, expires=token.expires), file=sys.stderr)
         print(secret)
@@ -79,6 +81,8 @@ def main(arguments: list[str] | None = None) -> None:
     try:
         if not project or not name:
             raise ValueError(t("cli.name"))
-        print(choice.name, asyncio.run(publish_draft(environments, project_folder(data, project), name)))
+        version = asyncio.run(publish_draft(environments, project_folder(data, project), name))
     except (EngineError, ValueError) as e:
         raise SystemExit(t("cli.not_published", name=choice.name, reason=e)) from None
+    add(data, "function.publish", 200, project=project, target=name, detail=version)
+    print(choice.name, version)
