@@ -32,6 +32,7 @@
   <li><a href="#files">The files of a function</a></li>
   <li><a href="#libraries">Libraries</a></li>
   <li><a href="#variables">Variables and passwords</a></li>
+  <li><a href="#metagroups">Metagroups</a></li>
   <li><a href="#required">Required variables</a></li>
   <li><a href="#log">Log</a></li>
   <li><a href="#debug">Debug</a></li>
@@ -284,6 +285,31 @@ PASSWORD="two #words" # [secret] ask Anna for it</code></pre>
 <p>Trials use the group chosen under <b>with the variables:</b>, next to the <b>Test:</b> menu, which is saved with the test; calls use that of the deployment. Trying a version of a deployment uses the group of that version too, even if the test has another one. If the group of a test no longer exists, the trial stops and says so. At the bottom of the page of a group you read which deployments and which tests use it.</p>
 <p>Careful: a group can be edited while it is in use, and it applies from the next call. In that case, before saving, the console says which deployments change. The earlier values cannot be recovered.</p>
 
+<h2 id="metagroups">Metagroups</h2>
+<p>A metagroup puts several groups one after the other, and is chosen where a group is chosen: in a deployment, in a trial, in a test. It is for when the same values belong in several groups: you write them only once, in a common group. If a variable is in more than one group, that of the last one applies.</p>
+<pre><code>live = common, then mail-live, then db-live
+
+common      SMTP_HOST=mail.test   LANG=it
+mail-live   SMTP_HOST=mail.live   SMTP_USER=shop
+db-live     DB_HOST=db.live
+
+Result      SMTP_HOST=mail.live   LANG=it   SMTP_USER=shop   DB_HOST=db.live</code></pre>
+<ol>
+  <li>Next to <b>Variables</b> press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#metagroups"/></svg> <b>New metagroup</b>, write the name and choose which group to start from.</li>
+  <li>Choose the others and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Add group</b>. The arrows change the order, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Remove</b> takes one away: the group stays.</li>
+  <li>Look at <b>Result</b>: it is what the function receives. For each variable it says which group it comes from and, under <b>Covers</b>, which values no longer count.</li>
+  <li>Press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save</b>. If an active deployment uses it, the console first says what changes.</li>
+</ol>
+<ul>
+  <li>The metagroup has no values of its own: to change one press the name of its group.</li>
+  <li>An empty value counts like the others: if the last group has <code>LANG=</code>, the function receives an empty text.</li>
+  <li>Changes apply from the next call, also those to the order. If you save a group, the console also lists the deployments that use it through a metagroup, and the variables that are covered there and so do not change.</li>
+  <li>Sensitive values stay hidden until you press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#show"/></svg> <b>Show the sensitive values</b>.</li>
+  <li>A metagroup contains only groups of the same project, not other metagroups, and cannot have the name of a group.</li>
+  <li>A group that is part of a metagroup cannot be deleted. If its file disappears from the disk, the calls stop and say which one is missing.</li>
+  <li>To move a deployment from a group to a metagroup you need a new version, to be activated like the others.</li>
+</ul>
+
 <h2 id="required">Required variables</h2>
 <p>A function can say which variables it needs: in the <b>Settings</b> tab write them in <b>Required variables</b>, one per line. This way you find out that one is missing before putting it in service, and not at the first call. If it is missing, or empty, the console warns you. With <b>Block if they are missing</b> you cannot go on.</p>
 <table>
@@ -296,6 +322,7 @@ PASSWORD="two #words" # [secret] ask Anna for it</code></pre>
   </tbody>
 </table>
 <ul>
+  <li>With a <a href="/console/guide/en.html#metagroups">metagroup</a> it is the result that counts: you can remove a variable from a group if another one provides it.</li>
   <li>It is a check, not a limit: the function always receives the whole group, and a variable that you forget to list reaches it all the same.</li>
   <li>List only the essential ones. One that has a default value in the code stays out.</li>
   <li>Calls and scheduled starts are never stopped by this check, not even if a variable disappears from the disk.</li>
@@ -543,7 +570,7 @@ def handler(event, context):
     <tr><td><code>call</code></td><td>Calling the functions and the chains in service, and nothing else.</td><td>Yes. Whoever has it sees only what the functions answer, and their errors.</td></tr>
     <tr><td><code>read</code></td><td>Reading code, tests, versions, deployments, logs and statistics. Never the values of the variables.</td><td>Yes. But if a function writes a password to the log, it can be read.</td></tr>
     <tr><td><code>deploy</code></td><td>Publishing the draft that is already there; creating, trying and activating versions of the deployments; suspending and resuming.</td><td>Yes, but it runs code written by others with the variables of the deployment. If that code returns them or writes them to the log, they can be read.</td></tr>
-    <tr><td><code>secrets</code></td><td>Reading and changing the groups of variables.</td><td>Yes, if the <a href="/console/guide/en.html#isolation">isolation</a> is active. Whoever changes the variables can make commands run, but only inside that project.</td></tr>
+    <tr><td><code>secrets</code></td><td>Reading and changing the groups of variables and the metagroups.</td><td>Yes, if the <a href="/console/guide/en.html#isolation">isolation</a> is active. Whoever changes the variables can make commands run, but only inside that project.</td></tr>
     <tr><td><code>write</code></td><td>Changing, trying and deleting functions, chains and tests; uploading zips; deleting deployments.</td><td>Yes, if the <a href="/console/guide/en.html#isolation">isolation</a> is active. Whoever writes the code can run it, and so also reads the variables of that project.</td></tr>
     <tr><td><code>monitor</code></td><td>Reading the state of LiteFunc for a monitoring system, and nothing else. Only on all projects.</td><td>Yes. Whoever has it sees the names of projects, deployments, functions and chains.</td></tr>
   </tbody>
@@ -843,7 +870,12 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td><code>POST /api/projects/shop/<wbr>variables</code></td><td>Creates an empty group of variables: <code>{"name": "production"}</code>.</td><td><code>secrets</code></td></tr>
     <tr><td><code>GET /api/projects/shop/<wbr>variables/production</code></td><td>Reads the group, values included: <code>text</code> and <code>fingerprint</code>.</td><td><code>secrets</code></td></tr>
     <tr><td><code>PUT /api/projects/shop/<wbr>variables/production</code></td><td>Writes the group: <code>{"text": "API_KEY=…", "fingerprint": "…"}</code>. It applies at once where it is in use.</td><td><code>secrets</code></td></tr>
-    <tr><td><code>DELETE /api/projects/shop/<wbr>variables/production</code></td><td>Deletes the group, if no deployment uses it.</td><td><code>secrets</code></td></tr>
+    <tr><td><code>DELETE /api/projects/shop/<wbr>variables/production</code></td><td>Deletes the group, if no deployment and no metagroup uses it.</td><td><code>secrets</code></td></tr>
+    <tr><td><code>GET /api/projects/shop/<wbr>metagroups</code></td><td>Lists the <a href="/console/guide/en.html#metagroups">metagroups</a>.</td><td><code>read</code></td></tr>
+    <tr><td><code>POST /api/projects/shop/<wbr>metagroups</code></td><td>Creates a metagroup: <code>{"name": "live", "groups": ["common", "mail-live"]}</code>. The last group wins.</td><td><code>secrets</code></td></tr>
+    <tr><td><code>GET /api/projects/shop/<wbr>metagroups/live</code></td><td>Reads the metagroup: <code>groups</code>, <code>fingerprint</code> and, in <code>texts</code>, the content of its groups, values included.</td><td><code>secrets</code></td></tr>
+    <tr><td><code>PUT /api/projects/shop/<wbr>metagroups/live</code></td><td>Changes the groups and their order: <code>{"groups": ["common"], "fingerprint": "…"}</code>. It applies at once where it is in use.</td><td><code>secrets</code></td></tr>
+    <tr><td><code>DELETE /api/projects/shop/<wbr>metagroups/live</code></td><td>Deletes the metagroup, if no deployment uses it. Its groups stay.</td><td><code>secrets</code></td></tr>
     <tr><td><code>GET /api/deployments/live</code></td><td>The state of a deployment: the active version, what each one contains, what cannot answer, the calls of the last 24 hours and, in <code>debug</code>, the functions whose debug is on.</td><td><code>read</code></td></tr>
     <tr><td><code>GET /api/deployments/live/<wbr>calls</code><br><code>GET /api/projects/shop/<wbr>functions/orders/<wbr>calls</code><br><code>GET /api/projects/shop/<wbr>chains/invoices/<wbr>calls</code></td><td>The latest 100 calls of a deployment, of a function or of a chain. With <code>?errors=1</code> at the end, the latest 100 errors, that is the outcomes from 400 on, looked for in the whole log. <code>token</code> and <code>token_name</code> are the identifier and the name of the token that called, or <code>null</code>. Only for a deployment, <code>recorded</code> says whether the call has a recording of the debug; with <code>?recorded=1</code> there are all those that have one, even more than 100. For only the errors among them write <code>?errors=1&amp;recorded=1</code>.</td><td><code>read</code></td></tr>
     <tr><td><code>GET /api/calls/…</code></td><td>A call with its log, and with <code>token</code> and <code>token_name</code>. In place of the dots goes its number, which the caller receives in <code>x-call-id</code>.</td><td><code>read</code></td></tr>

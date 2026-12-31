@@ -15,6 +15,7 @@ data/
       stash/               drafts set aside
     chains/<name>.yaml     chains
     variables/<group>.env  variables and secrets, one NAME=value per line
+    variables/<name>.yaml  metagroups: several groups one after the other, groups: [common, live]
   deployments/<name>/
     active                 number of the active version
     paused.json            suspended scheduled functions, if any

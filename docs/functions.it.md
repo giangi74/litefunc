@@ -15,6 +15,7 @@ data/
       stash/               bozze messe da parte
     chains/<nome>.yaml     catene
     variables/<gruppo>.env variabili e segreti, una riga NOME=valore ciascuno
+    variables/<nome>.yaml  metagruppi: più gruppi uno dopo l'altro, groups: [common, live]
   deployments/<nome>/
     active                 numero della versione attiva
     paused.json            funzioni a orario sospese, se ce ne sono

@@ -9,7 +9,7 @@ Un token si crea e si revoca nella pagina **Token** della console, e si manda ne
 | `call` | Chiamare le funzioni e le catene in servizio | Sì |
 | `read` | Leggere codice, test, versioni, deployment, log e statistiche; mai i valori delle variabili | Sì |
 | `deploy` | Pubblicare la bozza che c'è già; creare, provare e attivare versioni dei deployment | Sì, ma esegue il codice scritto da altri con le variabili del deployment: se quel codice le restituisce o le scrive nel log, si leggono |
-| `secrets` | Leggere e modificare i gruppi di variabili | Sì, se l'isolamento delle funzioni è attivo. Chi cambia le variabili può far eseguire comandi, ma solo dentro quel progetto |
+| `secrets` | Leggere e modificare i gruppi di variabili e i metagruppi | Sì, se l'isolamento delle funzioni è attivo. Chi cambia le variabili può far eseguire comandi, ma solo dentro quel progetto |
 | `write` | Modificare, provare ed eliminare funzioni, catene e test; caricare zip; eliminare deployment | Sì, se l'isolamento delle funzioni è attivo. Chi scrive il codice può eseguirlo, e così legge anche le variabili di quel progetto |
 | `monitor` | Leggere lo stato di LiteFunc per un sistema di monitoraggio, e nient'altro | Sì. Chi lo ha vede i nomi di progetti, deployment, funzioni e catene |
 
