@@ -17,6 +17,7 @@ from litefunc.deployments import (
     deployments_by_project,
     describe,
     in_service,
+    lacking,
     list_deployments,
     paused,
     problems,
@@ -141,6 +142,7 @@ def activation(data: Path, name: str, version: str, call_log: CallLog) -> dict:
     return {
         "problems": problems(data, release),
         "missing": _missing_variables(data, current, release),
+        "required": _required_variables(data, release),
         "trials": call_log.trials(name, version, _timestamp(created)),
         "chains": chains,
         "steps": {"before": _steps(current), "after": _steps(release)},
@@ -266,6 +268,13 @@ def _missing_variables(data: Path, current: Release | None, release: Release) ->
         return [name for name in read_group(project, current.variables) if name not in after]
     except EngineError:  # nothing to compare: `problems` has the reason
         return []
+
+
+def _required_variables(data: Path, release: Release) -> dict[str, dict]:
+    try:
+        return lacking(data, release, read_group(project_folder(data, release.project), release.variables))
+    except EngineError:  # `problems` has the reason
+        return {}
 
 
 def _timestamp(created: object) -> float:

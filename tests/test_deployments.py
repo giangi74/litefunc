@@ -165,6 +165,28 @@ def test_activating_checks_again(data, project):
     fails(404, active_release, data, "shop")
 
 
+def test_a_strict_function_is_not_in_service_without_its_variables(data, project, make):
+    for name, strict in (("mail", "true"), ("sms", "true"), ("note", "false")):
+        make(name, yaml=f"variables: {{ names: [HOST, {name.upper()}_KEY], strict: {strict} }}")
+        publish(project, name)
+    functions = {"mail": "0001", "sms": "0001", "note": "0001"}
+    message = fails(422, create_deployment, data, "p", "shop", parts(functions=functions))
+    assert all(word in message for word in ("«mail»", "MAIL_KEY", "«sms»", "SMS_KEY", "nessun gruppo")) and "note" not in message
+    create_group(project, "live")
+    group_file(project, "live").write_text("HOST=secret-1\nMAIL_KEY=secret-2\nSMS_KEY=")
+    message = fails(422, create_deployment, data, "p", "shop", parts(functions=functions, variables="live"))
+    assert "«live»" in message and "SMS_KEY" in message and "mail" not in message and "HOST" not in message and "secret" not in message
+    group_file(project, "live").write_text("HOST=1\nMAIL_KEY=1\nSMS_KEY=1")
+    create_deployment(data, "p", "shop", parts(functions=functions, variables="live"))  # note only warns
+    group_file(project, "live").write_text("HOST=1\nMAIL_KEY=1")  # by hand
+    assert "SMS_KEY" in fails(422, activate, data, "shop", "0001")
+    assert "SMS_KEY" in fails(422, create_version, data, "shop", parts(functions=functions, variables="live"))
+    activate_anyway = data / "deployments/shop/active"
+    activate_anyway.write_text("0001")
+    [service] = in_service(data, "p")
+    assert service["problems"] == {"variables": None, "names": {}}  # what is in service goes on answering
+
+
 @pytest.mark.parametrize("content", ["project: [", "", "project: p\nfunctions: [a]", "functions: {a: '0001'}", "\x00"])
 def test_unreadable_version_does_not_block_the_others(data, content):
     create_deployment(data, "p", "shop", parts())

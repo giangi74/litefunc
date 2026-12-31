@@ -1058,7 +1058,7 @@ def test_activation_without_something_to_compare(client, data, deploy, project):
     create_deployment(data, "p", "new", {"functions": {"f": "0001"}, "chains": {}, "variables": "v"})
     compared = {"steps": {"before": {}, "after": {}}, "schedules": {"before": {}, "after": {}}, "paused": {},
                 "public": {"before": [], "after": []}}  # fmt: skip
-    nothing = {"problems": {"variables": None, "names": {}}, "missing": [], "trials": {}, "chains": {}} | compared
+    nothing = {"problems": {"variables": None, "names": {}}, "missing": [], "required": {}, "trials": {}, "chains": {}} | compared
     assert client.get("/api/deployments/new/versions/0001/activation").json() == nothing
     assert client.get("/api/deployments/new").json()["problems"] is None
     create_version(data, "d", {"functions": {"f": "0001"}, "chains": {}, "variables": None})
@@ -1067,6 +1067,23 @@ def test_activation_without_something_to_compare(client, data, deploy, project):
     file.write_text("project: [")
     assert client.get("/api/deployments/d/versions/0002/activation").json() == nothing
     assert client.get("/api/deployments/d").json()["problems"] is None
+
+
+def test_activation_says_which_variables_are_missing(client, data, deploy, project):
+    create_group(project, "v")
+    group_file(project, "v").write_text("A=secret-1\nB=secret-2")
+    deploy("f", yaml="variables: { names: [A, B], strict: true }")
+    deploy("g", yaml="variables: { names: [A, C] }")
+    create_version(data, "d", {"functions": {"f": "0001", "g": "0001"}, "chains": {}, "variables": "v"})
+    url = "/api/deployments/d/versions/0003/activation"
+    assert client.get(url).json()["required"] == {"g": {"names": ["C"], "strict": False}}
+    group_file(project, "v").write_text("A=secret-1\nB=")
+    r = client.get(url)
+    assert r.json()["required"] == {"f": {"names": ["B"], "strict": True}, "g": {"names": ["C"], "strict": False}}
+    refused = client.post("/api/deployments/d/activate", json={"version": "0003", "active": "0002"})
+    assert "«f»" in error(refused, 422)["message"] and "secret" not in r.text + refused.text
+    group_file(project, "v").write_text("=")  # nobody knows which ones there are: `problems` says why
+    assert client.get(url).json()["required"] == {} and client.get(url).json()["problems"]["variables"]
 
 
 # ---------- functions that start by themselves ----------

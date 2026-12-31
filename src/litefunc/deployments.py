@@ -82,13 +82,35 @@ def _check(data: Path, release: Release) -> None:
             raise ValueError(t("deployment.empty"))
         for name, version in release.functions.items():
             read_settings(version_folder(project, name, version))
-        read_group(project, release.variables)
+        variables = read_group(project, release.variables)
         for name, text in release.chains.items():
             _check_chain(release, name, text)
+        if stuck := {name: found["names"] for name, found in lacking(data, release, variables).items() if found["strict"]}:
+            raise ValueError("; ".join(_refusal(name, names, release.variables) for name, names in stuck.items()))
     except (EngineError, ValueError) as e:
         raise EngineError(422, str(e)) from e
     except OSError as e:
         raise EngineError(422, t("service.disk", reason=e.strerror)) from e
+
+
+def _refusal(function: str, names: list[str], group: str | None) -> str:
+    return t("deployment.lacking" if group else "deployment.lacking_no_group", name=function, names=", ".join(names), group=group)
+
+
+def lacking(data: Path, release: Release, variables: dict[str, str]) -> dict[str, dict]:
+    """
+    The functions that would not receive all the variables they need: which ones, and whether they are strict about it.
+    It never stops a call. A function whose settings cannot be read is left out: `problems` has the reason.
+    """
+    found = {}
+    for name, version in release.functions.items():
+        try:
+            settings = read_settings(version_folder(project_folder(data, release.project), name, version))
+        except (EngineError, ValueError, OSError):
+            continue
+        if names := settings.missing(variables):
+            found[name] = {"names": names, "strict": settings.variables.strict}
+    return found
 
 
 def _check_chain(release: Release, name: str, text: str) -> None:

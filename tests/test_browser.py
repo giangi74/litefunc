@@ -4150,6 +4150,27 @@ def test_activation_of_what_cannot_answer(console, shop, project):
     expect(console.locator("#activation-now .error")).to_contain_text("non risponde: beta")
 
 
+def test_activation_without_the_variables_that_a_function_needs(console, shop, data, project, make):
+    for name, strict in (("alfa", "true"), ("gamma", "false")):
+        make(name, yaml=f"variables: {{ names: [ALTRO, SERVE], strict: {strict} }}")
+        publish(project, name)
+    group = group_file(project, "prod")
+    before = group.read_text()
+    group.write_text("ALTRO=segreto\nSERVE=segreto")
+    create_version(data, "shop", {"functions": {"alfa": "0003", "gamma": "0002"}, "chains": {}, "variables": "prod"})
+    group.write_text("ALTRO=segreto")
+    console.goto(f"{console.base}/console#/p/deployments/shop/activate/0003")
+    console.reload()
+    warnings = console.locator("#activation-warnings li")
+    expect(warnings.first).to_have_text("«alfa» non può andare in servizio. Variabili che mancano nel gruppo «prod»: SERVE")
+    expect(warnings.filter(has_text="Variabili che servono a «gamma» e non ci sono: SERVE.")).to_have_count(1)
+    expect(console.locator("#activation-confirm")).to_be_disabled()
+    group.write_text("ALTRO=segreto\nSERVE=segreto")
+    console.reload()
+    expect(warnings.filter(has_text="SERVE")).to_have_count(0)
+    expect(console.locator("#activation-confirm")).to_be_enabled()
+
+
 def test_activation_when_a_name_changes_kind(console, data, project, make):
     """The address goes on answering: nothing stops."""
     make("beta")

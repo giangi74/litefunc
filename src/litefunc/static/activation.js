@@ -43,7 +43,13 @@ export async function openActivation(name, version, created = false) {
   $("activation-next").replaceChildren(...panel("activation.after", next));
 
   const problems = reasons(about.problems);
-  const warnings = [...problems.map((reason) => t("activation.cannot_answer", { reason })), ...listWarnings(found, about, changes, next)];
+  const stuck = Object.entries(about.required).filter(([, { strict }]) => strict);
+  const refusal = next.variables ? "deployment.lacking" : "deployment.lacking_no_group";
+  const warnings = [
+    ...problems.map((reason) => t("activation.cannot_answer", { reason })),
+    ...stuck.map(([name, { names }]) => t(refusal, { name, names: names.join(", "), group: next.variables })),
+    ...listWarnings(found, about, changes, next),
+  ];
   $("activation-warnings").hidden = !warnings.length;
   $("activation-warnings").lastElementChild.replaceChildren(...warnings.map((text) => el("li", {}, ...[text].flat())));
 
@@ -68,7 +74,7 @@ export async function openActivation(name, version, created = false) {
     await tryVersion(version);
   }, false);
   $("activation-confirm").lastElementChild.textContent = t("activation.confirm", { version });
-  $("activation-confirm").disabled = problems.length > 0;
+  $("activation-confirm").disabled = problems.length + stuck.length > 0;
   $("activation-confirm").onclick = queued(() => activate(name, version, found.active), false);
 }
 
@@ -110,7 +116,7 @@ function nowPanel({ name, active, problems }, now) {
   return [el("p", { class: "muted" }, t("activation.now")), el("h3", {}, active ?? t("run.no_variables")), text];
 }
 
-function listWarnings({ name: deployment, calls }, { missing, trials, schedules: { before, after }, paused, public: open }, changes, next) {
+function listWarnings({ name: deployment, calls }, { missing, required, trials, schedules: { before, after }, paused, public: open }, changes, next) {
   const names = (items) => items.map((c) => c.name).join(", ");
   const gone = (c) => c.change === "removed" && !(c.name in next.functions) && !(c.name in next.chains);
   // a function that starts by itself has no address
@@ -136,6 +142,7 @@ function listWarnings({ name: deployment, calls }, { missing, trials, schedules:
     ...Object.keys(paused).map((name) => t("activation.still_paused", { name })),
     ...older.map(({ name, before, after }) => t("activation.older", { name, before, after })),
     ...(missing.length ? [t("activation.missing", { names: missing.join(", ") })] : []),
+    ...Object.entries(required).filter(([, { strict }]) => !strict).map(([name, { names }]) => t("variables.lacking", { name, names: names.join(", ") })),
     ...(never.length ? [t("activation.never_tried", { names: names(never) })] : []),
     ...(failed.length ? [t("activation.failed", { names: names(failed) })] : []),
   ];
