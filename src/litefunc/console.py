@@ -49,6 +49,7 @@ from litefunc.deployments import (
     deployments_using,
     describe,
     list_deployments,
+    losses,
     pause,
     read_release,
     resume,
@@ -456,11 +457,16 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         filled = any(any(c.isalnum() for c in value) and value[0] not in "=;&,\"" for value in values)
         return name if filled and re.fullmatch("[A-Za-z_][A-Za-z0-9_]*", name) else "?"
 
+    def refuse_losses(found: list[dict]) -> None:
+        """422 and not 409, which for the page means that the file has changed meanwhile."""
+        if reasons := [t("group.strict", **lost | {"names": ", ".join(lost["names"])}) for lost in found if lost["strict"]]:
+            raise EngineError(422, "; ".join(reasons))
+
     @api("PUT", "/projects/{project}/variables/{group}", needs="secrets", action="variables.save")
     async def write_group(request):
         file, _ = requested_group(request)
         text, fingerprint = await fields(request, text=str, fingerprint=str)
-        new = parse_variables(text)
+        new, old = parse_variables(text), {}
         try:
             before = file.read_text(encoding="utf-8")
             old, changed = parse_variables(before), changed_variables(before, text)
@@ -468,6 +474,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
             detail = ", ".join(mark + logged_name(name, old, new) for mark, kind in marks.items() for name in changed[kind])
         except (OSError, ValueError):
             detail = "?"  # nobody knows what changes: better than wrong names
+        refuse_losses(losses(data, project(request).name, {file.stem: old}, {file.stem: new}))
         saved = drafts.write(file.parent, file.name, text, fingerprint)
         request.state.detail = detail
         return saved
@@ -478,7 +485,11 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         file, used = requested_group(request)
         [text] = await fields(request, text=str)
         active = [{"name": d["name"], "version": d["version"]} for d in used if d["active"]]
-        return changed_variables(file.read_text(encoding="utf-8", errors="replace"), text) | {"deployments": active}
+        before, old = file.read_text(encoding="utf-8", errors="replace"), {}
+        with suppress(ValueError):  # written by hand, and wrong
+            old = parse_variables(before)
+        required = losses(data, project(request).name, {file.stem: old}, {file.stem: parse_variables(text)})
+        return changed_variables(before, text) | {"deployments": active, "required": required}
 
     @api("DELETE", "/projects/{project}/variables/{group}", needs="secrets", action="variables.delete")
     async def delete_group(request):

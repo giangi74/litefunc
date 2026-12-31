@@ -2397,6 +2397,27 @@ def test_saving_a_group_in_use_warns(console, deployed, project):
     assert (project / "variables/prod.env").exists()
 
 
+@pytest.mark.parametrize("strict", [False, True])
+def test_removing_a_variable_that_a_function_needs(console, deployed, data, project, make, strict):
+    make("alfa", yaml=f"variables: {{ names: [KEY], strict: {str(strict).lower()} }}")
+    create_version(data, "negozio", {"functions": {"alfa": publish(project, "alfa")}, "chains": {}, "variables": "prod"})
+    activate(data, "negozio", "0002")
+    console.click("#variables >> text=prod")
+    console.click("#group-rows .delete-row")
+    console.click("#save-group")
+    expect(console.locator("#dialog-content .warnings")).to_contain_text("«alfa», in servizio nel deployment «negozio»: KEY")
+    expect(console.locator("#dialog-title")).to_have_text("«prod» non si può salvare" if strict else "Salvare «prod»?")
+    expect(console.locator("#dialog-buttons button")).to_have_text(["Annulla"] if strict else ["Annulla", "Salva"])
+    console.locator("#dialog-buttons button").last.click()
+    expect(console.locator("#dialog")).to_be_hidden()
+    if strict:
+        assert group_file(project, "prod").read_text() == "KEY=uno"
+        expect(console.locator("#group-rows .restore-row")).to_be_visible()  # the edit stays, to be put right
+    else:
+        expect(console.locator("#toast")).to_contain_text("salvat")
+        assert group_file(project, "prod").read_text() == ""
+
+
 def test_unused_group_is_saved_without_asking(console, project):
     new_group(console, "test")
     expect(console.locator("#variables-count")).to_have_text("1")

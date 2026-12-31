@@ -200,13 +200,18 @@ function showGroup() {
 }
 
 /** Before changing what active deployments use. Only names, never values. */
-async function confirmChanges({ deployments, ...names }) {
+async function confirmChanges({ deployments, required, ...names }) {
   const changes = Object.entries(names).filter(([, list]) => list.length);
   if (!deployments.length || !changes.length) return true;
+  const stuck = required.some(({ strict }) => strict);
+  const needed = ({ strict, names, ...where }) => t(strict ? "group.strict" : "group.needed", { ...where, names: names.join(", ") });
+  const reasons = required.length ? [el("div", { class: "warnings", role: "note" }, el("ul", {}, ...required.map((lost) => el("li", {}, needed(lost)))))] : [];
+  if (stuck) return Boolean(await ask(t("group.not_saved", { name: group.name }), reasons, [])); // only Cancel
   const labels = { added: t("group.added"), changed: t("group.changed"), removed: t("group.removed") };
   const content = [
     el("p", {}, t("group.in_service", { deployments: deployments.map((d) => d.name).join(", ") })),
     el("ul", {}, ...changes.map(([kind, list]) => el("li", {}, `${labels[kind]}: ${list.join(", ")}`))),
+    ...reasons,
     el("p", {}, t("group.from_now")),
   ];
   return Boolean(await ask(t("group.save_title", { name: group.name }), content, [["ok", t("action.save"), icon("save")]]));

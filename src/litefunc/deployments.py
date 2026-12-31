@@ -113,6 +113,26 @@ def lacking(data: Path, release: Release, variables: dict[str, str]) -> dict[str
     return found
 
 
+def losses(data: Path, project: str, before: dict[str, dict], after: dict[str, dict]) -> list[dict]:
+    """
+    The functions in service that a change would leave without some of the variables they need. `before` and `after` have the
+    variables of each group that changes. What was already missing does not count, or nothing else could be saved.
+    """
+    found = []
+    for deployment in list_deployments(data, project):
+        try:
+            release = active_release(data, deployment["name"])
+        except EngineError:  # not in service, or it cannot be read
+            continue
+        if release.variables not in after:
+            continue
+        already = lacking(data, release, before[release.variables])
+        for function, lack in lacking(data, release, after[release.variables]).items():
+            if names := [name for name in lack["names"] if name not in already.get(function, {"names": []})["names"]]:
+                found.append({"deployment": deployment["name"], "function": function, "names": names, "strict": lack["strict"]})
+    return found
+
+
 def _check_chain(release: Release, name: str, text: str) -> None:
     if not is_valid_name(name):
         raise ValueError(t("name.invalid"))

@@ -824,7 +824,7 @@ def test_group_in_use(client, deploy, project):
     deploy("f", "def handler(e, c): return c.env['A']")
     deploy()
     changes = client.post(f"{P}/variables/v/changes", json={"text": "A=secret-2\nB=1"})
-    assert changes.json() == {"added": ["B"], "changed": ["A"], "removed": [], "deployments": [{"name": "d", "version": "0002"}]}  # only the active one
+    assert changes.json() == {"added": ["B"], "changed": ["A"], "removed": [], "deployments": [{"name": "d", "version": "0002"}], "required": []}  # only the active one
     assert "secret" not in changes.text
     e = error(client.put(f"{P}/variables/v", json={"text": "secret-3", "fingerprint": saved["fingerprint"]}), 422)
     assert "riga 1" in e["message"] and "secret" not in e["message"]
@@ -839,6 +839,43 @@ def test_group_in_use(client, deploy, project):
     assert client.delete(f"{P}/variables/free").status_code == 204
     for method, url in (("GET", ""), ("DELETE", ""), ("POST", "/changes"), ("PUT", "")):
         error(client.request(method, f"{P}/variables/free{url}", json={"text": "", "fingerprint": "x"}), 404)
+
+
+def test_a_variable_that_is_needed_cannot_be_removed(client, data, deploy, project):
+    """Only by a function in service, and only if it is strict. Its value can change."""
+    create_group(project, "v")
+    file = group_file(project, "v")
+    file.write_text("A=secret-1\nB=secret-2\nC=secret-3\nOLD=secret-4")
+    deploy("old", yaml="variables: { names: [OLD], strict: true }")
+    shutil.rmtree(project / "functions/old")  # from here on, only in a version that is not active
+    deploy("f", yaml="variables: { names: [A, B, LOST], strict: false }")
+    deploy("f", yaml="variables: { names: [A, B], strict: true }")
+    deploy("g", yaml="variables: { names: [C, LOST] }")
+
+    def save(text):
+        answers = [
+            client.post(f"{P}/variables/v/changes", json={"text": text}),
+            client.put(f"{P}/variables/v", json={"text": text, "fingerprint": client.get(f"{P}/variables/v").json()["fingerprint"]}),
+        ]
+        assert not any("secret" in r.text for r in answers if r.request.method == "POST" or r.is_error)
+        return answers[0].json()["required"], answers[1]
+
+    before = file.read_text()
+    for text in ("B=secret-2\nC=3", "A=\nB=secret-2\nC=3", "RENAMED=secret-1\nB=secret-2\nC=3"):
+        required, refused = save(text)
+        assert required == [{"deployment": "d", "function": "f", "names": ["A"], "strict": True}]
+        message = error(refused, 422)["message"]
+        assert "«f»" in message and "«d»" in message and message.endswith(": A") and file.read_text() == before
+    assert error(save("C=3")[1], 422)["message"].endswith(": A, B")
+
+    required, saved = save("A=changed\nB=secret-2")  # C is needed by g, which only warns; LOST was already missing; OLD is not in service
+    assert required == [{"deployment": "d", "function": "g", "names": ["C"], "strict": False}] and saved.status_code == 200
+    file.write_text("B=secret-2")  # by hand
+    assert client.post("/d/f").status_code == 200  # a call is never stopped
+    required, saved = save("B=changed\nNEW=1")
+    assert required == [] and saved.status_code == 200
+    file.write_text("only-a-secret")  # nobody knows what was there
+    assert save("NEW=1")[1].status_code == 200
 
 
 def test_group_linked_outside_cannot_be_edited(client, make, tmp_path, project):
