@@ -22,6 +22,7 @@ data/
   templates/<nome>/        i tuoi modelli: draft/, tests/ e info.json con la descrizione
   tokens.json              nomi, permessi e impronte dei token
   settings.json            impostazioni del server cambiate dalla console
+  actions/                 registro delle azioni, quale token ha fatto che cosa: un file per ogni mese
   calls.db                 registro delle chiamate, scritto dalla console
   engines/main/            ciò che scrive il motore: il suo stato, gli orari e le chiamate da portare nel registro
 ```

@@ -18,6 +18,9 @@ You create and revoke a token in the **Tokens** page of the console, and send it
 - `deploy`, `secrets` and `write` include `read` on the project. None includes `call`. Whoever has `read` on all the projects can already read the state, even without `monitor`.
 - The secret is shown only once. `data/tokens.json` holds only its hash, from which the secret cannot be worked out.
 - Revoking applies from the next request. To revoke them all together, delete `data/tokens.json`.
+- A revoked token is no longer in the list, but what it did stays in the **Activity** page, with its name and its identifier, for 12 months besides the current one. Only a management token can read that page.
+- The **Log** has the name of the token that called, and whoever has `read` on the project sees it. It stays there as long as the call.
+- Create one for each person and one for each program, with a name you recognise: LiteFunc knows which token did something, not who was using it.
 
 **Public functions.** Without a token a function answers 401, even from the computer where it runs. To let it answer anyone choose **Anyone** in the Settings tab, under **Who can call it**, or write `public: true` in `function.yaml` or in the file of the chain. It is part of the version: it applies after you publish and activate.
 

@@ -192,6 +192,17 @@ def test_the_guide_explains_the_tokens(code):
 
 
 @pytest.mark.parametrize("code", LANGUAGES)
+def test_the_guide_explains_the_activity(code):
+    """How to filter the log of the actions, how long it lasts, where it is, and the signs next to the names of the variables."""
+    ids = re.findall(r'<h2 id="([^"]+)"', guide(code, ""))
+    assert ids[ids.index("tokens") + 1] == "activity"
+    text, texts = html.unescape(guide_section(code, "activity")), LANGUAGES[code]
+    names = [f"<b>{texts[key]}</b>" for key in ("activity.kind", "project.title", "login.token", "activity.minor", "activity.more")]
+    names += ["data/actions", "12", *(f"<code>{sign}</code>" for sign in "+~-?")]
+    assert [n for n in names if n not in text] == []
+
+
+@pytest.mark.parametrize("code", LANGUAGES)
 def test_the_guide_explains_the_isolation(code):
     """The Monitor leads here: how to tell whether it is active, what remains possible, how a function writes a file."""
     text = guide(code, "")
@@ -252,7 +263,7 @@ def test_operations_of_the_guide(code, data, environments):
             asked = {"publish": "deploy", "token": None, "management": None}.get(route.endpoint.needs, route.endpoint.needs)
             assert asked == (permission and permission[1]), (method, path)
             found.append(f"{method} {route.path}")
-    assert len(found) == len(set(found)) == 45
+    assert len(found) == len(set(found)) == 46
 
 
 @pytest.mark.parametrize("code", LANGUAGES)

@@ -22,6 +22,7 @@ data/
   templates/<name>/        your templates: draft/, tests/ and info.json with the description
   tokens.json              names, permissions and hashes of the tokens
   settings.json            settings of the server changed in the console
+  actions/                 log of the actions, which token did what: a file for each month
   calls.db                 log of the calls, written by the console
   engines/main/            what the engine writes: its state, the schedules and the calls to take to the log
 ```

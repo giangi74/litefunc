@@ -41,6 +41,7 @@
   <li><a href="#monitor">Monitor</a></li>
   <li><a href="#isolation">Function isolation</a></li>
   <li><a href="#tokens">Tokens</a></li>
+  <li><a href="#activity">Activity</a></li>
   <li><a href="#zabbix">Connect Zabbix</a></li>
   <li><a href="#server">Settings and maintenance</a></li>
   <li><a href="#backup">Make a backup</a></li>
@@ -54,6 +55,7 @@
 <ul>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>: how much CPU, memory and disk LiteFunc uses, and whether the functions are isolated. See <a href="/console/guide/en.html#monitor">Monitor</a>.</li>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Tokens</b>: creates and revokes the keys that LiteFunc is used with: yours for the console and those of the programs. See <a href="/console/guide/en.html#tokens">Tokens</a>.</li>
+  <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#activity"/></svg> <b>Activity</b>: says which token did what, and when. See <a href="/console/guide/en.html#activity">Activity</a>.</li>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg> <b>Templates</b>: lists the ready-made functions you can start from. See <a href="/console/guide/en.html#templates">Templates</a>.</li>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#settings"/></svg> <b>Settings and maintenance</b>: is about the whole server. See <a href="/console/guide/en.html#server">Settings and maintenance</a>.</li>
 </ul>
@@ -280,6 +282,7 @@ PASSWORD="two #words" # [secret] ask Anna for it</code></pre>
 <h2 id="log">Log</h2>
 <p>The <b>Log</b> tab lists the latest 100 calls, test runs included. With <b>Errors only</b> it lists instead the latest 100 errors, that is the outcomes from 400 on, even if they are older. Next to the date there is the start of the number of the call, the same that the caller receives in <code>x-call-id</code>. Choose a call to see the whole number and the messages written with <code>context.log</code> or <code>print</code>. You read one that is not in the list with <code>GET /api/calls/&lt;number&gt;</code> and a token that has <code>read</code> on the project where it happened: “Control LiteFunc from a program” says how. Calls stay in the log for 30 days, or longer if you choose so in <a href="/console/guide/en.html#server">Settings and maintenance</a>; the content of requests and responses is not kept.</p>
 <p>Next to the deployment, “time 2” means that the function started by itself at the second of its times, and “attempt 3” that it was trying for the third time. A start that was skipped, missed, interrupted or impossible has its line too, with the reason.</p>
+<p>On the same line you also read the name of the token that called; its identifier appears with the messages, when you choose the call. The name is there for trials, for every step of a chain and for every new attempt too. It is not there for scheduled starts, nor for a public function called without a token, or with one that does not have <code>call</code> there. Whoever has <code>read</code> on the project sees the names, like the rest of the log. They are not in the zip with the logs.</p>
 <p>For each call you also see the <b>CPU</b> time and the <b>Memory</b> peak. A long duration with little CPU means that the function was waiting, for example for a site. If you choose the memory limit from the peak, leave a good margin: the limit counts the memory reserved, which can be more than the memory used. A dash means that the value is unknown.</p>
 
 <h2 id="chains">Chains</h2>
@@ -448,6 +451,7 @@ def handler(event, context):
 </ol>
 <p>If you go to another page before having created it, the console asks whether to discard what you have written. It asks afterwards too, if you have not copied the secret yet.</p>
 <p>Treat it as a password: not in the code, not in Git, not in an address.</p>
+<p>Create one for each person and one for each program, with a name you recognise. <a href="/console/guide/en.html#activity">Activity</a> and the <a href="/console/guide/en.html#log">Log</a> say which token did something, not who was using it.</p>
 
 <h3>The permissions</h3>
 <table>
@@ -462,7 +466,7 @@ def handler(event, context):
   </tbody>
 </table>
 <p>Careful: <code>secrets</code> and <code>write</code> let somebody run code. Before giving them look at <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>. If the isolation is not active, that code gets to everything: also to the passwords of the other projects, and to creating a token without limits. In that case give them only to whom you would give a management token. If it is active the code stays in the project, but it can still get out through a page with a <code>Content-Security-Policy</code> of its own. If you open it at the same address as the console, its scripts can take your token.</p>
-<p>Only a token whose <b>Type</b> is “Management” can create and revoke tokens, add or delete <a href="/console/guide/en.html#templates">templates</a> and use <a href="/console/guide/en.html#server">Settings and maintenance</a>.</p>
+<p>Only a token whose <b>Type</b> is “Management” can create and revoke tokens, read <a href="/console/guide/en.html#activity">Activity</a>, add or delete <a href="/console/guide/en.html#templates">templates</a> and use <a href="/console/guide/en.html#server">Settings and maintenance</a>.</p>
 <p><code>deploy</code>, <code>secrets</code> and <code>write</code> include <code>read</code> on the project. <code>call</code> must always be chosen by itself: no other permission includes it. Whoever has <code>read</code> on all projects, also through one of the other three, can read the state without having <code>monitor</code>.</p>
 
 <h3>Where they apply</h3>
@@ -475,7 +479,7 @@ def handler(event, context):
 <p>The two deployments, though, share the drafts and the groups of variables, because these belong to the project: a change to the draft or to a group concerns both. And whoever has <code>deploy</code> on <code>prova</code> reads the whole project, the logs of <code>live</code> included. To keep them fully apart you need two projects.</p>
 
 <h3>Change it or revoke it</h3>
-<p>A token cannot be edited: you create another one. They can have the same name, so you prepare a new one before removing the old one; to tell them apart there is the <b>Identifier</b>, which is not secret. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Revoke</b> applies from the next request; one already in progress goes on to the end. An expired token no longer works, and stays in the list until you revoke it.</p>
+<p>A token cannot be edited: you create another one. They can have the same name, so you prepare a new one before removing the old one; to tell them apart there is the <b>Identifier</b>, which is not secret. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Revoke</b> applies from the next request; one already in progress goes on to the end. An expired token no longer works, and stays in the list until you revoke it. What a revoked token did stays in <a href="/console/guide/en.html#activity">Activity</a>, with its name.</p>
 
 <h3>Log in to the console</h3>
 <p>The console asks for a token whose <b>Type</b> is “Management”, which can do everything. The first one is created from the terminal of the server: it lasts 90 days, and the secret is shown only once.</p>
@@ -483,6 +487,38 @@ def handler(event, context):
 <p>If LiteFunc runs on Nomad, the command is <code>nomad alloc exec -task console -job litefunc litefunc token create laptop</code>. Then open <code>http://localhost:8081/console</code>, or the address you gave the console in the proxy.</p>
 <p>The page remembers it until you close the tab. If the browser offers to save it like a password you can accept: but then whoever uses that browser can log in. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#logout"/></svg> <b>Log out</b> forgets it, but does not revoke it. If you lose it or it has expired, create another token with the same command and revoke the old one. If you revoke the one you are logged in with, the console asks for another at once.</p>
 <p>To get there from another computer you need an address with HTTPS: <code>docs/proxy.md</code> says how to prepare it.</p>
+
+<h2 id="activity">Activity</h2>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#activity"/></svg> <b>Activity</b>, in the menu under <b>Server</b>, says which token did what, where and when, starting from the latest. Use it to find out what changed before something broke, to check the scripts that have a token, and to see what a stolen token did before you revoked it.</p>
+<p>Whatever changes something or runs code is recorded, for example publishing a function, activating a version, saving a file, running a trial, creating or revoking a token. What is only read is not, except the values of a group of variables. An attempt that does not succeed is recorded too, unless the request had no valid token: nobody knows whose it is. The calls to the functions are in the <a href="/console/guide/en.html#log">Log</a>.</p>
+<ul>
+  <li><b>Token</b>: the name and, next to it, the identifier, because two tokens can have the same name. <b>Terminal</b>, without an identifier, stands for the commands <code>litefunc token create</code> and <code>litefunc publish</code>, which are recorded only if they succeed.</li>
+  <li><b>Action</b>: what was done. Below it there can be a detail: the version of before and the one of after, such as <code>0001 → 0002</code>, the number of a new version, a new name, the files, the permissions of a new token. If there are more than five files you read the first five and how many the others are. The secrets of the tokens and the content of the files are never written there. Nor are the values of the variables, apart from one case, explained below.</li>
+  <li><b>Where</b>: the project, and what the action was about.</li>
+  <li><b>Outcome</b>: “Refused 403” means that the token did not have the permission. Any other error is “Failed”, with its number.</li>
+</ul>
+<p>For a trial the detail is the number of its call, to be looked for in the <b>Log</b>. If the trial was refused before starting, for example because of a method that is not allowed, that number is not in the <b>Log</b>.</p>
+<p>With <b>Kind</b>, <b>Project</b> and <b>Token</b> you choose which lines to see; among the tokens there are the revoked ones too. At first saves and trials are hidden, because they are the most numerous: to see them tick <b>Saves and trials too</b>. The saves are the changes to a draft, to a chain or to the tests. A saved group of variables is not one of them, because it applies at once where it is in use: it is shown from the start, and so is every refused attempt. The page has the latest 100 lines, and <b>Show the previous 100</b> adds the earlier ones.</p>
+
+<h3>The names of the variables</h3>
+<p>When a group is saved, the detail has only the names of the variables: <code>+</code> before those added, <code>~</code> before those changed, <code>-</code> before those deleted. In place of a name that could be a piece of a secret there is <code>?</code>, for example <code>+API_KEY, +?</code>. The reason is that the end of a secret pasted on two lines can look like a variable, and that piece would stay in the log.</p>
+<ul>
+  <li>A name is written only if it is made of letters, digits and <code>_</code>, and if one of its values, before or after, has at least a letter or a digit. A variable created empty is therefore shown as <code>+?</code>.</li>
+  <li>A <code>?</code> alone means that the earlier content of the group could not be read: nobody knows what changed.</li>
+  <li>Careful: a piece of a secret that has a letter or a digit after an <code>=</code> cannot be told from a variable, and is written.</li>
+</ul>
+
+<h3>How long it lasts</h3>
+<p>The lines stay for 12 months besides the current one. <b>Keep the log for</b> does not count here: it is about the calls. Nobody can delete them sooner, neither from the console nor with the operations for programs: this way a stolen token cannot remove its own traces. If you delete a project, its lines stay.</p>
+<p>They are in <code>data/actions</code>, in a text file for each month. If a line cannot be written, for example because the disk is full, the action succeeds all the same, and the reason is in <code>docker compose logs console</code>. If some lines are damaged the page skips them, and says how many they are.</p>
+
+<h3>What it does not say</h3>
+<ul>
+  <li>It says which token, not which person: if two people use the same one, they cannot be told apart. How to avoid it is in <a href="/console/guide/en.html#tokens">Tokens</a>.</li>
+  <li>Whoever manages the server can change those files. If the <a href="/console/guide/en.html#isolation">isolation</a> is not active, a function can do it too.</li>
+  <li>The changes made by hand to the files of LiteFunc, with another editor, are not there.</li>
+  <li>The name of a token can be that of a person, and stays in the lines even after you revoke the token. Only those who have a management token see this page, but in the <b>Log</b> the names are seen by whoever has <code>read</code> on the project.</li>
+</ul>
 
 <h2 id="zabbix">Connect Zabbix</h2>
 <p>Zabbix is a monitoring program: it keeps an eye on services and computers, and warns you when something is wrong. Connected to LiteFunc it reads its state once a minute, and warns you if it is off, if a function fails or does not start on schedule, or if the disk fills up.</p>
@@ -617,7 +653,7 @@ networks:
 <p>If <code>data/</code> is on another disk, first check that it is connected. If LiteFunc does not find the projects it stops with an error and deletes nothing. But if it finds an empty folder in their place it takes it that nobody needs the libraries, and deletes those in use too: they are installed again at the first call.</p>
 
 <h2 id="backup">Make a backup</h2>
-<p>Everything you create is in the folder <code>data/</code> of the server: projects, versions, deployments, variables, tokens, templates, the settings and the log of the calls. To make a backup you copy that folder while the service is stopped, so that no file changes halfway through the copy. From the terminal of the server, in the folder of LiteFunc:</p>
+<p>Everything you create is in the folder <code>data/</code> of the server: projects, versions, deployments, variables, tokens, templates, the settings, the log of the calls and that of the actions. To make a backup you copy that folder while the service is stopped, so that no file changes halfway through the copy. From the terminal of the server, in the folder of LiteFunc:</p>
 <pre><code>docker compose stop
 tar -czf ~/litefunc-$(date +%F).tar.gz data
 chmod 600 ~/litefunc-$(date +%F).tar.gz
@@ -722,13 +758,14 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td><code>PUT /api/projects/shop/<wbr>variables/production</code></td><td>Writes the group: <code>{"text": "API_KEY=…", "fingerprint": "…"}</code>. It applies at once where it is in use.</td><td><code>secrets</code></td></tr>
     <tr><td><code>DELETE /api/projects/shop/<wbr>variables/production</code></td><td>Deletes the group, if no deployment uses it.</td><td><code>secrets</code></td></tr>
     <tr><td><code>GET /api/deployments/live</code></td><td>The state of a deployment: the active version, what each one contains, what cannot answer and the calls of the last 24 hours.</td><td><code>read</code></td></tr>
-    <tr><td><code>GET /api/deployments/live/<wbr>calls</code><br><code>GET /api/projects/shop/<wbr>functions/orders/<wbr>calls</code><br><code>GET /api/projects/shop/<wbr>chains/invoices/<wbr>calls</code></td><td>The latest 100 calls of a deployment, of a function or of a chain. With <code>?errors=1</code> at the end, the latest 100 errors, that is the outcomes from 400 on, looked for in the whole log.</td><td><code>read</code></td></tr>
-    <tr><td><code>GET /api/calls/…</code></td><td>A call with its log. In place of the dots goes its number, which the caller receives in <code>x-call-id</code>.</td><td><code>read</code></td></tr>
+    <tr><td><code>GET /api/deployments/live/<wbr>calls</code><br><code>GET /api/projects/shop/<wbr>functions/orders/<wbr>calls</code><br><code>GET /api/projects/shop/<wbr>chains/invoices/<wbr>calls</code></td><td>The latest 100 calls of a deployment, of a function or of a chain. With <code>?errors=1</code> at the end, the latest 100 errors, that is the outcomes from 400 on, looked for in the whole log. <code>token</code> and <code>token_name</code> are the identifier and the name of the token that called, or <code>null</code>.</td><td><code>read</code></td></tr>
+    <tr><td><code>GET /api/calls/…</code></td><td>A call with its log, and with <code>token</code> and <code>token_name</code>. In place of the dots goes its number, which the caller receives in <code>x-call-id</code>.</td><td><code>read</code></td></tr>
     <tr><td><code>GET /api/monitor</code><br><code>GET /api/monitor/disk</code></td><td>CPU and memory of the last hour and, in <code>isolation</code>, whether <a href="/console/guide/en.html#isolation">function isolation</a> is active (<code>active</code>) and, if not, why (<code>reason</code> and <code>detail</code>); disk space.</td><td><code>read</code> on all projects</td></tr>
     <tr><td><code>GET /api/metrics</code></td><td>The state of LiteFunc in a single request, for a monitoring system: what is in service and whether it can answer, the calls of the last five minutes, the schedules, the queue and the disk.</td><td><code>monitor</code> on all projects</td></tr>
     <tr><td><code>GET /api/tokens</code></td><td>Lists the tokens, without the secrets.</td><td>a management token</td></tr>
     <tr><td><code>POST /api/tokens</code></td><td>Creates a token: <code>{"name": "ci", "type": "client", "permissions": {"shop/prova": ["deploy"]}, "expires": "2030-12-31"}</code>. The secret is in <code>token</code>. All the projects are written <code>*</code>; without an expiry, <code>null</code>. A date alone lasts until the end of that day in UTC: in time zones ahead of UTC the list shows the next one. A management token has <code>type</code> <code>management</code> and empty <code>permissions</code>.</td><td>a management token</td></tr>
     <tr><td><code>DELETE /api/tokens/3f9c1a2b</code></td><td>Revokes the token with that identifier.</td><td>a management token</td></tr>
+    <tr><td><code>GET /api/actions</code></td><td>The latest 100 lines of <a href="/console/guide/en.html#activity">Activity</a>, in <code>actions</code>; <code>more</code> says whether there are earlier ones. At the end of the address you can add <code>?minor=1</code>, for saves and trials too, and the filters, joined by <code>&amp;</code>: <code>kind=deployment</code>, that is what comes before the dot in <code>action</code>, <code>project=shop</code>, <code>token=3f9c1a2b</code> or, for the terminal, <code>token=terminal</code>. For the earlier lines write in <code>before</code> the <code>time</code> of the last one you read.</td><td>a management token</td></tr>
   </tbody>
 </table>
 <ul>
@@ -787,6 +824,7 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td>500, the function left a result that cannot be read</td><td>The response is too large: the most is the memory of the function, and never more than 512 MB. Or the function, or a process it left running, wrote in the folder that LiteFunc uses for the call: for your files use only <code>tempfile</code>.</td></tr>
     <tr><td>500, the process ended without a result (code 137)</td><td>The system stopped the function, usually because the memory of the server or of the container had run out. Look at <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>: lower <b>Calls that run together</b> in <a href="/console/guide/en.html#server">Settings and maintenance</a>, or raise the memory.</td></tr>
     <tr><td>500, the file of the tokens cannot be read</td><td>No token works until <code>data/tokens.json</code> is fixed. If it is damaged, put a copy back, or delete it and create new tokens. If it says “Permission denied”, it belongs to another user of the computer: this happens if <code>litefunc token create</code> was run by a user other than the one of the service.</td></tr>
+    <tr><td><b>Activity</b> shows “Permission denied” instead of the lines</td><td>The folder <code>data/actions</code>, or a file in it, belongs to another user of the computer: this happens if <code>litefunc token create</code> or <code>litefunc publish</code> was run by a user other than the one of the service, for example root. Meanwhile the actions succeed, but may not be recorded. On the server, in the folder of LiteFunc, run <code>sudo chown -R 1000:1000 data/actions</code>; if in <code>.env</code> there are other numbers, use those.</td></tr>
     <tr><td><code>litefunc token create</code> answers “Read-only file system”</td><td>You ran it in the container of the engine, which can only read the data. Run it in that of the console: <code>docker compose exec console litefunc token create name</code>.</td></tr>
     <tr><td>503, too many calls waiting</td><td>It is about that deployment only: the others have a queue of their own. Try again in a while. If it happens often, make the slow functions faster or, if there is enough memory, raise <b>Calls that run together</b> in <a href="/console/guide/en.html#server">Settings and maintenance</a>.</td></tr>
     <tr><td>When it opens, the console says that the service does not answer</td><td>LiteFunc is stopped or cannot be reached. On the server, in its folder, start it with <code>docker compose up -d --wait</code>. Then press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg> <b>Try again</b>.</td></tr>
