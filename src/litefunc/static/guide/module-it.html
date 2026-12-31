@@ -21,6 +21,7 @@
   <li><a href="#checks">Leggere e controllare i dati</a></li>
   <li><a href="#files">I file ricevuti</a></li>
   <li><a href="#context">context: cartella, variabili, log e chiamata</a></li>
+  <li><a href="#period">Lavorare su un periodo</a></li>
   <li><a href="#return">Che cosa restituire</a></li>
   <li><a href="#response">Response: scegliere la risposta</a></li>
   <li><a href="#errors">InvalidData, Failure e gli altri errori</a></li>
@@ -64,15 +65,18 @@ def handler(event: Event, context: Context):
 <h2 id="checks">Leggere e controllare i dati</h2>
 <p>Questi metodi leggono un dato e lo controllano. Se qualcosa non va la funzione si ferma, e chi chiama riceve un errore 422 che dice che cosa correggere.</p>
 <p><code>event.param(nome, tipo, predefinito)</code> legge un parametro e lo converte, perché i parametri sono testo anche quando sembrano numeri:</p>
-<pre><code class="python">from datetime import date
+<pre><code class="python">from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 
 def handler(event, context):
-    name = event.param("name")                    # un testo, obbligatorio
-    quantity = event.param("quantity", int, 1)    # 1 se manca
-    day = event.param("day", date, date.today())  # oggi se manca
-    return {"name": name, "quantity": quantity, "day": str(day)}
+    today = datetime.now(ZoneInfo("Europe/Rome")).date()
+    name = event.param("name")                  # un testo, obbligatorio
+    quantity = event.param("quantity", int, 1)  # 1 se manca
+    day = event.param("day", date, today)       # oggi se manca
+    return {"name": name, "quantity": quantity, "day": day}
 </code></pre>
+<p>Per sapere che giorno è, indica sempre il fuso. Nel container l'ora è UTC: subito dopo la mezzanotte italiana <code>date.today()</code> darebbe ancora il giorno prima.</p>
 <table>
   <thead><tr><th>Tipo</th><th>Accetta</th></tr></thead>
   <tbody>
@@ -130,7 +134,10 @@ def handler(event, context):
     <tr><td><code>context.test</code></td><td><code>True</code> in ogni prova dalla console.</td></tr>
     <tr><td><code>context.attempt</code></td><td>Il numero del tentativo, da 1. Cresce solo se nelle impostazioni hai scelto <b>Riprova</b>.</td></tr>
     <tr><td><code>context.call</code></td><td>L'identificativo della chiamata, uguale in tutti i tentativi. Chi chiama lo riceve nell'intestazione <code>x-call-id</code>.</td></tr>
+    <tr><td><code>context.last_attempt</code></td><td><code>True</code> se dopo questo tentativo non ce ne sono altri. Senza <b>Riprova</b>, e nelle prove, è sempre <code>True</code>.</td></tr>
     <tr><td><code>context.schedule</code></td><td>Il numero dell'orario che l'ha fatta partire, da 1. <code>None</code> negli altri casi.</td></tr>
+    <tr><td><code>context.due</code></td><td>Il momento previsto della partenza, un <code>datetime</code> nel fuso dell'orario. È uguale in tutti i tentativi. <code>None</code> se non è partita a orario.</td></tr>
+    <tr><td><code>context.previous</code></td><td>La partenza prevista prima di quella, dello stesso orario. <code>None</code> negli altri casi.</td></tr>
     <tr><td><code>context.function</code></td><td>Il nome della funzione.</td></tr>
     <tr><td><code>context.version</code></td><td>La versione in esecuzione, per esempio <code>"0003"</code>, oppure <code>"draft"</code> per la bozza.</td></tr>
     <tr><td><code>context.deployment</code></td><td>Il nome del deployment. <code>None</code> se provi una bozza o una catena dalla sua pagina.</td></tr>
@@ -160,6 +167,28 @@ def handler(event, context):
 </code></pre>
 <p>Ciò che salti con <code>context.test</code> non viene verificato dalla prova. Le prove non fanno nuovi tentativi, quindi lì <code>context.attempt</code> è sempre 1.</p>
 
+<h2 id="period">Lavorare su un periodo</h2>
+<p>Una funzione a orario spesso lavora su ciò che è successo dall'ultima volta: gli ordini di ieri, gli ultimi 15 minuti. Il periodo va da <code>context.previous</code> a <code>context.due</code>. Non usare l'ora attuale: se la funzione parte qualche secondo dopo, o riprova più tardi, leggerebbe un periodo diverso.</p>
+<pre><code class="python">def handler(event, context):
+    orders = read_orders(context.previous, context.due)  # dal primo compreso al secondo escluso
+    try:
+        send(orders)
+    except OSError:
+        if context.last_attempt:
+            warn_someone()
+        raise
+    return {"from": context.previous, "to": context.due, "orders": len(orders)}
+</code></pre>
+<ul>
+  <li>Con «alle 7, da lunedì a venerdì», il lunedì <code>context.previous</code> è venerdì alle 7: il fine settimana è compreso.</li>
+  <li>È la partenza prevista, non l'ultima riuscita. Se quella delle 10:00 è fallita o è stata saltata, alle 10:15 <code>context.previous</code> è comunque 10:00: il periodo rimasto indietro si vede nel log.</li>
+  <li>Ogni orario ha il suo periodo. Con un orario alle 7 e un altro alle 19, alle 19 il periodo comincia alle 19 del giorno prima. Per dividere la giornata in due scrivi un orario solo, in «Cron»: <code>0 7,19 * * *</code>.</li>
+  <li>Se il motore è in ritardo e deve recuperare più partenze dello stesso orario, ne fa una sola, e il suo periodo le comprende tutte.</li>
+  <li><code>context.due - timedelta(days=1)</code> dà la stessa ora del giorno prima, anche quando cambia l'ora. Togliere ore o minuti a mano, invece, quella notte può dare un'ora che non esiste: usa <code>context.previous</code>.</li>
+  <li>Quando provi una funzione a orario, <code>context.due</code> è il minuto attuale e <code>context.previous</code> l'ultima partenza prevista prima, del primo orario. In una catena sono <code>None</code>, perché le catene non partono a orario.</li>
+  <li>Se scade il tempo la funzione viene interrotta: con <code>context.last_attempt</code> non può avvisare nessuno. In quel caso guarda il log.</li>
+</ul>
+
 <h2 id="return">Che cosa restituire</h2>
 <p>Spesso <code>Response</code> non serve: la risposta si ricava da ciò che restituisci.</p>
 <table>
@@ -172,7 +201,7 @@ def handler(event, context):
     <tr><td>Una <code>Response</code></td><td>Ciò che hai indicato</td></tr>
   </tbody>
 </table>
-<p>Date, insiemi e oggetti tuoi non si convertono in JSON e danno un errore 500: trasformali prima, per esempio con <code>str(date)</code> o <code>list(names)</code>.</p>
+<p>Una data dentro un dizionario o una lista diventa testo, <code>2026-12-30</code>, e un <code>datetime</code> anche, <code>2026-12-30T07:00:00+01:00</code>. Insiemi e oggetti tuoi invece non si convertono in JSON e danno un errore 500, come una data usata come chiave di un dizionario: trasformali prima, per esempio con <code>list(names)</code>.</p>
 
 <h2 id="response">Response: scegliere la risposta</h2>
 <p><code>Response(body, type, status, headers)</code>: puoi omettere ogni valore o indicarlo per nome.</p>

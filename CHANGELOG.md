@@ -19,6 +19,10 @@ Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò
 - **Debug**, accanto a ogni funzione di un deployment, registra per un po' le richieste e le risposte, e il **Log** del deployment le mostra accanto ai messaggi. Lì **Solo registrate** elenca tutte le chiamate registrate, anche più di 100. Si spegne da solo, al più tardi dopo 12 ore o 500 chiamate, e le registrazioni si eliminano dopo 24 ore. Lo usa solo un token di gestione. All'inizio è spento: chi aggiorna non deve fare niente.
 - **Salva come test** fa di una chiamata registrata un test della funzione, per ripeterla sulla bozza.
 - Le API hanno quattro operazioni nuove per accendere e spegnere il debug, leggere una registrazione ed eliminarle. Chi ha `read` vede in `debug`, nello stato di un deployment, dove è acceso, e in `recorded` quali chiamate sono registrate.
+- Una funzione a orario sa su quale periodo lavorare: `context.due` è il momento previsto della partenza, `context.previous` la partenza prevista prima. Sono uguali in tutti i tentativi, e `context.last_attempt` dice se è l'ultimo.
+- Una data dentro ciò che una funzione restituisce diventa testo, come `2026-12-30`. Prima dava un errore 500.
+- Nella guida l'esempio di `event.param` chiede la data con il fuso: nel container l'ora è UTC, e subito dopo mezzanotte `date.today()` dà il giorno prima.
+- Una partenza a orario non si perde più dove il cambio d'ora salta la mezzanotte, come a Nuuk.
 - Nel job di Nomad un programma acceso che non risponde più riparte da solo, senza fermare l'altro. `docs/nomad.it.md` spiega che cosa aggiungere se più server condividono i dati.
 - Il README è più corto, con l'inglese in `README.md` e l'italiano in `README.it.md`. Nomad, proxy, limiti e il resto sono in `docs/`.
 
@@ -127,6 +131,10 @@ Up to 0.11.0 this is a summary, written afterwards. **Warning** marks what chang
 - **Debug**, next to each function of a deployment, records the requests and the responses for a while, and the **Log** of the deployment shows them next to the messages. There **Only recorded** lists all the recorded calls, even more than 100. It turns itself off, at the latest after 12 hours or 500 calls, and the recordings are deleted after 24 hours. Only a management token uses it. At first it is off: those who update have nothing to do.
 - **Save as test** turns a recorded call into a test of the function, to repeat it on the draft.
 - The API has four new operations to turn the debug on and off, to read a recording and to delete them. Whoever has `read` sees in `debug`, in the state of a deployment, where it is on, and in `recorded` which calls are recorded.
+- A scheduled function knows what period to work on: `context.due` is the planned moment of the start, `context.previous` the planned start before it. They are the same in every attempt, and `context.last_attempt` says whether it is the last one.
+- A date in what a function returns becomes text, such as `2026-12-30`. It used to give a 500 error.
+- In the guide the example of `event.param` asks for the date with the time zone: in the container the time is UTC, and just after midnight `date.today()` gives the day before.
+- A scheduled start is no longer lost where the change of the clocks skips midnight, as in Nuuk.
 - In the Nomad job, a program that is running but no longer answers is started again by itself, without stopping the other one. `docs/nomad.md` says what to add if several servers share the data.
 - The README is shorter, with English in `README.md` and Italian in `README.it.md`. Nomad, proxy, limits and the rest are in `docs/`.
 

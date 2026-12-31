@@ -210,6 +210,7 @@ def handler(event, context):
     customer = event.params.get("cliente", "tutti")
     context.log.info("preparo il report: %s", customer)
 </code></pre>
+<p>La funzione sa per quale momento è partita e qual era la partenza prevista prima: vedi <a href="/console/guide/module-it.html#period">Lavorare su un periodo</a>.</p>
 <p>Come le altre impostazioni, l'orario vale dopo aver pubblicato la funzione e attivato il deployment. La funzione parte in ogni deployment attivo che la contiene, con le variabili di quel deployment. Al suo indirizzo non risponde, ma puoi usarla in una catena e provarla con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Prova</b>. Le catene non partono a orario.</p>
 <ul>
   <li>Se la partenza precedente dello stesso orario è ancora in corso, la nuova si salta e il log lo dice.</li>

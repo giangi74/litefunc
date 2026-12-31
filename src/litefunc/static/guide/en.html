@@ -210,6 +210,7 @@ def handler(event, context):
     customer = event.params.get("customer", "all")
     context.log.info("preparing the report: %s", customer)
 </code></pre>
+<p>The function knows the moment it was started for and the planned start before it: see <a href="/console/guide/module-en.html#period">Work on a period</a>.</p>
 <p>Like the other settings, the schedule applies after you publish the function and activate the deployment. The function starts in every active deployment that contains it, with the variables of that deployment. It does not answer at its address, but you can use it in a chain and try it with <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg> <b>Run</b>. Chains do not start on a schedule.</p>
 <ul>
   <li>If the previous run of the same time is still in progress, the new one is skipped and the log says so.</li>

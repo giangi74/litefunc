@@ -52,7 +52,7 @@ def handler(event, context):
 
 The last three answer 422, with the reason, if the value is missing or wrong.
 
-`context` holds `folder`, `env`, `log` and what concerns the call: `test`, `attempt`, `call`, `schedule`, `function`, `version` and `deployment`. A function can return text, bytes, `None` (204), any value that converts to JSON, or a `Response`; `raise InvalidData("reason")` answers 422, `raise Failure("reason", 502)` with the given code. The full description, with examples, is in the console: **Guide**, then **The litefunc module**.
+`context` holds `folder`, `env`, `log` and what concerns the call: `test`, `attempt`, `last_attempt`, `call`, `schedule`, `due`, `previous`, `function`, `version` and `deployment`. A function can return text, bytes, `None` (204), any value that converts to JSON, dates included, or a `Response`; `raise InvalidData("reason")` answers 422, `raise Failure("reason", 502)` with the given code. The full description, with examples, is in the console: **Guide**, then **The litefunc module**.
 
 Settings in `function.yaml`, with their defaults:
 
@@ -83,6 +83,7 @@ retry:                       # without it, there are no new attempts
 - A cron expression has five fields: minute, hour, day of the month, month, day of the week (0 or 7 is Sunday). Write it in quotes: without them, an initial asterisk has another meaning in YAML. If both the day of the month and the day of the week are given, one of the two is enough.
 - The parameters arrive in `event.params`, always as text. They are part of the function and end up in Git: passwords belong in the group of variables.
 - A scheduled function does not answer at its address, not even with `public: true`, but it can be used in a chain. Chains do not start on a schedule.
+- `context.due` is the planned moment of the start and `context.previous` the planned start before it, of the same time: between the two is the period to work on, the same in every attempt. `context.last_attempt` says whether it is the last one.
 - There is a new attempt after an exception, when time is up or when a process is interrupted; not after `InvalidData`, `Failure` with a code from 400 to 499 or a `Response` with an error code. Every attempt starts from the beginning, with the request as it was at first, and repeats what had already succeeded too. The caller waits for the outcome of the last one.
 
 Each function runs in a small container of its own, created inside the one of LiteFunc. It sees only its code, its libraries, its variables and the files of the call: not the other projects, and not even the other functions of its own project. How it works, and how to know whether it is active, is in the guide, under **Function isolation**.

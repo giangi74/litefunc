@@ -52,7 +52,7 @@ def handler(event, context):
 
 Gli ultimi tre rispondono 422, con il motivo, se il dato manca o è sbagliato.
 
-`context` contiene `folder`, `env`, `log` e ciò che riguarda la chiamata: `test`, `attempt`, `call`, `schedule`, `function`, `version` e `deployment`. Una funzione può restituire testo, byte, `None` (204), qualsiasi valore convertibile in JSON oppure una `Response`; `raise InvalidData("motivo")` risponde 422, `raise Failure("motivo", 502)` con il codice indicato. La descrizione completa, con esempi, è nella console: **Guida**, poi **Il modulo litefunc**.
+`context` contiene `folder`, `env`, `log` e ciò che riguarda la chiamata: `test`, `attempt`, `last_attempt`, `call`, `schedule`, `due`, `previous`, `function`, `version` e `deployment`. Una funzione può restituire testo, byte, `None` (204), qualsiasi valore convertibile in JSON, date comprese, oppure una `Response`; `raise InvalidData("motivo")` risponde 422, `raise Failure("motivo", 502)` con il codice indicato. La descrizione completa, con esempi, è nella console: **Guida**, poi **Il modulo litefunc**.
 
 Impostazioni di `function.yaml`, con i valori iniziali:
 
@@ -83,6 +83,7 @@ retry:                       # senza, non si riprova
 - Un'espressione cron ha cinque campi: minuto, ora, giorno del mese, mese, giorno della settimana (0 o 7 è domenica). Scrivila tra virgolette: senza, un asterisco iniziale ha un altro significato in YAML. Se sono indicati sia il giorno del mese sia quello della settimana, basta che ne valga uno.
 - I parametri arrivano in `event.params`, sempre come testo. Fanno parte della funzione e finiscono in Git: le password vanno nel gruppo di variabili.
 - Una funzione a orario non risponde al suo indirizzo, neanche con `public: true`, ma si può usare in una catena. Le catene non partono a orario.
+- `context.due` è il momento previsto della partenza e `context.previous` la partenza prevista prima, dello stesso orario: tra i due c'è il periodo su cui lavorare, uguale in tutti i tentativi. `context.last_attempt` dice se è l'ultimo.
 - Si riprova dopo un'eccezione, il tempo scaduto o un processo interrotto; non dopo `InvalidData`, `Failure` con un codice da 400 a 499 o una `Response` con un codice d'errore. Ogni tentativo ricomincia da capo, con la richiesta com'era all'inizio, e ripete anche ciò che era già riuscito. Chi chiama aspetta l'esito dell'ultimo.
 
 Ogni funzione gira in un piccolo container tutto suo, creato dentro quello di LiteFunc. Vede solo il suo codice, le sue librerie, le sue variabili e i file della chiamata: non gli altri progetti, e nemmeno le altre funzioni del suo progetto. Come funziona, e come sapere se è attivo, è nella guida, alla voce **Isolamento delle funzioni**.

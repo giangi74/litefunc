@@ -21,6 +21,7 @@
   <li><a href="#checks">Read and check the data</a></li>
   <li><a href="#files">The received files</a></li>
   <li><a href="#context">context: folder, variables, log and call</a></li>
+  <li><a href="#period">Work on a period</a></li>
   <li><a href="#return">What to return</a></li>
   <li><a href="#response">Response: choose the response</a></li>
   <li><a href="#errors">InvalidData, Failure and other errors</a></li>
@@ -64,15 +65,18 @@ def handler(event: Event, context: Context):
 <h2 id="checks">Read and check the data</h2>
 <p>These methods read a value and check it. If something is wrong the function stops, and the caller gets a 422 error that says what to correct.</p>
 <p><code>event.param(name, type, default)</code> reads a parameter and converts it, because parameters are text even when they look like numbers:</p>
-<pre><code class="python">from datetime import date
+<pre><code class="python">from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 
 def handler(event, context):
-    name = event.param("name")                    # text, required
-    quantity = event.param("quantity", int, 1)    # 1 if missing
-    day = event.param("day", date, date.today())  # today if missing
-    return {"name": name, "quantity": quantity, "day": str(day)}
+    today = datetime.now(ZoneInfo("Europe/Rome")).date()
+    name = event.param("name")                  # text, required
+    quantity = event.param("quantity", int, 1)  # 1 if missing
+    day = event.param("day", date, today)       # today if missing
+    return {"name": name, "quantity": quantity, "day": day}
 </code></pre>
+<p>To know what day it is, always give the time zone. In the container the time is UTC: just after midnight in Italy <code>date.today()</code> would still give the day before.</p>
 <table>
   <thead><tr><th>Type</th><th>Accepts</th></tr></thead>
   <tbody>
@@ -130,7 +134,10 @@ def handler(event, context):
     <tr><td><code>context.test</code></td><td><code>True</code> in every trial from the console.</td></tr>
     <tr><td><code>context.attempt</code></td><td>The number of the attempt, from 1. It grows only if you chose <b>Try again</b> in the settings.</td></tr>
     <tr><td><code>context.call</code></td><td>The identifier of the call, the same in every attempt. The caller gets it in the header <code>x-call-id</code>.</td></tr>
+    <tr><td><code>context.last_attempt</code></td><td><code>True</code> if there are no more attempts after this one. Without <b>Try again</b>, and in trials, it is always <code>True</code>.</td></tr>
     <tr><td><code>context.schedule</code></td><td>The number of the time that started it, from 1. <code>None</code> in the other cases.</td></tr>
+    <tr><td><code>context.due</code></td><td>The planned moment of the start, a <code>datetime</code> in the time zone of the schedule. It is the same in every attempt. <code>None</code> if it did not start on a schedule.</td></tr>
+    <tr><td><code>context.previous</code></td><td>The planned start before that one, of the same time. <code>None</code> in the other cases.</td></tr>
     <tr><td><code>context.function</code></td><td>The name of the function.</td></tr>
     <tr><td><code>context.version</code></td><td>The running version, for example <code>"0003"</code>, or <code>"draft"</code> for the draft.</td></tr>
     <tr><td><code>context.deployment</code></td><td>The name of the deployment. <code>None</code> if you try a draft, or a chain from its page.</td></tr>
@@ -160,6 +167,28 @@ def handler(event, context):
 </code></pre>
 <p>What you skip with <code>context.test</code> is not checked by the trial. Trials make no new attempts, so there <code>context.attempt</code> is always 1.</p>
 
+<h2 id="period">Work on a period</h2>
+<p>A scheduled function often works on what has happened since the last time: yesterday's orders, the last 15 minutes. The period goes from <code>context.previous</code> to <code>context.due</code>. Do not use the current time: if the function starts a few seconds later, or tries again later, it would read a different period.</p>
+<pre><code class="python">def handler(event, context):
+    orders = read_orders(context.previous, context.due)  # from the first, included, to the second, excluded
+    try:
+        send(orders)
+    except OSError:
+        if context.last_attempt:
+            warn_someone()
+        raise
+    return {"from": context.previous, "to": context.due, "orders": len(orders)}
+</code></pre>
+<ul>
+  <li>With “at 7, from Monday to Friday”, on Monday <code>context.previous</code> is Friday at 7: the weekend is included.</li>
+  <li>It is the planned start, not the last one that succeeded. If the one at 10:00 failed or was skipped, at 10:15 <code>context.previous</code> is 10:00 all the same: the period left behind can be seen in the log.</li>
+  <li>Each time has its own period. With one time at 7 and another at 19, at 19 the period begins at 19 of the day before. To split the day in two write a single time, in “Cron”: <code>0 7,19 * * *</code>.</li>
+  <li>If the engine is late and has to make up for several starts of the same time, it runs once, and its period includes them all.</li>
+  <li><code>context.due - timedelta(days=1)</code> gives the same hour of the day before, also when the clocks change. Subtracting hours or minutes by hand, instead, can give on that night a time that does not exist: use <code>context.previous</code>.</li>
+  <li>When you try a scheduled function, <code>context.due</code> is the current minute and <code>context.previous</code> the last planned start before it, of the first time. In a chain they are <code>None</code>, because chains do not start on a schedule.</li>
+  <li>When time is up the function is interrupted: with <code>context.last_attempt</code> it cannot warn anyone. In that case look at the log.</li>
+</ul>
+
 <h2 id="return">What to return</h2>
 <p>Often you do not need <code>Response</code>: the response follows from what you return.</p>
 <table>
@@ -172,7 +201,7 @@ def handler(event, context):
     <tr><td>A <code>Response</code></td><td>What you specified</td></tr>
   </tbody>
 </table>
-<p>Dates, sets and objects of your own do not convert to JSON and give a 500 error: transform them first, for example with <code>str(date)</code> or <code>list(names)</code>.</p>
+<p>A date inside a dictionary or a list becomes text, <code>2026-12-30</code>, and so does a <code>datetime</code>, <code>2026-12-30T07:00:00+01:00</code>. Sets and objects of your own, instead, do not convert to JSON and give a 500 error, like a date used as the key of a dictionary: transform them first, for example with <code>list(names)</code>.</p>
 
 <h2 id="response">Response: choose the response</h2>
 <p><code>Response(body, type, status, headers)</code>: you can leave out any value or pass it by name.</p>
