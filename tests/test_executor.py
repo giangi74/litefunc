@@ -313,6 +313,29 @@ def test_a_star_import_brings_only_what_is_meant_to_be_used(run):
     assert e.body == b"[]", e.error
 
 
+def test_dates_become_text(run):
+    e = run("""
+        from datetime import date, datetime
+        from zoneinfo import ZoneInfo
+        def handler(event, context):
+            day = date(2026, 12, 30)
+            return {"day": day, "at": datetime(2026, 12, 30, 7, tzinfo=ZoneInfo("Europe/Rome")), "days": [day]}
+    """)
+    assert e.error is None and json.loads(e.body) == {"day": "2026-12-30", "at": "2026-12-30T07:00:00+01:00", "days": ["2026-12-30"]}
+    alone = run("import datetime\ndef handler(event, context): return datetime.date(2026, 12, 30)")
+    assert (alone.type, alone.body) == ("application/json", b'"2026-12-30"')
+
+
+@pytest.mark.parametrize("value, reason", [
+    ("{1}", "Object of type set is not JSON serializable"),
+    ("[object()]", "Object of type object is not JSON serializable"),
+    ("{__import__('datetime').date(2026, 12, 30): 1}", "keys must be str, int, float, bool or None, not date"),
+])  # fmt: skip
+def test_what_is_not_json_is_still_an_error(run, value, reason):
+    e = run(f"def handler(event, context): return {value}")
+    assert e.status == 500 and reason in e.error
+
+
 def test_modules_next_to_handler(run, make):
     (make("f") / "helper.py").write_text("V = 7")
     assert run("import helper\ndef handler(event, context): return helper.V").body == b"7"

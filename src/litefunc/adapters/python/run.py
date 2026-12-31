@@ -9,12 +9,17 @@ import os
 import resource
 import sys
 import traceback
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from litefunc import Context, Event, Failure, InvalidData, Response, Stop, fill
 
 del sys.modules["resource"]  # a function may have a module with this name
+
+
+def _date_text(value: object) -> str:
+    """For what JSON does not know: a date becomes ISO text, the rest is the usual error."""
+    return value.isoformat() if isinstance(value, date) else json.JSONEncoder().default(value)
 
 
 def convert(value, messages: dict[str, str]) -> tuple[dict, bytes]:
@@ -31,7 +36,7 @@ def convert(value, messages: dict[str, str]) -> tuple[dict, bytes]:
         content_type, body = "application/octet-stream", bytes(r.body)
     else:
         try:
-            content_type, body = "application/json", json.dumps(r.body, ensure_ascii=False, allow_nan=False).encode()
+            content_type, body = "application/json", json.dumps(r.body, ensure_ascii=False, allow_nan=False, default=_date_text).encode()
         except (TypeError, ValueError) as e:
             raise TypeError(fill(messages["adapter.result"], reason=e)) from e
     if isinstance(r.body, str) and r.type and r.type.startswith("text/") and "charset" not in r.type:
