@@ -96,6 +96,62 @@ def test_a_scheduled_function_knows_which_time_started_it(play, deploy, data):
     assert CallLog(data / "calls.db").get(row["id"])["log"].split() == [row["id"], "report", "d", "False", "1", "2"]
 
 
+WHEN = """
+def handler(event, context):
+    print(context.due.isoformat(), context.due.tzinfo.key, context.previous.isoformat(), context.last_attempt)
+    {fail}
+"""
+
+
+@pytest.fixture
+def said(play, data):
+    """What WHEN has printed in each run, oldest first."""
+
+    def _said(*turns):
+        rows = sorted(play(*turns), key=lambda row: row["start"])
+        return [CallLog(data / "calls.db").get(row["id"])["log"].splitlines()[0].split() for row in rows]
+
+    return _said
+
+
+@pytest.mark.parametrize("cron, previous", [
+    ("0 7 * * *", "2026-12-27T07:00:00+01:00"),
+    ("0 7 * * 1-5", "2026-12-25T07:00:00+01:00"),  # T is a Monday
+    ("0 7,19 * * *", "2026-12-27T19:00:00+01:00"),
+])  # fmt: skip
+def test_a_scheduled_function_knows_its_period(said, deploy, cron, previous):
+    deploy("report", WHEN.format(fail=""), at((cron, {})))
+    assert said((T - 45, T + 15)) == [["2026-12-28T07:00:00+01:00", "Europe/Rome", previous, "True"]]
+
+
+def test_each_time_has_its_own_period(said, deploy):
+    deploy("report", WHEN.format(fail=""), at(("0 7 * * *", {}), ("0 19 * * *", {})))
+    [run] = said((T + 12 * 3600 - 60, T + 12 * 3600))
+    assert (run[0], run[2]) == ("2026-12-28T19:00:00+01:00", "2026-12-27T19:00:00+01:00")
+
+
+def test_the_periods_of_two_turns_leave_no_hole(said, deploy):
+    """The first turn is late: one run for two starts, whose period covers both."""
+    deploy("report", WHEN.format(fail=""), at(("* * * * *", {})))
+    [late] = said((T - 120, T))
+    [_, after] = said((T, T + 60))
+    assert (late[2], late[0]) == ("2026-12-28T06:58:00+01:00", "2026-12-28T07:00:00+01:00")
+    assert (after[2], after[0]) == ("2026-12-28T07:00:00+01:00", "2026-12-28T07:01:00+01:00")
+
+
+def test_a_start_moved_to_the_next_day_is_not_lost(data, deploy):
+    """In Nuuk the clocks skip the last hour of that Saturday: 23:30 becomes 00:30 of Sunday."""
+    deploy("report", OK, "schedule: { timezone: America/Nuuk, times: [{ cron: '30 23 * * *' }] }")
+    moment = datetime(2024, 3, 31, 0, 30, tzinfo=ZoneInfo("America/Nuuk")).timestamp()
+    assert len(due(data, moment - 60, moment)) == 1
+
+
+def test_every_attempt_has_the_same_period(said, deploy):
+    deploy("report", WHEN.format(fail="1 / 0"), at(("0 7 * * *", {}), extra="retry: {attempts: 2, wait: 0}"))
+    period = ["2026-12-28T07:00:00+01:00", "Europe/Rome", "2026-12-27T07:00:00+01:00"]
+    assert said((T - 60, T)) == [[*period, "False"], [*period, "False"], [*period, "True"]]
+
+
 def test_same_schedule_never_overlaps(play, deploy, data):
     deploy("slow", "import time\ndef handler(event, context): time.sleep(1)", at(("* * * * *", {"a": "1"}), ("* * * * *", {"a": "2"})))
     rows = play((T - 60, T), (T, T + 60))

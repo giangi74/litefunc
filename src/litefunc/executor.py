@@ -48,6 +48,10 @@ class CallInfo:
     test: bool = False
     attempt: int = 1
     schedule: int | None = None  # which of the times of the function started it, from 1
+    due: float | None = None  # the planned moment and the one before, in seconds from the epoch, and their time zone
+    previous: float | None = None
+    timezone: str | None = None
+    last_attempt: bool = True
 
 
 @dataclass

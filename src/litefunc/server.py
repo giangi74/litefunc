@@ -37,6 +37,7 @@ from litefunc.options import LOG_DAYS, Options, read_options, write_options
 from litefunc.places import Places
 from litefunc.projects import project_folder, read_group
 from litefunc.scheduler import Scheduler, Start
+from litefunc.schedules import last_run
 from litefunc.state import engine_folder, write_state
 from litefunc.tokens import TOKEN_HEADER, Tokens
 
@@ -49,6 +50,8 @@ IGNORED = {"content-length", "transfer-encoding", "connection"}
 GROUP_HEADER, VERSIONS_HEADER = "x-litefunc-variables", "x-litefunc-versions"
 TRIALS, TRIALS_WAITING = 2, 20  # places of the console, which take none from the calls
 MAX_QUOTE = 500  # characters of a function's response repeated in an error
+
+NO_PERIOD = None, None, None  # what a scheduled start has instead: its planned moment, the one before and the time zone
 
 type Target = tuple[str, str, Path, Settings, dict[str, str]]  # name, version, folder, settings, variables
 
@@ -374,15 +377,18 @@ class Engine:
     async def _call(self, request: Request, id: str, release: Release, name: str, path: str, extra: dict) -> Response:
         target = _, version, _, settings, _ = self._target(release, name)
         extra["x-version"] = version
+        period = NO_PERIOD
         if settings.schedule:
             if not release.test:
                 raise EngineError(404, t("schedule.no_address", name=name))
+            now, zone = time.time() // 60 * 60, settings.schedule.timezone  # as if it started in this minute
+            period = now, last_run(settings.schedule.times[0].cron, zone, now - 60), zone
         elif request.method not in settings.methods:
             extra["allow"] = ", ".join(settings.methods)
             raise EngineError(405, t("request.method", method=request.method, allowed=extra["allow"]))
         with self._exchange(release) as exchange:
             function_request = await read_request(request, path, exchange, settings.max_request, release.test)
-            outcome, response = await self._run(id, release, target, function_request, exchange)
+            outcome, response = await self._run(id, release, target, function_request, exchange, period=period)
         if response is None:
             raise EngineError(outcome.status, outcome.error, private=not outcome.chosen)
         return response
@@ -455,7 +461,8 @@ class Engine:
             with self._exchange(start.release, limited=False) as exchange:
                 (exchange / "body").touch()
                 request = FunctionRequest(expected_method(settings), "", start.time.params, {}, {})
-                await self._run(uuid.uuid4().hex, start.release, target, request, exchange, start.number)
+                period = start.due, start.previous, start.timezone
+                await self._run(uuid.uuid4().hex, start.release, target, request, exchange, start.number, period)
         except EngineError as e:
             self.not_run(start, e.code, e.message)
         except asyncio.CancelledError:
@@ -512,14 +519,15 @@ class Engine:
                 self.places.leave(release.deployment)
 
     async def _run(
-        self, id: str, release: Release, target: Target, request: FunctionRequest, exchange: Path, schedule: int | None = None
+        self, id: str, release: Release, target: Target, request: FunctionRequest, exchange: Path, schedule: int | None = None,
+        period: tuple = NO_PERIOD,
     ) -> tuple[Outcome, Response | None]:
         """Runs a function, more than once if it fails and its settings say so. Every attempt is in the log: the last one with this id."""
         name, version, _, settings, _ = target
         attempts = settings.retry.attempts + 1 if settings.retry and not release.test else 1
         for attempt in range(1, attempts + 1):
             start = time.time()
-            info = CallInfo(id, name, version, release.deployment, release.test, attempt, schedule)
+            info = CallInfo(id, name, version, release.deployment, release.test, attempt, schedule, *period, attempt == attempts)
             with self.recorder.recording(release, name, request, exchange) as record:
                 # with more attempts, no function ever gets the folder of the request
                 with copy_of(exchange) if attempts > 1 else nullcontext(exchange) as folder:

@@ -511,6 +511,16 @@ def handler(event, context):
     assert outside.messages == [f"1 {call}", f"2 {call}", f"3 {call}"]
 
 
+def test_outside_the_schedules_there_is_no_period(client, deploy, outside):
+    deploy("f", f"""
+def handler(event, context):
+    {outside.ask("f'{context.due} {context.previous} {context.last_attempt}'")}
+    1 / 0
+""", RETRY)  # fmt: skip
+    client.get("/d/f")
+    assert outside.messages == ["None None False", "None None False", "None None True"]
+
+
 def test_scheduled_function_has_no_address(client, deploy, write_chain, data):
     write_chain("c", "report")
     deploy("report", ECHO, "methods: [GET]\nschedule: { timezone: UTC, times: [{ cron: '0 7 * * *', params: { a: 1 } }] }")

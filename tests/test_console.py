@@ -9,7 +9,9 @@ import time
 import tomllib
 import zipfile
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from conftest import Caller, create_app, management_token
@@ -222,6 +224,22 @@ def test_scheduled_function_can_be_tried(client, make):
     yaml = "methods: [GET]\nschedule: { timezone: UTC, times: [{ cron: '0 7 * * *' }] }"
     make("f", "def handler(event, context): return event.params", yaml)
     assert client.post("/api/projects/p/functions/f/run?a=1").json() == {"a": "1"}
+
+
+@pytest.mark.parametrize("url", ["/api/projects/p/functions/f/run", "/api/deployments/d/versions/0001/run/f"])
+def test_the_trial_of_a_scheduled_function_has_a_period(client, deploy, url):
+    """As if it started now: otherwise it would fail just when someone tries it."""
+    code = """
+def handler(event, context):
+    return [context.due.timestamp(), context.due.tzinfo.key, context.previous.isoformat(), context.last_attempt, context.schedule]
+"""
+    times = "[{ cron: '0 0 1 1 *' }, { cron: '* * * * *' }]"
+    deploy("f", code, f"schedule: {{ timezone: Europe/Rome, times: {times} }}\nretry: {{attempts: 3}}")
+    before = time.time()
+    due, zone, previous, *others = client.post(url).json()
+    assert before // 60 * 60 <= due <= time.time() and due % 60 == 0
+    new_year = datetime.fromtimestamp(due - 60, ZoneInfo("Europe/Rome")).year  # that of the first time
+    assert (zone, previous, others) == ("Europe/Rome", f"{new_year}-01-01T00:00:00+01:00", [True, None])
 
 
 def test_a_trial_is_not_retried(client, make, flaky):

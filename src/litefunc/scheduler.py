@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 from litefunc.deployments import Release, _replace, active_release, deployment_names, paused, scheduled
 from litefunc.functions import EngineError, explained
 from litefunc.i18n import language, t
-from litefunc.schedules import Time, next_run
+from litefunc.schedules import Time, last_run
 from litefunc.state import engine_folder
 
 LATE = 120  # seconds: a turn can be this late; after a longer stop, what was missed is not made up for
@@ -31,6 +31,8 @@ class Start:
     time: Time
     timezone: str
     at: float  # the end of the turn it belongs to
+    due: float = 0  # the planned moment, unknown for a run that was cut short
+    previous: float = 0  # the planned start before it, of the same time
 
 
 def due(data: Path, since: float, until: float, unread: dict[str, float] | None = None) -> list[Start]:
@@ -68,11 +70,12 @@ def _due_in(data: Path, deployment: str, since: float, until: float, errors: lis
         return []
     stopped = paused(data, release, errors)
     return [
-        Start(release, name, number, item, schedule.timezone, until)
+        # what a turn starts from is where the one before ended: their periods leave no hole. A late turn has one for all it has lost
+        Start(release, name, number, item, schedule.timezone, until, planned, last_run(item.cron, schedule.timezone, since))
         for name, schedule in scheduled(data, release, errors).items()
         if name not in stopped
         for number, item in enumerate(schedule.times, 1)
-        if next_run(item.cron, schedule.timezone, since) <= until
+        if (planned := last_run(item.cron, schedule.timezone, until)) > since
     ]
 
 

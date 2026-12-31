@@ -7,6 +7,7 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import date as _date  # with the underscore, a star import does not bring it
+from datetime import datetime as _datetime
 from email.message import Message
 from math import isfinite as _isfinite
 from pathlib import Path
@@ -184,3 +185,6 @@ class Context:
     test: bool = False
     attempt: int = 1
     schedule: int | None = None  # which of the times of the function started it, from 1
+    due: _datetime | None = None  # the planned moment of the start, the same in every attempt. Nothing without a schedule
+    previous: _datetime | None = None  # the planned start before that one: between the two is the period to work on
+    last_attempt: bool = True  # after this one there are no others

@@ -9,6 +9,7 @@ import os
 import resource
 import sys
 import traceback
+from datetime import datetime
 from pathlib import Path
 
 from litefunc import Context, Event, Failure, InvalidData, Response, Stop, fill
@@ -91,7 +92,12 @@ def main() -> None:
 
         if not callable(getattr(handler, "handler", None)):
             raise AttributeError(messages["adapter.no_handler"])
-        context = Context(folder, request["env"], log, **request["context"])
+        info = request["context"]
+        if timezone := info.pop("timezone"):
+            from zoneinfo import ZoneInfo  # here: it takes some milliseconds, and most calls do not need it
+
+            info |= {key: datetime.fromtimestamp(info[key], ZoneInfo(timezone)) for key in ("due", "previous")}
+        context = Context(folder, request["env"], log, **info)
         for value in request["files"].values():
             for file in value if isinstance(value, list) else [value]:
                 file["path"] = str(exchange / file["path"])

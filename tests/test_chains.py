@@ -191,6 +191,15 @@ def test_a_step_knows_its_own_call(client, deploy, data, write_chain):
     assert r.json() == [row["id"], "f", "0001", "d", False, 1, None] and row["id"] != r.headers["x-call-id"]
 
 
+def test_a_step_has_no_period(client, deploy, write_chain):
+    """Also if its function has a schedule: chains do not start by themselves."""
+    when = "def handler(event, context): return [context.due, context.previous, context.last_attempt]"
+    deploy("f", when, "schedule: { timezone: UTC, times: [{ cron: '0 7 * * *' }] }")
+    write_chain("c", "f")
+    deploy()
+    assert client.post("/d/c").json() == [None, None, True]
+
+
 def test_a_step_without_output(client, deploy, data, write_chain):
     deploy("nothing", "def handler(e, c): return None")
     deploy("size", "def handler(e, c): return len(e.body)")

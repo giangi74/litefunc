@@ -297,9 +297,9 @@ def test_context_can_be_made_from_the_first_three_values(run):
         from litefunc import Context
         def handler(event, context):
             mine = Context(context.folder, {}, context.log)
-            return [mine.test, mine.attempt, mine.schedule]
+            return [mine.test, mine.attempt, mine.schedule, mine.due, mine.previous, mine.last_attempt]
     """)
-    assert e.body == b"[false, 1, null]", e.error
+    assert e.body == b"[false, 1, null, null, null, true]", e.error
 
 
 def test_a_star_import_brings_only_what_is_meant_to_be_used(run):
