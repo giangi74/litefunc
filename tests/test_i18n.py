@@ -217,8 +217,11 @@ def test_the_guide_explains_the_debug(code):
     assert [n for n in (*names, "data/engines/main/debug", "context.log") if n not in text] == []
     for id in ("log", "tokens", "activity", "backup", "api"):
         assert '#debug"' in guide_section(code, id), id
+    for id in ("debug", "backup"):  # in a busy deployment it is the only way to a recording, and to delete them
+        assert f"<b>{texts['log.only_recorded']}</b>" in guide_section(code, id), id
+    assert "?recorded=1" in guide_section(code, "api")
     [fields] = [point for point in guide_section(code, "api").split("<li>") if "<code>cut</code>" in point]
-    shape = ("version", "request", "response", "error", "method", "path", "params", "headers", "files", "body", "size", "status", "type")
+    shape = ("version", "request", "response", "error", "method", "path", "params", "headers", "files", "field", "name", "body", "size", "status", "type")
     assert [n for n in shape if f"<code>{n}</code>" not in fields] == []
 
 
