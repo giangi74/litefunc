@@ -28,7 +28,7 @@ from litefunc.console import STATIC
 from litefunc.deployments import activate, active_version, create_deployment, create_version, delete_deployment, pause
 from litefunc.drafts import TEMPLATES, save_template, translate
 from litefunc.executor import Outcome
-from litefunc.functions import parse_variables, publish, read_settings
+from litefunc.functions import Required, parse_variables, publish, read_settings
 from litefunc.i18n import t
 from litefunc.projects import create_group, group_file
 from litefunc.sandbox import Isolation
@@ -329,6 +329,40 @@ def test_a_refused_time_goes_away_with_its_refusal(console, project):
     save_settings(console)
     expect(error).to_be_empty()
     assert [time.cron for time in read_settings(draft(project, "")).schedule.times] == ["0 7 * * *"]
+
+
+def test_required_variables_in_the_settings(console, project):
+    section(console, "Impostazioni")
+    expect(console.locator("#strict")).to_be_disabled()  # nothing to be strict about
+    console.fill("#required", "SMTP_HOST\n\n  NO \n")
+    console.check("#strict")
+    save_settings(console)
+    assert read_settings(draft(project, "")).variables == Required(("SMTP_HOST", "NO"), True)
+    console.reload()
+    expect(console.locator("#required")).to_have_value("SMTP_HOST\nNO")
+    expect(console.locator("#strict")).to_be_checked()
+    console.fill("#required", "SMTP_HOST\nSMTP_HOST")
+    console.click("#save")
+    expect(console.locator("#settings-error")).to_contain_text("senza ripetizioni")
+    console.fill("#required", "")
+    expect(console.locator("#strict")).to_be_disabled()
+    save_settings(console)
+    expect(console.locator("#settings-error")).to_be_empty()
+    assert "variables" not in draft(project, "function.yaml").read_text()
+
+
+def test_a_trial_names_the_missing_variables(console, project, make):
+    make("alfa", yaml="variables: { names: [KEY, SERVE], strict: true }")
+    create_group(project, "prod")
+    group_file(project, "prod").write_text("KEY=valore")
+    console.reload()
+    console.wait_for_selector(".view-line")
+    console.select_option("#group-choice", "prod")
+    console.click("#run")
+    expect(console.locator("#outcome")).to_have_text(re.compile(r"^OK 200, \d+ ms · variabili che mancano: SERVE$"))
+    group_file(project, "prod").write_text("KEY=valore\nSERVE=1")
+    console.click("#run")
+    expect(console.locator("#outcome")).to_have_text(re.compile(r"^OK 200, \d+ ms$"))
 
 
 def test_a_refused_rewriting_says_why(console, project):

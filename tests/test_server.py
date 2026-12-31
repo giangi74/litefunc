@@ -393,9 +393,11 @@ def test_email_template(client, data, project, deploy, outside, port, start):
 
 @pytest.mark.parametrize("secret, signed_with, status", [("pw", "pw", 200), ("pw", "no", 401), ("pw", None, 401), ("", "", 500), (None, "", 500)])
 def test_webhook_template(client, data, project, deploy, secret, signed_with, status):
-    template(data, project, "webhook", "" if secret is None else f"WEBHOOK_SECRET={secret}\n")
+    template(data, project, "webhook", "WEBHOOK_SECRET=pw\n")
     publish(project, "webhook")
     deploy()
+    # it does not go into service without its variable, which can still disappear by hand
+    group_file(project, "v").write_text("" if secret is None else f"WEBHOOK_SECRET={secret}\n")
     body = b'{"zen": "x"}'
     signature = "è".encode() if signed_with is None else b"sha256=" + hmac.new(signed_with.encode(), body, "sha256").hexdigest().encode()
     r = client.post("/d/webhook", content=body, headers={"x-hub-signature-256": signature})

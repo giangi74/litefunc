@@ -408,6 +408,28 @@ def test_an_uploaded_library_is_installed(client, make, add_wheel):
     assert (r.status_code, r.text) == (200, "42")
 
 
+def test_a_trial_says_which_variables_are_missing(client, deploy, project, write_chain):
+    """It runs all the same, strict or not. A real call says nothing."""
+    header = "x-missing-variables"
+    create_group(project, "v")
+    group_file(project, "v").write_text("A=1\nCITTÀ=1\nB=1")
+    deploy("f", yaml="variables: { names: [A, CITTÀ], strict: true }")
+    deploy("g", yaml="variables: { names: [CITTÀ, B] }")
+    write_chain("c", "f", "g", "f")
+    deploy()
+    group_file(project, "v").write_text("A=secret-1")
+    r = client.post(f"{P}/functions/f/run", headers={GROUP_HEADER: "v"})
+    assert (r.status_code, json.loads(r.headers[header])) == (200, ["CITTÀ"])
+    assert json.loads(client.post(f"{P}/functions/f/run").headers[header]) == ["A", "CITTÀ"]
+    r = client.post("/api/deployments/d/versions/0003/run/c")
+    assert (r.status_code, json.loads(r.headers[header])) == (200, ["CITTÀ", "B"])
+    for path in ("/d/f", "/d/c"):
+        r = client.post(path)
+        assert r.status_code == 200 and header not in r.headers
+    group_file(project, "v").write_text("A=1\nCITTÀ=1\nB=1")
+    assert header not in client.post("/api/deployments/d/versions/0003/run/c").headers
+
+
 def test_run_with_the_chosen_group(client, make, project):
     make("f", "def handler(event, context): return [context.env.get('A'), [h for h in event.headers if 'litefunc' in h]]")
     create_group(project, "test")

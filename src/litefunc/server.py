@@ -1,6 +1,7 @@
 """HTTP service: checks the request, passes it to the function and returns the result."""
 
 import asyncio
+import json
 import re
 import shutil
 import sys
@@ -149,6 +150,12 @@ def refused(response: Response) -> EngineError:
     except UnicodeDecodeError:
         pass
     return EngineError(response.status_code if response.status_code >= 400 else 500, message, private=True)
+
+
+def missing_variables(release: Release, targets: list[Target]) -> dict[str, str]:
+    """The header with which a trial says which variables the functions need and do not have. A real call never checks them."""
+    names = dict.fromkeys(name for _, _, _, settings, env in targets if release.test for name in settings.missing(env))
+    return {"x-missing-variables": json.dumps([*names])} if names else {}
 
 
 @contextmanager
@@ -377,6 +384,7 @@ class Engine:
     async def _call(self, request: Request, id: str, release: Release, name: str, path: str, extra: dict) -> Response:
         target = _, version, _, settings, _ = self._target(release, name)
         extra["x-version"] = version
+        extra |= missing_variables(release, [target])
         period = NO_PERIOD
         if settings.schedule:
             if not release.test:
@@ -408,6 +416,7 @@ class Engine:
             with in_step(number, step):
                 targets.append(self._target(release, step.function))
         versions = extra["x-version"] = ", ".join(t[1] for t in targets)
+        extra |= missing_variables(release, targets)
 
         start, clock = time.time(), time.monotonic()
         log, failure, response = [], None, None

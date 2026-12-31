@@ -2014,7 +2014,9 @@ async function readResponse(response, name, sent) {
   else result = await renderBody(blob, type, name);
 
   const ok = response.ok || redirect;
-  const outcome = redirect ? t("result.redirect") : `${ok ? t("result.ok") : t("result.failed")} ${response.status}${call ? `, ${call.duration_ms} ms` : ""}`;
+  const missing = JSON.parse(response.headers.get("x-missing-variables") ?? "[]").join(", ");
+  const status = redirect ? t("result.redirect") : `${ok ? t("result.ok") : t("result.failed")} ${response.status}${call ? `, ${call.duration_ms} ms` : ""}`;
+  const outcome = missing ? `${status} · ${t("result.missing", { names: missing })}` : status;
   return {
     ok,
     outcome,
@@ -2115,7 +2117,7 @@ const publish = () =>
 
 /* ---------- settings ---------- */
 
-const SETTINGS = ["timeout", "memory", "max_request", "methods", "tags", "schedule", "retry", "public"];
+const SETTINGS = ["timeout", "memory", "max_request", "methods", "tags", "schedule", "retry", "public", "variables"];
 
 /*
  * fn.form holds, for each field, the value on disk when the field was last filled. A field that differs
@@ -2134,12 +2136,22 @@ function formValues() {
     schedule: JSON.stringify(readSchedule()),
     retry: JSON.stringify(readRetry()),
     public: String($("access-anyone").checked),
+    variables: JSON.stringify(readRequired()),
   };
 }
 
+/** The variables that the function needs, or null. */
+function readRequired() {
+  const names = $("required").value.split("\n").map((name) => name.trim()).filter(Boolean);
+  return names.length ? { names, strict: $("strict").checked } : null;
+}
+
+/** Without names there is nothing to be strict about. */
+const checkRequired = () => ($("strict").disabled = !readRequired());
+
 /** The same values as last read from disk. */
 function diskValues() {
-  const { timeout, memory, max_request, methods, tags, schedule, retry, public: open } = fn.settings.values;
+  const { timeout, memory, max_request, methods, tags, schedule, retry, public: open, variables } = fn.settings.values;
   return {
     timeout: String(timeout),
     memory: String(memory),
@@ -2149,6 +2161,7 @@ function diskValues() {
     schedule: JSON.stringify(schedule),
     retry: JSON.stringify(retry),
     public: String(open),
+    variables: JSON.stringify(variables && { names: variables.names, strict: variables.strict }),
   };
 }
 
@@ -2162,6 +2175,12 @@ function showField(key, value) {
   fn.form[key] = value;
   if (key === "schedule") return showSchedule(JSON.parse(value));
   if (key === "retry") return showRetry(JSON.parse(value));
+  if (key === "variables") {
+    const { names, strict } = JSON.parse(value) ?? { names: [], strict: false };
+    $("required").value = names.join("\n");
+    $("strict").checked = strict;
+    return checkRequired();
+  }
   if (key === "public") return ($(value === "true" ? "access-anyone" : "access-token").checked = true);
   if (key !== "methods") {
     $(key).value = value;
@@ -2256,7 +2275,7 @@ async function saveSettings(repair = false) {
     if (!keys.length) break;
     const separators = { methods: " ", tags: "," };
     const list = (k) => now[k].split(separators[k]).map((v) => v.trim()).filter(Boolean);
-    const read = (k) => (k in separators ? list(k) : ["schedule", "retry", "public"].includes(k) ? JSON.parse(now[k]) : Number(now[k]));
+    const read = (k) => (k in separators ? list(k) : ["schedule", "retry", "public", "variables"].includes(k) ? JSON.parse(now[k]) : Number(now[k]));
     const values = Object.fromEntries(keys.map((k) => [k, read(k)]));
     const fingerprint = fn.files.get("function.yaml")?.fingerprint ?? null;
     let current;
@@ -2597,6 +2616,7 @@ function connect() {
 
   $("requirements").oninput = editRequirements;
   $("settings-form").oninput = () => showRefusal("");
+  $("required").oninput = checkRequired;
   $("rewrite-settings").onclick = queued(async () => {
     for (const path of ["function.yaml", "requirements.txt"]) if (fn.files.has(path) && !(await saveFile(path))) return;
     if (await saveSettings(true)) toast(t("form.saved"));

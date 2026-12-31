@@ -12,14 +12,14 @@ import uuid
 import zipfile
 import zlib
 from collections import defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO
 
 from litefunc import drafts
-from litefunc.functions import EngineError, function_folder, is_valid_name, parse_variables
+from litefunc.functions import EngineError, function_folder, is_valid_name, parse_settings, parse_variables
 from litefunc.i18n import t
 
 MAX_ZIP_MB = 50
@@ -166,6 +166,21 @@ def _state(project: Path, name: str, files: dict[str, zipfile.ZipInfo]) -> str:
     return "exists" if _taken(project, name) else "new"
 
 
+def _required(text: str) -> tuple[str, ...]:
+    required = parse_settings(text).variables
+    return required.names if required else ()
+
+
+def _names(z: zipfile.ZipFile, entry: zipfile.ZipInfo | None, read: Callable[[str], Iterable[str]]) -> list[str]:
+    """The names of variables in a file of the zip. None if it is not there, or cannot be read."""
+    if entry is None or entry.file_size > drafts.MAX_TEXT:
+        return []
+    try:
+        return list(read(z.read(entry).decode()))
+    except ValueError:
+        return []
+
+
 def inspect_package(project: Path, file: BinaryIO) -> list[dict]:
     """What import_package would do, function by function."""
     found = []
@@ -174,11 +189,8 @@ def inspect_package(project: Path, file: BinaryIO) -> list[dict]:
             state, version, variables = _state(project, name, files), None, []
             if state == "new":
                 version = _version(z, files)
-                if "variables.env" in files and files["variables.env"].file_size <= drafts.MAX_TEXT:
-                    try:  # zips of earlier releases: the variables are not loaded, whoever loads the zip must know it
-                        variables = list(parse_variables(z.read(files["variables.env"]).decode()))
-                    except ValueError:
-                        pass
+                # the values are not loaded, not even those of a zip of an earlier release: whoever loads it must know it
+                variables = list(dict.fromkeys([*_names(z, files.get("variables.env"), parse_variables), *_names(z, files.get("draft/function.yaml"), _required)]))
             found.append({
                 "name": name,
                 "state": state,

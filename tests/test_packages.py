@@ -161,6 +161,15 @@ def test_zip_of_an_earlier_release(tmp_path):
     assert set(tree(tmp_path / "functions/f")) == {"draft/handler.py", "versions/0001/handler.py"}
 
 
+@pytest.mark.parametrize("settings, names", [
+    ("variables: { names: [URL, TOKEN] }", ["KEY", "URL", "TOKEN"]), ("timeout: 5", ["KEY", "URL"]), ("variables: [", ["KEY", "URL"]), (b"\xff", ["KEY", "URL"]),
+])  # fmt: skip
+def test_preview_names_the_variables_to_create(tmp_path, settings, names):
+    file = pack({"f/draft/handler.py": "", "f/draft/function.yaml": settings, "f/variables.env": "KEY=secret-1\nURL="})
+    [found] = packages.inspect_package(tmp_path, file)
+    assert (found["state"], found["variables"]) == ("new", names)
+
+
 def test_only_the_libraries_of_the_loaded_version(tmp_path):
     files = {f"f/versions/{n}/handler.py": n for n in ("0002", "0010", "0009")} | {"f/versions/0009.lock": "six==1", "f/versions/0011.lock": "six==2"}
     file = pack({"f/draft/handler.py": "", "f/variables.env": "wrong", **files})
