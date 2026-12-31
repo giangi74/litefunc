@@ -1,9 +1,9 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
 
-from litefunc.schedules import Retry, next_run
+from litefunc.schedules import Retry, last_run, next_run
 
 
 def runs(cron, start, count, zone="Europe/Rome"):
@@ -29,6 +29,37 @@ def test_next_runs(cron, start, expected):
     assert runs(cron, start, len(expected)) == expected
 
 
+@pytest.mark.parametrize("cron, until, expected", [
+    ("0 7 * * 1-5", "2026-12-28T06:59", "25-12-2026 07:00+0100"),  # a Monday: the last one was on Friday
+    ("0 7 * * 1-5", "2026-12-28T07:00", "28-12-2026 07:00+0100"),  # the moment itself counts
+    ("0 7,19 * * *", "2026-12-28T18:59", "28-12-2026 07:00+0100"),
+    ("0 0 29 2 *", "2026-12-27T12:00", "29-02-2024 00:00+0100"),
+    ("30 2 * * *", "2027-03-28T12:00", "28-03-2027 03:30+0200"),  # 02:30 does not exist
+])  # fmt: skip
+def test_last_runs(cron, until, expected):
+    zone = ZoneInfo("Europe/Rome")
+    found = last_run(cron, "Europe/Rome", datetime.fromisoformat(until).replace(tzinfo=zone).timestamp())
+    assert datetime.fromtimestamp(found, zone).strftime("%d-%m-%Y %H:%M%z") == expected
+
+
+# in Havana the clocks change at midnight, on Lord Howe by half an hour, in Nuuk they skip the last hour of a Saturday
+@pytest.mark.parametrize("zone", ["Europe/Rome", "UTC", "America/Havana", "Australia/Lord_Howe", "America/Nuuk"])
+@pytest.mark.parametrize("cron", ["*/15 * * * *", "30 2 * * *", "0 7,19 * * *", "30 23 * * *", "0 0 * * *", "0 9 1 * mon"])
+def test_what_follows_the_last_run_is_the_next_one(cron, zone):
+    """Between a period and the next there is no hole and no overlap, also when the clocks change."""
+    place = ZoneInfo(zone)
+    days = [datetime(2024, 1, 1, tzinfo=place) + timedelta(n) for n in range(365)]  # in the past: the rules of a zone can still change
+    changes = [day for day in days if day.utcoffset() != (day + timedelta(1)).utcoffset()]
+    assert len(changes) == (0 if zone == "UTC" else 2)
+    for day in changes or days[:1]:
+        before = next_run(cron, zone, (day - timedelta(1)).timestamp())
+        for _ in range(300 if cron.startswith("*/15") else 4):
+            after = next_run(cron, zone, before)
+            assert last_run(cron, zone, after) == after
+            assert last_run(cron, zone, after - 1) == before
+            before = after
+
+
 @pytest.mark.parametrize("cron", [
     "", "* * * *", "* * * * * *", "60 * * * *", "0 24 * * *", "0 0 0 * *", "0 0 * 13 *", "0 0 * * 8", "a * * * *",
     "*/0 * * * *", "5-1 * * * *", "-1 * * * *", "1,,2 * * * *", "٣ * * * *", "@daily", "0 0 30 2 *",
@@ -36,6 +67,8 @@ def test_next_runs(cron, start, expected):
 def test_wrong_crons(cron):
     with pytest.raises(ValueError):
         next_run(cron, "Europe/Rome", 0)
+    with pytest.raises(ValueError):
+        last_run(cron, "Europe/Rome", 0)
 
 
 def test_delays():

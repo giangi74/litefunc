@@ -123,6 +123,16 @@ def _values(text: str, low: int, high: int, names: tuple[str, ...]) -> set[int]:
 
 def next_run(cron: str, timezone: str, after: float) -> float:
     """The first start later than `after`, both in seconds from the epoch. ValueError if there is none."""
+    return _run(cron, timezone, after, 1)
+
+
+def last_run(cron: str, timezone: str, until: float) -> float:
+    """The last start not later than `until`, both in seconds from the epoch. ValueError if there is none."""
+    return _run(cron, timezone, until, -1)
+
+
+def _run(cron: str, timezone: str, moment: float, step: int) -> float:
+    """The closest start, looking a day at a time forwards (1) or backwards (-1)."""
     zone, parts = _zone(timezone), cron.split()
     try:
         minutes, hours, days, months, weekdays = (_values(part, *limits) for part, limits in zip(parts, FIELDS, strict=True))
@@ -132,16 +142,18 @@ def next_run(cron: str, timezone: str, after: float) -> float:
     either = not parts[2].startswith("*") and not parts[4].startswith("*")  # with both days given, cron wants one of them
     # when the clocks go back an hour comes twice: a fixed time runs once, one that holds at every hour keeps its pace
     folds = (0, 1) if len(hours) == 24 else (0,)
-    day = datetime.fromtimestamp(after, zone).date()
+    day = datetime.fromtimestamp(moment, zone).date()
     for _ in range(366 * 8 + 3):  # 29 February can be eight years away
         in_month, in_week = day.day in days, day.isoweekday() % 7 in weekdays
         if day.month in months and (in_month or in_week if either else in_month and in_week):
             # with fold=0, a time that does not exist when the clocks go forward becomes one hour later
-            starts = (
+            starts = [
                 datetime(day.year, day.month, day.day, hour, minute, tzinfo=zone, fold=fold).timestamp()
                 for hour in hours for minute in minutes for fold in folds
-            )  # fmt: skip
-            if later := [start for start in starts if start > after]:
+            ]  # fmt: skip
+            if step > 0 and (later := [start for start in starts if start > moment]):
                 return min(later)
-        day += timedelta(1)
+            if step < 0 and (earlier := [start for start in starts if start <= moment]):
+                return max(earlier)
+        day += timedelta(step)
     raise ValueError(t("schedule.never", cron=cron))
