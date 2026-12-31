@@ -15,7 +15,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from litefunc.deployments import Release, _replace, active_release, deployment_names, paused, scheduled
-from litefunc.functions import EngineError
+from litefunc.functions import EngineError, explained
 from litefunc.i18n import language, t
 from litefunc.schedules import Time, next_run
 from litefunc.state import engine_folder
@@ -131,7 +131,7 @@ class Scheduler:
             pass
         except Exception as e:  # whatever it contains, the functions must start
             cut = []
-            print(t("schedule.state_unreadable", reason=getattr(e, "strerror", None) or f"{type(e).__name__}: {e}"), file=sys.stderr)
+            print(t("schedule.state_unreadable", reason=explained(e)), file=sys.stderr)
         for start, reason in cut:
             self.engine.not_run(start, 503, reason)
         self._save()

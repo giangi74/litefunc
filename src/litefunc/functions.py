@@ -25,6 +25,11 @@ class EngineError(Exception):
         self.details = details  # for example the step of a chain
 
 
+def explained(e: Exception) -> str:
+    """For a message of the service: the one of an OSError would show the path on the disk."""
+    return getattr(e, "strerror", None) or f"{type(e).__name__}: {e}"
+
+
 @dataclass(frozen=True)
 class Settings:
     language: str = "python"

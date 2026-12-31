@@ -29,7 +29,7 @@ from litefunc.chains import Step, parse_chain
 from litefunc.deployments import Release, active_release, answers_anyone, count_active
 from litefunc.drafts import version_folder
 from litefunc.executor import CallInfo, Executor, FunctionRequest, Outcome
-from litefunc.functions import EngineError, Settings, draft_folder, read_settings
+from litefunc.functions import EngineError, Settings, draft_folder, explained, read_settings
 from litefunc.i18n import DEFAULT, choose_language, language, t
 from litefunc.metrics import WINDOW
 from litefunc.monitor import Monitor
@@ -267,7 +267,7 @@ class Engine:
             self.state_saved = True
         except Exception as e:
             if self.state_saved:  # not a line every ten seconds
-                print(t("service.no_state", reason=getattr(e, "strerror", None) or f"{type(e).__name__}: {e}"), file=sys.stderr)
+                print(t("service.no_state", reason=explained(e)), file=sys.stderr)
             self.state_saved = False
         await self.clean()
 
@@ -281,7 +281,7 @@ class Engine:
             self.cleaned = True
         except Exception as e:
             if self.cleaned:  # not a line every minute
-                print(t("debug.not_deleted", reason=getattr(e, "strerror", None) or f"{type(e).__name__}: {e}"), file=sys.stderr)
+                print(t("debug.not_deleted", reason=explained(e)), file=sys.stderr)
             self.cleaned = False
 
     async def leave_state(self) -> None:

@@ -1881,8 +1881,8 @@ def test_details(app, client, data, monkeypatch):
     do("PUT", "/deployments/live/debug/f", {"minutes": 60, "calls": 100})
     called = client.post("/live/f", json={"name": "Anna"}).headers["x-call-id"]
     do("GET", f"/calls/{called}/recording")
-    for _ in range(2):  # the second time it is off already
-        do("DELETE", "/deployments/live/debug/f")
+    for name in ("f", "f", "whatever"):  # only the first time there is something to turn off
+        do("DELETE", f"/deployments/live/debug/{name}")
     do("DELETE", "/deployments/live/debug/f/recordings")
     do("DELETE", "/deployments/live")
 
@@ -1954,7 +1954,8 @@ def test_details(app, client, data, monkeypatch):
         ("debug.start", "live", "f, 60 min, 100"),
         ("debug.read", called, "live/f"),
         ("debug.stop", "live", "f"),
-        ("debug.stop", "live", "f"),
+        ("debug.stop", "live", None),
+        ("debug.stop", "live", None),
         ("debug.delete", "live", "f"),
         ("deployment.delete", "live", None),
         ("function.import", None, "one, two"),
@@ -2221,8 +2222,8 @@ def test_only_management_debugs(client, data, deploy, using):
         assert error(r, 403)["message"] == "serve un token di gestione" and "request" not in r.text
     assert client.get("/api/deployments/d").json() == before and before["debug"]["f"]["recorded"] == 1
     assert client.get(recording).status_code == 200
-    refused = [(row["action"], row["detail"], row["status"]) for row in rows(data) if row["name"] == "t"]
-    assert refused == [(f"debug.{action}", None, 403) for action in ("start", "stop", "delete", "read")]
+    refused = [(row["action"], row["project"], row["detail"], row["status"]) for row in rows(data) if row["name"] == "t"]
+    assert refused == [(f"debug.{action}", "p", None, 403) for action in ("start", "stop", "delete", "read")]
 
 
 @pytest.mark.parametrize("body, code", [
@@ -2288,9 +2289,18 @@ def test_recordings_on_a_disk_that_does_not_answer(client, data, deploy, capsys)
     client.put(DEBUG, json={"minutes": 60, "calls": 100})
     id = client.post("/d/f").headers["x-call-id"]
     [file] = (data / "engines").rglob(f"{id}.json")
-    for place, url in ((file, f"/api/calls/{id}/recording"), (file.parent, "/api/deployments/d")):
+    debug, function = file.parent, file.parent.parent
+    for place in (file, debug, function, function.parent, function.parent.parent):
         place.chmod(0)
-        r = client.get(url)
+        r = client.get(f"/api/calls/{id}/recording")
         place.chmod(0o700)
-        assert "Permission denied" in error(r, 500)["message"] and str(data) not in r.text
+        assert "Permission denied" in error(r, 500)["message"] and str(data) not in r.text, place
         assert capsys.readouterr().err.count("Traceback") == 1
+    for place, mode, count in ((debug, 0o400, 1), (function, 0, 0)):  # its files can be counted but not looked at, and not even counted
+        place.chmod(mode)
+        page, home, calls = (client.get(f"/api/{path}").json() for path in ("deployments/d", "home", "deployments/d/calls"))
+        stopped = client.delete(DEBUG) if mode == 0 else None
+        place.chmod(0o700)
+        assert page["debug"]["f"]["recorded"] == count and home[0]["deployments"][0]["debug"] == page["debug"]
+        assert [(row["id"], row["recorded"]) for row in calls] == [(id, False)]
+    assert stopped.status_code == 204 and client.get("/api/deployments/d").json()["debug"] == {} and capsys.readouterr().err == ""

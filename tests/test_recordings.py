@@ -130,6 +130,12 @@ def handler(event, context): return Response(event.body + b"\\xff", "image/png",
 """
 
 
+def answer(client):
+    """All of it, except the number of the call."""
+    r = client.post("/d/f?a=1", content=b"\x00body", headers={"cookie": "c"})
+    return r.status_code, [h for h in r.headers.raw if h[0] != b"x-call-id"], r.content
+
+
 @pytest.mark.parametrize("content", [
     "{", "[]", "", "\0", "[" * 100_000, '{"f": 3}', '{"f": {"id": "../x", "until": 1e999, "calls": -1}}',
     *(json.dumps({"f": GOOD | wrong}) for wrong in (
@@ -137,51 +143,53 @@ def handler(event, context): return Response(event.body + b"\\xff", "image/png",
         {"until": float("inf")}, {"until": time.time() + 721 * 60 + 3600}, {"calls": 0}, {"calls": 501}, {"calls": 2.0}, {"calls": True},
         {"calls": None}, {"more": 1},
     )),
-    json.dumps({"f": {"id": "0" * 32}}),
-], ids=range(23))  # fmt: skip
+    json.dumps({"f": {"id": "0" * 32}}), json.dumps({"f": GOOD})[:-1] + ', "g": %s}' % ("1" * 5000),  # more digits than int() takes
+], ids=range(24))  # fmt: skip
 def test_a_damaged_file_turns_it_off(client, deploy, data, content, capsys):  # noqa: F811
     deploy("f", ANSWER)
+    off = answer(client)
     (data / "deployments/d/debug.json").write_text(content)
-    assert client.post("/d/f", content=b"x").content == b"x\xff"
+    assert answer(client) == off and off[0] == 203
     assert files(data) == [] and debugging(data, "d") == {}
     assert capsys.readouterr().err == ""
     start(data, "d", "f", 60, 1)
-    client.post("/d/f", content=b"x")
-    assert len(files(data)) == 1
+    assert answer(client) == off and len(files(data)) == 1
 
 
 def test_a_wrong_entry_does_not_turn_the_others_off(data, deploy):
     deploy("f")
-    absurd = '{"f": %s, "g": {"id": 1}, "h": 3, "../x": %s, "i": {"id": "%s", "until": 1%s, "calls": 1}}'
-    (data / "deployments/d/debug.json").write_text(absurd % (json.dumps(GOOD), json.dumps(GOOD), "1" * 32, "0" * 5000))
+    (data / "deployments/d/debug.json").write_text(json.dumps({"f": GOOD, "g": {"id": 1}, "h": 3, "../x": GOOD}))
     assert list(debugging(data, "d")) == ["f"]
+
+
+def test_a_clock_that_steps_back(data, deploy):
+    deploy("f")
+    start(data, "d", "f", 720, 100)
+    for later, on in ((30, ["f"]), (90, [])):  # seconds: a minute, not more
+        change(data, until=time.time() + 720 * 60 + later)
+        assert list(debugging(data, "d")) == on
 
 
 def test_the_answers_are_always_the_same(client, deploy, data, capsys):  # noqa: F811
     deploy("f", ANSWER)
-
-    def answer():
-        r = client.post("/d/f?a=1", content=b"\x00body", headers={"cookie": "c"})
-        return r.status_code, [h for h in r.headers.raw if h[0] != b"x-call-id"], r.content
-
-    off = answer()
+    off = answer(client)
     assert off[0] == 203 and capsys.readouterr().err == ""
     start(data, "d", "f", 60, 1)
-    assert answer() == off and len(files(data)) == 1  # recorded
-    assert answer() == off and len(files(data)) == 1  # over
+    assert answer(client) == off and len(files(data)) == 1  # recorded
+    assert answer(client) == off and len(files(data)) == 1  # over
     shutil.rmtree(folder(data))
     folder(data).write_text("a file")
-    assert answer() == off
+    assert answer(client) == off
     assert "«f»" in capsys.readouterr().err
     folder(data).unlink()
     folder(data).mkdir(0o500)
     if os.geteuid():  # root writes anyway
-        assert answer() == off
+        assert answer(client) == off
         assert "Permission denied" in capsys.readouterr().err
     folder(data).chmod(0o700)
     (data / "deployments/d/debug.json").unlink()
     (data / "deployments/d/debug.json").mkdir()
-    assert answer() == off
+    assert answer(client) == off
     assert "Is a directory" in capsys.readouterr().err
     assert files(data) == [] and debugging(data, "d") == {}
 
@@ -192,7 +200,6 @@ def test_the_request_is_the_one_that_arrived(client, deploy, data):  # noqa: F81
         def handler(event, context):
             with open(os.path.join(sys.argv[1], "body"), "w") as f:
                 f.write("changed")
-            os.remove(event.files["doc"].path) if event.files else None
     """)
     start(data, "d", "f", 60, 100)
     client.post("/d/f", content="original")
@@ -335,13 +342,18 @@ def test_what_the_function_left_in_place_of_the_body(tmp_path, data, capsys):
     (data / "deployments/d/debug.json").write_text(json.dumps({"f": GOOD}))
     (tmp_path / "secret").write_text("topsecret")
     recorder, release = Recorder(data), Release("p", {"f": "0001"}, deployment="d")
-    for put in (lambda path: path.symlink_to(tmp_path / "secret"), os.mkfifo):
-        (tmp_path / "body").unlink(missing_ok=True)
+
+    def recorded_with(put):
         put(tmp_path / "body")
         with recorder.recording(release, "f", FunctionRequest("POST", "", {}, {}, {}), tmp_path) as write:
             write("a" * 32, "0001", Outcome(200, None, {}, b"", None, "", 1))
-    assert b"topsecret" not in b"".join(file.read_bytes() for file in files(data))
-    assert recorder.running == [] and len(capsys.readouterr().err.splitlines()) >= 1
+        (tmp_path / "body").unlink()
+        assert recorder.running == []
+        return find(data, "d", "f", "a" * 32), len(capsys.readouterr().err.splitlines())
+
+    assert recorded_with(lambda path: path.symlink_to(tmp_path / "secret")) == (None, 1) and files(data) == []
+    pipe, messages = recorded_with(os.mkfifo)
+    assert (pipe["request"]["body"], pipe["request"]["size"], messages) == ("", 0, 0)
 
 
 def test_recordings_last_a_day(client, deploy, data):  # noqa: F811
@@ -375,10 +387,13 @@ def test_cleaning_stays_in_its_folder(data, tmp_path):
     os.utime(folder(data) / "d/f/old", (0, 0), follow_symlinks=False)
     clean(data)
     assert (outside / "kept").exists() and [file.name for file in (folder(data) / "d/f").iterdir()] == ["linked"]
-    shutil.rmtree(folder(data))
-    folder(data).symlink_to(outside)
+    folder(data).rename(tmp_path / "elsewhere")  # on another disk: a link leads there, and it is cleaned the same
+    folder(data).symlink_to(tmp_path / "elsewhere")
+    (folder(data) / "d/f/x").mkdir()
+    (folder(data) / "d/f/x/old.json").touch()
+    os.utime(folder(data) / "d/f/x/old.json", (0, 0))
     clean(data)
-    assert (outside / "kept").exists()
+    assert (outside / "kept").exists() and [file.name for file in (tmp_path / "elsewhere/d/f").iterdir()] == ["linked"]
 
 
 def test_the_engine_cleans_once_a_minute(data, environments, monkeypatch, capsys):
@@ -400,18 +415,19 @@ def test_the_engine_cleans_once_a_minute(data, environments, monkeypatch, capsys
     assert engine.state_saved and len(capsys.readouterr().err.splitlines()) == 1  # not a line every minute
 
 
-def test_one_file_that_cannot_be_deleted_does_not_keep_the_others(data):
+@pytest.mark.parametrize("mode", [0o500, 0])  # it can be read but not changed, or not even read
+def test_one_folder_that_cannot_be_cleaned_does_not_keep_the_others(data, mode):
     if not os.geteuid():
         pytest.skip("root deletes everything")
     for name in "abc":
         (folder(data) / name).mkdir(parents=True)
         (folder(data) / name / "x.json").touch()
     age(data, KEPT + 60)
-    (folder(data) / "b").chmod(0o500)
+    (folder(data) / "b").chmod(mode)
     with pytest.raises(PermissionError):
         clean(data)
-    assert [file.parent.name for file in files(data)] == ["b"]
     (folder(data) / "b").chmod(0o700)
+    assert [file.parent.name for file in files(data)] == ["b"]
 
 
 @pytest.fixture
@@ -543,10 +559,10 @@ def test_on_and_off(client, deploy, data):  # noqa: F811
     assert debugging(data, "d")["f"] == second != first and list(debugging(data, "d")) == ["g", "f"]
     client.get("/d/f")
     assert (recorded(data, "d", "f", first), recorded(data, "d", "f", second), len(ids(data, "d"))) == (1, 1, 3)
-    stop(data, "d", "f")
+    assert stop(data, "d", "f") is True
     client.get("/d/f")
     assert len(ids(data, "d")) == 3 and list(debugging(data, "d")) == ["g"]
-    stop(data, "d", "f")  # off already
+    assert stop(data, "d", "f") is False  # off already
     delete(data, "d", "f")
     assert len(ids(data, "d")) == 1 and last(data) is None and last(data, "g")
     delete(data, "d", "g")
@@ -610,3 +626,8 @@ def test_names_never_lead_out_of_the_folder(deploy, data):
     assert (calls / "x.json").exists() and (folder(data) / "d/f").exists()
     (folder(data) / f"d/f/0/{'0' * 32}.json").write_text('{"half')
     assert find(data, "d", "f", "0" * 32) is None
+    (folder(data) / f"d/f/0/{'1' * 32}.json").write_text("{}")
+    for n in range(20):  # files where there should be folders: one like .DS_Store does not hide the rest
+        (folder(data) / f"d/f/stray{n}").touch()
+    (folder(data) / "d/g").touch()
+    assert find(data, "d", "f", "1" * 32) == {} and find(data, "d", "g", "1" * 32) is None

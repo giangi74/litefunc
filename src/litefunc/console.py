@@ -198,10 +198,13 @@ class Endpoint:
 
     def project(self, request: Request) -> str | None:
         """Where an action happens, for its row."""
-        if self.path.startswith("/deployments/{name}"):
-            with suppress(Exception):  # whatever is wrong with its files, the operation answers as if nobody had asked
-                return deployment_project(self.engine.data, request.path_params["name"])
-        return request.path_params.get("project")
+        given = request.path_params
+        with suppress(Exception):  # whatever is wrong with the files, the operation answers as if nobody had asked
+            if self.path.startswith("/deployments/{name}"):
+                return deployment_project(self.engine.data, given["name"])
+            if self.path.startswith("/calls/{id}"):
+                return logged_call(self.engine, given["id"])["project"]
+        return given.get("project")
 
     def place(self, request: Request) -> tuple[str | None, str | None, str]:
         """The project and the deployment an operation is about, and the answer without the permission. No project means all of them."""
@@ -316,7 +319,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     routes = []
 
     def api(method: str | None, path: str, needs: str, action: str | None = None):
-        """`action` is the code of what changes something, runs code or shows the values of the variables."""
+        """`action` is the code of what changes something, runs code, or shows the values of the variables or a recording."""
         if needs not in NEEDS:
             raise ValueError(f"{path}: unknown permission {needs}")
 
@@ -541,8 +544,8 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
 
     @api("DELETE", "/deployments/{name}/debug/{function}", needs="management", action="debug.stop")
     async def stop_debug(request):
-        recordings.stop(data, request.path_params["name"], request.path_params["function"])
-        request.state.detail = request.path_params["function"]
+        if recordings.stop(data, request.path_params["name"], request.path_params["function"]):  # otherwise it can be any name
+            request.state.detail = request.path_params["function"]
 
     @api("DELETE", "/deployments/{name}/debug/{function}/recordings", needs="management", action="debug.delete")
     async def delete_recordings(request):
@@ -594,7 +597,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         errors = "errors" in request.query_params
         # with the project, because another one may have used the name
         rows = engine.history.recent(project=found["project"], deployment=found["name"], errors=errors)
-        recorded = recordings.ids(data, found["name"])
+        recorded = await run_in_threadpool(recordings.ids, data, found["name"])
         return [row | {"recorded": row["id"] in recorded} for row in rows]
 
     # ---------- functions ----------
@@ -916,7 +919,6 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     @api("GET", "/calls/{id}/recording", needs="management", action="debug.read")
     async def read_recording(request):
         row = logged_call(engine, request.path_params["id"])
-        request.state.project = row["project"]  # it is not in the address
         found = recordings.find(data, row["deployment"], row["function"], row["id"])
         if found is None:
             raise EngineError(404, t("debug.no_recording"))

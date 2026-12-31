@@ -18,7 +18,7 @@ from pathlib import Path
 
 from litefunc.deployments import Release, _folder, _replace, active_release
 from litefunc.executor import FunctionRequest, Outcome
-from litefunc.functions import EngineError, is_valid_name
+from litefunc.functions import EngineError, explained, is_valid_name
 from litefunc.i18n import t
 from litefunc.state import engine_folder
 
@@ -47,7 +47,7 @@ def _valid(entry: object) -> bool:
         and isinstance(entry["id"], str)
         and bool(re.fullmatch(_ID, entry["id"]))  # it becomes the name of a folder
         and type(entry["until"]) in (int, float)
-        and entry["until"] <= time.time() + MAX_MINUTES * 60  # neither is NaN
+        and entry["until"] <= time.time() + (MAX_MINUTES + 1) * 60  # neither is NaN; a minute more, for a clock that steps back
         and type(entry["calls"]) is int
         and 1 <= entry["calls"] <= MAX_CALLS
     )
@@ -56,8 +56,7 @@ def _valid(entry: object) -> bool:
 def _read(data: Path, deployment: str) -> dict[str, Debug]:
     """By function, also those whose time is over. What makes no sense is off. OSError if the disk does not answer."""
     try:
-        # int() refuses thousands of digits, and with them the whole file: the first ones are already out of any limit
-        found = json.loads((data / "deployments" / deployment / "debug.json").read_bytes(), parse_int=lambda digits: int(digits[:20]))
+        found = json.loads((data / "deployments" / deployment / "debug.json").read_bytes())
     except (FileNotFoundError, ValueError, RecursionError):
         return {}
     entries = found.items() if isinstance(found, dict) else ()
@@ -96,11 +95,12 @@ def start(data: Path, deployment: str, function: str, minutes: int, calls: int) 
     return debug
 
 
-def stop(data: Path, deployment: str, function: str) -> None:
-    """Also if it is off already. The calls still running leave nothing."""
+def stop(data: Path, deployment: str, function: str) -> bool:
+    """Whether there was something to turn off, also if its limits were over: the calls still running leave nothing."""
     found = _read(data, deployment)
-    found.pop(function, None)
+    debug = found.pop(function, None)
     _write(data, deployment, found)
+    return debug is not None
 
 
 # ---------- the recordings ----------
@@ -131,48 +131,55 @@ def recorded(data: Path, deployment: str, function: str, debug: Debug) -> int:
         return 0
 
 
-def _files(data: Path, pattern: str) -> Iterator[Path]:
-    """Not those that have expired, even if they are still there."""
-    for file in _debug_folder(data).glob(pattern):
-        with suppress(FileNotFoundError):  # it has just been deleted
-            if file.stat().st_mtime > time.time() - KEPT:
-                yield file
+def _expired(file: Path) -> bool:
+    """Then it is not shown, even if it is still there."""
+    return file.stat().st_mtime <= time.time() - KEPT
 
 
 def ids(data: Path, deployment: str) -> set[str]:
-    """The calls that have a recording."""
-    return {file.stem for file in _files(data, f"{deployment}/*/*/*.json")}
+    """The calls that have a recording. What cannot be read is left out: glob does the same with the folders."""
+    found = set()
+    for file in _debug_folder(data).glob(f"{deployment}/*/*/*.json"):
+        with suppress(OSError):
+            if not _expired(file):
+                found.add(file.stem)
+    return found
 
 
 def find(data: Path, deployment: str, function: str, call: str) -> dict | None:
-    """The recording of a call. The names can be anything: they come from an address, or from a row of the log."""
+    """
+    The recording of a call. The names can be anything: they come from an address, or from a row of the log. OSError if
+    the disk does not answer: it is not the same as having none.
+    """
     if not all(name and is_valid_name(name) for name in (deployment, function)) or not re.fullmatch(_ID, call):
         return None
-    for file in _files(data, f"{deployment}/{function}/*/{call}.json"):
-        with suppress(FileNotFoundError, ValueError):  # deleted, or damaged by a power cut
-            return json.loads(file.read_bytes())
+    folder = _debug_folder(data) / deployment / function
+    with suppress(FileNotFoundError, NotADirectoryError):  # there are none
+        for debug in os.listdir(folder):
+            file = folder / debug / f"{call}.json"
+            with suppress(FileNotFoundError, NotADirectoryError, ValueError):  # not here, deleted, or damaged by a power cut
+                if not _expired(file):
+                    return json.loads(file.read_bytes())
     return None
 
 
 def clean(data: Path) -> None:
     """Deletes what has expired, also if it was left halfway, and the folders that remain empty. If it cannot, OSError after all the rest."""
-    limit, failure = time.time() - KEPT, None
-    with suppress(FileNotFoundError):  # nothing has ever been recorded
-        # fwalk works inside the folders it has opened, and follows no link: nothing can lead it elsewhere
-        for _, folders, files, place in os.fwalk(_debug_folder(data), topdown=False):
-            for name in files:
-                try:
-                    if os.stat(name, dir_fd=place, follow_symlinks=False).st_mtime <= limit:
-                        os.unlink(name, dir_fd=place)
-                except FileNotFoundError:
-                    pass
-                except OSError as e:
-                    failure = e
-            for name in folders:
-                with suppress(OSError):  # it is not empty
-                    os.rmdir(name, dir_fd=place)
-    if failure:
-        raise failure
+    limit, failures = time.time() - KEPT, []
+    # it follows a link only in place of the folder itself, which may be on another disk
+    for place, folders, files in os.walk(_debug_folder(data), topdown=False, onerror=failures.append):
+        for file in (os.path.join(place, name) for name in files):
+            try:
+                if os.lstat(file).st_mtime <= limit:
+                    os.unlink(file)
+            except OSError as e:
+                failures.append(e)
+        for name in folders:
+            with suppress(OSError):  # it is not empty
+                os.rmdir(os.path.join(place, name))
+    for failure in failures:
+        if not isinstance(failure, FileNotFoundError):  # nothing has ever been recorded, or it has just been deleted
+            raise failure
 
 
 # ---------- what is recorded ----------
@@ -265,8 +272,7 @@ def _response(outcome: Outcome) -> dict:
 
 def _not_recorded(function: str, e: Exception) -> None:
     with suppress(Exception):  # nobody may be reading the messages either
-        reason = getattr(e, "strerror", None) or f"{type(e).__name__}: {e}"
-        print(t("debug.not_recorded", name=function, reason=reason), file=sys.stderr)
+        print(t("debug.not_recorded", name=function, reason=explained(e)), file=sys.stderr)
 
 
 class Recorder:
@@ -320,15 +326,15 @@ class Recorder:
         return found is not None and found.id == debug.id
 
     def _save(self, deployment: str, function: str, debug: Debug, call: str, content: bytes) -> None:
-        for others in (2, 1, 0):
+        for last in (False, True):
             if not self._is_on(deployment, function, debug):
                 return
             try:
                 file = self._create(deployment, function, debug, call, content)
             except (FileNotFoundError, FileExistsError):  # its folder has just gone: `delete`, or `clean`, which found it still empty
-                if others:
-                    continue
-                raise
+                if last:
+                    raise
+                continue
             if not self._is_on(deployment, function, debug):  # turned off meanwhile: `delete` may have already passed
                 file.unlink(missing_ok=True)
             return

@@ -152,11 +152,14 @@ def activation(data: Path, name: str, version: str, call_log: CallLog) -> dict:
 
 def _debug(data: Path, name: str) -> dict[str, dict]:
     """The functions whose calls are being recorded, and how far each one is from its limits. Nothing of the requests."""
-    return {
-        function: {"until": debug.until, "calls": debug.calls, "recorded": count}
-        for function, debug in debugging(data, name).items()
-        if (count := recorded(data, name, function, debug)) < debug.calls
-    }
+    found = {}
+    for function, debug in debugging(data, name).items():
+        count = 0
+        with suppress(OSError):  # it stays in sight, or nobody could turn it off
+            count = recorded(data, name, function, debug)
+        if count < debug.calls:
+            found[function] = {"until": debug.until, "calls": debug.calls, "recorded": count}
+    return found
 
 
 def _schedules(data: Path, release: Release | None) -> dict[str, dict]:
