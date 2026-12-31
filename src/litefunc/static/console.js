@@ -1,4 +1,5 @@
 import { drawChanges, openActivation } from "./activation.js";
+import { connectActivity, showActivity } from "./activity.js";
 import { connectCompose, openCompose } from "./compose.js";
 import { closePages, connectPages, openDeployment, putIn } from "./deployments.js";
 import { closeFiles, connectFiles, drawFiles } from "./files.js";
@@ -591,6 +592,7 @@ async function openAddress(address = location.hash, anew = false) {
   if (path === "#monitor") return await showMonitor();
   if (path === "#tokens") return await showTokens();
   if (path === "#tokens/new") return await showNewToken();
+  if (path === "#activity") return await showActivity();
   if (path === "#templates") return await showTemplates();
   if (path === "#settings") return await showSettings();
   if (!project || wanted !== project) return await showHome();
@@ -768,7 +770,7 @@ function connectGroup(group) {
 }
 
 function markCurrent() {
-  for (const [button, page] of [["home", "home-page"], ["project", "project-page"], ["dashboard", "dashboard"], ["monitor", "monitor"], ["templates", "templates"], ["settings", "settings"]]) {
+  for (const [button, page] of [["home", "home-page"], ["project", "project-page"], ["dashboard", "dashboard"], ["monitor", "monitor"], ["activity", "activity"], ["templates", "templates"], ["settings", "settings"]]) {
     $(`open-${button}`).setAttribute("aria-current", String(!$(page).hidden));
   }
   $("open-tokens").setAttribute("aria-current", String(!$("tokens").hidden || !$("new-token").hidden));
@@ -782,11 +784,11 @@ function showPage(page, id = null) {
   if (page !== shownPage || id !== shown) closeFiles(); // it is about the function of before
   if (page !== shownPage) {
     openForm = null; // something written in the other page while this one was being read
-    showGroup("server", ["monitor", "tokens", "new-token", "templates", "settings"].includes(page));
+    showGroup("server", ["monitor", "tokens", "new-token", "activity", "templates", "settings"].includes(page));
   }
   shown = id;
   shownPage = page;
-  for (const other of ["home-page", "project-page", "group-page", "deployment-page", "activation-page", "compose-page", "work", "dashboard", "monitor", "tokens", "new-token", "templates", "settings"]) $(other).hidden = other !== page;
+  for (const other of ["home-page", "project-page", "group-page", "deployment-page", "activation-page", "compose-page", "work", "dashboard", "monitor", "tokens", "new-token", "activity", "templates", "settings"]) $(other).hidden = other !== page;
   if (page !== "new-token") forgetSecret();
   document.querySelector(".menu:popover-open")?.hidePopover(); // it is about the page of before
   for (const node of document.querySelectorAll("[data-project]")) node.textContent = project;
@@ -799,8 +801,8 @@ const brand = () => [serverName, "LiteFunc"].filter(Boolean).join(" · ");
 
 /** The title of the tab of the browser. */
 function showTitle() {
-  const pages = { "home-page": t("home.title"), "compose-page": t("new_deployment.title"), dashboard: t("dashboard.title"), monitor: t("monitor.title"), tokens: t("tokens.title"), "new-token": t("tokens.new"), templates: t("templates.title"), settings: t("server.title") };
-  const ofAll = ["home-page", "monitor", "tokens", "new-token", "templates", "settings"].includes(shownPage); // about every project, not only the open one
+  const pages = { "home-page": t("home.title"), "compose-page": t("new_deployment.title"), dashboard: t("dashboard.title"), monitor: t("monitor.title"), tokens: t("tokens.title"), "new-token": t("tokens.new"), activity: t("activity.title"), templates: t("templates.title"), settings: t("server.title") };
+  const ofAll = ["home-page", "monitor", "tokens", "new-token", "activity", "templates", "settings"].includes(shownPage); // about every project, not only the open one
   const names = [shown ? nameOf(shown) : pages[shownPage], !ofAll && project].filter(Boolean);
   document.title = names.length ? `${names.join(" · ")} – ${brand()}` : brand();
 }
@@ -2527,6 +2529,7 @@ function connect() {
   connectGroupPage();
   connectSchedule();
   connectTokens();
+  connectActivity();
   connectSettings();
   connectFiles();
   $("files").onscroll = fadeTabs;

@@ -19,7 +19,7 @@ import uvicorn
 import yaml
 from conftest import call_token, create_app, management_token, tick
 
-from litefunc import main, monitor, sandbox
+from litefunc import actions, main, monitor, sandbox
 from litefunc.call_log import CallLog
 from litefunc.chains import Step, read_chain
 from litefunc.console import STATIC
@@ -39,7 +39,7 @@ expect = sync_api.expect
 if not (STATIC / "monaco").exists():
     pytest.skip("the Monaco editor is not installed", allow_module_level=True)
 
-MODULES = ("console.js", "deployments.js", "overview.js", "activation.js", "compose.js", "group.js", "variables.js", "schedule.js", "tokens.js", "templates.js", "settings.js", "files.js", "theme.js")
+MODULES = ("console.js", "deployments.js", "overview.js", "activation.js", "compose.js", "group.js", "variables.js", "schedule.js", "tokens.js", "activity.js", "templates.js", "settings.js", "files.js", "theme.js")
 SCRIPTS = "\n".join((STATIC / name).read_text(encoding="utf-8") for name in MODULES)
 
 
@@ -1491,7 +1491,7 @@ def test_the_menu_puts_the_server_last(console):
         "open-home", "project-choice", "new-project", "open-project", "open-dashboard",
         "deployments-toggle", "new-deployment", "functions-toggle", "upload", "new-function", "functions/alfa",
         "chains-toggle", "new-chain", "variables-toggle", "new-group",
-        "server-toggle", "open-monitor", "open-tokens", "open-templates", "open-settings", "guide", "language", "theme", "logout",
+        "server-toggle", "open-monitor", "open-tokens", "open-activity", "open-templates", "open-settings", "guide", "language", "theme", "logout",
     ]  # fmt: skip
     line = "(({ borderTopWidth, borderTopStyle }) => [borderTopWidth, borderTopStyle])(getComputedStyle(document.querySelector('.group.server')))"
     assert console.evaluate(line) == ["1px", "solid"]
@@ -1505,7 +1505,7 @@ def test_the_menu_puts_the_server_last(console):
     reload("#/p/functions/alfa/code")
     expect(console.locator("#title")).to_have_text("alfa")
     expect(monitor).to_be_hidden()
-    for address, page in {"#monitor": "monitor", "#tokens": "tokens", "#tokens/new": "new-token", "#templates": "templates", "#settings": "settings"}.items():
+    for address, page in {"#monitor": "monitor", "#tokens": "tokens", "#tokens/new": "new-token", "#activity": "activity", "#templates": "templates", "#settings": "settings"}.items():
         reload(address)  # a page of the section: it is seen open
         expect(console.locator(f"#{page}")).to_be_visible()
         expect(toggle).to_have_attribute("aria-expanded", "true")
@@ -1532,7 +1532,7 @@ def test_the_menu_puts_the_server_last(console):
 def test_the_menu_leaves_room_for_the_project(console):
     console.set_viewport_size({"width": 1280, "height": 800})
     height = "document.querySelector('#groups').clientHeight"
-    assert console.evaluate(height) >= 340
+    assert console.evaluate(height) >= 308
     console.click("#server-toggle")
     assert console.evaluate(height) >= 460
 
@@ -1545,7 +1545,7 @@ def test_the_narrow_menu_always_shows_the_server(console):
     icons = "[...document.querySelectorAll('#sidebar .page')].filter((b) => b.checkVisibility()).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map((b) => b.id)"
     assert console.evaluate(icons) == [
         "open-home", "open-project", "open-dashboard", "deployments-shortcut", "functions-shortcut", "chains-shortcut", "variables-shortcut",
-        "open-monitor", "open-tokens", "open-templates", "open-settings",
+        "open-monitor", "open-tokens", "open-activity", "open-templates", "open-settings",
     ]  # fmt: skip
     console.click("#toggle-sidebar")
     expect(console.locator("#open-monitor")).to_be_hidden()
@@ -1576,7 +1576,7 @@ def test_icons_have_a_name(console):
 def test_every_page_has_one_title(console, shop):
     for button, page in (
         ("#open-home", "home-page"), ("#open-project", "project-page"), ("#open-dashboard", "dashboard"), ("#open-monitor", "monitor"), ("#open-tokens", "tokens"),
-        ("#add-token", "new-token"), ("#open-templates", "templates"), ("#open-settings", "settings"), ("#variables >> text=prod", "group-page"),
+        ("#add-token", "new-token"), ("#open-activity", "activity"), ("#open-templates", "templates"), ("#open-settings", "settings"), ("#variables >> text=prod", "group-page"),
         ("#deployments >> text=shop", "deployment-page"), ("#deployment-versions >> text=Attiva", "activation-page"), ("#functions >> text=alfa", "work"),
     ):  # fmt: skip
         console.click(button)
@@ -1780,7 +1780,7 @@ def test_every_action_has_an_icon(console, project):
         check(button)
         console.click("#dialog-buttons >> text=Annulla")
         expect(console.locator("#dialog")).to_be_hidden()
-    for button, page in {"#open-dashboard": "#dashboard", "#open-monitor": "#monitor", "#open-project": "#project-page", "#open-home": "#home-page", "#open-tokens": "#tokens", "#add-token": "#new-token", "#open-templates": "#templates", "#open-settings": "#settings", "#new-deployment": "#compose-page"}.items():
+    for button, page in {"#open-dashboard": "#dashboard", "#open-monitor": "#monitor", "#open-project": "#project-page", "#open-home": "#home-page", "#open-tokens": "#tokens", "#add-token": "#new-token", "#open-activity": "#activity", "#open-templates": "#templates", "#open-settings": "#settings", "#new-deployment": "#compose-page"}.items():
         console.click(button)
         expect(console.locator(page)).to_be_visible()
         check(page)
@@ -3686,6 +3686,7 @@ def test_every_page_says_what_it_shows(chain, project, deploy):
         ("#deployments a", "Deployment · p", "d", "d · p – LiteFunc"),
         ("#open-dashboard", "Progetto · p", "Dashboard", "Dashboard · p – LiteFunc"),
         ("#open-monitor", "Tutti i progetti", "Monitor", "Monitor – LiteFunc"),
+        ("#open-activity", "Tutti i progetti", "Attività", "Attività – LiteFunc"),
         ("#open-project", "Progetto", "p", "p – LiteFunc"),
         ("#open-home", "Tutti i progetti", "Home", "Home – LiteFunc"),
     ):
@@ -5128,6 +5129,7 @@ def test_an_address_written_by_hand(console, shop, data):
         ("/altro", "/altro", "project-page"),
         ("/gone/functions/alfa", "/", "home-page"),
         ("tokens/new", "tokens/new", "new-token"),
+        ("activity", "activity", "activity"),
         ("nothing", "/", "home-page"),
         ("templates", "templates", "templates"),
         ("", "/", "home-page"),
@@ -5541,7 +5543,7 @@ def test_every_place_is_a_link(console, shop, calls):
     ]  # fmt: skip
     inside = ["#/p/chains/festa", "#/p/deployments/shop", "#/p/functions/alfa", "#/p/functions/beta", "#/p/functions/gamma", "#/p/variables/prod", "#/p/variables/prova"]
     for opener, page, places in (
-        (None, "#sidebar", ["#/", "#/p", "#/p/dashboard", "#/p/new-deployment", *inside, "#monitor", "#settings", "#templates", "#tokens"]),
+        (None, "#sidebar", ["#/", "#/p", "#/p/dashboard", "#/p/new-deployment", *inside, "#activity", "#monitor", "#settings", "#templates", "#tokens"]),
         ("#open-home", "#home-page", ["#/p", "#/p/deployments/shop", "#monitor"]),  # the last one in the warning: here nothing is isolated
         ("#open-project", "#project-page", inside),
         ("#open-dashboard", "#dashboard", ["#/p/functions/alfa/log"]),
@@ -6421,6 +6423,191 @@ def test_token_addresses(console, address, page):
     expect(console.locator(page)).to_be_visible()
 
 
+# ---------- the page Activity ----------
+
+
+def open_activity(page):
+    page.click("#open-activity")
+    expect(page.locator("#activity")).to_be_visible()
+
+
+def act(data, action="deployment.activate", status=204, **about):
+    actions.add(data, action, status, **about)
+
+
+def month(data):
+    [file] = (data / "actions").iterdir()
+    return file
+
+
+def test_activity_shows_who_did_what(browser, console, shop, data, monkeypatch):
+    expect(console.locator("#open-tokens + #open-activity")).to_have_text("Attività")
+    release = browser.new_context(extra_http_headers={TOKEN_HEADER: Tokens(data).create("release script", "client", {"p": ["deploy"]}, None)[1]})
+    assert release.request.post(f"{console.base}/api/deployments/shop/activate", data={"version": "0002", "active": "0001"}).status == 204
+    open_activity(console)
+    expect(console.locator("#open-activity")).to_have_attribute("aria-current", "true")
+    rows = console.locator("#action-rows tr")
+    activated = [re.compile(r"^\d\d/\d\d/\d\d, \d\d:\d\d:\d\d$"), "release script", "Versione attivata 0001 → 0002", "p / shop", "OK"]
+    expect(rows).to_have_count(1)
+    expect(rows.locator("td")).to_have_text(activated, use_inner_text=True)
+
+    assert release.request.get(f"{console.base}/api/projects/p/variables/prod").status == 403
+    assert release.request.post(f"{console.base}/api/deployments/shop/activate", data={"version": "0002", "active": "0001"}).status == 409
+    release.close()
+    monkeypatch.setenv("LITEFUNC_DATA", str(data))
+    main(["token", "create", "portatile"])
+    console.click("#refresh-activity")
+    expect(rows).to_have_count(4)
+    made, failed, refused = (rows.nth(i).locator("td") for i in range(3))
+    expect(made).to_have_text([re.compile(","), "Terminale", re.compile(r"^Token creato\s+portatile \(\w{8}\): management$"), "–", "OK"], use_inner_text=True)
+    expect(failed).to_have_text([re.compile(","), "release script", "Versione attivata", "p / shop", "Non riuscita 409"], use_inner_text=True)
+    expect(refused).to_have_text([re.compile(","), "release script", "Variabili lette", "p / prod", "Rifiutata 403"], use_inner_text=True)
+    expect(rows.nth(3).locator("td")).to_have_text(activated, use_inner_text=True)
+    for cells, red in ((made, False), (failed, True), (refused, True)):
+        expect(cells.last).to_have_css("color", "rgb(179, 38, 30)" if red else "rgb(29, 33, 31)")
+
+
+def test_activity_hides_saves_and_trials(console, data):
+    edit(console, "handler.py", "def handler(event, context):\n    return 1 / 0\n")
+    console.click("#run")
+    expect(console.locator("#outcome")).to_contain_text("500")
+    open_activity(console)
+    rows = console.locator("#action-rows tr")
+    expect(rows).to_have_text(["Nessuna azione."])
+    console.check("#activity-minor")
+    expect(rows).to_have_count(2)
+    [call] = CallLog(data / "calls.db").recent()
+    expect(rows.nth(0).locator("td").nth(2)).to_have_text(f"Prova di una funzione Chiamata {call['id']}", use_inner_text=True)
+    expect(rows.nth(0).locator("td").nth(3)).to_have_text("p / alfa")
+    expect(rows.nth(1).locator("td").nth(2)).to_have_text("File salvato handler.py", use_inner_text=True)
+    expect(console.locator("#action-rows a")).to_have_count(0)  # a refused trial has a number that is not in the log
+    act(data, action="function.run", status=403, project="p", target="alfa", detail="abc")  # answered by the function
+    act(data, action="function.run", status=403, project="p", target="alfa")
+    console.click("#open-monitor")
+    expect(console.locator("#monitor")).to_be_visible()
+    open_activity(console)
+    expect(console.locator("#activity-minor")).to_be_checked()
+    expect(rows.locator("td:last-child")).to_have_text(["Rifiutata 403", "Non riuscita 403", "Non riuscita 500", "OK"])
+    console.uncheck("#activity-minor")
+    expect(rows.locator("td:last-child")).to_have_text(["Rifiutata 403"])
+
+
+def test_activity_filters(console, data):
+    first, second = (Tokens(data).create("ci", "management", {}, None)[0] for _ in range(2))
+    act(data, action="function.publish", token=first, project="blog", target="uno")
+    act(data, token=first, project="p", target="due")
+    act(data, token=second, project="p", target="tre")
+    act(data, action="token.revoke", token=second, target=first.id, detail="ci")
+    act(data, action="token.create", detail="x")
+    Tokens(data).revoke(first.id)
+    open_activity(console)
+    places, kind, project, token = console.locator("#action-rows td:nth-child(4)"), *(console.locator(f"#activity-{name}") for name in ("kind", "project", "token"))
+    expect(places).to_have_text(["–", first.id, "p / tre", "p / due", "blog / uno"])
+    expect(kind.locator("option")).to_have_text(["Tutti", "Progetti", "Deployment", "Funzioni", "Catene", "Variabili", "Token", "Server"])
+    expect(project.locator("option")).to_have_text(["Tutti", "blog", "p"])
+    expect(token.locator("option")).to_have_text(["Tutti", "Terminale", f"ci ({second.id})", f"ci ({first.id})"])
+    token.select_option(f"ci ({first.id})")
+    expect(places).to_have_text(["p / due", "blog / uno"])
+    project.select_option("p")
+    expect(places).to_have_text(["p / due"])
+    kind.select_option("Funzioni")
+    expect(console.locator("#action-rows")).to_have_text("Nessuna azione.")
+    kind.select_option("Tutti")
+    expect(places).to_have_text(["p / due"])
+    console.click("#open-home")
+    expect(console.locator("#home-page")).to_be_visible()
+    month(data).unlink()  # too old
+    open_activity(console)
+    expect(console.locator("#action-rows")).to_have_text("Nessuna azione.")
+    expect(project).to_have_value("p")
+    expect(token.locator("option")).to_have_text(["Tutti", f"ci ({first.id})"])
+    token.select_option("Tutti")
+    expect(token.locator("option")).to_have_text(["Tutti"])
+    act(data, action="token.create", detail="x")
+    project.select_option("Tutti")
+    expect(token.locator("option")).to_have_text(["Tutti", "Terminale"])
+    token.select_option("Terminale")
+    expect(places).to_have_text(["–"])
+
+
+def test_activity_goes_back_in_time(console, data):
+    for number in range(150):
+        act(data, project="p", target=f"d{number}")
+    open_activity(console)
+    rows, more = console.locator("#action-rows tr"), console.locator("#more-actions")
+    expect(more).to_have_text("Mostra le 100 precedenti")
+    expect(rows).to_have_count(100)
+    act(data, project="p", target="nuova")  # it moves the others down
+    more.focus()
+    console.keyboard.press("Enter")
+    expect(rows).to_have_count(150)
+    expect(rows.locator("td:nth-child(4)")).to_have_text([f"p / d{number}" for number in reversed(range(150))])
+    expect(more).to_be_hidden()
+    expect(rows.nth(100)).to_be_focused()
+    expect(rows.nth(100)).to_be_in_viewport()
+    console.click("#refresh-activity")
+    expect(rows).to_have_count(100)
+    expect(rows.first).to_contain_text("p / nuova")
+    expect(more).to_be_visible()
+
+
+def test_activity_that_cannot_be_read(console, data):
+    act(data, project="p", target="shop")
+    with month(data).open("ab") as file:
+        file.write(b"rovinata\n")
+    month(data).chmod(0o000)
+    open_activity(console)
+    error, damaged, rows = (console.locator(f"#{id}") for id in ("activity-error", "activity-damaged", "action-rows"))
+    expect(error).to_contain_text("Permission denied")
+    expect(damaged).to_be_hidden()
+    expect(console.locator("#activity")).not_to_contain_text("Nessuna azione")
+    expect(console.locator("#action-list")).to_be_hidden()
+    month(data).chmod(0o600)
+    console.click("#refresh-activity")
+    expect(rows).to_contain_text("p / shop")
+    expect(error).to_be_empty()
+    expect(damaged).to_have_text("Righe del registro che non si leggono: 1")
+
+
+@pytest.mark.parametrize("width", [1280, 800, 520, 390])
+def test_activity_with_strange_names(console, data, width):
+    html, long = "<b>orfano</b>", "x" * 64
+    for name in (long, html):
+        token = Tokens(data).create(name, "client", {"p": ["read"]}, None)[0]
+        act(data, status=403, token=token, project="<img src=x onerror=alert(1)>" if name == html else "p" * 300, target="riga\naltra" if name == html else "t" * 300)
+        act(data, token=token, project="p" * 63, target="shop", detail="d" * 1000)
+    console.set_viewport_size({"width": width, "height": 700})
+    open_activity(console)
+    rows = console.locator("#action-rows tr")
+    expect(rows).to_have_count(4)
+    expect(rows.nth(1).locator("td").nth(1)).to_have_text(html)
+    expect(rows.nth(1).locator("td").nth(3)).to_have_text("<img src=x onerror=alert(1)> / riga altra")
+    expect(rows.nth(3).locator("td").nth(1)).to_have_text(long)
+    expect(console.locator("#activity :is(b, img)")).to_have_count(0)
+    for chosen in ("", token.id, console.locator("#activity-token option", has_text=long).get_attribute("value")):
+        console.select_option("#activity-token", chosen)
+        expect(rows).to_have_count(2 if chosen else 4)
+        assert console.evaluate("""[document.scrollingElement, ...document.querySelectorAll("#activity, #activity > *")]
+            .filter((box) => box.scrollWidth > box.clientWidth).map((box) => box.className || box.tagName)""") == []
+    expect(console.locator("#refresh-activity")).to_be_in_viewport()
+
+
+def test_activity_after_the_session_expires(console, data):
+    act(data, project="p", target="shop")
+    expire(console)
+    console.click("#open-activity")
+    expect(console.locator("#login")).to_be_visible()
+    log_in_again(console)
+    at(console, "/p/functions/alfa/code", "work")  # what was open
+    open_activity(console)
+    expire(console)
+    console.click("#refresh-activity")
+    expect(console.locator("#login")).to_be_visible()
+    log_in_again(console)
+    at(console, "activity", "activity")
+    expect(console.locator("#action-rows")).to_contain_text("p / shop")
+
+
 # ---------- the door ----------
 
 
@@ -6810,7 +6997,7 @@ def test_shortening_the_log_asks_first(console, data):
     assert [row["id"] for row in log.recent()] == ["1"]
 
 
-LEAVE = ["#open-home", "#open-project", "#open-dashboard", "#open-monitor", "#open-tokens", "#open-templates", "#open-settings", "#functions >> text=alfa", "#variables >> text=prod", "#deployments >> text=shop"]  # fmt: skip
+LEAVE = ["#open-home", "#open-project", "#open-dashboard", "#open-monitor", "#open-tokens", "#open-activity", "#open-templates", "#open-settings", "#functions >> text=alfa", "#variables >> text=prod", "#deployments >> text=shop"]  # fmt: skip
 
 
 @pytest.mark.parametrize("form", ["settings", "new-token"])

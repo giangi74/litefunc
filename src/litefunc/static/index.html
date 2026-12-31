@@ -109,6 +109,7 @@
         <div id="server-body">
           <a id="open-monitor" class="place page" href="#monitor" data-tip="monitor.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg><span class="wide" data-text="monitor.title"></span></a>
           <a id="open-tokens" class="place page" href="#tokens" data-tip="tokens.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg><span class="wide" data-text="tokens.title"></span></a>
+          <a id="open-activity" class="place page" href="#activity" data-tip="activity.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#activity"/></svg><span class="wide" data-text="activity.title"></span></a>
           <a id="open-templates" class="place page" href="#templates" data-tip="templates.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#templates"/></svg><span class="wide" data-text="templates.title"></span></a>
           <a id="open-settings" class="place page" href="#settings" data-tip="server.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#settings"/></svg><span class="wide" data-text="server.title"></span></a>
         </div>
@@ -540,6 +541,42 @@
             <button id="copy-token" type="button" aria-describedby="token-done"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#copy"/></svg><span data-text="new_token.copy"></span></button>
           </div>
         </div>
+      </div>
+    </main>
+
+    <main id="activity" class="report" hidden>
+      <header class="title">
+        <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#activity"/></svg></span>
+        <div class="name"><p class="kind"><span data-text="monitor.scope"></span></p><h1 data-text="activity.title"></h1></div>
+      </header>
+      <div class="bar">
+        <label><span data-text="activity.kind"></span> <select id="activity-kind">
+          <option value="" data-text="activity.all"></option>
+          <option value="project" data-text="activity.projects"></option>
+          <option value="deployment" data-text="sidebar.deployments"></option>
+          <option value="function" data-text="sidebar.functions"></option>
+          <option value="chain" data-text="sidebar.chains"></option>
+          <option value="variables" data-text="sidebar.variables"></option>
+          <option value="token" data-text="tokens.title"></option>
+          <option value="server" data-text="sidebar.server"></option>
+        </select></label>
+        <label><span data-text="project.title"></span> <select id="activity-project"><option value="" data-text="activity.all"></option></select></label>
+        <label><span data-text="tokens.title"></span> <select id="activity-token"><option value="" data-text="activity.all"></option></select></label>
+        <label><input id="activity-minor" type="checkbox"> <span data-text="activity.minor"></span></label>
+        <span class="spacer"></span>
+        <button id="refresh-activity" class="square" data-tip="log.refresh"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg></button>
+      </div>
+      <div class="content">
+        <p id="activity-error" class="error" role="alert"></p>
+        <p id="activity-damaged" role="status" hidden></p>
+        <table id="action-list">
+          <thead><tr>
+            <th data-text="log.when"></th><th data-text="tokens.title"></th><th data-text="activity.action"></th>
+            <th data-text="activity.place"></th><th data-text="log.status"></th>
+          </tr></thead>
+          <tbody id="action-rows"></tbody>
+        </table>
+        <button id="more-actions" hidden><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="activity.more"></span></button>
       </div>
     </main>
 

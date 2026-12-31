@@ -50,8 +50,10 @@ def test_texts_used_by_the_code():
     used = set(re.findall(r"""\bt\(\s*["']([^"']+)["']""", source))
     used |= set(re.findall(r'data-(?:text|placeholder|label|tip|keys)="([^"]+)"', source))
     used |= set(re.findall(r"@@([\w.]+)@@", source))
+    codes = {f"activity.{code}" for code in re.findall(r'\baction="(\w+\.\w+)"', source)}  # the page Activity puts the two parts together
+    used |= codes
     assert used - known == set()
-    assert {k for k in known if not re.search(rf"""["'@]{re.escape(k)}["'@]""", source)} == set()
+    assert {k for k in known - codes if not re.search(rf"""["'@]{re.escape(k)}["'@]""", source)} == set()
 
 
 def test_no_italian_left_in_the_code():
