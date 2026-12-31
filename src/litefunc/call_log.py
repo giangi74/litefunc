@@ -1,6 +1,6 @@
 """
-Log of the calls: outcome, duration, CPU, memory and messages, never the content of requests and responses. The engine
-only adds lines to files of its own, with `Spool`; the console brings them into the database, with `CallLog`.
+Log of the calls: token, outcome, duration, CPU, memory and messages, never the content of requests and responses. The
+engine only adds lines to files of its own, with `Spool`; the console brings them into the database, with `CallLog`.
 """
 
 import json
@@ -16,7 +16,10 @@ from pathlib import Path
 from litefunc.executor import Outcome
 from litefunc.i18n import t
 
-SUMMARY = "id, function, version, start, duration_ms, status, error, cpu_ms, memory, project, deployment, deployment_version, test, schedule, attempt"
+SUMMARY = (
+    "id, function, version, start, duration_ms, status, error, cpu_ms, memory, project, deployment, deployment_version, test, schedule, attempt,"
+    " token, token_name"
+)
 ADDED = {  # after the first release: older files do not have these columns
     "cpu_ms": "INTEGER",
     "memory": "INTEGER",
@@ -26,6 +29,8 @@ ADDED = {  # after the first release: older files do not have these columns
     "test": "INTEGER NOT NULL DEFAULT 0",
     "schedule": "INTEGER",  # which of the times of the function started it, from 1; nothing for the other calls
     "attempt": "INTEGER NOT NULL DEFAULT 1",
+    "token": "TEXT",  # of who called, with its name at that time; nothing for a scheduled start, or for a stranger
+    "token_name": "TEXT",
     "ended": "REAL",  # when the outcome became final; empty for an attempt that another one followed, and for older rows
 }
 COLUMNS = [*SUMMARY.split(", "), "log", "ended"]
@@ -35,11 +40,11 @@ HOUR = "%Y-%m-%d-%H"  # UTC. In the names of the files: in alphabetical order th
 def _row(
     id: str, function: str, version: str, start: float, outcome: Outcome, *,
     project: str | None = None, deployment: str | None = None, deployment_version: str | None = None, test: bool = False,
-    schedule: int | None = None, attempt: int = 1, final: bool = True,
+    schedule: int | None = None, attempt: int = 1, token: str | None = None, token_name: str | None = None, final: bool = True,
 ) -> dict:  # fmt: skip
     values = (id, function, version, start, outcome.duration_ms, outcome.status, outcome.error, outcome.cpu_ms,
-              outcome.memory, project, deployment, deployment_version, test, schedule, attempt, outcome.log,
-              time.time() if final else None)  # fmt: skip
+              outcome.memory, project, deployment, deployment_version, test, schedule, attempt, token, token_name,
+              outcome.log, time.time() if final else None)  # fmt: skip
     return dict(zip(COLUMNS, values, strict=True))
 
 

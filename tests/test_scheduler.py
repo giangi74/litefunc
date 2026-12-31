@@ -84,6 +84,7 @@ def test_params_and_variables_reach_the_function(play, deploy, project):
     assert (row["function"], row["status"], row["error"]) == ("report", 204, None)
     assert (row["version"], row["schedule"], row["attempt"], row["test"]) == ("0001", 1, 1, 0)
     assert (row["project"], row["deployment"], row["deployment_version"]) == ("p", "d", "0001")
+    assert (row["token"], row["token_name"]) == (None, None)  # nobody called it
 
 
 def test_a_scheduled_function_knows_which_time_started_it(play, deploy, data):

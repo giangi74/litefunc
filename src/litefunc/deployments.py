@@ -32,6 +32,7 @@ class Release:
     deployment: str | None = None
     version: str | None = None
     test: bool = False
+    caller: tuple[str, str] | None = None  # id and name of the token, for the log
 
 
 class _Dumper(yaml.SafeDumper):

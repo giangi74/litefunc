@@ -116,6 +116,11 @@ def allowed(request: Request, permission: str, project: str | None = None, deplo
     return request.state.token.allows(permission, project, deployment)
 
 
+def caller(request: Request) -> tuple[str, str]:
+    """Who is trying a function, for the log."""
+    return request.state.token.id, request.state.token.name
+
+
 class Endpoint:
     """Wraps an API handler: checks who is asking, turns results and errors into JSON, records the action."""
 
@@ -557,7 +562,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     @api(None, "/deployments/{name}/versions/{version}/run/{target}{path:path}", needs="deploy", action="deployment.run")
     async def run_deployment(request):
         name, version, target, path = (request.path_params[key] for key in ("name", "version", "target", "path"))
-        return await engine.handle(request, lambda: replace(read_release(data, name, version), test=True), target, path)
+        return await engine.handle(request, lambda: replace(read_release(data, name, version), test=True, caller=caller(request)), target, path)
 
     @api("GET", "/deployments/{name}/calls", needs="read")
     async def deployment_calls(request):
@@ -728,7 +733,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         if path and not path.startswith("/"):
             raise EngineError(404, t("address.not_found"))
         name = request.path_params["name"]
-        trial = Release(project(request).name, {name: "draft"}, variables=request.headers.get(GROUP_HEADER), test=True)
+        trial = Release(project(request).name, {name: "draft"}, variables=request.headers.get(GROUP_HEADER), test=True, caller=caller(request))
         return await engine.handle(request, lambda: trial, name, path)
 
     @api("POST", "/projects/{project}/functions/{name}/publish", needs="publish", action="function.publish")
@@ -866,7 +871,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
                 functions = {step.function: chosen.get(step.function, "draft") for step in parse_chain(text)}
             except ValueError:  # the engine explains what is wrong
                 functions = {}
-            return Release(project(request).name, functions, {name: text}, request.headers.get(GROUP_HEADER), test=True)
+            return Release(project(request).name, functions, {name: text}, request.headers.get(GROUP_HEADER), test=True, caller=caller(request))
 
         return await engine.handle(request, load, name, path)
 

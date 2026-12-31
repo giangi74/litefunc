@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import subprocess
 import sys
@@ -231,6 +232,18 @@ def test_what_the_engine_writes_is_in_the_log(spool, tmp_path):
     assert (a["error"], a["log"], a["cpu_ms"], a["memory"]) == ("però\nno", "first\nsecond €\u2028?", 3, 4096)
     assert abs(a["ended"] - time.time()) < 5 and b["ended"] is None
     assert (c["deployment"], c["schedule"], c["test"], c["version"]) == (None, None, 1, "draft")
+
+
+def test_a_row_without_the_token_is_read(spool, tmp_path):
+    """An engine of an earlier release, still in service while the console is already the new one."""
+    one(spool, "a", token="0a1b2c3d", token_name="caller")
+    [file] = spool.folder.iterdir()
+    old = json.loads(file.read_text()) | {"id": "old"}
+    assert (old.pop("token"), old.pop("token_name")) == ("0a1b2c3d", "caller")
+    with file.open("a") as f:
+        f.write(json.dumps(old) + "\n")
+    log = CallLog(tmp_path / "calls.db")
+    assert {row["id"]: (row["token"], row["token_name"]) for row in log.recent()} == {"a": ("0a1b2c3d", "caller"), "old": (None, None)}
 
 
 def test_a_half_written_line_waits(spool, tmp_path):

@@ -1229,7 +1229,7 @@ def test_dashboard(console, project, make, deploy, calls):
     console.click("#dialog-buttons >> text=Scarta")
     expect(console.locator("#title")).to_have_text("dashboard")
     expect(console.locator("#calls tr")).to_have_count(1)
-    expect(console.locator("#calls td:nth-child(2)")).to_have_text("d 0001")
+    expect(console.locator("#calls td:nth-child(2)")).to_have_text("d 0001 · caller")
     assert console.url.endswith("#/p/functions/dashboard/log")
     console.click("#open-dashboard")
     expect(console.locator("#dashboard")).to_be_visible()
@@ -3590,9 +3590,9 @@ def test_deployment_log_and_deletion(console, data, project, deployed, calls):
     expect(console.locator("#deployment-outcome")).to_contain_text("OK 200")
     console.click("#deployment-tabs >> text=Log")
     expect(console.locator("#deployment-calls tr")).to_have_count(1)  # the real one
-    expect(console.locator("#deployment-calls td:nth-child(-n+4)")).to_have_text([re.compile("."), "alfa 0001", "0001", "200"])
+    expect(console.locator("#deployment-calls td:nth-child(-n+4)")).to_have_text([re.compile("."), "alfa 0001 · caller", "0001", "200"])
     console.click("#deployment-calls button")
-    expect(console.locator("#deployment-call-log")).to_have_text(re.compile(r"^Chiamata \w{32}\s+Nessun messaggio\.$"))
+    expect(console.locator("#deployment-call-log")).to_have_text(re.compile(r"^Chiamata \w{32} · Token: caller \([0-9a-f]{8}\)\s+Nessun messaggio\.$"))
     console.reload()  # the address keeps the page
     expect(console.locator("#deployment-calls tr")).to_have_count(1)
 
@@ -5995,15 +5995,19 @@ def test_activation_of_schedules(report, data, project, make):
 
 def test_log_says_schedule_and_attempt(report, data):
     log = CallLog(data / "calls.db")
-    for id, extra in (("a", {}), ("b", {"schedule": 1}), ("c", {"schedule": 2, "attempt": 3})):
+    caller = {"token": "0a1b2c3d", "token_name": "caller"}
+    for id, extra in (("a", {}), ("b", {"schedule": 1}), ("c", {"schedule": 2, "attempt": 3}), ("d", {"attempt": 2, **caller})):
         log.add(id, "report", "0001", time.time(), Outcome(200, None, {}, b"", None, "", 1), project="p", deployment="shop", deployment_version="0001", **extra)
     report.click("#functions >> text=report")
     section(report, "Log")
-    expect(report.locator("#calls tr td:nth-child(2)")).to_have_text(["shop 0001 · orario 2 · tentativo 3", "shop 0001 · orario 1", "shop 0001"])
+    expect(report.locator("#calls tr td:nth-child(2)")).to_have_text(["shop 0001 · tentativo 2 · caller", "shop 0001 · orario 2 · tentativo 3", "shop 0001 · orario 1", "shop 0001"])
+    for id, line in (("a", "Chiamata a"), ("d", "Chiamata d · Token: caller (0a1b2c3d)")):
+        report.locator("#calls tr", has=report.get_by_text(id, exact=True)).get_by_role("button").click()
+        expect(report.locator("#call-log > .muted")).to_have_text(line)
     report.click("#deployments >> text=shop")
     section_of = report.locator("#deployment-tabs >> text=Log")
     section_of.click()
-    expect(report.locator("#deployment-calls tr td:nth-child(2)")).to_have_text(["report 0001 · orario 2 · tentativo 3", "report 0001 · orario 1", "report 0001"])
+    expect(report.locator("#deployment-calls tr td:nth-child(2)")).to_have_text(["report 0001 · tentativo 2 · caller", "report 0001 · orario 2 · tentativo 3", "report 0001 · orario 1", "report 0001"])
 
 
 @pytest.fixture
@@ -6077,8 +6081,11 @@ def test_only_errors_in_the_log(failed, data, address):
 def test_the_log_does_not_scroll_sideways(failed, data, width):
     log = CallLog(data / "calls.db")
     outcome = Outcome(500, None, {}, b"", "a-word-that-is-too-long-for-a-column-of-the-table" * 3, "", 123456, 12345, 512 << 20)
-    for name, version in (("alfa", "0001"), ("chains/festa", "0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008"), ("x" * 63, "0001")):
-        log.add(name, name, version, time.time(), outcome, project="p", deployment="d", deployment_version="0001", schedule=2, attempt=3)
+    html = "<b>" + "x" * 57 + "</b>"
+    called = (("alfa", "0001"), ("chains/festa", "0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008"), ("x" * 63, "0001"))
+    for i, (name, version, caller) in enumerate((*function, caller) for function in called for caller in ("w" * 64, html)):
+        extra = {"schedule": 2, "attempt": 3, "token": "0a1b2c3d", "token_name": caller}
+        log.add(f"{i}" * 32, name, version, time.time(), outcome, project="p", deployment="d", deployment_version="0001", **extra)
     failed.set_viewport_size({"width": width, "height": 700})
     for address, rows in LOGS.items():
         failed.goto(f"{failed.base}/console#/p/{address}")
@@ -6090,6 +6097,10 @@ def test_the_log_does_not_scroll_sideways(failed, data, width):
             const [date, number] = [...cell.children].map(part => part.getBoundingClientRect());
             return number.left >= date.right && number.top < date.bottom && number.bottom > date.top && number.width < 100;
         })"""), address
+        failed.locator(f"{rows} tr", has_text=html).last.get_by_role("button").click()
+        shown = failed.locator(".call-log:visible")
+        expect(shown.locator(".muted")).to_contain_text(f"Token: {html} (0a1b2c3d)")
+        assert shown.evaluate("box => box.scrollWidth <= box.clientWidth"), address
 
 
 def day(days=0) -> str:

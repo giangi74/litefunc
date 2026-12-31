@@ -774,7 +774,7 @@ def test_older_call_log_gets_the_new_columns(tmp_path):
                       duration_ms INTEGER, status INTEGER, error TEXT, log TEXT)""")
         db.execute("INSERT INTO calls VALUES ('old', 'f', '0001', ?, 5, 200, NULL, 'kept')", (time.time() - 60,))
     for id in ("a", "b"):  # the second time there is nothing left to add
-        extra = {"schedule": 2, "attempt": 3} if id == "b" else {}
+        extra = {"schedule": 2, "attempt": 3, "token": "0a1b2c3d", "token_name": "caller"} if id == "b" else {}
         CallLog(tmp_path / "r.db").add(
             id, "f", "0002", time.time(), Outcome(200, None, {}, b"", None, "", 7, 3, 4096), project="p", deployment="d", deployment_version="0001",
             test=id == "b", **extra,
@@ -787,6 +787,7 @@ def test_older_call_log_gets_the_new_columns(tmp_path):
         ("p", "d", "0001", 1), ("p", "d", "0001", 0), (None, None, None, 0),
     ]  # fmt: skip
     assert [(r["schedule"], r["attempt"]) for r in call_log.recent()] == [(2, 3), (None, 1), (None, 1)]
+    assert [(r["token"], r["token_name"]) for r in call_log.recent()] == [("0a1b2c3d", "caller"), (None, None), (None, None)]
     assert [r["id"] for r in call_log.recent(project="p")] == ["b", "a"]  # the older calls belong to no project
     assert [r["id"] for r in call_log.recent(project="p", deployment="d")] == ["a"]  # only the real ones
     assert [r["id"] for r in call_log.all("f", project="p")] == ["a", "b"]
@@ -981,6 +982,26 @@ def test_public_function(anonymous, deploy, data):
     (data / "tokens.json").write_text("{")
     r = anonymous.get("/d/f", headers=allowed)
     assert r.status_code == 200 and "x-version" not in r.headers
+
+
+def test_the_log_says_which_token_called(anonymous, deploy, data, flaky):
+    deploy("f", flaky(1), RETRY)
+    deploy("open", "def handler(event, context): return [event.headers, str(vars(context))]", "public: true")
+    allowed, secret = Tokens(data).create("release-script", "client", {"p/d": ["call"]}, None)
+    known = {TOKEN_HEADER: secret}
+    log = CallLog(data / "calls.db")
+
+    r = anonymous.get("/d/f", headers=known)
+    assert (r.status_code, r.text, log.get(r.headers["x-call-id"])["attempt"]) == (200, "2", 2)
+    assert [(row["token"], row["token_name"]) for row in log.recent("f")] == [(allowed.id, "release-script")] * 2  # each attempt
+
+    for headers in ({}, {TOKEN_HEADER: "lf_invented"}, expired_token(data), token(data, {"*": ["read"]}), known):
+        r = anonymous.get("/d/open", headers=headers)
+        row = log.get(r.headers["x-call-id"])
+        assert (row["token"], row["token_name"]) == ((allowed.id, "release-script") if headers is known else (None, None)), headers
+        told = {"x-version", "x-deployment"} if headers is known else set()
+        assert r.status_code == 200 and set(r.headers) == {"content-security-policy", "content-type", "content-length", "x-call-id"} | told
+        assert not any(word in f"{r.text} {r.headers}" for word in ("release-script", allowed.id, "caller"))  # neither who calls nor the function
 
 
 @pytest.mark.parametrize("code, status, shown", [

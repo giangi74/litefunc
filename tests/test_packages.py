@@ -120,6 +120,7 @@ def test_export_logs(client, function, code, delimiter):
     assert [(r["version"], r["status"]) for r in rows] == [("0003", "200"), ("draft", "200")]
     assert rows[0]["log"] == "'=riga\n"  # a spreadsheet would run it as a formula
     assert len(rows[0]["date_utc"]) == len("2026-12-24 10:00:00")
+    assert "caller" not in text and "console" not in text  # who called stays here
 
 
 def test_export_of_a_draft_never_published(client, make, project):

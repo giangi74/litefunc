@@ -2268,7 +2268,7 @@ async function loadCalls() {
   renderCalls(calls, errors, $("calls"), $("call-log"), (call) => {
     const { test, deployment, deployment_version: version } = call;
     const used = isChain(owner.id) || call.version === "draft" ? call.version.replaceAll("draft", t("log.draft")) : versionChip("functions", call.version);
-    return [dotted(test && t("log.trial"), deployment && chip("deployments", deployment, [part("version", version)]), launchText(call)), used];
+    return [dotted(test && t("log.trial"), deployment && chip("deployments", deployment, [part("version", version)]), launchText(call), call.token_name), used];
   });
 }
 
@@ -2283,7 +2283,8 @@ function renderCalls(calls, errors, table, text, who, head = t("log.version")) {
       const show = action(async () => {
         const { log } = await api("GET", `/calls/${call.id}`);
         for (const other of table.children) other.setAttribute("aria-current", String(other === row));
-        text.replaceChildren(el("span", { class: "muted" }, t("log.number", { id: call.id })), `\n\n${log || t("result.no_messages")}`);
+        const token = call.token && t("log.token", { name: call.token_name, id: call.token });
+        text.replaceChildren(el("span", { class: "muted" }, ...dotted(t("log.number", { id: call.id }), token)), `\n\n${log || t("result.no_messages")}`);
       });
       const [from, version] = who(call);
       const row = el("tr", {},

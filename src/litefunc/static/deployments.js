@@ -354,7 +354,7 @@ async function loadDeploymentCalls() {
   $("deployment-log-caption").textContent = errors ? t("deployment.log_caption_errors") : t("deployment.log_caption");
   renderCalls(calls, errors, $("deployment-calls"), $("deployment-call-log"), (call) => {
     const chain = isChain(call.function);
-    return [dotted(chip(chain ? "chains" : "functions", nameOf(call.function), [!chain && part("version", call.version)]), launchText(call)), versionChip("deployments", call.deployment_version)];
+    return [dotted(chip(chain ? "chains" : "functions", nameOf(call.function), [!chain && part("version", call.version)]), launchText(call), call.token_name), versionChip("deployments", call.deployment_version)];
   }, t("log.deployment"));
 }
 

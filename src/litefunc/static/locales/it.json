@@ -911,6 +911,7 @@
   "log.error": "Errore",
   "log.call": "Log della chiamata",
   "log.number": "Chiamata {id}",
+  "log.token": "Token: {name} ({id})",
   "log.choose": "Scegli una chiamata per vederne il log.",
   "log.draft": "bozza",
   "log.empty": "Ancora nessuna chiamata.",

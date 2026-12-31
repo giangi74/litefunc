@@ -353,7 +353,7 @@ class Engine:
             raise EngineError(failure.code, t("service.failed"))
         if failure:
             raise failure
-        return release, True
+        return replace(release, caller=(token.id, token.name)), True
 
     async def _call(self, request: Request, id: str, release: Release, name: str, path: str, extra: dict) -> Response:
         target = _, version, _, settings, _ = self._target(release, name)
@@ -470,9 +470,11 @@ class Engine:
             raise EngineError(500, str(e)) from e
 
     def _log(self, id: str, release: Release, name: str, version: str, start: float, outcome: Outcome, **launch) -> None:
+        token, token_name = release.caller or (None, None)
         self.call_log.add(
             id, name, version, start, outcome,
-            project=release.project, deployment=release.deployment, deployment_version=release.version, test=release.test, **launch,
+            project=release.project, deployment=release.deployment, deployment_version=release.version, test=release.test,
+            token=token, token_name=token_name, **launch,
         )  # fmt: skip
 
     @contextmanager

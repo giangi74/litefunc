@@ -16,7 +16,7 @@ from starlette.testclient import TestClient
 from litefunc.call_log import CallLog
 from litefunc.deployments import activate, create_deployment
 from litefunc.server import create_engine
-from litefunc.tokens import TOKEN_HEADER
+from litefunc.tokens import TOKEN_HEADER, Tokens
 
 P = "/api/projects/p"
 FINE = "def handler(event, context): return 1"
@@ -122,6 +122,13 @@ def test_every_call_is_in_the_log_once(engine, start, data):
     assert second.client.get(f"/api/calls/{ids[-1]}").json()["status"] == 200
     second.kill()
     assert sorted(row["id"] for row in CallLog(data / "calls.db").recent()) == sorted(ids)
+
+
+def test_the_token_of_a_call_reaches_the_console(engine, console, data):
+    token, secret = Tokens(data).create("città", "client", {"p/d": ["call"]}, None)
+    id = engine.client.get("/d/f", headers={TOKEN_HEADER: secret}).headers["x-call-id"]
+    [call] = console.client.get("/api/deployments/d/calls").json()
+    assert (call["id"], call["token"], call["token_name"]) == (id, token.id, "città")
 
 
 def test_trials_take_no_place(engine, console, make, outside):

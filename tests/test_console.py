@@ -767,6 +767,17 @@ def test_trial_of_a_deployment(client, deploy, make, project, write_chain):
     assert client.get("/api/deployments/d/calls").json() == []
 
 
+def test_a_trial_has_the_token_of_the_console(client, deploy, data, write_chain):
+    write_chain("c", "f")
+    deploy("f")
+    for url in (f"{P}/functions/f/run", f"{P}/chains/c/run", "/api/deployments/d/versions/0001/run/f"):
+        assert client.post(url).status_code == 200
+    token = Tokens(data).check(client.management)
+    rows = CallLog(data / "calls.db").recent()
+    assert {(row["token"], row["token_name"]) for row in rows} == {(token.id, token.name)}
+    assert sorted(row["function"] for row in rows) == ["chains/c", "f", "f", "f"]  # one is the step of the chain
+
+
 def test_parts_of_a_project(client, make, project, write_chain):
     assert client.get(f"{P}/parts").json() == {"functions": [], "chains": {}, "variables": []}
     make("f"), make("g")

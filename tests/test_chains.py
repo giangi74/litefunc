@@ -12,6 +12,7 @@ from litefunc.deployments import activate
 from litefunc.executor import Executor
 from litefunc.functions import EngineError
 from litefunc.projects import create_group, group_file
+from litefunc.tokens import Tokens
 
 BASE = "http://localhost:8080"
 
@@ -405,6 +406,8 @@ def test_step_of_a_chain_is_retried(data, environments, deploy, write_chain, fla
     assert sorted((row["function"], row["attempt"], row["status"]) for row in rows) == [
         ("chains/c", 1, 200), ("f", 1, 500), ("f", 2, 500), ("f", 3, 200), ("g", 1, 200),
     ]  # fmt: skip
+    [caller] = Tokens(data).list()
+    assert {(row["token"], row["token_name"]) for row in rows} == {(caller.id, "caller")}
 
 
 # ---------- who can call ----------
