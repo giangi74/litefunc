@@ -2,7 +2,10 @@
 
 import shutil
 import uuid
+from contextlib import suppress
 from pathlib import Path
+
+import yaml
 
 from litefunc.functions import EngineError, is_valid_name, parse_variables
 from litefunc.i18n import t
@@ -50,21 +53,30 @@ def group_file(project: Path, group: str) -> Path:
     return file
 
 
-def create_group(project: Path, group: str) -> None:
-    if not is_valid_name(group):
+def _check_new(project: Path, name: str) -> None:
+    """Groups and metagroups are chosen in the same way, so they share the names."""
+    if not is_valid_name(name):
         raise EngineError(422, t("name.invalid"))
-    folder = project / "variables"
-    folder.mkdir(exist_ok=True)
+    for suffix, key in ((".env", "group.exists"), (".yaml", "metagroup.exists")):
+        if (project / "variables" / f"{name}{suffix}").exists():
+            raise EngineError(409, t(key, name=name))
+
+
+def _create(file: Path, text: str, key: str) -> None:
+    file.parent.mkdir(exist_ok=True)
     try:
-        (folder / f"{group}.env").touch(exist_ok=False)
-    except FileExistsError:
-        raise EngineError(409, t("group.exists", name=group)) from None
+        with file.open("x", encoding="utf-8") as f:
+            f.write(text)
+    except FileExistsError:  # another one just now
+        raise EngineError(409, t(key, name=file.stem)) from None
 
 
-def read_group(project: Path, group: str | None) -> dict[str, str]:
-    """No group, no variables."""
-    if group is None:
-        return {}
+def create_group(project: Path, group: str) -> None:
+    _check_new(project, group)
+    _create(project / "variables" / f"{group}.env", "", "group.exists")
+
+
+def _read_variables(project: Path, group: str) -> dict[str, str]:
     file = group_file(project, group)
     try:
         return parse_variables(file.read_text(encoding="utf-8"))
@@ -74,6 +86,88 @@ def read_group(project: Path, group: str | None) -> dict[str, str]:
         raise EngineError(500, t("group.unreadable", name=group, reason=e)) from e
     except OSError as e:  # its message would show the path on the disk
         raise EngineError(500, t("group.unreadable", name=group, reason=e.strerror)) from e
+
+
+def read_group(project: Path, group: str | None, edited: dict | None = None) -> dict[str, str]:
+    """
+    The variables of a group, or of a metagroup: those of its groups one after the other, and the last one wins. No group,
+    no variables. `edited` has what a group (its variables) or a metagroup (its groups) would hold after a change not yet saved.
+    """
+    edited = edited or {}
+    if group is None:
+        return {}
+    if not is_metagroup(project, group):
+        return edited[group] if group in edited else _read_variables(project, group)
+    variables = {}
+    for name in edited[group] if group in edited else members(project, group):
+        try:
+            variables |= edited[name] if name in edited else _read_variables(project, name)
+        except EngineError as e:  # going on without it would give wrong values in silence
+            raise EngineError(e.code, t("metagroup.member", name=group, reason=e.message)) from e
+    return variables
+
+
+# ---------- metagroups: groups one after the other ----------
+
+
+def is_metagroup(project: Path, name: str) -> bool:
+    """Not if there is a group with that name, and the other was written by hand: the group goes on as before."""
+    file = project / "variables" / f"{name}.yaml"
+    return is_valid_name(name) and not file.with_suffix(".env").exists() and file.is_file()
+
+
+def list_metagroups(project: Path) -> list[str]:
+    return sorted(f.stem for f in (project / "variables").glob("*.yaml") if is_metagroup(project, f.stem))
+
+
+def metagroup_file(project: Path, name: str) -> Path:
+    if not is_metagroup(project, name):
+        raise EngineError(404, t("metagroup.not_found", name=name))
+    return project / "variables" / f"{name}.yaml"
+
+
+def members(project: Path, name: str) -> list[str]:
+    """The groups of a metagroup, in order. A group has only itself."""
+    if not is_metagroup(project, name):
+        return [name]
+    try:
+        content = yaml.load(metagroup_file(project, name).read_text(encoding="utf-8"), Loader=yaml.BaseLoader)  # names are text, also 123
+        if not isinstance(content, dict) or content.keys() != {"groups"} or not _are_members(content["groups"]):
+            raise ValueError(t("metagroup.shape"))
+    except (yaml.YAMLError, RecursionError, ValueError) as e:
+        raise EngineError(500, t("metagroup.unreadable", name=name, reason=e)) from e
+    except OSError as e:
+        raise EngineError(500, t("metagroup.unreadable", name=name, reason=e.strerror)) from e
+    return content["groups"]
+
+
+def _are_members(groups: object) -> bool:
+    """At least one, and none twice."""
+    return isinstance(groups, list) and all(isinstance(name, str) for name in groups) and 0 < len(groups) == len(set(groups))
+
+
+def metagroup_text(project: Path, groups: list[str]) -> str:
+    """The content of the file. EngineError 422 if it cannot hold these groups: not another metagroup, for example."""
+    if not _are_members(groups):
+        raise EngineError(422, t("metagroup.shape"))
+    if unknown := [name for name in groups if name not in list_groups(project)]:
+        raise EngineError(422, t("metagroup.unknown", names=", ".join(unknown)))
+    return yaml.safe_dump({"groups": groups}, sort_keys=False)
+
+
+def create_metagroup(project: Path, name: str, groups: list[str]) -> None:
+    _check_new(project, name)
+    _create(project / "variables" / f"{name}.yaml", metagroup_text(project, groups), "metagroup.exists")
+
+
+def users_of(project: Path, group: str) -> list[str]:
+    """The names that lead to a group: its own, and those of the metagroups that hold it. One that cannot be read is left out."""
+    found = [group]
+    for name in list_metagroups(project):
+        with suppress(EngineError):
+            if group in members(project, name):
+                found.append(name)
+    return found
 
 
 def changed_variables(before: str, after: str) -> dict[str, list[str]]:
