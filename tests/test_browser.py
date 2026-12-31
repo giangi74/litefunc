@@ -19,7 +19,7 @@ import uvicorn
 import yaml
 from conftest import call_token, create_app, management_token, tick
 
-from litefunc import actions, main, monitor, sandbox
+from litefunc import actions, main, monitor, recordings, sandbox
 from litefunc.call_log import CallLog
 from litefunc.chains import Step, read_chain
 from litefunc.console import STATIC
@@ -6104,6 +6104,455 @@ def test_the_log_does_not_scroll_sideways(failed, data, width):
         assert failed.evaluate("document.documentElement.scrollWidth <= innerWidth"), address
 
 
+# ---------- the debug of a function ----------
+
+# answers with what it receives; the parameter `fail` makes it fail
+MIRROR = """
+from litefunc import Response
+def handler(event, context):
+    print("un messaggio")
+    if event.param("fail", int, 0):
+        raise ValueError("rotta")
+    return Response(event.body, event.headers.get("content-type"), headers={"set-cookie": "a=segreto", "x-other": event.param("other", str, "y")})
+"""
+
+
+@pytest.fixture
+def mirror(console, deploy):
+    """A deployment called d with alfa, which answers with what it receives. Its page is open."""
+    deploy("alfa", MIRROR)
+    console.goto(f"{console.base}/console#/p/deployments/d")
+    console.reload()
+    expect(console.locator("#deployment-service tr")).to_have_count(1)
+    return console
+
+
+@pytest.fixture
+def recorded(mirror, data):
+    """Like `mirror`, with the debug of alfa on."""
+    recordings.start(data, "d", "alfa", 60, 100)
+    return mirror
+
+
+def call_id(response):
+    return response.headers["x-call-id"]
+
+
+def open_log(page):
+    page.goto(f"{page.base}/console#/p/deployments/d/log")
+    page.reload()
+    expect(page.locator("#deployment-calls td:first-child code").first).to_be_visible()
+
+
+def choose_call(page, id):
+    page.locator("#deployment-calls tr", has_text=id).get_by_role("button").click()
+    expect(page.locator("#deployment-call-log")).to_contain_text(f"Chiamata {id}")
+
+
+def recording_tab(page, name):
+    page.locator("#recording-tabs").get_by_role("tab", name=name).click()
+
+
+def readings(page):
+    return [request.url for request in page.sent if request.url.endswith("/recording")]
+
+
+def test_debug_from_the_dialog_to_the_end(mirror, calls, data):
+    row, home, notice = mirror.locator("#deployment-service"), mirror.locator("#home-paused"), mirror.locator("#deployment-paused")
+    expect(notice).to_be_hidden()
+    before = call_id(calls.post(f"{mirror.base}/d/alfa"))
+    row.get_by_role("button", name="Debug alfa").click()
+    dialog = mirror.get_by_role("dialog", name="Accendere il debug di alfa in d?")
+    expect(dialog).to_contain_text("password")
+    time_, most = dialog.get_by_role("combobox", name="Per"), dialog.get_by_role("spinbutton", name="oppure fino a")
+    expect(time_).to_be_focused()
+    expect(time_.locator("option")).to_have_text(["15 minuti", "1 ora", "3 ore", "6 ore", "12 ore"])
+    expect(time_).to_have_value("60")
+    expect(most).to_have_value("100")
+    time_.select_option("15 minuti")
+    most.fill("3")
+    mirror.keyboard.press("Enter")
+    expect(dialog).to_be_hidden()
+    turn_off = row.get_by_role("button", name="Spegni il debug alfa")
+    expect(turn_off).to_be_focused()
+    debug = recordings.debugging(data, "d")["alfa"]
+    assert debug.calls == 3 and 14 * 60 < debug.until - time.time() <= 15 * 60
+    end = r"fino alle \d\d:\d\d( del \d\d/\d\d/\d\d)?"
+    expect(notice).to_have_text(re.compile(rf"^Debug accesoalfa · d · {end} · 0 chiamate su 3 ?Spegni$"))
+
+    fine = call_id(calls.post(f"{mirror.base}/d/alfa", data="ciao"))
+    mirror.click("#open-home")
+    expect(home).to_have_text(re.compile(rf"^Debug accesoalfa · p · d · {end} · 1 chiamata su 3 ?Spegni$"))
+    home.get_by_role("link", name="alfa").click()
+    expect(mirror.locator("#deployment-title")).to_have_text("d")
+    mirror.click("#deployment-tabs >> text=Log")
+    marks = mirror.get_by_role("img", name="richiesta e risposta registrate")
+    expect(marks).to_have_count(1)
+    expect(mirror.locator("#deployment-calls tr", has=marks)).to_contain_text(fine)
+    tabs, panel = mirror.locator("#recording-tabs [role=tab]"), mirror.locator("#deployment-call-log")
+    choose_call(mirror, before)
+    expect(panel).to_contain_text("un messaggio")
+    expect(mirror.locator("#recording-bar")).to_be_hidden()
+    choose_call(mirror, fine)
+    expect(tabs).to_have_text(["Messaggi", "Richiesta", "Risposta"])
+
+    notice.get_by_role("button", name="Spegni il debug alfa · d").click()  # from the log: it stays open
+    expect(notice).to_be_hidden()
+    expect(mirror.locator("#deployment-page")).to_be_focused()
+    assert recordings.debugging(data, "d") == {}
+    expect(marks).to_have_count(1)
+    expect(mirror.locator("#recording-bar")).to_be_hidden()  # the list has been read again
+
+    recordings.start(data, "d", "alfa", 60, 100)
+    mirror.click("#open-home")
+    home.get_by_role("button", name="Spegni").click()
+    expect(home).to_be_hidden()
+    expect(mirror.locator("#home-page")).to_be_visible()
+    assert recordings.debugging(data, "d") == {}
+
+
+def test_debug_limits_are_checked_in_the_dialog(mirror, data):
+    mirror.click("[data-debug=alfa]")
+    dialog, most = mirror.locator("#dialog"), mirror.locator("#dialog").get_by_role("spinbutton")
+    for wrong in ("0", "501", "1.5", ""):
+        most.fill(wrong)
+        mirror.keyboard.press("Enter")
+        expect(dialog).to_be_visible()
+        expect(most).to_be_focused()
+        assert most.evaluate("field => field.validationMessage"), wrong  # the browser shows it
+    assert [request for request in mirror.sent if request.method == "PUT"] == []
+    dialog.get_by_role("combobox").select_option("12 ore")
+    most.fill("500")
+    delete_deployment(data, "d")
+    mirror.click("#dialog-buttons >> text=Accendi il debug")
+    expect(dialog.get_by_role("alert")).to_contain_text("«d» non esiste")
+    expect(most).to_be_focused()
+    expect(most).to_have_value("500")
+    expect(dialog.get_by_role("combobox")).to_have_value("720")
+    mirror.click("#dialog-buttons >> text=Annulla")
+    expect(dialog).to_be_hidden()
+
+
+def test_enter_pressed_twice_turns_the_debug_on_once(mirror, data):
+    held = hold(mirror, "**/debug/alfa")
+    mirror.click("[data-debug=alfa]")
+    with mirror.expect_request("**/debug/alfa"):
+        mirror.keyboard.press("Enter")
+    mirror.keyboard.press("Enter")  # on the button, which has the focus again
+    held[0].continue_()
+    expect(mirror.locator("#deployment-service").get_by_role("button", name="Spegni il debug")).to_be_focused()
+    expect(mirror.locator("#dialog")).to_be_hidden()
+    assert len(held) == 1 and "alfa" in recordings.debugging(data, "d")
+
+
+def test_a_scheduled_function_has_both_buttons(report, data):
+    report.click("#deployments >> text=shop")
+    row = report.locator("#deployment-service tr:has-text('report')")
+    expect(row.get_by_role("button")).to_have_text(["Sospendi", "Debug"])
+    pause(data, "shop", "report")
+    recordings.start(data, "shop", "report", 60, 100)
+    recordings.start(data, "shop", "alfa", 60, 100)
+    report.click("#deployments >> text=shop")
+    expect(row.get_by_role("button")).to_have_text(["Riprendi", "Spegni il debug"])
+    notices = report.locator("#deployment-paused .warnings")
+    expect(notices.locator("h3")).to_have_text(["Funzioni a orario sospese", "Debug acceso"])
+    first, second = (notice.bounding_box() for notice in notices.all())
+    assert second["y"] - first["y"] - first["height"] >= 8
+    row.get_by_role("button", name="Spegni il debug").click()
+    expect(row.get_by_role("button", name="Debug report")).to_be_focused()
+    expect(notices.locator("li")).to_have_count(2)  # report is still suspended, and the debug of alfa is on
+    notices.get_by_role("button", name="Spegni").click()
+    expect(notices.locator("h3")).to_have_text(["Funzioni a orario sospese"])
+
+
+def test_a_chain_has_no_debug(console, deploy, write_chain):
+    write_chain("festa", "alfa")
+    deploy("alfa")
+    console.goto(f"{console.base}/console#/p/deployments/d")
+    console.reload()
+    expect(console.locator("#deployment-service tr")).to_have_count(2)
+    expect(console.locator("[data-debug]")).to_have_count(1)
+
+
+def test_the_day_is_shown_only_if_it_is_another(console):
+    lines = console.evaluate("""async () => {
+        const { debugNotice } = await import("/console/overview.js");
+        const end = new Date();
+        end.setHours(23, 59, 0, 0);
+        const until = end.getTime() / 1000;
+        const limits = { deployment: "d", name: "f", calls: 2, recorded: 1 };
+        return [...debugNotice([{ ...limits, until }, { ...limits, until: until + 3600 }]).querySelectorAll("li")].map((line) => line.textContent);
+    }""")
+    tomorrow = (date.today() + timedelta(1)).strftime("%d/%m/%y")
+    assert [line.split(" · ")[2] for line in lines] == ["fino alle 23:59", f"fino alle 00:59 del {tomorrow}"]
+
+
+def test_the_recording_of_a_call(recorded, calls):
+    headers = {"content-type": "application/json", "cookie": "topsecret", "x-uno": "1"}
+    fine = call_id(calls.post(f"{recorded.base}/d/alfa/ordini?sconto=10&nome=A%26B%20%C3%A8&sconto=20", data='{"customer":  "Ada"}', headers=headers))
+    failed = call_id(calls.post(f"{recorded.base}/d/alfa?fail=1"))
+    open_log(recorded)
+    panel = recorded.locator("#deployment-call-log")
+    choose_call(recorded, fine)
+    messages = panel.inner_text()
+    assert messages.startswith(f"Chiamata {fine} · Token: caller") and "un messaggio" in messages
+    assert readings(recorded) == []
+    recording_tab(recorded, "Richiesta")
+    expect(panel).to_contain_text("POST /ordini?sconto=10&sconto=20&nome=A%26B è")
+    expect(panel).to_contain_text(f"Chiamata {fine}")
+    expect(panel).to_contain_text('{"customer":  "Ada"}')  # as it is
+    expect(panel).not_to_contain_text("un messaggio")
+    expect(panel).not_to_contain_text("topsecret")
+    value = lambda name: panel.locator("dt", has_text=re.compile(f"^{name}$")).locator("+ dd")  # noqa: E731
+    expect(value("x-uno")).to_have_text("1")
+    expect(value("cookie")).to_have_text("•••")
+    expect(value("cookie").get_by_role("img", name="valore nascosto")).to_be_visible()
+    recording_tab(recorded, "Risposta")
+    expect(panel).to_contain_text("Esito: 200")
+    expect(value("content-type")).to_have_text("application/json")
+    expect(value("set-cookie")).to_have_text("•••")
+    expect(value("x-other")).to_have_text("y")
+    expect(panel).not_to_contain_text("segreto")
+    recording_tab(recorded, "Messaggi")
+    assert panel.inner_text() == messages
+    recording_tab(recorded, "Richiesta")
+    expect(value("x-uno")).to_have_text("1")
+    assert len(readings(recorded)) == 1  # each one leaves a row in the log of the actions
+    choose_call(recorded, failed)
+    expect(recorded.locator("#recording-tabs [aria-selected=true]")).to_have_text("Messaggi")
+    recording_tab(recorded, "Risposta")
+    expect(panel).to_contain_text("Esito: 500")
+    expect(panel.locator("p.error").last).to_contain_text("ValueError: rotta (handler.py, riga 6)")
+    expect(panel).not_to_contain_text("Corpo vuoto")  # who called has received something
+    recording_tab(recorded, "Richiesta")
+    expect(panel).to_contain_text("Corpo vuoto.")
+
+
+def test_the_mark_and_the_tabs_are_only_in_the_log_of_the_deployment(recorded, calls):
+    calls.post(f"{recorded.base}/d/alfa")
+    recorded.click("#functions >> text=alfa")
+    section(recorded, "Log")
+    recorded.locator("#calls button").click()
+    expect(recorded.locator("#call-log")).to_contain_text("un messaggio")
+    expect(recorded.locator("#calls .sign")).to_have_count(0)
+    expect(recorded.locator("[role=tab]:visible")).to_have_text(["Codice", "Test", "Impostazioni", "Log", "Versioni"])
+
+
+def test_a_body_that_is_not_shown_says_why(recorded, calls):
+    url = f"{recorded.base}/d/alfa"
+    image = call_id(calls.post(url, data=b"\xff\xd8\xff" * 500, headers={"content-type": "image/jpeg"}))
+    long = call_id(calls.post(url, data="riga\n" * 60_000, headers={"content-type": "text/plain"}))
+    upload = {"name": "listino.csv", "mimeType": "text/csv", "buffer": b"x" * 1500}
+    form = call_id(calls.post(url, multipart={"campo": "valore", "file": upload}))
+    huge = call_id(calls.post(url, multipart={"campo": "x" * 300_000, "file": upload}))
+    open_log(recorded)
+    panel = recorded.locator("#deployment-call-log")
+    for id, shown, hidden in (
+        (image, ["Non è testo: image/jpeg, 1500 byte"], ["Corpo vuoto", "Tagliato", "Manca"]),
+        (long, ["Tagliato: il corpo intero è di 300.000 byte.", "riga"], ["Non è testo", "Manca"]),
+        (form, ["?campo=valore", "Allegati", "listino.csv · text/csv, 1500 byte", "I campi del modulo sono tra i parametri"], ["Non è testo", "Tagliato", "Manca"]),
+        (huge, ["Manca una parte", "I campi del modulo sono tra i parametri"], ["Non è testo", "Tagliato"]),
+    ):
+        choose_call(recorded, id)
+        recording_tab(recorded, "Richiesta")
+        for text in shown:
+            expect(panel).to_contain_text(text)
+        for text in hidden:
+            expect(panel).not_to_contain_text(text)
+
+
+@pytest.mark.parametrize("damage, reason", [("expired", "la chiamata non ha una registrazione, o è scaduta"), ("offline", "Il servizio non risponde")])
+def test_a_recording_that_cannot_be_read_says_why(recorded, calls, data, damage, reason):
+    id = call_id(calls.post(f"{recorded.base}/d/alfa"))
+    open_log(recorded)
+    choose_call(recorded, id)
+    if damage == "expired":
+        recordings.delete(data, "d", "alfa")
+    else:
+        recorded.route("**/recording", lambda route: route.abort())
+    panel = recorded.locator("#deployment-call-log")
+    for name in ("Richiesta", "Risposta"):
+        recording_tab(recorded, name)
+        expect(panel.locator(".error")).to_have_text(reason)
+    recording_tab(recorded, "Messaggi")
+    expect(panel).to_contain_text("un messaggio")
+    expect(recorded.locator("#toast")).to_be_hidden()
+    assert len(readings(recorded)) == 1
+
+
+def test_a_late_recording_does_not_fill_another_panel(recorded, calls):
+    slow, fast = (call_id(calls.post(f"{recorded.base}/d/alfa", data=body)) for body in ("corpo-lento", "corpo-veloce"))
+    open_log(recorded)
+    panel = recorded.locator("#deployment-call-log")
+    held = hold(recorded, f"**/calls/{slow}/recording")
+
+    def arrive():
+        with recorded.expect_response(f"**/calls/{slow}/recording"):
+            held.pop().continue_()
+        recorded.wait_for_timeout(200)
+
+    choose_call(recorded, slow)
+    recording_tab(recorded, "Richiesta")
+    expect(panel).to_contain_text("In corso")
+    recording_tab(recorded, "Messaggi")
+    arrive()
+    expect(panel).not_to_contain_text("corpo-lento")
+    recording_tab(recorded, "Richiesta")
+    expect(panel).to_contain_text("corpo-lento")
+
+    choose_call(recorded, fast)  # choosing again forgets
+    choose_call(recorded, slow)
+    recording_tab(recorded, "Richiesta")
+    choose_call(recorded, fast)
+    recording_tab(recorded, "Richiesta")
+    expect(panel).to_contain_text("corpo-veloce")
+    arrive()
+    expect(panel).to_contain_text("corpo-veloce")
+    expect(panel).not_to_contain_text("corpo-lento")
+
+    choose_call(recorded, slow)
+    recording_tab(recorded, "Richiesta")
+    recorded.click("#refresh-deployment-log")
+    expect(panel).to_have_text("Scegli una chiamata per vederne il log.")
+    arrive()
+    expect(panel).to_have_text("Scegli una chiamata per vederne il log.")
+    expect(recorded.locator("#recording-bar")).to_be_hidden()
+
+
+def test_late_messages_do_not_fill_another_panel(recorded, calls):
+    slow, fast = (call_id(calls.post(f"{recorded.base}/d/alfa")) for _ in range(2))
+    open_log(recorded)
+    held = hold(recorded, f"**/calls/{slow}")
+
+    def arrive():
+        with recorded.expect_response(f"**/calls/{slow}"):
+            held.pop().continue_()
+        recorded.wait_for_timeout(200)
+
+    pressed = recorded.locator("#deployment-calls tr", has_text=slow).get_by_role("button")
+    pressed.click()
+    choose_call(recorded, fast)
+    recording_tab(recorded, "Richiesta")
+    arrive()
+    expect(recorded.locator("#deployment-call-log")).to_contain_text(f"Chiamata {fast}")
+    expect(recorded.locator("#recording-tabs [aria-selected=true]")).to_have_text("Richiesta")
+    expect(recorded.locator("#deployment-calls [aria-current=true]")).to_contain_text(fast)
+    pressed.click()
+    recorded.click("#refresh-deployment-log")
+    expect(recorded.locator("#recording-bar")).to_be_hidden()
+    arrive()
+    expect(recorded.locator("#deployment-call-log")).to_have_text("Scegli una chiamata per vederne il log.")
+
+
+def test_another_deployment_does_not_show_the_open_recording(recorded, calls, data):
+    parts = {"functions": {"alfa": "0001"}, "chains": {}, "variables": None}
+    create_deployment(data, "p", "e", parts)
+    id = call_id(calls.post(f"{recorded.base}/d/alfa", data="ciao"))
+    open_log(recorded)
+    choose_call(recorded, id)
+    recording_tab(recorded, "Richiesta")
+    expect(recorded.locator("#deployment-call-log")).to_contain_text("ciao")
+    recorded.route("**/deployments/e/calls", lambda route: route.abort())
+    recorded.click("#deployments >> text=e")
+    recorded.click("#deployment-tabs >> text=Log")
+    expect(recorded.locator("#toast")).to_have_text("Il servizio non risponde")
+    expect(recorded.locator("#deployment-title")).to_have_text("e")
+    for box in ("#recording-bar", "#deployment-calls tr"):
+        expect(recorded.locator(box)).to_be_hidden()
+    expect(recorded.locator("#deployment-call-log")).to_be_empty()
+
+
+def test_the_tabs_of_a_recording_from_the_keyboard(recorded, calls):
+    id = call_id(calls.post(f"{recorded.base}/d/alfa", data="ciao"))
+    open_log(recorded)
+    recorded.locator("#deployment-calls button").focus()
+    recorded.keyboard.press("Enter")
+    expect(recorded.locator("#recording-bar")).to_be_visible()
+    recorded.keyboard.press("Tab")
+    panel = recorded.locator("#deployment-call-log")
+    for key, name, shown in (("ArrowRight", "Richiesta", "POST"), ("ArrowRight", "Risposta", "Esito: 200"), ("ArrowRight", "Messaggi", "un messaggio"), ("ArrowLeft", "Risposta", "Esito: 200")):
+        recorded.keyboard.press(key)
+        tab = recorded.locator("#recording-tabs").get_by_role("tab", name=name)
+        expect(tab).to_be_focused()
+        expect(tab).to_have_attribute("aria-selected", "true")
+        expect(panel).to_contain_text(shown)
+    recorded.keyboard.press("Tab")
+    expect(recorded.locator("#delete-recordings")).to_be_focused()
+    recorded.keyboard.press("Tab")
+    expect(recorded.get_by_role("region", name="Log della chiamata")).to_be_focused()
+    assert readings(recorded) == [f"{recorded.base}/api/calls/{id}/recording"]
+
+
+@pytest.mark.parametrize("menu, width", [("open", 1280), ("open", 800), ("closed", 390)])
+def test_what_is_recorded_is_only_text(recorded, calls, menu, width):
+    """It is not run, and it does not make the page wider, however long it is."""
+    recorded.set_viewport_size({"width": width, "height": 800})
+    script, long = "<img src=x onerror=\"document.title='run'\"><script>document.title='run'</script>", "w" * 5000
+    headers = {"content-type": "text/html", "x-long": long, "x-html": script}
+    url = f"{recorded.base}/d/alfa/{long[:500]}"
+    call = call_id(calls.post(url, params={"p": script, "other": long}, data=script + long, headers=headers))
+    if menu == "closed":
+        recorded.click("#toggle-sidebar")
+    wide = """() => [document.scrollingElement, ...document.querySelectorAll("#deployment-page, #deployment-tab-log, #deployment-tab-log > *, #deployment-tab-log .split > *, #recording-bar, #deployment-call-log, #deployment-paused *")]
+        .filter((box) => box.checkVisibility() && box.scrollWidth > box.clientWidth + 1 && getComputedStyle(box).display !== "inline").map((box) => box.id || box.className || box.tagName)"""
+    open_log(recorded)
+    assert recorded.evaluate(wide) == []
+    choose_call(recorded, call)
+    panel = recorded.locator("#deployment-call-log")
+    for name, line in (("Richiesta", f"p={script}".replace("&", "%26")), ("Risposta", "Esito: 200")):
+        recording_tab(recorded, name)
+        expect(panel).to_contain_text(line)
+        expect(panel).to_contain_text(script + long)
+        assert recorded.evaluate(wide) == [], name
+        assert panel.evaluate("box => { const top = box.scrollTop; box.scrollTop = box.scrollHeight; return top; }") == 0  # each tab from its beginning
+        assert panel.evaluate("box => box.clientHeight") >= 100
+    expect(panel.locator("img, script")).to_have_count(0)
+    assert "run" not in recorded.title()
+
+
+def test_recordings_are_deleted(recorded, calls, data):
+    url = f"{recorded.base}/d/alfa"
+    first, _ = call_id(calls.post(url)), call_id(calls.post(url))
+    open_log(recorded)
+    marks, notice = recorded.locator("#deployment-calls .sign"), recorded.locator("#deployment-paused")
+    expect(marks).to_have_count(2)
+    expect(notice).to_contain_text("2 chiamate su 100")
+    choose_call(recorded, first)
+    recorded.click("#delete-recordings")
+    dialog = recorded.get_by_role("dialog", name="Eliminare le registrazioni di alfa in d?")
+    expect(dialog).to_contain_text("Se il debug è acceso, si spegne")
+    recorded.click("#dialog-buttons >> text=Annulla")
+    expect(dialog).to_be_hidden()
+    expect(marks).to_have_count(2)
+    recorded.click("#delete-recordings")
+    confirm = recorded.locator("#dialog-buttons .primary")
+    expect(confirm).to_have_text("Elimina")
+    expect(confirm).to_have_css("background-color", "rgb(179, 38, 30)")
+    confirm.click()
+    expect(marks).to_have_count(0)
+    expect(notice).to_be_hidden()
+    expect(recorded.locator("#recording-bar")).to_be_hidden()
+    expect(recorded.locator("#deployment-call-log")).to_be_focused()
+    expect(recorded.locator("#deployment-calls tr")).to_have_count(2)  # the log stays
+    assert recordings.ids(data, "d") == set() and recordings.debugging(data, "d") == {}
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_the_buttons_of_the_debug_are_readable(recorded, calls, scheme):
+    recorded.emulate_media(color_scheme=scheme)
+    call = call_id(calls.post(f"{recorded.base}/d/alfa"))
+    open_log(recorded)
+    choose_call(recorded, call)
+    assert contrast(recorded, "#delete-recordings", "color", "backgroundColor", under="body") >= 4.5
+    assert contrast(recorded, "#deployment-calls .sign", "color", "backgroundColor", under="body") >= 3
+    actions_ = "#delete-recordings, #deployment-paused button, [data-debug]"
+    for button in recorded.locator(actions_).all():
+        expect(button.locator(".icon")).to_have_count(1)
+        expect(button).not_to_be_empty()
+    recorded.click("#delete-recordings")
+    assert contrast(recorded, "#dialog-buttons .primary", "color", "backgroundColor") >= 4.5
+
+
 def day(days=0) -> str:
     """As the list shows it in Italian."""
     return (date.today() + timedelta(days)).strftime("%d/%m/%Y")
@@ -6517,7 +6966,7 @@ def test_activity_filters(console, data):
     open_activity(console)
     places, kind, project, token = console.locator("#action-rows td:nth-child(4)"), *(console.locator(f"#activity-{name}") for name in ("kind", "project", "token"))
     expect(places).to_have_text(["–", first.id, "p / tre", "p / due", "blog / uno"])
-    expect(kind.locator("option")).to_have_text(["Tutti", "Progetti", "Deployment", "Funzioni", "Catene", "Variabili", "Token", "Server"])
+    expect(kind.locator("option")).to_have_text(["Tutti", "Progetti", "Deployment", "Debug", "Funzioni", "Catene", "Variabili", "Token", "Server"])
     expect(project.locator("option")).to_have_text(["Tutti", "blog", "p"])
     expect(token.locator("option")).to_have_text(["Tutti", "Terminale", f"ci ({second.id})", f"ci ({first.id})"])
     token.select_option(f"ci ({first.id})")

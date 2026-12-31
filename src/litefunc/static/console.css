@@ -256,8 +256,11 @@ a.chip:hover { border-color: var(--kind); background: var(--bg); box-shadow: 0 0
 .warnings h3 { margin: 0 0 4px; font-size: 14px; }
 .warnings h3 .icon { margin-right: 6px; color: var(--variables); }
 .paused:empty { display: none; }
+.paused { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .work > .paused { flex: none; padding: 0 14px 10px; }
 .starts { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; }
+.starts > .row { flex-wrap: wrap; gap: 6px; }
+.warnings li button { padding: 2px 8px; vertical-align: middle; }
 .warnings ul { display: grid; gap: 4px; padding-left: 18px; list-style: disc; overflow-wrap: anywhere; }
 .steps > tbody > tr > td, .steps th { white-space: nowrap; vertical-align: middle; }
 .steps > tbody > tr:has(+ .more) > td { border-bottom: 0; }
@@ -498,7 +501,16 @@ a.link:hover { background: none; text-decoration: underline; }
   .calls td[data-head]::before { content: attr(data-head) ": "; color: var(--muted); }
   .calls td:first-child { flex-basis: 100%; }
 }
-.call-log { margin: 0; padding: 10px 14px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.calls td:first-child .sign { margin-left: 6px; color: var(--variables); }
+.call { display: flex; flex-direction: column; }
+.call > .bar { flex-wrap: wrap; }
+.call > .bar > button { white-space: normal; }
+.call > .call-log { flex: 1; min-height: 0; }
+.call-log { margin: 0; padding: 10px 14px; overflow: auto; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.call-log > * + * { margin: 10px 0 0; }
+.call-log dl { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); gap: 2px 16px; }
+.call-log dt { color: var(--muted); }
+.call-log dd { margin: 0; }
 table { border-collapse: collapse; width: 100%; }
 th { text-align: left; font-weight: 600; position: sticky; top: 0; background: var(--bg); }
 th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -586,6 +598,8 @@ dialog form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 #dialog-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; overflow-wrap: anywhere; }
 #dialog-content label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 #dialog-content label:has([type=checkbox], [type=radio]) { display: flex; align-items: baseline; gap: 8px; }
+#dialog-content :is(.limits, .limits label) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.limits p { flex-basis: 100%; }
 #dialog-content fieldset { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 5px; margin: 0; }
 #dialog-content li + li { margin-top: 10px; }
 #dialog-content .names { max-height: 160px; overflow: auto; }

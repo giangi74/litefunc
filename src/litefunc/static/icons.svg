@@ -16,6 +16,7 @@
   <symbol id="schedule" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/></symbol>
   <symbol id="warning" viewBox="0 0 24 24"><path d="M12 3l10 18H2zM12 10v5M12 18v.010"/></symbol>
   <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+  <symbol id="debug" viewBox="0 0 24 24"><path d="M8 9a4 4 0 0 1 8 0M7 9h10v5a5 5 0 0 1-10 0zM12 9v10M7 13H3M17 13h4M7.500 17L4 20M16.500 17l3.500 3M7 9L4 6M17 9l3-3"/></symbol>
   <symbol id="chains" viewBox="0 0 24 24"><rect x="2" y="8" width="12" height="8" rx="4"/><rect x="10" y="8" width="12" height="8" rx="4"/></symbol>
   <symbol id="variables" viewBox="0 0 24 24"><path d="M8 4c-3 0-1 7-4 8 3 1 1 8 4 8M16 4c3 0 1 7 4 8-3 1-1 8-4 8M10 10l4 4M14 10l-4 4"/></symbol>
   <symbol id="add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>

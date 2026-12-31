@@ -291,7 +291,12 @@
               <th data-text="log.error"></th>
             </tr></thead>
             <tbody id="deployment-calls"></tbody></table></div>
-          <pre id="deployment-call-log" class="call-log" tabindex="0" data-label="log.call"></pre>
+          <div class="call">
+            <div id="recording-bar" class="bar" hidden><div id="recording-tabs" role="tablist" data-label="log.call"></div>
+              <span class="spacer"></span>
+              <button id="delete-recordings"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="debug.delete"></span></button></div>
+            <div id="deployment-call-log" class="call-log" role="region" tabindex="0" data-label="log.call"></div>
+          </div>
         </div>
       </section>
     </main>
@@ -554,6 +559,7 @@
           <option value="" data-text="activity.all"></option>
           <option value="project" data-text="activity.projects"></option>
           <option value="deployment" data-text="sidebar.deployments"></option>
+          <option value="debug" data-text="debug.title"></option>
           <option value="function" data-text="sidebar.functions"></option>
           <option value="chain" data-text="sidebar.chains"></option>
           <option value="variables" data-text="sidebar.variables"></option>

@@ -1,7 +1,7 @@
 /** The page with all the projects, and the one of a project: what they contain and what is in service. */
 
 import {
-  $, accessSign, address, api, callsText, canLeavePage, chip, contentsText, el, errorText, formatDate, icon, itemChip, launchIcon, notIsolated, part, project, readServer, serviceChips, setAddress, showPage, stoppedPart, t, variablesChip,
+  $, accessSign, address, api, callsText, canLeavePage, chip, contentsText, countText, el, errorText, formatDate, icon, itemChip, launchIcon, notIsolated, part, project, queued, readServer, serviceChips, setAddress, showPage, stoppedPart, t, variablesChip,
 } from "./console.js";
 import { createdOn } from "./deployments.js";
 
@@ -42,15 +42,41 @@ const inService = (chips, otherwise = "overview.no") => (chips.length ? el("div"
 export const pausedIn = (deployments, of) =>
   deployments.flatMap(({ name: deployment, paused }) => Object.entries(paused).map(([name, since]) => ({ project: of, deployment, name, since })));
 
-/** The warning that something scheduled is not running. Each name opens its deployment, where it can start again. */
-export function pausedNotice(items) {
+/** A warning about some functions. Each name opens its deployment; `about` gives what there is to say, and to press. */
+function functionsNotice(image, title, items, about) {
   if (!items.length) return "";
-  const line = ({ project: of, deployment, name, since }) => {
-    const when = since ? t("paused.since", { date: createdOn(since) }) : t("paused.unreadable");
-    return el("li", {}, el("a", { class: "place quiet link", href: `#/${of ?? project}/deployments/${deployment}` }, name), ` · ${[of, deployment, when].filter(Boolean).join(" · ")}`);
+  const line = (item) => {
+    const { project: of, deployment, name } = item;
+    const [text, ...others] = about(item);
+    return el("li", {}, el("a", { class: "place quiet link", href: `#/${of ?? project}/deployments/${deployment}` }, name), ` · ${[of, deployment, text].filter(Boolean).join(" · ")}`, ...others);
   };
-  return el("div", { class: "warnings", role: "note" }, el("h3", {}, icon("pause"), t("paused.title")), el("ul", {}, ...items.map(line)));
+  return el("div", { class: "warnings", role: "note" }, el("h3", {}, image, title), el("ul", {}, ...items.map(line)));
 }
+
+/** The warning that something scheduled is not running. In its deployment it can start again. */
+export const pausedNotice = (items) =>
+  functionsNotice(icon("pause"), t("paused.title"), items, ({ since }) => [since ? t("paused.since", { date: createdOn(since) }) : t("paused.unreadable")]);
+
+/** The functions being debugged in some deployments, as `debugNotice` wants them. `of` is as above. */
+export const debugIn = (deployments, of) =>
+  deployments.flatMap(({ name: deployment, debug }) => Object.entries(debug).map(([name, limits]) => ({ project: of, deployment, name, ...limits })));
+
+/** The warning that the calls of some functions are being recorded, with a button to stop. `refresh` opens the same page again. */
+export const debugNotice = (items, refresh) =>
+  functionsNotice(icon("debug"), t("debug.on"), items, ({ deployment, name, until, calls, recorded }) => {
+    const [date, today] = [until, Date.now() / 1000].map((seconds) => formatDate(seconds, { dateStyle: "short" }));
+    const end = t(date === today ? "debug.until" : "debug.until_day", { time: formatDate(until, { timeStyle: "short" }), date });
+    const stop = queued(async () => {
+      if (!button.isConnected) return; // pressed twice
+      await api("DELETE", `/deployments/${deployment}/debug/${name}`);
+      await refresh();
+      const page = document.querySelector("main:not([hidden])");
+      page.tabIndex = -1;
+      page.focus(); // the button is gone
+    }, false);
+    const button = el("button", { "aria-label": `${t("debug.stop")} ${name} · ${deployment}`, onclick: stop }, icon("cancel"), t("debug.stop_short"));
+    return [`${end} · ${t("debug.count", { count: countText("calls", recorded), calls })} `, button];
+  });
 
 /** The warning that the engine is stopped. `since` is its last sign of life, 0 if there has never been one, null if it is running. */
 export function silentNotice(since, ...more) {
@@ -88,7 +114,8 @@ export async function showHome() {
   $("home-start").hidden = Boolean(failure) || found.length > 0;
   $("home-new-project").hidden = !$("home-start").hidden; // the first step has its own
   $("home-projects").replaceChildren(...found.map(homeRow));
-  $("home-paused").replaceChildren(server ? stoppedNotice(server) : "", pausedNotice(found.flatMap(({ name, deployments }) => pausedIn(deployments ?? [], name))));
+  const everywhere = (items) => found.flatMap(({ name, deployments }) => items(deployments ?? [], name));
+  $("home-paused").replaceChildren(server ? stoppedNotice(server) : "", pausedNotice(everywhere(pausedIn)), debugNotice(everywhere(debugIn), showHome));
 }
 
 function homeRow({ name, error, functions, chains, variables, deployments, calls, errors }) {

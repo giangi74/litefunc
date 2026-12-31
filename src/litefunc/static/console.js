@@ -259,7 +259,7 @@ const isChain = (id) => id.startsWith("chains/");
 const nameOf = (id) => id.split("/").at(-1);
 const functionPath = (rest = "", id = fn.id) => `/projects/${project}/${id}${rest}`;
 const isOpen = (path) => Boolean(fn) && functionPath() === path;
-const formatDate = (seconds) => new Date(seconds * 1000).toLocaleString(language, { dateStyle: "short", timeStyle: "medium" });
+const formatDate = (seconds, options = { dateStyle: "short", timeStyle: "medium" }) => new Date(seconds * 1000).toLocaleString(language, options);
 
 let toastTimer;
 function toast(text) {
@@ -2274,21 +2274,27 @@ async function loadCalls() {
 
 /**
  * Fills a table of calls, which are only the errors if `errors` says so. `who` gives the contents of the second and third
- * column, and `head` is the name of the third. A click on a call shows its whole number and its log.
+ * column, and `head` is the name of the third. A click on a call shows its whole number and its log, then `open` gets the
+ * call: null as long as none is chosen.
  */
-function renderCalls(calls, errors, table, text, who, head = t("log.version")) {
+function renderCalls(calls, errors, table, text, who, head = t("log.version"), open = () => {}) {
+  let chosen;
   text.textContent = t("log.choose");
+  open(null);
   table.replaceChildren(
     ...calls.map((call) => {
       const show = action(async () => {
+        chosen = call;
         const { log } = await api("GET", `/calls/${call.id}`);
+        if (chosen !== call || !row.isConnected) return; // meanwhile another one was chosen, or the list was read again
         for (const other of table.children) other.setAttribute("aria-current", String(other === row));
         const token = call.token && t("log.token", { name: call.token_name, id: call.token });
         text.replaceChildren(el("span", { class: "muted" }, ...dotted(t("log.number", { id: call.id }), token)), `\n\n${log || t("result.no_messages")}`);
+        open(call);
       });
       const [from, version] = who(call);
       const row = el("tr", {},
-        el("td", {}, el("button", { onclick: show }, formatDate(call.start)), el("code", { class: "muted" }, call.id)),
+        el("td", {}, el("button", { onclick: show }, formatDate(call.start)), el("code", { class: "muted" }, call.id), call.recorded ? sign(icon("debug"), t("debug.recorded")) : ""),
         el("td", {}, ...from),
         el("td", { "data-head": head }, version),
         el("td", { "data-head": t("log.status"), class: call.status >= 400 ? "error" : "" }, String(call.status)),
