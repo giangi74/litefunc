@@ -151,6 +151,7 @@ export async function showProject() {
   const scheduled = found?.functions.some((f) => f.scheduled);
   $("overview-paused").replaceChildren(scheduled ? stoppedNotice(server) : "", pausedNotice(pausedIn(found?.deployments ?? [])));
   if (!found) return;
+  found.variables.unshift(...found.metagroups); // in the same table, first as in the sidebar
   for (const [part, cells] of Object.entries(PARTS)) {
     $(`overview-${part}-count`).textContent = found[part].length;
     $(`overview-${part}`).replaceChildren(...found[part].map((item) => el("tr", {}, ...cells(item).map((cell) => el("td", {}, ...[cell].flat())))));

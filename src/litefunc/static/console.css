@@ -356,7 +356,24 @@ a.link:hover { background: none; text-decoration: underline; }
 #show-text { margin-top: 10px; }
 .used { display: flex; flex-wrap: wrap; gap: 20px 60px; }
 .used li { overflow-wrap: anywhere; }
-#group-wrong:empty { display: none; }
+#group-wrong:empty, #metagroup-error:empty { display: none; }
+.sequence p, .result p { margin: 4px 0 10px; }
+#metagroup-order { display: grid; gap: 4px; max-width: 640px; margin: 0; padding: 0; list-style: none; counter-reset: place; }
+#metagroup-order li { display: flex; align-items: center; gap: 2px; counter-increment: place; }
+#metagroup-order li::before { content: counter(place); width: 22px; color: var(--muted); font-variant-numeric: tabular-nums; }
+#metagroup-order .who { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; overflow-wrap: anywhere; }
+#metagroup-order .down .icon { rotate: 180deg; }
+#show-values { margin: 8px 0; }
+.report #metagroup-result :is(th, td) { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.report #metagroup-result tr { cursor: default; background: none; }
+#metagroup-result s { color: var(--muted); }
+@media (max-width: 600px) {
+  #metagroup-result, #metagroup-result tbody { display: block; }
+  #metagroup-result thead { display: none; }
+  #metagroup-result tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  #metagroup-result td { padding: 0; border: 0; }
+  #metagroup-result td:empty { display: none; }
+}
 @media (max-width: 1000px) {
   .variables-list, .variables-list tbody { display: block; }
   .variables-list thead { display: none; }

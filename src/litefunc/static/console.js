@@ -4,6 +4,7 @@ import { connectCompose, openCompose } from "./compose.js";
 import { closePages, connectPages, openDeployment, putIn } from "./deployments.js";
 import { closeFiles, connectFiles, drawFiles } from "./files.js";
 import { canLeaveGroup, connectGroupPage, groupHasUnsaved, openGroup } from "./group.js";
+import { connectMetagroupPage, openMetagroup } from "./metagroup.js";
 import { pausedNotice, showHome, showProject, silentNotice } from "./overview.js";
 import { connectSettings, showSettings } from "./settings.js";
 import { connectSchedule, readRetry, readSchedule, showRetry, showSchedule } from "./schedule.js";
@@ -11,7 +12,7 @@ import { showTemplates } from "./templates.js";
 import { connectTokens, forgetSecret, showNewToken, showTokens } from "./tokens.js";
 
 export {
-  $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, contentsText, countText, defaultTest, diffFile, dotted, download, editForm, editor, el, encodePath, errorText, FIXED, fn, forgetFile, FORM, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, holdFocus, icon, isChain, isDirty, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
+  $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, contentsText, countText, defaultTest, diffFile, dotted, download, editForm, editor, el, encodePath, errorText, FIXED, fn, forgetFile, FORM, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, groups, holdFocus, icon, isChain, isDirty, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
   nameInput, nameOf, newerPart, noResult, notIsolated, offerToSave, openFile, openForm, openTabs, openTest, parsePairs, part, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, saveFile, serviceChips,
   setAddress, setContent, showPage, stoppedPart, syncWithDisk, t, toast, usualOrigin, variablesChip, versionChip,
 };
@@ -608,8 +609,8 @@ async function openAddress(address = location.hash, anew = false) {
 async function loadSidebar(...wanted) {
   const projects = await api("GET", "/projects");
   const chosen = [...wanted, project, projects[0]].find((name) => projects.includes(name)) ?? null;
-  const kinds = ["functions", "chains", "variables", "deployments"];
-  const [found, chains, foundGroups, deployments] = await Promise.all(kinds.map((kind) => (chosen ? api("GET", `/projects/${chosen}/${kind}`) : [])));
+  const kinds = ["functions", "chains", "variables", "metagroups", "deployments"];
+  const [found, chains, foundGroups, foundMetagroups, deployments] = await Promise.all(kinds.map((kind) => (chosen ? api("GET", `/projects/${chosen}/${kind}`) : [])));
   // only now that everything has been read: what is open must always belong to the open project
   if (chosen !== project) {
     closeFunction();
@@ -624,11 +625,13 @@ async function loadSidebar(...wanted) {
 
   functions = found;
   groups = foundGroups;
+  metagroups = foundMetagroups;
+  $("new-metagroup").disabled = !groups.length; // it is made of groups
   const pauseSign = ({ paused }) => (Object.keys(paused).length ? sign(icon("pause"), t("paused.title")) : "");
   const items = {
     deployments: deployments.map((d) => sidebarItem(`deployments/${d.name}`, "", pauseSign(d))),
     chains: chains.map((c) => sidebarItem(`chains/${c.name}`)),
-    variables: groups.map((name) => sidebarItem(`variables/${name}`)),
+    variables: [...metagroups.map((name) => sidebarItem(`variables/${name}`, sign(icon("metagroups"), t("metagroup.title")))), ...groups.map((name) => sidebarItem(`variables/${name}`))],
   };
   for (const [kind, nodes] of Object.entries(items)) {
     $(kind).replaceChildren(...nodes);
@@ -652,9 +655,10 @@ const groupKey = () => `litefunc-group-${project}`; // the variables chosen by h
 /** The variables for the trials: the wanted group or, without one, the last chosen by hand. */
 function renderGroupChoice(wanted) {
   const remembered = localStorage.getItem(groupKey());
-  const chosen = wanted ?? (groups.includes(remembered) ? remembered : "");
+  const known = [...metagroups, ...groups];
+  const chosen = wanted ?? (known.includes(remembered) ? remembered : "");
   // a wanted group that no longer exists stays in the menu: the trial then says so, instead of using other variables
-  const names = !chosen || groups.includes(chosen) ? groups : [...groups, chosen];
+  const names = !chosen || known.includes(chosen) ? known : [...known, chosen];
   $("group-choice").replaceChildren(el("option", { value: "" }, t("run.no_variables")), ...names.map((name) => el("option", {}, name)));
   $("group-choice").value = chosen;
 }
@@ -696,6 +700,7 @@ async function deleteProject() {
 const sidebarItems = () => [...$("sidebar").querySelectorAll("[data-id]")];
 let functions = []; // all of them, as last read from the service
 let groups = []; // of variables, likewise
+let metagroups = []; // likewise. They have other names than the groups, and are chosen in the same places
 let chosenTag = null;
 
 function openItem(id, tab, version) {
@@ -703,6 +708,7 @@ function openItem(id, tab, version) {
   if (kind === "deployments" && tab === "activate" && version) return openActivation(name, version);
   if (kind === "deployments" && tab === "new-version") return openCompose({ deployment: name });
   if (kind === "deployments") return openDeployment(name, tab);
+  if (metagroups.includes(name) && kind === "variables") return openMetagroup(name);
   return kind === "variables" ? openGroup(name) : openFunction(id, tab);
 }
 
@@ -788,7 +794,7 @@ function showPage(page, id = null) {
   }
   shown = id;
   shownPage = page;
-  for (const other of ["home-page", "project-page", "group-page", "deployment-page", "activation-page", "compose-page", "work", "dashboard", "monitor", "tokens", "new-token", "activity", "templates", "settings"]) $(other).hidden = other !== page;
+  for (const other of ["home-page", "project-page", "group-page", "metagroup-page", "deployment-page", "activation-page", "compose-page", "work", "dashboard", "monitor", "tokens", "new-token", "activity", "templates", "settings"]) $(other).hidden = other !== page;
   if (page !== "new-token") forgetSecret();
   document.querySelector(".menu:popover-open")?.hidePopover(); // it is about the page of before
   for (const node of document.querySelectorAll("[data-project]")) node.textContent = project;
@@ -998,7 +1004,10 @@ async function putOpenIn(deployment) {
 
 /** The label of something in the sidebar, which opens its page. */
 const itemChip = (id, parts, image) => chip(id.split("/")[0], nameOf(id), parts, { href: `#/${project}/${id}`, image });
-const variablesChip = (name) => itemChip(`variables/${name}`, [], sign(icon("variables"), t("sidebar.variables")));
+const variablesChip = (name) => {
+  const image = metagroups.includes(name) ? sign(icon("metagroups"), t("metagroup.title")) : sign(icon("variables"), t("sidebar.variables"));
+  return itemChip(`variables/${name}`, [], image);
+};
 
 const COUNTS = {
   deployments: ["count.deployment", "count.deployments"],
@@ -2576,6 +2585,7 @@ function connect() {
   connectPages();
   connectCompose();
   connectGroupPage();
+  connectMetagroupPage();
   connectSchedule();
   connectTokens();
   connectActivity();
@@ -2625,6 +2635,7 @@ function connect() {
 
   window.addEventListener("focus", queued(async () => (await syncWithDisk()) && tab === "versions" && (await renderVersions())));
   window.addEventListener("focus", queued(() => !$("app").hidden && !$("group-page").hidden && openGroup($("group-title").textContent), false));
+  window.addEventListener("focus", queued(() => !$("app").hidden && !$("metagroup-page").hidden && !openForm && openMetagroup($("metagroup-title").textContent), false));
   // between the two events the browser takes the focus away if the address is also an id, as for the pages of the server
   window.addEventListener("popstate", () => window.addEventListener("hashchange", holdFocus(), { once: true }));
   window.addEventListener("hashchange", () => {
@@ -2640,7 +2651,7 @@ function connect() {
     (e) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || $("app").hidden || $("dialog").open || $("files-dialog").open) return;
       const commands = $("work").hidden ? {} : { s: save, Enter: action(run) };
-      if (!$("group-page").hidden) commands.s = $("save-group").onclick;
+      for (const page of ["group", "metagroup"]) if (!$(`${page}-page`).hidden) commands.s = $(`save-${page}`).onclick;
       const command = commands[e.key];
       if (!command) return;
       e.preventDefault();

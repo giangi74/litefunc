@@ -2,7 +2,7 @@
  * The page of a group of variables.
  * This module and console.js import each other: use what is imported only inside functions.
  */
-import { $, api, ask, askAndSend, canLeavePage, chip, el, icon, itemChip, leaveFor, loadSidebar, nameInput, nameOf, offerToSave, part, project, queued, redraw, renderTabs, resolveConflict, setAddress, showPage, t, toast } from "./console.js";
+import { $, api, ask, askAndSend, canLeavePage, chip, el, icon, itemChip, leaveFor, loadSidebar, nameInput, nameOf, offerToSave, part, project, queued, redraw, renderTabs, resolveConflict, setAddress, showPage, t, toast, variablesChip } from "./console.js";
 import { showProject } from "./overview.js";
 import { edgeSpaces, hasSecrets, isBlank, readText, rowErrors, writeText } from "./variables.js";
 
@@ -183,15 +183,21 @@ export async function openGroup(name) {
     setGroup(found);
   } else if (found.fingerprint !== group.fingerprint && !groupHasUnsaved()) setGroup(found); // the same text stays as it is, with its visible values
   $("group-title").textContent = name;
-  redraw(
-    $("group-deployments"),
-    ...found.deployments.map((d) => el("li", {}, itemChip(`deployments/${d.name}`, [part("version", d.version)]), d.active ? ` (${t("deployment.active")})` : "")),
-  );
-  $("group-unused").hidden = found.deployments.length > 0;
   group.tests = found.tests;
-  redraw($("group-tests"), ...found.tests.map(({ id, test }) => el("li", {}, chip(id.split("/")[0], nameOf(id), [], { href: `#/${project}/${id}/test` }), ` · ${test}`)));
-  $("group-untested").hidden = found.tests.length > 0;
+  showUses("group", found);
   showGroup();
+}
+
+/** The deployments and the tests that use a group or a metagroup, in the lists of its page. */
+export function showUses(page, { deployments, tests }) {
+  const through = (use) => (use.through ? [" ", variablesChip(use.through)] : []);
+  redraw(
+    $(`${page}-deployments`),
+    ...deployments.map((d) => el("li", {}, itemChip(`deployments/${d.name}`, [part("version", d.version)]), d.active ? ` (${t("deployment.active")})` : "", ...through(d))),
+  );
+  $(`${page}-unused`).hidden = deployments.length > 0;
+  redraw($(`${page}-tests`), ...tests.map((test) => el("li", {}, chip(test.id.split("/")[0], nameOf(test.id), [], { href: `#/${project}/${test.id}/test` }), ` · ${test.test}`, ...through(test))));
+  $(`${page}-untested`).hidden = tests.length > 0;
 }
 
 function showGroup() {
@@ -199,22 +205,31 @@ function showGroup() {
   showPage("group-page", `variables/${group.name}`);
 }
 
-/** Before changing what active deployments use. Only names, never values. */
-async function confirmChanges({ deployments, required, ...names }) {
-  const changes = Object.entries(names).filter(([, list]) => list.length);
+const throughText = ({ name, through }) => (through ? t("group.through", { name, metagroup: through }) : name);
+
+/** Before changing what active deployments use, also through `metagroups`. Only names, never values. */
+export async function confirmChanges(name, { deployments, required, metagroups = [], ...names }, inService = "group.in_service") {
+  const labels = { added: t("group.added"), changed: t("group.changed"), removed: t("group.removed") };
+  const lines = (found) => Object.entries(labels).filter(([kind]) => found[kind].length).map(([kind, label]) => el("li", {}, `${label}: ${found[kind].join(", ")}`));
+  const changes = lines(names);
   if (!deployments.length || !changes.length) return true;
   const stuck = required.some(({ strict }) => strict);
   const needed = ({ strict, names, ...where }) => t(strict ? "group.strict" : "group.needed", { ...where, names: names.join(", ") });
   const reasons = required.length ? [el("div", { class: "warnings", role: "note" }, el("ul", {}, ...required.map((lost) => el("li", {}, needed(lost)))))] : [];
-  if (stuck) return Boolean(await ask(t("group.not_saved", { name: group.name }), reasons, [])); // only Cancel
-  const labels = { added: t("group.added"), changed: t("group.changed"), removed: t("group.removed") };
+  if (stuck) return Boolean(await ask(t("group.not_saved", { name }), reasons, [])); // only Cancel
+  const inside = metagroups.flatMap((metagroup) => {
+    const covered = Object.entries(metagroup.covered).map(([variable, by]) => el("li", {}, t("group.covered_by", { variable, group: by })));
+    const found = [...lines(metagroup), ...covered];
+    return [el("p", {}, t(found.length ? "group.in_metagroup" : "group.same_in_metagroup", { name: metagroup.name })), ...(found.length ? [el("ul", {}, ...found)] : [])];
+  });
   const content = [
-    el("p", {}, t("group.in_service", { deployments: deployments.map((d) => d.name).join(", ") })),
-    el("ul", {}, ...changes.map(([kind, list]) => el("li", {}, `${labels[kind]}: ${list.join(", ")}`))),
+    el("p", {}, t(inService, { deployments: deployments.map(throughText).join(", ") })),
+    el("ul", {}, ...changes),
+    ...inside,
     ...reasons,
     el("p", {}, t("group.from_now")),
   ];
-  return Boolean(await ask(t("group.save_title", { name: group.name }), content, [["ok", t("action.save"), icon("save")]]));
+  return Boolean(await ask(t("group.save_title", { name }), content, [["ok", t("action.save"), icon("save")]]));
 }
 
 /** Saves the open group. False if the user stopped, or has something to put right first. */
@@ -227,7 +242,7 @@ async function saveGroup() {
   }
   while (groupHasUnsaved()) {
     const text = current();
-    if (!(await confirmChanges(await api("POST", `${groupPath()}/changes`, { text })))) return false;
+    if (!(await confirmChanges(group.name, await api("POST", `${groupPath()}/changes`, { text })))) return false;
     try {
       const saved = await api("PUT", groupPath(), { text, fingerprint: group.fingerprint });
       Object.assign(group, { text, fingerprint: saved.fingerprint });
@@ -275,11 +290,15 @@ async function newGroup() {
   $("group-rows").querySelector("input")?.focus();
 }
 
+/** `tests` are those that will stop without it. */
+export async function askToDeleteGroup(title, text, tests) {
+  const content = [el("p", {}, text)];
+  if (tests.length) content.push(el("p", {}, t("group.delete_tests")), el("ul", {}, ...tests.map(({ id, test }) => el("li", {}, `${nameOf(id)} · ${test}`))));
+  return Boolean(await ask(title, content, [["ok", t("action.delete"), icon("delete")]]));
+}
+
 async function deleteGroup() {
-  const buttons = [["ok", t("action.delete"), icon("delete")]];
-  const content = [el("p", {}, t("group.delete_text"))];
-  if (group.tests.length) content.push(el("p", {}, t("group.delete_tests")), el("ul", {}, ...group.tests.map(({ id, test }) => el("li", {}, `${nameOf(id)} · ${test}`))));
-  if (!(await ask(t("group.delete_title", { name: group.name }), content, buttons))) return;
+  if (!(await askToDeleteGroup(t("group.delete_title", { name: group.name }), t("group.delete_text"), group.tests))) return;
   await api("DELETE", groupPath());
   group = null;
   await loadSidebar();

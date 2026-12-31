@@ -81,6 +81,22 @@ export function readText(text) {
   return { lines, rows, comments, wrong: null };
 }
 
+/**
+ * What a metagroup gives: the variables of its groups one after the other, and the last one wins. Each one says from which `group`
+ * it comes, and in `covered` what it takes the place of. In the same order in which the service puts them together.
+ */
+export function combine(order, texts) {
+  const found = new Map();
+  for (const group of order) {
+    for (const { name, value, secret } of readText(texts[group]).rows) {
+      const before = found.get(name);
+      const covered = !before ? [] : before.group === group ? before.covered : [...before.covered, before]; // twice in a group: the second one
+      found.set(name, { name, value, secret, group, covered });
+    }
+  }
+  return [...found.values()];
+}
+
 const assignment = ({ name, value }, comment) => `${name}=${quote(value, comment) ?? value}${comment}`;
 
 /** The variable with its mark and its description. */

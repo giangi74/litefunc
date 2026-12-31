@@ -30,7 +30,7 @@ from litefunc.drafts import TEMPLATES, save_template, translate
 from litefunc.executor import Outcome
 from litefunc.functions import Required, parse_variables, publish, read_settings
 from litefunc.i18n import t
-from litefunc.projects import create_group, group_file
+from litefunc.projects import create_group, create_metagroup, group_file, members
 from litefunc.sandbox import Isolation
 from litefunc.schedules import Retry, Time, next_run
 from litefunc.state import engine_folder
@@ -41,7 +41,7 @@ expect = sync_api.expect
 if not (STATIC / "monaco").exists():
     pytest.skip("the Monaco editor is not installed", allow_module_level=True)
 
-MODULES = ("console.js", "deployments.js", "overview.js", "activation.js", "compose.js", "group.js", "variables.js", "schedule.js", "tokens.js", "activity.js", "templates.js", "settings.js", "files.js", "theme.js")
+MODULES = ("console.js", "deployments.js", "overview.js", "activation.js", "compose.js", "group.js", "metagroup.js", "variables.js", "schedule.js", "tokens.js", "activity.js", "templates.js", "settings.js", "files.js", "theme.js")
 SCRIPTS = "\n".join((STATIC / name).read_text(encoding="utf-8") for name in MODULES)
 
 
@@ -2450,6 +2450,143 @@ def test_removing_a_variable_that_a_function_needs(console, deployed, data, proj
     else:
         expect(console.locator("#toast")).to_contain_text("salvat")
         assert group_file(project, "prod").read_text() == ""
+
+
+@pytest.fixture
+def both(console, project):
+    """The metagroup "both", open: "common" and then "live", which wins. There is also the group "extra"."""
+    for name, text in (("common", "HOST=uno\nLANG=it"), ("live", "HOST=due # [secret]\nUSER="), ("extra", "LANG=en")):
+        create_group(project, name)
+        group_file(project, name).write_text(text)
+    create_metagroup(project, "both", ["common", "live"])
+    console.reload()
+    console.wait_for_selector(".view-line")
+    console.click("#variables >> text=both")
+    expect(console.locator("#metagroup-title")).to_have_text("both")
+    return console
+
+
+def order_of(page):
+    return page.locator("#metagroup-order .chip")
+
+
+def result_of(page):
+    return page.locator("#metagroup-rows tr")
+
+
+def test_a_metagroup_shows_where_each_value_comes_from(both):
+    expect(both.locator("#variables li")).to_have_text(["both", "common", "extra", "live"])
+    expect(both.locator("#variables [aria-label=Metagruppo]")).to_have_count(1)
+    expect(both).to_have_url(re.compile("#/p/variables/both$"))
+    dots = "•" * 8
+    expect(result_of(both)).to_have_text([f"HOST{dots}livecommon uno", "LANGitcommon", "USERvuotolive"])
+    both.click("#show-values")
+    expect(result_of(both).first).to_have_text("HOSTduelivecommon uno")
+    both.focus(".up >> nth=1")
+    both.keyboard.press("Enter")
+    expect(order_of(both)).to_have_text(["live", "common"])
+    expect(result_of(both).first).to_have_text("HOSTunocommonlive due")
+    expect(both.locator("#metagroup-order li:first-child .down")).to_be_focused()  # the other one is off
+    both.click("#show-values")
+    expect(result_of(both).first).to_have_text(f"HOSTunocommonlive {dots}")  # also what is covered
+    both.click("#metagroup-order >> text=live")
+    expect(both.locator("#dialog-content")).to_contain_text("«both»")
+    both.click("#dialog-buttons >> text=Scarta")
+    expect(both.locator("#group-title")).to_have_text("live")
+
+
+def test_changing_a_metagroup(both, project):
+    both.select_option("#metagroup-choice", "extra")
+    both.click("#add-group")
+    expect(order_of(both)).to_have_text(["common", "live", "extra"])
+    expect(both.locator("#metagroup-more")).to_be_hidden()  # there are no others
+    expect(result_of(both).nth(1)).to_have_text("LANGenextracommon it")
+    both.click("#metagroup-order li:first-child .remove")
+    expect(both.locator("#metagroup-order li:first-child .remove")).to_be_focused()
+    assert members(project, "both") == ["common", "live"]
+    both.keyboard.press("ControlOrMeta+s")
+    expect(both.locator("#toast")).to_have_text("«both» salvato")
+    assert members(project, "both") == ["live", "extra"]
+
+    (project / "variables/both.yaml").write_text("groups: [common]")
+    both.click("#metagroup-order li:first-child .remove")
+    both.click("#save-metagroup")
+    expect(both.locator("#dialog-title")).to_be_visible()
+    both.click("#dialog-buttons [value=disk]")
+    expect(order_of(both)).to_have_text(["common"])
+    both.click(".remove")
+    both.click("#save-metagroup")
+    expect(both.locator("#toast")).to_contain_text("almeno un gruppo")
+    assert members(project, "both") == ["common"]
+
+
+def test_a_metagroup_with_a_group_that_cannot_be_read(both, project):
+    group_file(project, "live").write_text("solo un segreto")
+    both.click("#variables >> text=common")
+    both.click("#variables >> text=both")
+    expect(both.locator("#metagroup-order li").nth(1)).to_contain_text("riga 1")
+    expect(both.locator("#metagroup-result")).to_be_hidden()
+    expect(both.locator("#metagroup-page")).not_to_contain_text("segreto")
+    both.click("#metagroup-order li:last-child .remove")
+    expect(result_of(both)).to_have_text(["HOSTunocommon", "LANGitcommon"])
+
+
+def test_creating_and_deleting_a_metagroup(console, project):
+    expect(console.locator("#new-metagroup")).to_be_disabled()  # there are no groups
+    create_group(project, "prod")
+    console.reload()
+    console.click("#new-metagroup")
+    console.fill("#dialog-content input", "prod")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#dialog-error")).to_contain_text("esiste già")
+    console.fill("#dialog-content input", "tutto")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#metagroup-title")).to_have_text("tutto")
+    expect(order_of(console)).to_have_text(["prod"])
+    console.click("#variables >> text=prod")
+    console.click("#delete-group")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#toast")).to_contain_text("metagruppi: tutto")
+    console.click("#variables >> text=tutto")
+    console.click("#delete-metagroup")
+    console.click("#dialog-buttons .primary")
+    expect(console.locator("#variables li")).to_have_text(["prod"])
+    assert not (project / "variables/tutto.yaml").exists()
+
+
+def test_a_group_used_through_a_metagroup(both, data, project):
+    publish(project, "alfa")
+    create_deployment(data, "p", "negozio", {"functions": {"alfa": "0001"}, "chains": {}, "variables": "both"})
+    activate(data, "negozio", "0001")
+    both.click("#variables >> text=common")
+    expect(both.locator("#group-deployments li")).to_have_text(["negozio 0001 (attiva) both"])
+    field(both, 0, "value").fill("tre")
+    field(both, 1, "value").fill("en")
+    both.click("#save-group")
+    said = both.locator("#dialog-content")
+    expect(said).to_contain_text("negozio (attraverso both)")
+    expect(said).to_contain_text("Nel metagruppo «both»:Cambiate: LANGHOST è coperta da «live»: non cambia")
+    both.click("#dialog-buttons .primary")
+    expect(both.locator("#toast")).to_contain_text("salvat")
+    both.click("#variables >> text=both")
+    both.click("#metagroup-order li:first-child .remove")
+    both.click("#save-metagroup")
+    expect(said).to_contain_text("Questo metagruppo è usato da deployment attivi: negozio.Eliminate: LANG")
+    both.click("#dialog-buttons >> text=Annulla")
+    assert members(project, "both") == ["common", "live"]
+    both.click("#open-project")
+    both.click("#dialog-buttons >> text=Scarta")
+    expect(both.locator("#overview-variables tr").first).to_have_text(re.compile("^both3negozio"))
+
+
+def test_a_trial_with_a_metagroup(both, make):
+    make("beta", "def handler(event, context): return context.env['LANG']")
+    both.reload()
+    both.click("#functions >> text=beta")
+    both.select_option("#group-choice", "both")
+    both.click("#run")
+    expect(both.locator("#outcome")).to_have_text(re.compile(r"^OK 200"))
+    expect(both.locator("#result")).to_contain_text("it")
 
 
 def test_unused_group_is_saved_without_asking(console, project):
