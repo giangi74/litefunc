@@ -12,6 +12,8 @@ RUN mkdir /filters && /usr/bin/python3 -I /docker/filters.py /docker/seccomp.jso
 
 FROM python:3.13-slim AS base
 RUN apt-get update && apt-get install -y --no-install-recommends bubblewrap && rm -rf /var/lib/apt/lists/*
+# this image has no bytecode, and a function cannot save it: every call would compile the standard library again
+RUN python -m compileall -q -j 0 /usr/local/lib/python3.*
 COPY --from=filters /filters /filters
 COPY --from=ghcr.io/astral-sh/uv:0.13.15 /uv /usr/local/bin/uv
 WORKDIR /app
@@ -20,7 +22,7 @@ COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --no-cache --locked --no-dev --no-install-project
 COPY src src
 COPY --from=monaco /monaco src/litefunc/static/monaco
-RUN uv sync --no-cache --locked --no-dev
+RUN uv sync --no-cache --locked --no-dev && python -m compileall -q src/litefunc/adapters
 # writable by anyone: the container user can be changed in compose.yaml
 RUN install -d -m 777 /environments
 

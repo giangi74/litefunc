@@ -30,6 +30,7 @@ Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò
 - I deployment hanno un'icona nuova, un pacco.
 - Nel job di Nomad un programma acceso che non risponde più riparte da solo, senza fermare l'altro. `docs/nomad.it.md` spiega che cosa aggiungere se più server condividono i dati.
 - Il README è più corto, con l'inglese in `README.md` e l'italiano in `README.it.md`. Nomad, proxy, limiti e il resto sono in `docs/`.
+- Ogni chiamata a una funzione parte più in fretta: nell'immagine la libreria standard di Python è già compilata, e prima si ricompilava ogni volta. Su un Mac una funzione vuota passa da circa 107 a 24 millisecondi. L'immagine cresce di meno di 30 MB.
 
 ### 0.20.0 (30-12-2026)
 
@@ -147,6 +148,7 @@ Up to 0.11.0 this is a summary, written afterwards. **Warning** marks what chang
 - Deployments have a new icon, a package.
 - In the Nomad job, a program that is running but no longer answers is started again by itself, without stopping the other one. `docs/nomad.md` says what to add if several servers share the data.
 - The README is shorter, with English in `README.md` and Italian in `README.it.md`. Nomad, proxy, limits and the rest are in `docs/`.
+- Every call to a function starts faster: in the image the standard library of Python is already compiled, while before it was compiled again each time. On a Mac an empty function goes from about 107 to 24 milliseconds. The image grows by less than 30 MB.
 
 ### 0.20.0 (2026-12-30)
 
