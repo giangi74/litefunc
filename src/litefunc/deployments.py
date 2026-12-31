@@ -16,7 +16,7 @@ from litefunc.chains import is_public, parse_chain
 from litefunc.drafts import version_folder
 from litefunc.functions import EngineError, is_valid_name, read_settings
 from litefunc.i18n import t
-from litefunc.projects import project_folder, read_group
+from litefunc.projects import project_folder, read_group, results, users_of
 from litefunc.schedules import Schedule
 
 
@@ -113,11 +113,14 @@ def lacking(data: Path, release: Release, variables: dict[str, str]) -> dict[str
     return found
 
 
-def losses(data: Path, project: str, before: dict[str, dict], after: dict[str, dict]) -> list[dict]:
+def losses(data: Path, project: str, group: str, content: dict | list) -> list[dict]:
     """
-    The functions in service that a change would leave without some of the variables they need. `before` and `after` have the
-    variables of each group that changes. What was already missing does not count, or nothing else could be saved.
+    The functions in service that a new content of a group, or of a metagroup, would leave without some of the variables they need,
+    also through a metagroup. What was already missing does not count, or nothing else could be saved.
     """
+    folder = project_folder(data, project)
+    names = users_of(folder, group)
+    before, after = results(folder, names), results(folder, names, {group: content})
     found = []
     for deployment in list_deployments(data, project):
         try:
@@ -126,7 +129,7 @@ def losses(data: Path, project: str, before: dict[str, dict], after: dict[str, d
             continue
         if release.variables not in after:
             continue
-        already = lacking(data, release, before[release.variables])
+        already = lacking(data, release, before.get(release.variables, {}))
         for function, lack in lacking(data, release, after[release.variables]).items():
             if names := [name for name in lack["names"] if name not in already.get(function, {"names": []})["names"]]:
                 found.append({"deployment": deployment["name"], "function": function, "names": names, "strict": lack["strict"]})
@@ -449,14 +452,16 @@ def describe(data: Path, name: str) -> dict:
 
 
 def deployments_using(data: Path, project: str, *, function: str | None = None, group: str | None = None) -> list[dict]:
-    """The versions of the deployments, active or not, that include the function or use the group."""
+    """The versions of the deployments, active or not, that include the function or use the group, also `through` a metagroup."""
+    groups = users_of(project_folder(data, project), group) if group is not None else []
     found = []
     for deployment in list_deployments(data, project):
         for version in describe(data, deployment["name"])["versions"]:
             if "error" in version:
                 continue
-            if (function is not None and function in version["functions"]) or (group is not None and group == version["variables"]):
-                found.append({"name": deployment["name"], "version": version["version"], "active": version["active"]})
+            if (function is not None and function in version["functions"]) or version["variables"] in groups:
+                through = {"through": version["variables"]} if groups and version["variables"] != group else {}
+                found.append({"name": deployment["name"], "version": version["version"], "active": version["active"]} | through)
     return found
 
 

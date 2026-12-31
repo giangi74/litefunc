@@ -60,6 +60,7 @@ from litefunc.functions import (
     Settings,
     draft_folder,
     function_folder,
+    is_valid_name,
     parse_settings,
     parse_variables,
 )
@@ -79,13 +80,23 @@ from litefunc.overview import (
 )
 from litefunc.projects import (
     changed_variables,
+    compared,
+    covering,
     create_group,
+    create_metagroup,
     create_project,
     delete_project,
     group_file,
     list_groups,
+    list_metagroups,
     list_projects,
+    members,
+    metagroup_file,
+    metagroup_text,
     project_folder,
+    read_group,
+    results,
+    users_of,
 )
 from litefunc.sandbox import Isolation, isolation
 from litefunc.schedules import next_run
@@ -414,7 +425,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     async def parts(request):
         """What a deployment can be made of."""
         folder = project(request)
-        return {"functions": functions_and_versions(folder), "chains": saved_chains(folder), "variables": list_groups(folder)}
+        return {"functions": functions_and_versions(folder), "chains": saved_chains(folder), "variables": [*list_metagroups(folder), *list_groups(folder)]}
 
     @api("GET", "/projects/{project}/overview", needs="read")
     async def project_overview(request):
@@ -433,18 +444,24 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         request.state.detail = name
         return JSONResponse({"name": name}, 201)
 
+    def active_ones(used: list[dict]) -> list[dict]:
+        return [{key: value for key, value in d.items() if key != "active"} for d in used if d["active"]]
+
     def requested_group(request: Request) -> tuple[Path, list[dict]]:
         """The file, and the versions of the deployments that use it."""
         file = group_file(project(request), request.path_params["group"])
         return file, deployments_using(data, project(request).name, group=file.stem)
 
+    def text_or_none(file: Path) -> dict:
+        try:
+            return drafts.read(file.parent, file.name)
+        except EngineError:  # a link to the outside: the functions can use it, the console cannot edit it. Or it has disappeared
+            return {"text": None, "fingerprint": None}
+
     @api("GET", "/projects/{project}/variables/{group}", needs="secrets", action="variables.read")
     async def read_group_file(request):
         file, used = requested_group(request)
-        try:
-            state = drafts.read(file.parent, file.name)
-        except EngineError:  # a link to the outside: the functions can use it, the console cannot edit it
-            state = {"text": None, "fingerprint": None}
+        state = text_or_none(file)
         tests = await run_in_threadpool(tests_using, project(request), file.stem)
         return {"name": file.stem, "text": state["text"], "fingerprint": state["fingerprint"], "deployments": used, "tests": tests}
 
@@ -466,7 +483,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     async def write_group(request):
         file, _ = requested_group(request)
         text, fingerprint = await fields(request, text=str, fingerprint=str)
-        new, old = parse_variables(text), {}
+        new = parse_variables(text)
         try:
             before = file.read_text(encoding="utf-8")
             old, changed = parse_variables(before), changed_variables(before, text)
@@ -474,7 +491,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
             detail = ", ".join(mark + logged_name(name, old, new) for mark, kind in marks.items() for name in changed[kind])
         except (OSError, ValueError):
             detail = "?"  # nobody knows what changes: better than wrong names
-        refuse_losses(losses(data, project(request).name, {file.stem: old}, {file.stem: new}))
+        refuse_losses(losses(data, project(request).name, file.stem, new))
         saved = drafts.write(file.parent, file.name, text, fingerprint)
         request.state.detail = detail
         return saved
@@ -484,18 +501,80 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         """What saving a text would do, and to which deployments in service. Only names, never values."""
         file, used = requested_group(request)
         [text] = await fields(request, text=str)
-        active = [{"name": d["name"], "version": d["version"]} for d in used if d["active"]]
-        before, old = file.read_text(encoding="utf-8", errors="replace"), {}
-        with suppress(ValueError):  # written by hand, and wrong
-            old = parse_variables(before)
-        required = losses(data, project(request).name, {file.stem: old}, {file.stem: parse_variables(text)})
-        return changed_variables(before, text) | {"deployments": active, "required": required}
+        folder, new = project(request), parse_variables(text)
+        changed = changed_variables(file.read_text(encoding="utf-8", errors="replace"), text)
+        reached = sorted({d["through"] for d in used if d["active"] and "through" in d})
+        before, metagroups = results(folder, reached), []
+        for name, after in results(folder, reached, {file.stem: new}).items():
+            covered = {v: by for v, by in covering(folder, name, file.stem).items() if any(v in names for names in changed.values())}
+            metagroups.append({"name": name, **compared(before.get(name, {}), after), "covered": covered})
+        required = losses(data, folder.name, file.stem, new)
+        return changed | {"deployments": active_ones(used), "metagroups": metagroups, "required": required}
 
     @api("DELETE", "/projects/{project}/variables/{group}", needs="secrets", action="variables.delete")
     async def delete_group(request):
         file, used = requested_group(request)
+        if metagroups := users_of(project(request), file.stem)[1:]:
+            raise EngineError(409, t("group.in_metagroups", name=file.stem, metagroups=", ".join(metagroups)))
         if used:
             raise EngineError(409, t("group.in_use", name=file.stem, versions=listed(used)))
+        file.unlink()
+
+    # ---------- metagroups ----------
+
+    @api("GET", "/projects/{project}/metagroups", needs="read")
+    async def metagroups(request):
+        return list_metagroups(project(request))
+
+    @api("POST", "/projects/{project}/metagroups", needs="secrets", action="metagroup.create")
+    async def new_metagroup(request):
+        name, groups = await fields(request, name=str, groups=list)
+        create_metagroup(project(request), name, groups)
+        request.state.detail = f"{name}: {', '.join(groups)}"
+        return JSONResponse({"name": name}, 201)
+
+    def requested_metagroup(request: Request) -> tuple[Path, list[dict]]:
+        file = metagroup_file(project(request), request.path_params["group"])
+        return file, deployments_using(data, project(request).name, group=file.stem)
+
+    @api("GET", "/projects/{project}/metagroups/{group}", needs="secrets", action="metagroup.read")
+    async def read_metagroup(request):
+        """With the texts of its groups, and of no other."""
+        folder, (file, used) = project(request), requested_metagroup(request)
+        fingerprint, error = text_or_none(file)["fingerprint"], None
+        try:
+            groups = members(folder, file.stem)
+        except EngineError as e:  # written by hand, and wrong: saving another list puts it right
+            groups, error = [], e.message
+        texts = {name: text_or_none(file.with_name(f"{name}.env"))["text"] for name in groups if is_valid_name(name)}
+        tests = await run_in_threadpool(tests_using, folder, file.stem)
+        return {"name": file.stem, "groups": groups, "error": error, "texts": texts, "fingerprint": fingerprint, "deployments": used, "tests": tests}
+
+    @api("PUT", "/projects/{project}/metagroups/{group}", needs="secrets", action="metagroup.save")
+    async def write_metagroup(request):
+        file, _ = requested_metagroup(request)
+        groups, fingerprint = await fields(request, groups=list, fingerprint=str)
+        text = metagroup_text(project(request), groups)
+        refuse_losses(losses(data, project(request).name, file.stem, groups))
+        saved = drafts.write(file.parent, file.name, text, fingerprint)
+        request.state.detail = ", ".join(groups)
+        return {"fingerprint": saved["fingerprint"]}
+
+    @api("POST", "/projects/{project}/metagroups/{group}/changes", needs="secrets")
+    async def metagroup_changes(request):
+        """As for a group: only names, never values."""
+        folder, (file, used) = project(request), requested_metagroup(request)
+        [groups] = await fields(request, groups=list)
+        metagroup_text(folder, groups)
+        before, after = results(folder, [file.stem]), read_group(folder, file.stem, {file.stem: groups})
+        required = losses(data, folder.name, file.stem, groups)
+        return compared(before.get(file.stem, {}), after) | {"deployments": active_ones(used), "required": required}
+
+    @api("DELETE", "/projects/{project}/metagroups/{group}", needs="secrets", action="metagroup.delete")
+    async def delete_metagroup(request):
+        file, used = requested_metagroup(request)
+        if used:
+            raise EngineError(409, t("metagroup.in_use", name=file.stem, versions=listed(used)))
         file.unlink()
 
     # ---------- deployments ----------

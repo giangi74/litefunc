@@ -170,13 +170,31 @@ def users_of(project: Path, group: str) -> list[str]:
     return found
 
 
+def results(project: Path, names: list[str], edited: dict | None = None) -> dict[str, dict[str, str]]:
+    """What each group or metagroup gives, as in `read_group`. One that cannot be read is left out: its calls are already stopped."""
+    found = {}
+    for name in names:
+        with suppress(EngineError):
+            found[name] = read_group(project, name, edited)
+    return found
+
+
+def covering(project: Path, name: str, group: str) -> dict[str, str]:
+    """In a metagroup, the variables of the groups that come after one, each with the group that wins."""
+    groups = members(project, name)
+    return {variable: later for later in groups[groups.index(group) + 1 :] for variable in _read_variables(project, later)}
+
+
 def changed_variables(before: str, after: str) -> dict[str, list[str]]:
     """What a new content changes in a group: only the names, never the values."""
     new = parse_variables(after)
     try:
-        old = parse_variables(before)
+        return compared(parse_variables(before), new)
     except ValueError:  # written by hand, and wrong
-        old = {}
+        return compared({}, new)
+
+
+def compared(old: dict[str, str], new: dict[str, str]) -> dict[str, list[str]]:
     return {
         "added": sorted(new.keys() - old.keys()),
         "changed": sorted(name for name in new.keys() & old.keys() if new[name] != old[name]),
