@@ -147,6 +147,7 @@
   "service.disk": "operazione sul disco non riuscita: {reason}",
   "service.not_compacted": "il registro non è stato compattato, il suo spazio verrà riusato: {reason}",
   "service.not_logged": "registro non aggiornato per la chiamata {id}: {reason}",
+  "service.action_not_logged": "azione non registrata ({action}): {reason}",
   "service.not_collected": "il registro non accetta le chiamate del motore, si riprova alla prossima lettura: {reason}",
   "service.not_a_row": "una riga di {file} non ha senso ed è stata saltata",
   "service.no_state": "lo stato del motore non si può scrivere, la console lo dirà fermo: {reason}",

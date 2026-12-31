@@ -147,6 +147,7 @@
   "service.disk": "disk operation failed: {reason}",
   "service.not_compacted": "the call log has not been compacted, its room will be used again: {reason}",
   "service.not_logged": "log not updated for call {id}: {reason}",
+  "service.action_not_logged": "action not recorded ({action}): {reason}",
   "service.not_collected": "the log does not take the calls of the engine, the next reading will try again: {reason}",
   "service.not_a_row": "a line of {file} makes no sense and was skipped",
   "service.no_state": "the state of the engine cannot be written, the console will say it is stopped: {reason}",
