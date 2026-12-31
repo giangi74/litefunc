@@ -439,19 +439,24 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         tests = await run_in_threadpool(tests_using, project(request), file.stem)
         return {"name": file.stem, "text": state["text"], "fingerprint": state["fingerprint"], "deployments": used, "tests": tests}
 
+    def logged_name(name: str, *texts: dict[str, str]) -> str:
+        """The name of a variable, or "?" if it may be a piece of a value: the end of a secret pasted on two lines looks like `name=`."""
+        values = [variables[name] for variables in texts if name in variables]
+        filled = any(value.strip("='\"") for value in values) or name.isupper() and not any(values)
+        return name if filled and re.fullmatch("[A-Za-z_][A-Za-z0-9_]*", name) else "?"
+
     @api("PUT", "/projects/{project}/variables/{group}", needs="secrets", action="variables.save")
     async def write_group(request):
         file, _ = requested_group(request)
         text, fingerprint = await fields(request, text=str, fingerprint=str)
-        parse_variables(text)
-        changed = {}
+        new, old, changed = parse_variables(text), {}, {}
         with suppress(OSError, ValueError):  # if what was there cannot be read nobody knows what changes: no names, better than wrong ones
             before = file.read_text(encoding="utf-8")
-            parse_variables(before)
+            old = parse_variables(before)
             changed = changed_variables(before, text)
         saved = drafts.write(file.parent, file.name, text, fingerprint)
         # added, changed and removed
-        request.state.detail = ", ".join(mark + name for mark, names in zip("+~-", changed.values()) for name in names)
+        request.state.detail = ", ".join(mark + logged_name(name, old, new) for mark, names in zip("+~-", changed.values()) for name in names)
         return saved
 
     @api("POST", "/projects/{project}/variables/{group}/changes", needs="secrets")

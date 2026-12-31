@@ -2028,6 +2028,39 @@ def test_variables_that_could_not_be_read(client, data, project):
     assert [(row["action"], row["detail"], row["status"]) for row in rows(data)] == [("variables.save", None, code) for code in (200, 200, 409)]
 
 
+@pytest.fixture
+def save_variables(client, data, project):
+    """Saves each text in the same group, one after the other, and returns what their rows say."""
+    create_group(project, "v")
+    url = f"{P}/variables/v"
+
+    def _save(*texts):
+        for text in texts:
+            r = client.put(url, json={"text": text, "fingerprint": client.get(url).json()["fingerprint"]})
+            assert r.status_code == 200, r.text
+        return [row["detail"] for row in rows(data) if row["action"] == "variables.save"]
+
+    return _save
+
+
+def test_a_secret_pasted_on_two_lines(data, save_variables):
+    """The end of its second line looks like the "=" of a variable, and what comes before like a name. Also in quotes."""
+    first = "KEY=c2VjcmV0"
+    assert save_variables(
+        first, f"{first}\ncGFydA==", f"{first}\ncGFydA=", first, f"{first}\ncGFydA=", first, 'KEY="c2VjcmV0\ncGFydA=="', first,
+    ) == ["+KEY", "+?", "~?", "-?", "+?", "-?", "+?, ~KEY", "~KEY, -?"]  # fmt: skip
+    written = b"".join(file.read_bytes() for file in (data / "actions").iterdir())
+    assert b"cGFydA" not in written and b"c2VjcmV0" not in written
+
+
+def test_names_of_variables_in_the_log(save_variables):
+    assert save_variables("API_KEY=\napi_key=1\n_b2=x=", "API_KEY=1\napi_key=\n_b2=x=", "") == [
+        "+API_KEY, +_b2, +api_key", "~API_KEY, ~api_key", "-API_KEY, -_b2, -?",
+    ]  # fmt: skip
+    strange = "a;b=1\na&b=1\na b=1\n2a=1\ncittà=1\nMFRGG===\nGOOD=1"
+    assert save_variables(strange)[-1] == "+?, +GOOD, +?, +?, +?, +?, +?"
+
+
 def test_the_row_comes_before_the_answer(app, data, using):
     found = []
 
