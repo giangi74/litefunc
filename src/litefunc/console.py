@@ -441,8 +441,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
 
     def logged_name(name: str, *texts: dict[str, str]) -> str:
         """The name of a variable, or "?" if it may be a piece of a value: the end of a secret pasted on two lines looks like `name=`."""
-        values = [variables[name] for variables in texts if name in variables]
-        filled = any(value.strip("='\"") for value in values) or name.isupper() and not any(values)
+        filled = any(c.isalnum() for variables in texts for c in variables.get(name, ""))
         return name if filled and re.fullmatch("[A-Za-z_][A-Za-z0-9_]*", name) else "?"
 
     @api("PUT", "/projects/{project}/variables/{group}", needs="secrets", action="variables.save")

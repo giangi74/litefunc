@@ -2044,20 +2044,19 @@ def save_variables(client, data, project):
 
 
 def test_a_secret_pasted_on_two_lines(data, save_variables):
-    """The end of its second line looks like the "=" of a variable, and what comes before like a name. Also in quotes."""
-    first = "KEY=c2VjcmV0"
-    assert save_variables(
-        first, f"{first}\ncGFydA==", f"{first}\ncGFydA=", first, f"{first}\ncGFydA=", first, 'KEY="c2VjcmV0\ncGFydA=="', first,
-    ) == ["+KEY", "+?", "~?", "-?", "+?", "-?", "+?, ~KEY", "~KEY, -?"]  # fmt: skip
+    """The end of its second line looks like the "=" of a variable, and what comes before like a name."""
+    first, ends = "KEY=c2VjcmV0", ("cGFydA==", "cGFydA=", "cGFydA==;", 'cGFydA=="', "MFRGGZDF=")
+    texts = [text for end in ends for text in (f"{first}\n{end}", f"{first}\n{end}=", first)]
+    assert save_variables(first, *texts) == ["+KEY", *["+?", "~?", "-?"] * len(ends)]
     written = b"".join(file.read_bytes() for file in (data / "actions").iterdir())
-    assert b"cGFydA" not in written and b"c2VjcmV0" not in written
+    assert not [piece for piece in (b"c2VjcmV0", b"cGFydA", b"MFRGGZDF") if piece in written]
 
 
 def test_names_of_variables_in_the_log(save_variables):
     assert save_variables("API_KEY=\napi_key=1\n_b2=x=", "API_KEY=1\napi_key=\n_b2=x=", "") == [
-        "+API_KEY, +_b2, +api_key", "~API_KEY, ~api_key", "-API_KEY, -_b2, -?",
+        "+?, +_b2, +api_key", "~API_KEY, ~api_key", "-API_KEY, -_b2, -?",
     ]  # fmt: skip
-    strange = "a;b=1\na&b=1\na b=1\n2a=1\ncittà=1\nMFRGG===\nGOOD=1"
+    strange = "a;b=1\na&b=1\na b=1\n2a=1\ncittà=1\nMASK=***\nGOOD=1"
     assert save_variables(strange)[-1] == "+?, +GOOD, +?, +?, +?, +?, +?"
 
 
