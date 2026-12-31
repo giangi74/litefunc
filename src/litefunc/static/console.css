@@ -357,7 +357,7 @@ a.link:hover { background: none; text-decoration: underline; }
 .used { display: flex; flex-wrap: wrap; gap: 20px 60px; }
 .used li { overflow-wrap: anywhere; }
 #group-wrong:empty, #metagroup-error:empty { display: none; }
-.sequence p, .result p { margin: 4px 0 10px; }
+.sequence p, .outcome p { margin: 4px 0 10px; }
 #metagroup-order { display: grid; gap: 4px; max-width: 640px; margin: 0; padding: 0; list-style: none; counter-reset: place; }
 #metagroup-order li { display: flex; align-items: center; gap: 2px; counter-increment: place; }
 #metagroup-order li::before { content: counter(place); width: 22px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -373,6 +373,7 @@ a.link:hover { background: none; text-decoration: underline; }
   #metagroup-result tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
   #metagroup-result td { padding: 0; border: 0; }
   #metagroup-result td:empty { display: none; }
+  #metagroup-result td[data-head]::before { content: attr(data-head); display: block; color: var(--muted); font-size: 12px; }
 }
 @media (max-width: 1000px) {
   .variables-list, .variables-list tbody { display: block; }

@@ -105,8 +105,8 @@ function drawResult() {
         {},
         el("td", {}, el("code", {}, variable.name)),
         el("td", {}, el("code", {}, shown(variable))),
-        el("td", {}, variablesChip(variable.group)),
-        el("td", {}, ...variable.covered.map((other) => el("div", {}, variablesChip(other.group), " ", el("s", {}, shown(other))))),
+        el("td", { "data-head": t("metagroup.from") }, variablesChip(variable.group)),
+        el("td", { "data-head": t("metagroup.covers") }, ...variable.covered.map((other) => el("div", {}, variablesChip(other.group), " ", el("s", {}, shown(other))))),
       ),
     ),
   );
