@@ -149,17 +149,23 @@ def ids(data: Path, deployment: str) -> set[str]:
 def find(data: Path, deployment: str, function: str, call: str) -> dict | None:
     """
     The recording of a call. The names can be anything: they come from an address, or from a row of the log. OSError if
-    the disk does not answer: it is not the same as having none.
+    it is not found and a folder cannot be read: it is not the same as having none.
     """
     if not all(name and is_valid_name(name) for name in (deployment, function)) or not re.fullmatch(_ID, call):
         return None
-    folder = _debug_folder(data) / deployment / function
+    folder, failure = _debug_folder(data) / deployment / function, None
     with suppress(FileNotFoundError, NotADirectoryError):  # there are none
         for debug in os.listdir(folder):
             file = folder / debug / f"{call}.json"
-            with suppress(FileNotFoundError, NotADirectoryError, ValueError):  # not here, deleted, or damaged by a power cut
+            try:
                 if not _expired(file):
                     return json.loads(file.read_bytes())
+            except (FileNotFoundError, NotADirectoryError, ValueError):  # not here, deleted, or damaged by a power cut
+                pass
+            except OSError as e:  # it can be in another one
+                failure = e
+    if failure:
+        raise failure
     return None
 
 

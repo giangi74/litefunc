@@ -609,6 +609,24 @@ def test_what_cannot_be_turned_on(deploy, data, write_chain):
         assert list(debugging(data, "d")) == ["f"]
 
 
+def test_a_folder_that_cannot_be_read_does_not_hide_the_others(data):
+    if not os.geteuid():
+        pytest.skip("root reads everything")
+    of_function = folder(data) / "d/f"
+    for debug in "abcdef":  # os.listdir has no order: one at a time is the readable one
+        (of_function / debug).mkdir(parents=True)
+        (of_function / debug / f"{debug * 32}.json").write_text(f'"{debug}"')
+    for debug in "abcdef":
+        for other in of_function.iterdir():
+            other.chmod(0o700 if other.name == debug else 0)
+        assert find(data, "d", "f", debug * 32) == debug
+        with pytest.raises(PermissionError):  # it can be in one of those
+            find(data, "d", "f", "0" * 32)
+    for other in of_function.iterdir():
+        other.chmod(0o700)
+    assert find(data, "d", "f", "0" * 32) is None
+
+
 def test_names_never_lead_out_of_the_folder(deploy, data):
     deploy("f")
     calls = engine_folder(data) / "calls"

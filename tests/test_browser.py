@@ -6338,20 +6338,90 @@ def test_the_mark_and_the_tabs_are_only_in_the_log_of_the_deployment(recorded, c
     expect(recorded.locator("[role=tab]:visible")).to_have_text(["Codice", "Test", "Impostazioni", "Log", "Versioni"])
 
 
-def test_a_body_that_is_not_shown_says_why(recorded, calls):
+def test_the_type_of_the_response_is_the_one_received(console, deploy, calls, data):
+    """That of the headers of the function, if it is there, wins over the other: the caller never receives two."""
+    deploy("alfa", """
+from litefunc import Response
+def handler(event, context):
+    return Response(b"\\xff\\xd8\\xff", headers={"Content-Type": "image/png"} if event.param("own", int, 0) else {})
+""")
+    recordings.start(data, "d", "alfa", 60, 100)
+    own, other = calls.post(f"{console.base}/d/alfa?own=1"), calls.post(f"{console.base}/d/alfa")
+    assert (own.headers["content-type"], other.headers["content-type"]) == ("image/png", "application/octet-stream")
+    open_log(console)
+    panel = console.locator("#deployment-call-log")
+    for answer, type in ((own, "image/png"), (other, "application/octet-stream")):
+        choose_call(console, call_id(answer))
+        recording_tab(console, "Risposta")
+        expect(panel).to_contain_text(f"Non è testo: {type}, 3 byte")
+        expect(panel.locator("dt", has_text=re.compile("^content-type$", re.IGNORECASE))).to_have_count(1)
+        expect(panel.locator("dd")).to_have_text([type])
+
+
+def test_reading_the_log_again_also_updates_the_notice(mirror, calls, data):
+    recordings.start(data, "d", "alfa", 60, 3)
+    calls.post(f"{mirror.base}/d/alfa")
+    open_log(mirror)
+    notice, rows, refresh = mirror.locator("#deployment-paused"), mirror.locator("#deployment-calls tr"), mirror.locator("#refresh-deployment-log")
+    expect(notice).to_contain_text("1 chiamata su 3")
+    mirror.locator("#only-deployment-errors").check()
+    calls.post(f"{mirror.base}/d/alfa?fail=1")
+    refresh.click()
+    expect(notice).to_contain_text("2 chiamate su 3")
+    expect(rows).to_have_count(1)
+    expect(rows).to_contain_text("500")
+    calls.post(f"{mirror.base}/d/alfa?fail=1")
+    refresh.click()
+    expect(notice).to_be_hidden()
+    expect(rows).to_have_count(2)
+    expect(refresh).to_be_focused()
+    expect(mirror.locator("#only-deployment-errors")).to_be_checked()
+    expect(mirror.locator("#deployment-tabs [aria-selected=true]")).to_have_text("Log")
+
+
+def test_a_double_click_opens_a_call_once(recorded, calls):
+    id = call_id(calls.post(f"{recorded.base}/d/alfa", data="ciao"))
+    open_log(recorded)
+    held, panel = hold(recorded, f"**/calls/{id}"), recorded.locator("#deployment-call-log")
+
+    def arrive(request):
+        with recorded.expect_response(f"**/calls/{id}"):
+            request.continue_()
+        recorded.wait_for_timeout(200)
+
+    recorded.locator("#deployment-calls tr button").dblclick()
+    recorded.wait_for_timeout(200)
+    first, second = held
+    arrive(second)
+    recording_tab(recorded, "Richiesta")
+    expect(panel).to_contain_text("ciao")
+    arrive(first)
+    expect(recorded.locator("#recording-tabs [aria-selected=true]")).to_have_text("Richiesta")
+    expect(panel).to_contain_text("ciao")
+    recording_tab(recorded, "Risposta")
+    expect(panel).to_contain_text("Esito: 200")
+    assert len(readings(recorded)) == 1
+
+
+def test_a_body_that_is_not_shown_says_why(recorded, calls, data):
     url = f"{recorded.base}/d/alfa"
     image = call_id(calls.post(url, data=b"\xff\xd8\xff" * 500, headers={"content-type": "image/jpeg"}))
     long = call_id(calls.post(url, data="riga\n" * 60_000, headers={"content-type": "text/plain"}))
     upload = {"name": "listino.csv", "mimeType": "text/csv", "buffer": b"x" * 1500}
     form = call_id(calls.post(url, multipart={"campo": "valore", "file": upload}))
     huge = call_id(calls.post(url, multipart={"campo": "x" * 300_000, "file": upload}))
+    empty = call_id(calls.post(f"{url}?{'a&' * 27_000}"))  # what does not fit is in the parameters
+    whole = recordings.find(data, "d", "alfa", huge)["request"]["size"]
+    assert whole > 301_500
+    size = f"{whole // 1000}.{whole % 1000:03} byte"
     open_log(recorded)
     panel = recorded.locator("#deployment-call-log")
     for id, shown, hidden in (
-        (image, ["Non è testo: image/jpeg, 1500 byte"], ["Corpo vuoto", "Tagliato", "Manca"]),
-        (long, ["Tagliato: il corpo intero è di 300.000 byte.", "riga"], ["Non è testo", "Manca"]),
-        (form, ["?campo=valore", "Allegati", "listino.csv · text/csv, 1500 byte", "I campi del modulo sono tra i parametri"], ["Non è testo", "Tagliato", "Manca"]),
-        (huge, ["Manca una parte", "I campi del modulo sono tra i parametri"], ["Non è testo", "Tagliato"]),
+        (image, ["Non è testo: image/jpeg, 1500 byte"], ["Corpo vuoto", "Manca"]),
+        (long, ["Manca una parte: era troppo lunga. Il corpo intero è di 300.000 byte.", "riga"], ["Non è testo"]),
+        (form, ["?campo=valore", "Allegati", "listino.csv · text/csv, 1500 byte", "I campi del modulo sono tra i parametri"], ["Non è testo", "Manca"]),
+        (huge, [f"Manca una parte: era troppo lunga. Il corpo intero è di {size}.", "I campi del modulo sono tra i parametri"], ["Non è testo"]),
+        (empty, ["Manca una parte: era troppo lunga.", "Corpo vuoto"], ["Il corpo intero"]),
     ):
         choose_call(recorded, id)
         recording_tab(recorded, "Richiesta")

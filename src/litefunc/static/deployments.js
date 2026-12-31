@@ -434,11 +434,13 @@ function requestParts({ request }) {
 }
 
 function responseParts({ response, error }) {
-  const { status, type, headers, size } = response;
+  const { status, headers, size } = response;
+  const own = headers.findLast(([name]) => name.toLowerCase() === "content-type"); // it wins over the type, and the caller receives only one
+  const type = own ? own[1] : response.type;
   return [
     el("p", { class: status >= 400 ? "error" : "" }, `${t("log.status")}: `, el("strong", {}, String(status))),
     ...(error ? [el("p", { class: "error" }, error)] : []),
-    ...pairsList([...(type ? [["content-type", type]] : []), ...headers]),
+    ...pairsList([...(type && !own ? [["content-type", type]] : []), ...headers]),
     ...(error && !size ? [] : bodyParts(response, type)), // then the caller has received the error, not an empty body
   ];
 }
@@ -452,7 +454,7 @@ const pairsList = (pairs) =>
 /** The text of a body, or why there is none. `isForm` is for the forms with attachments, whose fields are elsewhere. */
 function bodyParts({ body, size, cut }, type, isForm = false) {
   const notes = [];
-  if (cut) notes.push(body !== null && size ? t("debug.cut", { size: formatNumber(size) }) : t("debug.missing"));
+  if (cut) notes.push(size ? t("debug.cut", { size: formatNumber(size) }) : t("debug.missing"));
   if (!size) notes.push(t("debug.empty"));
   else if (isForm) notes.push(t("debug.fields"));
   else if (body === null) notes.push(t("debug.not_text", { content: contentText(type, size) }));
@@ -473,8 +475,8 @@ async function deleteRecordings() {
 
 export function connectPages() {
   const commands = {
-    "new-version": () => openCompose({ deployment: deployment.name }), "delete-deployment": deleteDeployment, "refresh-deployment-log": loadDeploymentCalls,
-    "delete-recordings": deleteRecordings,
+    "new-version": () => openCompose({ deployment: deployment.name }), "delete-deployment": deleteDeployment, "delete-recordings": deleteRecordings,
+    "refresh-deployment-log": () => openDeployment(deployment.name, "log"), // with the notice, which counts the calls
   };
   for (const [id, work] of Object.entries(commands)) $(id).onclick = queued(() => work(), false);
   $("run-deployment").onclick = action(runDeployment);

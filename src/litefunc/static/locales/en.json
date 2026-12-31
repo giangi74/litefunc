@@ -735,7 +735,7 @@
   "debug.fields": "The fields of the form are among the parameters, in the first line.",
   "debug.empty": "Empty body.",
   "debug.not_text": "Not text: {content}",
-  "debug.cut": "Cut: the whole body is {size} bytes.",
+  "debug.cut": "A part is missing: it was too long. The whole body is {size} bytes.",
   "debug.missing": "A part is missing: it was too long.",
   "debug.delete": "Delete the recordings",
   "debug.delete_title": "Delete the recordings of {name} in {deployment}?",

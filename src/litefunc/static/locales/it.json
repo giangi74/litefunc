@@ -735,7 +735,7 @@
   "debug.fields": "I campi del modulo sono tra i parametri, nella prima riga.",
   "debug.empty": "Corpo vuoto.",
   "debug.not_text": "Non è testo: {content}",
-  "debug.cut": "Tagliato: il corpo intero è di {size} byte.",
+  "debug.cut": "Manca una parte: era troppo lunga. Il corpo intero è di {size} byte.",
   "debug.missing": "Manca una parte: era troppo lunga.",
   "debug.delete": "Elimina le registrazioni",
   "debug.delete_title": "Eliminare le registrazioni di {name} in {deployment}?",

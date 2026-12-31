@@ -2284,9 +2284,9 @@ function renderCalls(calls, errors, table, text, who, head = t("log.version"), o
   table.replaceChildren(
     ...calls.map((call) => {
       const show = action(async () => {
-        chosen = call;
+        const click = (chosen = {});
         const { log } = await api("GET", `/calls/${call.id}`);
-        if (chosen !== call || !row.isConnected) return; // meanwhile another one was chosen, or the list was read again
+        if (chosen !== click || !row.isConnected) return; // meanwhile another one was chosen, or the same one again, or the list was read again
         for (const other of table.children) other.setAttribute("aria-current", String(other === row));
         const token = call.token && t("log.token", { name: call.token_name, id: call.token });
         text.replaceChildren(el("span", { class: "muted" }, ...dotted(t("log.number", { id: call.id }), token)), `\n\n${log || t("result.no_messages")}`);
