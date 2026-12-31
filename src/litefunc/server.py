@@ -23,7 +23,7 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from litefunc import monitor, sandbox
+from litefunc import monitor, recordings, sandbox
 from litefunc.call_log import CallLog, Spool
 from litefunc.chains import Step, parse_chain
 from litefunc.deployments import Release, active_release, answers_anyone, count_active
@@ -219,6 +219,8 @@ class Engine:
             self.call_log = Spool(engine_folder(self.data) / "calls")
         self.monitor = Monitor(self.data, environments)
         self.tokens = Tokens(self.data)
+        self.recorder = recordings.Recorder(self.data)
+        self.clean_at, self.cleaned = 0.0, True  # when to look again for expired recordings, false while they cannot be deleted
         # when each call without a place was refused. shortcut: in memory, and only the latest; enough for a few minutes
         self.refused: deque[float] = deque(maxlen=100_000)
         self.state_saved = True  # false while the state cannot be written
@@ -267,6 +269,20 @@ class Engine:
             if self.state_saved:  # not a line every ten seconds
                 print(t("service.no_state", reason=getattr(e, "strerror", None) or f"{type(e).__name__}: {e}"), file=sys.stderr)
             self.state_saved = False
+        await self.clean()
+
+    async def clean(self) -> None:
+        """Deletes the recordings that have expired. Once a minute is enough."""
+        if time.monotonic() < self.clean_at:
+            return
+        self.clean_at = time.monotonic() + 60
+        try:
+            await asyncio.to_thread(recordings.clean, self.data)
+            self.cleaned = True
+        except Exception as e:
+            if self.cleaned:  # not a line every minute
+                print(t("debug.not_deleted", reason=getattr(e, "strerror", None) or f"{type(e).__name__}: {e}"), file=sys.stderr)
+            self.cleaned = False
 
     async def leave_state(self) -> None:
         while True:
@@ -504,11 +520,16 @@ class Engine:
         for attempt in range(1, attempts + 1):
             start = time.time()
             info = CallInfo(id, name, version, release.deployment, release.test, attempt, schedule)
-            # with more attempts, no function ever gets the folder of the request
-            with copy_of(exchange) if attempts > 1 else nullcontext(exchange) as folder:
-                outcome, response, failed = await self._attempt(target, request, folder, info)
-            last = not failed or attempt == attempts
-            self._log(id if last else uuid.uuid4().hex, release, name, version, start, outcome, schedule=schedule, attempt=attempt, final=last)
+            with self.recorder.recording(release, name, request, exchange) as record:
+                # with more attempts, no function ever gets the folder of the request
+                with copy_of(exchange) if attempts > 1 else nullcontext(exchange) as folder:
+                    outcome, response, failed = await self._attempt(target, request, folder, info)
+                last = not failed or attempt == attempts
+                call = id if last else uuid.uuid4().hex
+                self._log(call, release, name, version, start, outcome, schedule=schedule, attempt=attempt, final=last)
+                # without an await in between: an interruption would leave a call out of the log, or write it twice
+                # shortcut: the other calls wait for this file, a millisecond or two with the largest bodies; write it in a thread if the disk is slow
+                record(call, version, outcome)
             if last:
                 return outcome, response
             # Nothing runs while it waits: it gives its place back, or a failing function would stop the calls to the others.
