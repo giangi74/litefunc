@@ -990,7 +990,7 @@ def test_who_uses_a_group_through_a_metagroup(client, project, groups, serve):
     assert [(g["name"], g["used"], len(g["deployments"])) for g in found["variables"]] == [("common", True, 1), ("live", True, 1)]
     assert [(g["name"], g["count"], g["used"], len(g["deployments"])) for g in found["metagroups"]] == [("both", 2, True, 1)]
 
-    assert "«both»" in error(client.delete(f"{P}/variables/common"), 409)["message"]
+    assert "metagruppi: both" in error(client.delete(f"{P}/variables/common"), 409)["message"]
     assert "d/0001" in error(client.delete(f"{META}/both"), 409)["message"]
 
 
