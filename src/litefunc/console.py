@@ -450,7 +450,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         or like `name==;other=x` if it was in the middle of a connection string.
         """
         values = [variables.get(name, "") for variables in texts]
-        filled = any(any(c.isalnum() for c in value) and value[0] not in "=;&" for value in values)
+        filled = any(any(c.isalnum() for c in value) and value[0] not in "=;&,\"" for value in values)
         return name if filled and re.fullmatch("[A-Za-z_][A-Za-z0-9_]*", name) else "?"
 
     @api("PUT", "/projects/{project}/variables/{group}", needs="secrets", action="variables.save")

@@ -2077,7 +2077,7 @@ def test_a_secret_pasted_on_two_lines(data, save_variables):
 def test_a_connection_string_pasted_on_two_lines(data, save_variables):
     """After the piece of the secret there is an "=" and then the rest of the string, with letters of its own."""
     first = "KEY=DefaultEndpointsProtocol=https;AccountKey=abc"
-    for rest in ("==;EndpointSuffix=core", "=;EndpointSuffix=core", "=&expires=2027", '="=;EndpointSuffix=core"'):
+    for rest in ("==;EndpointSuffix=core", "=;EndpointSuffix=core", "=&expires=2027", '="=;EndpointSuffix=core"', "=,ssl=True,abortConnect=False", '=","type":"x"}'):
         assert save_variables(f"{first}\nSECRETTAIL0123456789abcdef{rest}", "")[-2:] == ["+KEY, +?", "-KEY, -?"]
     assert not [file for file in (data / "actions").iterdir() if b"SECRETTAIL" in file.read_bytes()]
 

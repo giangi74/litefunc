@@ -170,6 +170,24 @@ def test_the_secret_of_a_token_in_an_address(data):
         (text, text, text) for text in ("x" * 290 + "?", "rules/?.txt", "?", "?")]  # fmt: skip
 
 
+def test_names_that_only_look_like_a_secret(data):
+    names = "self_service_password_reset.py, +shelf_inventory_database_url, lf_-_-_-_-_-_-_-_-_-_-_-"
+    actions.add(data, "function.delete_files", 204, detail=names)
+    assert actions.read(data, minor=True)["actions"][0]["detail"] == names
+
+
+def test_many_actions_on_a_slow_disk(data, capsys, monkeypatch):
+    """The threads of the console wait in line: trying again and again, the unlucky ones would never find the file free."""
+    monkeypatch.setattr(actions, "_cut", lambda text, most: time.sleep(0.005))  # three times for each row, with the file locked
+    threads = [threading.Thread(target=lambda: [actions.add(data, "project.create", 201) for _ in range(6)]) for _ in range(30)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert capsys.readouterr().err == ""
+    assert month(data).read_bytes().count(b"project.create") == 180
+
+
 def test_two_programs_write_together(data):
     script = "import sys, pathlib\nfrom litefunc import actions\nfor _ in range(200):\n    actions.add(pathlib.Path(sys.argv[1]), 'project.create', 201, detail='x' * 1000)\n"
     running = [subprocess.Popen([sys.executable, "-c", script, str(data)]) for _ in range(4)]
@@ -205,15 +223,15 @@ def test_a_lock_that_nobody_releases(data, capsys):
 
 
 def test_a_disk_without_locks(data, capsys, monkeypatch):
-    """Some network disks: nothing to wait for."""
+    """Some network disks: nothing to wait for, and a log without locks is better than none."""
     def refused(*_):
         raise OSError(errno.ENOLCK, os.strerror(errno.ENOLCK))
 
     monkeypatch.setattr(fcntl, "flock", refused)
     start = time.monotonic()
     actions.add(data, "function.publish", 200)
-    assert time.monotonic() - start < 1 and os.strerror(errno.ENOLCK) in capsys.readouterr().err
-    assert codes(data) == []
+    assert time.monotonic() - start < 1 and capsys.readouterr().err == ""
+    assert codes(data) == ["function.publish"]
 
 
 def test_not_even_the_reason_can_be_written(data, monkeypatch):

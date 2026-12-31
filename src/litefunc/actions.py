@@ -3,15 +3,17 @@ Log of the actions: which token changed what, never values, secrets or content o
 file for each month. The console and the terminal add them; nothing deletes them but time.
 """
 
+import errno
 import fcntl
 import heapq
 import json
 import os
 import re
 import sys
+import threading
 import time
 from collections.abc import Iterable, Iterator
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import BinaryIO
 
@@ -28,12 +30,26 @@ MINOR = frozenset({
 TERMINAL = "terminal"  # what stands for the token, in the filters, when there is none
 PAGE = 100
 _MONTH = r"\d{4}-\d{2}\.jsonl"
-_SECRET = r"lf_[A-Za-z0-9_-]{20,}"  # of a token, or a good part of it
+# of a token, or a good part of it. It always has a capital or a digit there: a common name that contains "lf_" does not
+_SECRET = r"lf_(?=[a-z_-]{0,19}[A-Z0-9])[A-Za-z0-9_-]{20,}"
+_WAIT = 2  # seconds: who is writing may be stuck, and an action does not wait for ever
+_line = threading.Lock()
+
+
+@contextmanager
+def _turn() -> Iterator[None]:
+    """One thread at a time, in line: trying `_lock` again and again, on a slow disk some would never find it free."""
+    if not _line.acquire(timeout=_WAIT):
+        raise BlockingIOError(errno.EAGAIN, os.strerror(errno.EAGAIN))
+    try:
+        yield
+    finally:
+        _line.release()
 
 
 def _lock(file: BinaryIO) -> None:
-    """Waits for the others, but not for ever: who holds it may be stuck. OSError after 2 seconds, or at once if the disk has no locks."""
-    end = time.monotonic() + 2
+    """Waits for the other programs. BlockingIOError if it takes too long."""
+    end = time.monotonic() + _WAIT
     while True:
         try:
             return fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -41,6 +57,8 @@ def _lock(file: BinaryIO) -> None:
             if time.monotonic() > end:
                 raise
             time.sleep(0.01)
+        except OSError:  # some network disks have no locks: only a command of the terminal could write at the same time
+            return
 
 
 def _cut(text: str | None, most: int) -> str | None:
@@ -56,7 +74,8 @@ def add(
     folder, now = data / "actions", time.gmtime(time.time())
     try:
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with open(folder / f"{time.strftime('%Y-%m', now)}.jsonl", "ab", opener=lambda path, flags: os.open(path, flags, 0o600)) as f:
+        file = folder / f"{time.strftime('%Y-%m', now)}.jsonl"
+        with _turn(), open(file, "ab", opener=lambda path, flags: os.open(path, flags, 0o600)) as f:
             _lock(f)
             first = not os.fstat(f.fileno()).st_size
             row = {
