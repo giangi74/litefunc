@@ -11,8 +11,8 @@ import { showTemplates } from "./templates.js";
 import { connectTokens, forgetSecret, showNewToken, showTokens } from "./tokens.js";
 
 export {
-  $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, contentsText, countText, defaultTest, diffFile, dotted, download, editForm, editor, el, encodePath, errorText, FIXED, fn, forgetFile, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, holdFocus, icon, isChain, isDirty, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
-  nameInput, nameOf, newerPart, noResult, notIsolated, offerToSave, openFile, openForm, openTabs, parsePairs, part, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, saveFile, serviceChips,
+  $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, contentsText, countText, defaultTest, diffFile, dotted, download, editForm, editor, el, encodePath, errorText, FIXED, fn, forgetFile, FORM, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, holdFocus, icon, isChain, isDirty, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
+  nameInput, nameOf, newerPart, noResult, notIsolated, offerToSave, openFile, openForm, openTabs, openTest, parsePairs, part, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, saveFile, serviceChips,
   setAddress, setContent, showPage, stoppedPart, syncWithDisk, t, toast, usualOrigin, variablesChip, versionChip,
 };
 
@@ -794,6 +794,13 @@ function showPage(page, id = null) {
   for (const node of document.querySelectorAll("[data-project]")) node.textContent = project;
   showTitle();
   markCurrent();
+}
+
+function focusPage() {
+  const page = $(shownPage);
+  if (!page) return; // still opening the first one
+  page.tabIndex = -1;
+  page.focus();
 }
 
 /** This server, told from the others if it has a name. */
@@ -1732,6 +1739,27 @@ function chooseTest(name) {
   renderTestBody();
 }
 
+/** Puts in the list a test as it has just been written on the disk. */
+function listTest(test) {
+  fn.tests = [...fn.tests.filter((t) => t.name !== test.name), test].sort((a, b) => (a.name < b.name ? -1 : 1));
+}
+
+/** Before showing another test. False if the user stopped. */
+const canLeaveTest = async () => !fn.testDirty || (await offerToSave($("test-name").value || t("test.unnamed"), async () => (await saveTest()) !== null));
+
+/** Opens a function on a test that another page has just saved. */
+async function openTest(id, test) {
+  if (id === fn?.id) { // its tests were read before
+    listTest(test);
+    renderTestChoice();
+    if (!(await canLeaveTest())) return;
+  }
+  await openFunction(id, "test");
+  if (id !== fn?.id) return; // the user has stayed on what was open
+  chooseTest(test.name);
+  focusPage(); // the button that was pressed is in the other one
+}
+
 function renderTestChoice() {
   $("test-choice").replaceChildren(
     ...fn.tests.map((t) => el("option", { value: t.name }, t.name)),
@@ -1794,7 +1822,7 @@ async function saveTest() {
   for (;;) {
     try {
       const saved = await api("PUT", functionPath(`/tests/${encodeURIComponent(name)}`), { text, fingerprint });
-      fn.tests = [...fn.tests.filter((t) => t.name !== name), { name, text, fingerprint: saved.fingerprint }].sort((a, b) => (a.name < b.name ? -1 : 1));
+      listTest({ name, text, fingerprint: saved.fingerprint });
       break;
     } catch (e) {
       if (e.status !== 409) throw e;
@@ -2512,12 +2540,7 @@ function connect() {
   $("project-choice").onchange = queued(changeProject, false);
   for (const id of ["new-project", "first-project", "home-new-project"]) $(id).onclick = queued(newProject, false);
   $("delete-project").onclick = queued(deleteProject, false);
-  $("skip").onclick = () => {
-    const page = $(shownPage);
-    if (!page) return; // still opening the first one
-    page.tabIndex = -1;
-    page.focus();
-  };
+  $("skip").onclick = focusPage;
   connectTooltips();
   connectMenus();
   connectPlaces();
@@ -2561,7 +2584,7 @@ function connect() {
   $("test-file").onchange = queued(addTestFile);
   $("test-choice").onchange = queued(async () => {
     const name = $("test-choice").value;
-    if (fn.testDirty && !(await offerToSave($("test-name").value || t("test.unnamed"), async () => (await saveTest()) !== null))) {
+    if (!(await canLeaveTest())) {
       $("test-choice").value = fn.test;
       return;
     }

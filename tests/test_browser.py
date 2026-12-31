@@ -2,6 +2,7 @@
 
 import asyncio
 import html
+import http.client
 import json
 import pathlib
 import random
@@ -13,6 +14,7 @@ import time
 import unicodedata
 import zipfile
 from datetime import date, timedelta
+from urllib.parse import quote
 
 import pytest
 import uvicorn
@@ -6547,6 +6549,8 @@ def test_the_tabs_of_a_recording_from_the_keyboard(recorded, calls):
         expect(tab).to_have_attribute("aria-selected", "true")
         expect(panel).to_contain_text(shown)
     recorded.keyboard.press("Tab")
+    expect(recorded.get_by_role("button", name="Salva come test")).to_be_focused()
+    recorded.keyboard.press("Tab")
     expect(recorded.locator("#delete-recordings")).to_be_focused()
     recorded.keyboard.press("Tab")
     expect(recorded.get_by_role("region", name="Log della chiamata")).to_be_focused()
@@ -6621,6 +6625,424 @@ def test_the_buttons_of_the_debug_are_readable(recorded, calls, scheme):
         expect(button).not_to_be_empty()
     recorded.click("#delete-recordings")
     assert contrast(recorded, "#dialog-buttons .primary", "color", "backgroundColor") >= 4.5
+
+
+# ---------- a recorded call becomes a test ----------
+
+# answers with all that it receives
+ECHO = """
+def handler(event, context):
+    body = event.body.decode(errors="replace")
+    return {"method": event.method, "path": event.path, "params": event.params, "body": body, "type": event.headers.get("content-type"), "files": list(event.files)}
+"""
+WEB_FORM = "application/x-www-form-urlencoded"
+UPLOAD = "".join(
+    f"--xx\r\nContent-Disposition: form-data; name={head}\r\n\r\n{text}\r\n"
+    for head, text in (('"campo"', "1"), ('"vuoto"', ""), ('"campo"', " è = 2"), ('"listino"; filename="a.csv"\r\nContent-Type: text/csv', "x;y"))
+) + "--xx--\r\n"
+
+
+@pytest.fixture
+def echo(recorded, deploy):
+    """Like `recorded`, with a function that answers with its request."""
+    deploy("alfa", ECHO, "methods: [GET, POST, PUT, DELETE]")
+    return recorded
+
+
+def send(page, method, rest="", type=None, body=None, name="alfa"):
+    """A call as it is written here: a browser, or a library, would add a type or correct the address. Its id and its answer."""
+    connection = http.client.HTTPConnection(page.base.removeprefix("http://"))
+    headers = {TOKEN_HEADER: call_token(page.data)} | ({"content-type": type} if type else {})
+    connection.request(method, f"/d/{name}{rest}", body.encode() if isinstance(body, str) else body, headers)
+    with connection.getresponse() as response:
+        assert response.status == 200, response.read()
+        return response.headers["x-call-id"], response.read()
+
+
+def save_test(page):
+    return page.locator("#save-recording")
+
+
+def ask_for_a_test(page, id):
+    """The dialog for a recorded call, whose log is opened first."""
+    open_log(page)
+    choose_call(page, id)
+    save_test(page).click()
+    dialog = page.get_by_role("dialog", name="Salvare la richiesta come test di alfa?")
+    expect(dialog).to_be_visible()
+    return dialog
+
+
+def write_test(project, name, **test):
+    folder = project / "functions/alfa/tests"
+    folder.mkdir(exist_ok=True)
+    (folder / f"{name}.json").write_text(json.dumps(test))
+
+
+@pytest.mark.parametrize("call, changed", [
+    pytest.param(("POST", "/ordini%20nuovi/a%2Fb%25?sconto=10&nome=A%26B+%C3%A8&sconto=20&vuoto=", "application/json; charset=utf-8", '{"customer":  "Ada"}\n'), {}, id="json"),
+    pytest.param(("POST", "?campo=1&altro=x", WEB_FORM, "campo=2&&campo=3+%26&vuoto&altro=x&campo=1"), {}, id="form"),
+    pytest.param(("POST", "", WEB_FORM.upper(), "?a=1&b=%E8"), {}, id="odd form"),
+    pytest.param(("GET", "/a//b/?b=1&a=&b=2", None, None), {}, id="no body"),
+    pytest.param(("DELETE", "?x=1", "application/json", None), {}, id="only the type"),
+    pytest.param(("GET", "?x=1", "multipart/form-data; boundary=xx", None), {"type": None}, id="only the type of a form"),
+    pytest.param(("PUT", "", None, "\n  due\n\nrighe \u00e8\n"), {"type": "application/octet-stream"}, id="no type"),
+])  # fmt: skip
+def test_a_recorded_call_becomes_a_test(echo, call, changed):
+    id, answer = send(echo, *call)
+    dialog = ask_for_a_test(echo, id)
+    expect(dialog).not_to_contain_text("allegati")
+    dialog.get_by_label("Nome").fill(" ordine ")
+    echo.keyboard.press("Enter")
+    at(echo, "/p/functions/alfa/test", "work")
+    expect(echo.locator("#test-choice")).to_have_value("ordine")
+    expect(echo.locator("#toast")).to_have_text("Test «ordine» salvato")
+    expect_marks(echo)
+    echo.click("#run")
+    expect(echo.locator("#outcome")).to_contain_text("OK 200")
+    again = json.loads(echo.locator("#result-body pre").inner_text())
+    assert again == json.loads(answer) | changed
+    assert list(again["params"]) == list(json.loads(answer)["params"])
+    assert len(readings(echo)) == 1
+
+
+def test_a_form_with_attachments_becomes_a_test_without_them(echo, project):
+    id, answer = send(echo, "POST", "/x?campo=0", "multipart/form-data; boundary=xx", UPLOAD)
+    dialog = ask_for_a_test(echo, id)
+    expect(dialog).to_contain_text("allegati")
+    dialog.get_by_label("Nome").fill("modulo")
+    dialog.get_by_role("button", name="Salva").click()
+    expect(echo.locator("#test-type")).to_have_value("multipart/form-data")
+    expect(echo.locator("#test-params")).to_have_value("")
+    expect(echo.locator("#test-body")).to_have_value("campo=0\ncampo=1\ncampo= è = 2\nvuoto=")
+    expect(echo.locator("#test-files li")).to_have_count(0)
+    assert saved_test(project, "modulo")["files"] == []
+    echo.fill("#test-file-field", "listino")
+    echo.set_input_files("#test-file", {"name": "a.csv", "mimeType": "text/csv", "buffer": b"x;y"})
+    expect(echo.locator("#test-files li")).to_have_count(1)
+    echo.click("#run")
+    expect(echo.locator("#outcome")).to_contain_text("OK 200")
+    first, again = json.loads(answer), json.loads(echo.locator("#result-body pre").inner_text())
+    for same in ("method", "path", "params", "files"):
+        assert again[same] == first[same]
+    assert first["params"] == {"campo": ["0", "1", " è = 2"], "vuoto": ""} and first["files"] == ["listino"]
+
+
+def test_a_request_that_a_test_cannot_repeat_says_why(echo):
+    lines, path = "un parametro cambierebbe nel modulo dei test", "il percorso ha «.», «..» o uno spazio in fondo"
+    cases = [
+        (("POST", "", "image/png", b"\x89PNG\r\n\x1a\n\x00"), "il corpo non è testo"),
+        (("POST", "", "multipart/mixed; boundary=xx", UPLOAD), "il corpo non è testo"),
+        (("POST", "", "text/plain", "riga\n" * 60_000), "ne manca una parte, perché era troppo lunga"),
+        (("POST", "?" + "a&" * 27_000), "ne manca una parte, perché era troppo lunga"),
+        (("GET", "", "application/json", "{}"), "il browser non manda un corpo con GET"),
+        (("GET", "", WEB_FORM, "a=1"), "il browser non manda un corpo con GET"),
+        (("POST", "", "text/csv", "a;b\r\n1;2\r\n"), "il corpo va a capo come su Windows"),
+        (("POST", "?nota=due%0Arighe"), lines),
+        (("POST", "?nota=due%0Drighe"), lines),
+        (("POST", "?a%3Db=1"), lines),
+        (("POST", "?%20a=1"), lines),
+        (("POST", "", WEB_FORM, "ok=1&nota=due%0D%0Arighe"), None),  # in the body as it is
+        (("POST", "", "multipart/form-data; boundary=xx", UPLOAD.replace(" è = 2", "due\r\nrighe")), lines),
+        (("POST", "", "multipart/form-data; boundary=xx", UPLOAD.replace('"campo"', '"c\\"d"')), lines),
+        (("POST", "/a%20"), path),
+        (("POST", "/a%0Db"), path),
+        (("POST", "/a/%2E%2E/b"), path),
+    ]
+    sent = [(send(echo, *call)[0], reason) for call, reason in cases]
+    open_log(echo)
+    button = save_test(echo)
+    for id, reason in sent:
+        choose_call(echo, id)
+        expect(button).to_be_enabled()
+        expect(echo.locator("#no-test")).to_be_empty()
+        button.click()
+        if reason is None:
+            expect(echo.locator("#dialog")).to_be_visible()
+            echo.keyboard.press("Escape")
+            expect(button).to_be_focused()
+            continue
+        expect(echo.locator("#no-test")).to_have_text(re.compile(f"^Non può diventare un test: {re.escape(reason)}"))
+        expect(button).to_be_disabled()
+        expect(button).to_have_accessible_description(re.compile(re.escape(reason)))
+        expect(echo.get_by_role("status").filter(has_text=reason)).to_be_visible()
+        expect(button).to_be_focused()  # who does not see the page is still on it, and hears why
+        expect(echo.locator("#recording-tabs [aria-selected=true]")).to_have_text("Messaggi")
+        echo.keyboard.press("Enter")
+        expect(echo.locator("#dialog")).to_be_hidden()
+    assert len(readings(echo)) == len(cases)
+
+
+def test_the_reason_is_there_as_soon_as_a_tab_has_read(echo):
+    image, text = send(echo, "POST", "", "image/png", b"\xff\x00")[0], send(echo, "POST", "", "text/plain", "ciao")[0]
+    open_log(echo)
+    choose_call(echo, image)
+    expect(save_test(echo)).to_be_enabled()
+    recording_tab(echo, "Risposta")
+    expect(save_test(echo)).to_be_disabled()
+    expect(echo.locator("#no-test")).to_contain_text("il corpo non è testo")
+    recording_tab(echo, "Messaggi")
+    expect(echo.locator("#no-test")).to_be_visible()
+
+    held = hold(echo, f"**/calls/{image}/recording")
+    choose_call(echo, image)
+    expect(echo.locator("#no-test")).to_be_empty()
+    recording_tab(echo, "Richiesta")
+    choose_call(echo, text)
+    with echo.expect_response(f"**/calls/{image}/recording"):
+        held.pop().continue_()
+    echo.wait_for_timeout(200)
+    expect(save_test(echo)).to_be_enabled()  # the reason was about the other one
+    expect(echo.locator("#no-test")).to_be_empty()
+
+
+def test_a_step_of_a_chain_becomes_a_test(echo, deploy, write_chain, make, project):
+    for name, code, yaml in (("prima", "from litefunc import Response\ndef handler(event, context): return Response(event.body, event.headers['content-type'])", ""), ("lettura", ECHO, "methods: [GET]")):
+        make(name, code, yaml)
+        publish(project, name)
+    write_chain("festa", "prima", {"function": "alfa", "params": {"a": ["1", "2"], "b": "3"}}, "lettura")
+    write_chain("modulo", {"function": "alfa", "params": {"a": "9"}})
+    deploy()
+    recordings.start(echo.data, "d", "lettura", 60, 100)
+
+    def step(name, chain, type, body):
+        """The call of a function made by a chain."""
+        found = lambda: {file.stem for file in (engine_folder(echo.data) / "debug/d" / name).glob("*/*.json")}
+        before = found()
+        send(echo, "POST", "", type, body, name=chain)
+        [id] = found() - before
+        return id
+
+    fine = step("alfa", "festa", "application/json", '{"x": 1}')
+    changed = {
+        step("alfa", "festa", WEB_FORM, "a=1"): "i parametri non sono i campi del modulo",  # only the first step reads them
+        step("alfa", "modulo", WEB_FORM, "a=1"): "i parametri non sono i campi del modulo",  # the chain has changed one
+        step("lettura", "festa", "text/plain", "ciao"): "il browser non manda un corpo con GET",
+    }
+    open_log(echo)
+    for id, reason in changed.items():
+        choose_call(echo, id)
+        save_test(echo).click()
+        expect(echo.locator("#no-test")).to_contain_text(reason)
+    ask_for_a_test(echo, fine).get_by_label("Nome").fill("passo")
+    echo.keyboard.press("Enter")
+    expect(echo.locator("#test-choice")).to_have_value("passo")
+    echo.click("#run")
+    expect(echo.locator("#outcome")).to_contain_text("OK 200")
+    again = json.loads(echo.locator("#result-body pre").inner_text())
+    assert (again["method"], again["path"], again["params"], again["type"], again["body"]) == ("POST", "", {"a": ["1", "2"], "b": "3"}, "application/json", '{"x": 1}')
+
+
+def test_the_name_of_the_test_is_checked_in_the_dialog(echo, project):
+    write_test(project, "ordine", method="GET")
+    id, _ = send(echo, "POST", "?a=1")
+    dialog = ask_for_a_test(echo, id)
+    name, confirm, problem = dialog.get_by_label("Nome"), dialog.get_by_role("button", name="Salva"), echo.locator("#dialog-error")
+    expect(name).to_be_focused()
+    for shown in ("non scade", "«read»", "Git", "dati personali"):
+        expect(dialog).to_contain_text(shown)
+    for empty in ("", "   "):
+        name.fill(empty)
+        confirm.click()
+        expect(dialog).to_be_visible()
+        assert not name.evaluate("field => field.validity.valid")
+    expect(problem).to_have_count(0)
+    for wrong, reason in (("ordine", "Esiste già un test di nome «ordine»."), ("a/b", "Il nome di un test non può contenere «/»")):
+        name.fill(wrong)
+        confirm.click()
+        expect(problem).to_have_text(reason)
+        expect(name).to_be_focused()
+        expect(name).to_have_value(wrong)
+    assert saved_test(project, "ordine") == {"method": "GET"}  # nothing is replaced
+    expect(name).to_have_attribute("maxlength", "60")  # as in the form of the tests
+    name.fill("altro")
+    confirm.click()
+    expect(echo.locator("#test-choice")).to_have_value("altro")
+    expect(echo.locator("#test-choice option")).to_have_text(["altro", "ordine", "nuovo test"])
+    assert saved_test(project, "altro") == {"method": "POST", "path": "", "params": [["a", "1"]], "type": "", "body": "", "fields": [], "files": []}
+
+
+@pytest.mark.parametrize("damage, reason", [("expired", "la chiamata non ha una registrazione, o è scaduta"), ("offline", "Il servizio non risponde")])
+def test_a_recording_that_cannot_be_read_does_not_become_a_test(echo, data, project, damage, reason):
+    id, _ = send(echo, "POST")
+    open_log(echo)
+    choose_call(echo, id)
+    if damage == "expired":
+        recordings.delete(data, "d", "alfa")
+    else:
+        echo.route("**/recording", lambda route: route.abort())
+    save_test(echo).click()
+    expect(echo.locator("#no-test")).to_have_text(reason)
+    expect(echo.locator("#no-test")).to_have_class("error")
+    expect(save_test(echo)).to_be_disabled()
+    expect(echo.locator("#dialog")).to_be_hidden()
+    expect(echo.locator("#toast")).to_be_empty()
+    recording_tab(echo, "Richiesta")
+    expect(echo.locator("#deployment-call-log .error")).to_have_text(reason)
+    assert len(readings(echo)) == 1 and not (project / "functions/alfa/tests").exists()
+
+
+def test_a_function_that_is_gone_is_said_in_the_dialog(echo, project):
+    id, _ = send(echo, "POST")
+    dialog = ask_for_a_test(echo, id)
+    shutil.rmtree(project / "functions/alfa")
+    dialog.get_by_label("Nome").fill("ordine")
+    echo.keyboard.press("Enter")
+    expect(echo.locator("#dialog-error")).to_contain_text("alfa")
+    echo.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    at(echo, "/p/deployments/d/log", "deployment-page")
+    assert not (project / "functions/alfa").exists()
+
+
+def test_a_double_click_asks_for_one_test(echo, project):
+    id, _ = send(echo, "POST")
+    open_log(echo)
+    choose_call(echo, id)
+    held = hold(echo, "**/recording")
+    save_test(echo).dblclick()
+    echo.wait_for_timeout(200)
+    [reading] = held
+    reading.continue_()
+    dialog = echo.locator("#dialog")
+    expect(dialog).to_be_visible()
+    echo.click("#dialog-buttons >> text=Annulla")
+    echo.wait_for_timeout(200)
+    expect(dialog).to_be_hidden()
+    expect(save_test(echo)).to_be_focused()
+
+    save_test(echo).click()  # it can still be asked again
+    echo.locator("#dialog input").fill("ordine")
+    echo.keyboard.press("Enter")
+    echo.keyboard.press("Enter")
+    expect(echo.locator("#test-choice")).to_have_value("ordine")
+    echo.wait_for_timeout(200)
+    expect(dialog).to_be_hidden()
+    expect(echo.locator("#work")).to_be_focused()
+    expect(echo.locator("#outcome")).to_be_empty()  # and nothing has run
+    assert len(readings(echo)) == 1
+
+
+@pytest.mark.parametrize("elsewhere", ["#functions >> text=alfa", "#deployment-tabs >> text=Versioni"])
+def test_a_late_recording_does_not_ask_on_another_page(echo, elsewhere):
+    id, _ = send(echo, "POST")
+    open_log(echo)
+    choose_call(echo, id)
+    held = hold(echo, "**/recording")
+    save_test(echo).click()
+    echo.click(elsewhere)
+    expect(echo.locator("#deployment-tab-log")).to_be_hidden()
+    with echo.expect_response("**/recording"):
+        held.pop().continue_()
+    echo.wait_for_timeout(300)
+    expect(echo.locator("#dialog")).to_be_hidden()
+
+
+def write_a_test(page, project):
+    """alfa is open, with two saved tests, and the first has something more, not saved. Then the log of d is opened without leaving the console."""
+    write_test(project, "uno", method="GET")
+    write_test(project, "zeta", method="GET")
+    page.goto(f"{page.base}/console#/p/functions/alfa/test")
+    page.reload()
+    expect(page.locator("#test-choice")).to_have_value("uno")
+    page.fill("#test-params", "mio=1")
+    page.click("#deployments >> text=d")
+    page.click("#deployment-tabs >> text=Log")
+
+
+def name_the_test(page, id, name="ordine"):
+    choose_call(page, id)
+    save_test(page).click()
+    page.locator("#dialog input").fill(name)
+    page.keyboard.press("Enter")
+
+
+@pytest.mark.parametrize("answer", ["Annulla", "Scarta", "Salva"])
+def test_the_test_being_written_is_not_lost(echo, project, answer):
+    id, _ = send(echo, "POST", "?a=1")
+    write_a_test(echo, project)
+    name_the_test(echo, id)
+    expect(echo.locator("#dialog-content")).to_have_text("«uno» ha modifiche non salvate.")
+    assert saved_test(project, "ordine")["params"] == [["a", "1"]]  # already there, whatever the answer
+    echo.click(f"#dialog-buttons >> text={answer}")
+    choice, params = echo.locator("#test-choice"), echo.locator("#test-params")
+    if answer == "Annulla":
+        expect(echo.locator("#toast")).to_have_text("Test «ordine» salvato")
+        at(echo, "/p/deployments/d/log", "deployment-page")
+        expect(save_test(echo)).to_be_focused()
+        echo.click("#functions >> text=alfa")
+        expect(choice).to_have_value("uno")
+        expect(params).to_have_value("mio=1")
+        expect_marks(echo, "Test")
+    else:
+        at(echo, "/p/functions/alfa/test", "work")
+        expect(choice).to_have_value("ordine")
+        expect(params).to_have_value("a=1")
+        expect_marks(echo)
+    expect(choice.locator("option")).to_have_text(["ordine", "uno", "zeta", "nuovo test"])
+    assert saved_test(project).get("params") == ([["mio", "1"]] if answer == "Salva" else None)
+
+
+def test_the_files_being_written_stay_open_behind_the_new_test(echo, project):
+    id, _ = send(echo, "POST", "?a=1")
+    echo.click("#functions >> text=alfa")
+    echo.click("#editor .view-lines")
+    echo.keyboard.press("ControlOrMeta+a")
+    echo.keyboard.insert_text("handler = 'mio'")
+    expect_marks(echo, "Codice")
+    echo.click("#deployments >> text=d")
+    echo.click("#deployment-tabs >> text=Log")
+    name_the_test(echo, id)
+    at(echo, "/p/functions/alfa/test", "work")
+    expect(echo.locator("#test-choice")).to_have_value("ordine")
+    expect(echo.locator("#test-params")).to_have_value("a=1")
+    expect_marks(echo, "Codice")  # nothing was lost, so nothing was asked
+    section(echo, "Codice")
+    expect(echo.locator("#editor .view-lines")).to_contain_text("mio")
+
+
+def test_another_function_being_written_is_not_lost(echo, project, make):
+    make("beta")
+    id, _ = send(echo, "POST")
+    echo.goto(f"{echo.base}/console#/p/functions/beta/test")
+    echo.reload()
+    expect(echo.locator("#title")).to_have_text("beta")
+    echo.fill("#test-params", "mio=1")
+    echo.click("#deployments >> text=d")
+    echo.click("#deployment-tabs >> text=Log")
+    name_the_test(echo, id)
+    expect(echo.locator("#dialog-content")).to_have_text("«beta» ha modifiche non salvate.")
+    echo.click("#dialog-buttons >> text=Annulla")
+    at(echo, "/p/deployments/d/log", "deployment-page")
+    expect(echo.locator("#toast")).to_have_text("Test «ordine» salvato")
+    assert saved_test(project, "ordine")["method"] == "POST"
+    echo.click("#functions >> text=beta")
+    expect(echo.locator("#test-params")).to_have_value("mio=1")
+    expect(echo.locator("#test-choice option")).to_have_text(["senza nome"])
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_the_dialog_of_a_recorded_test_is_only_text(echo, scheme):
+    """What strangers have sent is not run in the form of the tests either."""
+    echo.emulate_media(color_scheme=scheme)
+    echo.set_viewport_size({"width": 390, "height": 800})
+    script = "<img src=x onerror=\"document.title='run'\"><script>document.title='run'</script>"
+    image, page_ = send(echo, "POST", "", "image/png", b"\xff\x00")[0], send(echo, "POST", f"/{quote(script)}?p={quote(script)}", f"text/html;x={script}", script)[0]
+    echo.click("#toggle-sidebar")
+    open_log(echo)
+    choose_call(echo, image)
+    assert contrast(echo, "#save-recording", "color", "backgroundColor", under="body") >= 4.5
+    save_test(echo).click()
+    expect(echo.locator("#no-test")).to_be_visible()
+    assert contrast(echo, "#no-test", "color", "backgroundColor", under="body") >= 4.5
+    assert echo.locator("#deployment-call-log").evaluate("box => box.clientHeight") >= 100  # there is still room to read
+    assert echo.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    name_the_test(echo, page_, "x" * 60)
+    expect(echo.locator("#test-body")).to_have_value(script)
+    expect(echo.locator("#test-path")).to_have_value(f"/{script}")
+    expect(echo.locator("#test-type")).to_have_value(f"text/html;x={script}")
+    expect(echo.locator("#work img, #work script")).to_have_count(0)
+    assert "run" not in echo.title()
 
 
 def day(days=0) -> str:

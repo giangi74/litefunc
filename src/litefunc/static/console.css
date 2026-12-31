@@ -35,7 +35,7 @@ button, a:where(.place) {
   cursor: pointer; white-space: nowrap;
 }
 :is(button, a:where(.place)):hover:not(:disabled, [aria-disabled=true]) { background: var(--hover); }
-:is(button:disabled, a:where(.place)[aria-disabled=true]) { opacity: .55; cursor: default; }
+:is(button, a:where(.place)):is(:disabled, [aria-disabled=true]) { opacity: .55; cursor: default; }
 button.primary { --fill: var(--accent); background: var(--fill); border-color: var(--fill); color: var(--on-accent); font-weight: 600; }
 button.primary:hover:not(:disabled) { background: var(--fill); filter: brightness(1.08); }
 /* what deletes is written in red wherever it is; it is filled with red only when it confirms that something is lost */
@@ -502,10 +502,11 @@ a.link:hover { background: none; text-decoration: underline; }
   .calls td:first-child { flex-basis: 100%; }
 }
 .calls td:first-child .sign { margin-left: 6px; color: var(--variables); }
-.call { display: flex; flex-direction: column; }
+.call { display: flex; flex-direction: column; overflow: auto; } /* it scrolls only where little room is left for the log */
 .call > .bar { flex-wrap: wrap; }
 .call > .bar > button { white-space: normal; }
-.call > .call-log { flex: 1; min-height: 0; }
+.call > p:not(:empty) { padding: 8px 14px 0; overflow-wrap: anywhere; }
+.call > .call-log { flex: 1; min-height: 100px; }
 .call-log { margin: 0; padding: 10px 14px; overflow: auto; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .call-log > * + * { margin: 10px 0 0; }
 .call-log dl { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); gap: 2px 16px; }

@@ -294,7 +294,9 @@
           <div class="call">
             <div id="recording-bar" class="bar" hidden><div id="recording-tabs" role="tablist" data-label="log.call"></div>
               <span class="spacer"></span>
+              <button id="save-recording" aria-describedby="no-test"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="debug.save_test"></span></button>
               <button id="delete-recordings"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="debug.delete"></span></button></div>
+            <p id="no-test" role="status"></p>
             <div id="deployment-call-log" class="call-log" role="region" tabindex="0" data-label="log.call"></div>
           </div>
         </div>

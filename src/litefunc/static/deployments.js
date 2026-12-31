@@ -3,8 +3,8 @@
  * This module and console.js import each other: use what is imported only inside functions.
  */
 import {
-  $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, defaultTest, dotted, el, errorText, formatDate, formatNumber, functionPath, functionsOrigin, holdFocus, icon, isChain, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
-  nameOf, newerPart, noResult, part, project, queued, readResponse, readServer, readTest, renderCalls, renderResult, renderTabs,
+  $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, defaultTest, dotted, el, errorText, FORM, formatDate, formatNumber, formatPairs, functionPath, functionsOrigin, holdFocus, icon, isChain, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
+  nameOf, newerPart, noResult, openTest, parsePairs, part, project, queued, readResponse, readServer, readTest, renderCalls, renderResult, renderTabs,
   setAddress, showPage, t, toast, variablesChip, versionChip,
 } from "./console.js";
 import { NOTHING, openActivation } from "./activation.js";
@@ -397,12 +397,17 @@ async function loadDeploymentCalls() {
 /* ---------- the recording of a call ---------- */
 
 const CALL_TABS = { messages: "debug.messages", request: "debug.request", response: "debug.response" };
-let recorded = null; // the chosen call, if it is recorded: `call`, its `messages`, the `tab` on the page and, once asked for, its `recording`
+/*
+ * The chosen call, if it is recorded: `call`, its `messages`, the `tab` on the page and, once asked for, its `recording`. Once
+ * that has been read, `test` is what repeats the request, if it is possible, and `attached` says whether there were attachments.
+ */
+let recorded = null;
 
 /** The log of a call is on the page. If the call is recorded the tabs come out, and the log is the first one. */
 function openCall(call) {
   recorded = call?.recorded ? { call, messages: [...$("deployment-call-log").childNodes] } : null;
   $("recording-bar").hidden = !recorded;
+  showNoTest("");
   if (recorded) showCallTab("messages");
 }
 
@@ -414,16 +419,29 @@ async function showCallTab(tab) {
   if (tab === "messages") return panel.replaceChildren(...owner.messages);
   const [number] = owner.messages;
   panel.replaceChildren(number, el("p", { class: "muted" }, t("action.busy")));
-  owner.recording ??= api("GET", `/calls/${owner.call.id}/recording`); // only once, even if it fails: each reading is written among the actions
-  const parts = await owner.recording.then({ request: requestParts, response: responseParts }[tab], (e) => [el("p", { class: "error" }, errorText(e))]);
+  const parts = await readRecording(owner).then({ request: requestParts, response: responseParts }[tab], (e) => [el("p", { class: "error" }, errorText(e))]);
   if (recorded === owner && owner.tab === tab) panel.replaceChildren(number, ...parts);
 }
+
+/** It is read only once for each chosen call, even if that fails: each reading is written among the actions. */
+function readRecording(owner) {
+  return (owner.recording ??= api("GET", `/calls/${owner.call.id}/recording`).then((found) => {
+    try {
+      Object.assign(owner, { test: testFrom(found.request), attached: found.request.files.length > 0 });
+    } catch (e) {
+      if (recorded === owner) showNoTest(e.message);
+    }
+    return found;
+  }));
+}
+
+const typeOf = ({ headers }) => headers.find(([name]) => name === "content-type")?.[1];
 
 function requestParts({ request }) {
   const { method, path, params, headers, files } = request;
   // to be read, so only what would be mistaken for something else is encoded
   const query = params.map((pair) => pair.map((text) => text.replace(/[%&+#]/g, encodeURIComponent)).join("=")).join("&");
-  const type = headers.find(([name]) => name === "content-type")?.[1];
+  const type = typeOf(request);
   const attached = files.map(({ field, name, type, size }) => [field, `${name} · ${contentText(type, size)}`]);
   return [
     el("p", {}, el("strong", {}, method), ` ${path}${query && `?${query}`}`),
@@ -461,6 +479,81 @@ function bodyParts({ body, size, cut }, type, isForm = false) {
   return [...notes.map((text) => el("p", { class: "muted" }, text)), ...(body ? [el("p", {}, body)] : [])];
 }
 
+/**
+ * The test that repeats a recorded request, in the shape that `readTest` reads. An error, with the reason, if the function would
+ * receive something else: not all of it was recorded, or the form of the tests, the browser or the engine would change it.
+ */
+export function testFrom(request) {
+  const { method, path, body, size } = request;
+  const type = typeOf(request) ?? "";
+  const kind = type.split(";")[0].trim().toLowerCase();
+  const isForm = kind === FORM && size > 0;
+  const params = [...request.params];
+  const refuse = (reason) => {
+    throw new Error(t("debug.no_test", { reason }));
+  };
+  if (request.cut) refuse(t("debug.no_test_cut"));
+  if (size && body === null && !isForm) refuse(t("debug.no_test_binary"));
+  if (size && ["GET", "HEAD"].includes(method)) refuse(t("debug.no_test_method", { method }));
+  if (body?.includes("\r")) refuse(t("debug.no_test_lines")); // a text area makes it \n
+  if (/[\r\n]|\s$|\/\.\.?(\/|$)/.test(path)) refuse(t("debug.no_test_path"));
+  if (kind === "application/x-www-form-urlencoded") {
+    // the engine adds the fields of the body after the parameters of the address: here they are taken away, from the last one
+    for (const [name, value] of [...new URLSearchParams(`&${body}`)].reverse()) { // without & it would drop a ? at the start
+      const at = params.findLastIndex((pair) => pair[0] === name);
+      if (params[at]?.[1] !== value) refuse(t("debug.no_test_fields"));
+      params.splice(at, 1);
+    }
+  }
+  const written = parsePairs(formatPairs(params).replaceAll("\r", "\n"));
+  const quoted = isForm && params.some(([name]) => name.includes('"')); // the browser sends %22 in its place
+  if (quoted || JSON.stringify(written) !== JSON.stringify(params)) refuse(t("debug.no_test_pairs"));
+  if (isForm) return { method, path, params: [], type: FORM, body: "", fields: params, files: [] };
+  // a test without a type has no body: for HTTP, a body whose type nobody has said is this one
+  return { method, path, params, type: type || (body ? "application/octet-stream" : ""), body: body ?? "", fields: [], files: [] };
+}
+
+/** Why the chosen call cannot become a test: then the button is off. It can still have the focus, or nobody would hear the reason. */
+function showNoTest(reason, look = "muted") {
+  $("save-recording").setAttribute("aria-disabled", String(Boolean(reason)));
+  $("no-test").className = look;
+  $("no-test").textContent = reason;
+}
+
+async function saveAsTest() {
+  const owner = recorded;
+  if (owner.saving) return; // pressed twice: Enter in the dialog also presses the button again
+  owner.saving = true;
+  await readRecording(owner).catch((e) => recorded === owner && showNoTest(errorText(e), "error"));
+  const isThere = () => recorded === owner && $("save-recording").checkVisibility(); // or the user has moved on
+  await queued(() => owner.test && isThere() && askTest(owner), false)();
+  owner.saving = false;
+}
+
+/** Saves a recorded request among the tests of its function, with the name that the user chooses, and opens it there. */
+async function askTest({ call, test, attached }) {
+  const id = `functions/${call.function}`;
+  const field = el("input", { required: true, pattern: ".*\\S.*", maxlength: "60", autocomplete: "off", spellcheck: "false" });
+  const content = [
+    el("p", { class: "warnings" }, icon("warning"), " ", t("debug.save_test_warning")),
+    ...(attached ? [el("p", {}, t("debug.save_test_files"))] : []),
+    el("label", {}, t("name.label"), field),
+  ];
+  const text = JSON.stringify(test, null, 2);
+  let saved;
+  const send = async () => {
+    const name = field.value.trim();
+    if (name.includes("/")) throw new Error(t("test.slash"));
+    const { fingerprint } = await api("PUT", functionPath(`/tests/${encodeURIComponent(name)}`, id), { text, fingerprint: null }).catch((e) => {
+      throw e.status === 409 ? new Error(t("test.replace_text", { name })) : e;
+    });
+    saved = { name, text, fingerprint };
+  };
+  if (!(await askAndSend(t("debug.save_test_title", { name: call.function }), content, [t("action.save"), icon("save")], field, send))) return;
+  toast(t("debug.test_saved", { name: saved.name }));
+  await openTest(id, saved);
+}
+
 async function deleteRecordings() {
   if (!recorded) return; // Enter pressed twice in the dialog also presses the button again
   const { deployment: name, function: item } = recorded.call;
@@ -479,6 +572,7 @@ export function connectPages() {
     "refresh-deployment-log": () => openDeployment(deployment.name, "log"), // with the notice, which counts the calls
   };
   for (const [id, work] of Object.entries(commands)) $(id).onclick = queued(() => work(), false);
+  $("save-recording").onclick = action(saveAsTest);
   $("run-deployment").onclick = action(runDeployment);
   for (const id of ["deployment-version", "deployment-target"]) $(id).onchange = queued(() => (clearTrial(), renderTrial()), false);
   $("deployment-test").onchange = clearTrial;
