@@ -5755,7 +5755,7 @@ def test_every_place_is_a_link(console, shop, calls):
     calls.get(f"{console.base}/shop/alfa")
     assert console.evaluate("[...document.querySelectorAll('#sidebar button')].map((b) => b.id)") == [
         "toggle-sidebar", "new-project", "deployments-shortcut", "functions-shortcut", "chains-shortcut", "variables-shortcut", "deployments-toggle",
-        "functions-toggle", "upload", "new-function", "chains-toggle", "new-chain", "variables-toggle", "new-group", "server-toggle", "theme", "logout",
+        "functions-toggle", "upload", "new-function", "chains-toggle", "new-chain", "variables-toggle", "new-metagroup", "new-group", "server-toggle", "theme", "logout",
     ]  # fmt: skip
     inside = ["#/p/chains/festa", "#/p/deployments/shop", "#/p/functions/alfa", "#/p/functions/beta", "#/p/functions/gamma", "#/p/variables/prod", "#/p/variables/prova"]
     for opener, page, places in (
