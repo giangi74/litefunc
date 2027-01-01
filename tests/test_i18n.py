@@ -366,7 +366,7 @@ def test_guide_is_readable_before_login(data, environments):
 
 def test_release_notes_in_both_languages():
     """The same releases, and as many things to know in each."""
-    italian, english = re.split(r"^## English$", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), flags=re.M)
+    english, italian = re.split(r"^## Italiano$", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), flags=re.M)
 
     def outline(text):
         parts = re.split(r"^### ", text, flags=re.M)[1:]
