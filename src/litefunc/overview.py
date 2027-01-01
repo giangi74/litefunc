@@ -27,7 +27,7 @@ from litefunc.deployments import (
 )
 from litefunc.drafts import hunks, list_functions, read
 from litefunc.functions import EngineError
-from litefunc.projects import list_groups, list_projects, list_variables, project_folder, read_variables, users_of
+from litefunc.projects import is_group, list_groups, list_projects, list_variables, members, project_folder, read_variables, users_of
 from litefunc.recordings import debugging, recorded
 from litefunc.schedules import next_run
 
@@ -234,12 +234,15 @@ def _chain(data: Path, project: Path, name: str, services: list[dict]) -> dict:
 
 def _variables(data: Path, project: Path, name: str, services: list[dict], used: set[str]) -> dict:
     count = error = None
+    made_of = []
     try:
+        made_of = members(project, name) if is_group(project, name) else []
         count = len(read_variables(project, name))
     except EngineError as e:
         error = str(e)
     names = users_of(project, name)
-    return {"name": name, "count": count, "error": error, "used": not used.isdisjoint(names), "deployments": _uses(data, services, "variables", name, names=names)}
+    return {"name": name, "count": count, "members": made_of, "error": error, "used": not used.isdisjoint(names),
+            "deployments": _uses(data, services, "variables", name, names=names)}  # fmt: skip
 
 
 def _uses(data: Path, services: list[dict], kind: str, name: str, text: str | None = None, names: list[str] = ()) -> list[dict]:

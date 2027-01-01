@@ -176,7 +176,7 @@ def test_full_cycle(client, deploy):
     body = {"name": "Anna"}
     r = client.post("/api/projects/p/functions/saluta/run", json=body)
     assert (r.json(), r.headers["x-version"]) == ({"message": "Ciao Anna!"}, "draft")
-    assert client.post("/api/projects/p/functions/saluta/publish").json() == {"version": "1"}
+    assert client.post("/api/projects/p/functions/saluta/publish").json() == {"version": "1", "created": True}
     error(client.post("/saluta", json=body), 404)  # published, but in no deployment
     deploy()
     assert client.post("/d/saluta", json=body).json() == {"message": "Ciao Anna!"}
@@ -188,7 +188,7 @@ def test_full_cycle(client, deploy):
     assert [(d["path"], d["state"], d["after"]) for d in diff] == [
         ("handler.py", "changed", "def handler(event, context): return 'nuova'")
     ]
-    assert client.post("/api/projects/p/functions/saluta/publish").json() == {"version": "2"}
+    assert client.post("/api/projects/p/functions/saluta/publish").json() == {"version": "2", "created": True}
     assert client.post("/d/saluta", json=body).json() == {"message": "Ciao Anna!"}
     deploy()
     assert client.post("/d/saluta", json=body).text == "nuova"
@@ -390,9 +390,9 @@ def test_a_file_follows_the_versions(client, make):
     make("f", "def handler(event, context):\n    return (context.folder / 'listino.xlsx').read_bytes().hex()\n")
     first, second = bytes(range(256)), b"\xff\x00second"
     fingerprint = upload(client, "listino.xlsx", first).json()["fingerprint"]
-    assert client.post(f"{FILES}/publish").json() == {"version": "1"}
+    assert client.post(f"{FILES}/publish").json() == {"version": "1", "created": True}
     assert upload(client, "listino.xlsx", second, fingerprint).status_code == 200
-    assert client.post(f"{FILES}/publish").json() == {"version": "2"}
+    assert client.post(f"{FILES}/publish").json() == {"version": "2", "created": True}
     assert client.post(f"{FILES}/run").text == second.hex()
     assert client.post(f"{FILES}/load", json={"side": "1"}).status_code == 200
     assert client.post(f"{FILES}/run").text == first.hex()
@@ -740,6 +740,25 @@ def test_projects(client, data):
     error(client.delete("/api/projects/blog"), 404)
 
 
+def test_publishing_the_same_draft_again_makes_no_other_version(client, data, project, make):
+    make("f", yaml="tags: [a]")
+    publish = lambda: client.post(f"{P}/functions/f/publish").json()
+    assert publish() == {"version": "1", "created": True}
+    assert publish() == publish() == {"version": "1", "created": False}
+    assert [row["detail"] for row in actions.read(data)["actions"]] == ["v1"]  # nothing has been done
+    (project / "functions/f/draft/extra").mkdir()
+    (project / "functions/f/draft/extra/a.txt").write_text("a")
+    assert publish() == {"version": "2", "created": True}
+    lock = project / "functions/f/versions/2.lock"
+    lock.chmod(0o644)
+    lock.write_text("six==1.16.0\n")  # the same files, with other libraries
+    assert publish() == {"version": "3", "created": True}
+    (project / "functions/f/versions/3.lock").unlink()
+    assert publish() == {"version": "4", "created": True}
+    make("f", yaml="tags: [b]")
+    assert publish() == {"version": "5", "created": True}
+
+
 def test_deployment_cycle(client, make, project):
     make("f", "def handler(e, c): return 'one'")
     client.post(f"{P}/functions/f/publish")
@@ -941,6 +960,9 @@ def test_groups(client, project, groups):
     assert (found["variables"], found["error"], found["deployments"], found["tests"]) == (["common", "live"], None, [], [])
     assert found["texts"] == {"common": "HOST=secret-1\nLANG=it", "live": "HOST=secret-2 # [secret]"}
 
+    [listed] = client.get(f"{P}/overview").json()["groups"]
+    assert (listed["members"], listed["count"]) == (["common", "live"], 2)  # HOST, which repeats, counts once
+
     assert client.post(GROUPS, json={"name": "other", "variables": ["live"]}).status_code == 201
     assert list(client.get(f"{GROUPS}/other").json()["texts"]) == ["live"]  # only of its variables
     for name, names, code in (("other", ["live"], 409), ("live", ["live"], 409), ("no", ["both"], 422), ("no", [], 422), ("no", [["live"]], 422), ("no", "live", 400)):
@@ -1091,7 +1113,7 @@ def test_overview(client, data, deploy, make, project, write_chain):
         {"name": "f", "tags": [], "latest": "2", "scheduled": False, "public": False, "deployments": [use | {"version": "1"}]},
     ]
     assert found["chains"] == [{"name": "c", "steps": ["f", "f"], "error": None, "public": False, "deployments": [use | {"changed": True}]}]
-    assert found["variables"] == [{"name": "v", "count": 2, "error": None, "used": True, "deployments": [use]}]
+    assert found["variables"] == [{"name": "v", "count": 2, "members": [], "error": None, "used": True, "deployments": [use]}]
     assert "secret" not in r.text and "KEY" not in r.text
     assert client.get(f"{P}/functions/f").json()["deployments"] == found["functions"][1]["deployments"]
     assert client.get(f"{P}/chains/c").json()["deployments"] == found["chains"][0]["deployments"]
@@ -1662,7 +1684,7 @@ def test_releasing_with_a_token(client, data, make, project, using, write_chain)
     make("orders", "def handler(event, context): return 'new'")
 
     ci = using({"p/live": ["deploy"]})
-    assert ci.post(f"{P}/functions/orders/publish").json() == {"version": "2"}
+    assert ci.post(f"{P}/functions/orders/publish").json() == {"version": "2", "created": True}
     found = ci.get("/api/deployments/live").json()
     active = next(v for v in found["versions"] if v["version"] == found["active"])
     parts = {key: active[key] for key in ("functions", "chains", "variables")}
@@ -2386,7 +2408,7 @@ def test_the_row_comes_before_the_answer(app, data, using):
 def test_a_full_disk_does_not_stop_the_actions(client, data, project, capsys):
     (data / "actions").touch()
     assert client.post(f"{P}/functions", json={"name": "f", "template": "json"}).status_code == 201
-    assert client.post(f"{P}/functions/f/publish").json() == {"version": "1"}
+    assert client.post(f"{P}/functions/f/publish").json() == {"version": "1", "created": True}
     assert "function.publish" in capsys.readouterr().err
     assert "Not a directory" in error(client.get("/api/actions"), 500)["message"]
 

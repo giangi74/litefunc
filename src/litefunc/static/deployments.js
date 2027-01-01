@@ -3,7 +3,7 @@
  * This module and console.js import each other: use what is imported only inside functions.
  */
 import {
-  $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, defaultTest, dotted, el, errorText, FORM, formatDate, formatNumber, formatPairs, functionPath, functionsOrigin, holdFocus, icon, isChain, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
+  $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, defaultTest, dotted, el, errorText, FORM, formatDate, formatNumber, formatPairs, freeTestName, functionPath, functionsOrigin, holdFocus, icon, isChain, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
   nameOf, newerPart, noResult, openTest, parsePairs, part, project, queued, readResponse, readServer, readTest, renderCalls, renderResult, renderTabs,
   setAddress, showPage, t, toast, variablesChip, versionChip, versionName, versionPart,
 } from "./console.js";
@@ -120,7 +120,7 @@ function serviceRow(name, { functions, chains }) {
   const newer = known && (version ? Number(inProject[0]) > Number(version) : inProject !== chains[name]);
   const label = [
     [version && versionPart(version), newer && newerPart(version && inProject[0], true)],
-    version ? launchIcon(name in schedules) : icon("chains"),
+    version ? launchIcon(version, name in schedules) : icon("chains"),
   ];
   const kind = version ? "functions" : "chains";
   const notes = version ? [] : [t("deployment.post_only"), !known && t("deployment.gone")];
@@ -540,7 +540,8 @@ async function saveAsTest() {
 /** Saves a recorded request among the tests of its function, with the name that the user chooses, and opens it there. */
 async function askTest({ call, test, attached }) {
   const id = `functions/${call.function}`;
-  const field = el("input", { required: true, pattern: ".*\\S.*", maxlength: "60", autocomplete: "off", spellcheck: "false" });
+  const { tests } = await api("GET", functionPath("", id));
+  const field = el("input", { required: true, pattern: ".*\\S.*", maxlength: "60", autocomplete: "off", spellcheck: "false", value: freeTestName(test.method, tests) });
   const content = [
     el("p", { class: "warnings" }, icon("warning"), " ", t("debug.save_test_warning")),
     ...(attached ? [el("p", {}, t("debug.save_test_files"))] : []),

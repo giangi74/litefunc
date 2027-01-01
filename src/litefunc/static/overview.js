@@ -18,8 +18,8 @@ const PARTS = {
   ],
   functions: ({ name, tags, latest, scheduled, public: open, deployments }) => [
     [
-      itemChip(`functions/${name}`, [latest ? versionPart(latest, `${t("header.latest")}: ${versionName(latest)}`) : part("none", t("header.never"))], launchIcon(scheduled)),
-      ...(scheduled ? [] : [accessSign(open)]), ...tags.map((tag) => el("span", { class: "tag" }, tag)),
+      itemChip(`functions/${name}`, [latest ? versionPart(latest, `${t("header.latest")}: ${versionName(latest)}`) : part("none", t("header.never"))], launchIcon(latest, scheduled)),
+      ...(!latest || scheduled ? [] : [accessSign(open)]), ...tags.map((tag) => el("span", { class: "tag" }, tag)),
     ],
     inService(serviceChips(deployments, latest, open)),
   ],
@@ -28,9 +28,10 @@ const PARTS = {
     error ? el("p", { class: "error" }, error) : steps.join(" → "),
     inService(serviceChips(deployments, null, open)),
   ],
-  variables: ({ name, count, error, used, deployments }) => [
+  variables: ({ name, count, members, error, used, deployments }, { groups }) => [
     variablesChip(name),
-    error ? el("p", { class: "error" }, error) : String(count),
+    ...(groups.length ? [members.length ? members.join(" → ") : muted("overview.nothing")] : []),
+    error ? el("p", { class: "error" }, error) : members.length ? el("span", { title: t("overview.count_hint") }, count) : String(count),
     inService(serviceChips(deployments), used ? "overview.not_active" : "overview.no"),
   ],
 };
@@ -147,14 +148,15 @@ export async function showProject() {
   $("project-title").textContent = project;
   $("overview-error").textContent = failure ? errorText(failure) : "";
   $("start").hidden = $("overview").hidden = true; // never old data as if they were current
-  // shortcut: it looks at the drafts, not at what is in service; if they differ, Home and the page of the deployment say it
+  // shortcut: it looks at the latest versions, not at what is in service; if they differ, Home and the page of the deployment say it
   const scheduled = found?.functions.some((f) => f.scheduled);
   $("overview-paused").replaceChildren(scheduled ? stoppedNotice(server) : "", pausedNotice(pausedIn(found?.deployments ?? [])));
   if (!found) return;
   found.variables.unshift(...found.groups); // in the same table, first as in the sidebar
+  $("overview-members").hidden = !found.groups.length;
   for (const [part, cells] of Object.entries(PARTS)) {
     $(`overview-${part}-count`).textContent = found[part].length;
-    $(`overview-${part}`).replaceChildren(...found[part].map((item) => el("tr", {}, ...cells(item).map((cell) => el("td", {}, ...[cell].flat())))));
+    $(`overview-${part}`).replaceChildren(...found[part].map((item) => el("tr", {}, ...cells(item, found).map((cell) => el("td", {}, ...[cell].flat())))));
     const columns = $(`overview-${part}`).previousElementSibling.rows[0].cells.length;
     if (!found[part].length) $(`overview-${part}`).replaceChildren(el("tr", {}, el("td", { colSpan: columns }, muted("overview.none"))));
   }

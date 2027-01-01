@@ -151,7 +151,7 @@ class Endpoint:
             response = await self.answer(request)
             return response
         finally:
-            if self.action and hasattr(request.state, "token"):
+            if self.action and hasattr(request.state, "token") and not getattr(request.state, "nothing_done", False):
                 await run_in_threadpool(self.record, request, response)
 
     def record(self, request: Request, response: Response | None) -> None:
@@ -872,9 +872,10 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
 
     @api("POST", "/projects/{project}/functions/{name}/publish", needs="publish", action="function.publish")
     async def publish(request):
-        version = await publish_draft(engine.executor.environments, project(request), request.path_params["name"])
+        version, created = await publish_draft(engine.executor.environments, project(request), request.path_params["name"])
         request.state.detail = f"v{version}"
-        return {"version": version}
+        request.state.nothing_done = not created
+        return {"version": version, "created": created}
 
     @api("POST", "/projects/{project}/functions/{name}/load", needs="write", action="function.load")
     async def load_draft(request):

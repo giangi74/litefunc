@@ -24,7 +24,7 @@ def test_create_from_template(data, project, template):
     read_settings(draft)
     compile((draft / "handler.py").read_text(), "handler.py", "exec")
     assert drafts.list_functions(project) == [
-        {"name": "f", "latest": None, "tags": (), "scheduled": template == "uptime", "public": False}
+        {"name": "f", "latest": None, "tags": (), "scheduled": False, "public": False}
     ]  # fmt: skip
     with pytest.raises(EngineError) as e:
         drafts.create(data, project, "f", template)
@@ -630,5 +630,11 @@ def test_the_list_says_which_functions_are_public(make, project):
     make("open", yaml="public: true")
     make("timed", yaml='public: true\nschedule: {timezone: UTC, times: [{cron: "0 8 * * *"}]}')  # it has no address
     make("wrong", yaml="public: true\ntimeout: [")
-    assert read_settings(project / "functions/timed/draft").schedule
-    assert {f["name"]: f["public"] for f in drafts.list_functions(project)} == {"open": True, "timed": False, "wrong": False}
+    listed = lambda: {f["name"]: (f["public"], f["scheduled"], *f["tags"]) for f in drafts.list_functions(project)}
+    assert listed() == {"open": (False, False), "timed": (False, False), "wrong": (False, False)}  # nothing is published
+    for name in ("open", "timed"):
+        publish(project, name)
+    assert listed() == {"open": (True, False), "timed": (False, True), "wrong": (False, False)}
+    make("open", yaml="tags: [now]")  # the draft counts only for the tags
+    make("timed", yaml="timeout: [")
+    assert listed() == {"open": (True, False, "now"), "timed": (False, True), "wrong": (False, False)}

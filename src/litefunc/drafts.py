@@ -61,14 +61,19 @@ def list_functions(project: Path) -> list[dict]:
     found = []
     for draft in sorted((project / "functions").glob("*/draft")):
         if is_valid_name(draft.parent.name):
-            try:
-                settings = read_settings(draft)
-            except (ValueError, OSError):  # the open function shows what is wrong
-                settings = Settings()
             latest = max(_version_folders(draft.parent), key=int, default=None)
-            found.append({"name": draft.parent.name, "latest": latest, "tags": settings.tags, "scheduled": settings.schedule is not None,
-                          "public": settings.public and settings.schedule is None})  # fmt: skip
+            # the tags need no publication; how it starts and who can call it are those of the version that is shown
+            published = _settings(draft.parent / "versions" / latest) if latest else Settings()
+            found.append({"name": draft.parent.name, "latest": latest, "tags": _settings(draft).tags, "scheduled": published.schedule is not None,
+                          "public": published.public and published.schedule is None})  # fmt: skip
     return found
+
+
+def _settings(folder: Path) -> Settings:
+    try:
+        return read_settings(folder)
+    except (ValueError, OSError):  # the open function shows what is wrong
+        return Settings()
 
 
 def translate(template: str) -> str:
@@ -414,6 +419,16 @@ def compare(before: Path, after: Path) -> list[dict]:
 
 def _version_folders(folder: Path) -> dict[str, Path]:
     return {v.name: v for v in (folder / "versions").glob("*") if v.name.isdigit()}
+
+
+def same_as_latest(project: Path, name: str, lock: str) -> str | None:
+    """The number of the latest version, if it has the files of the draft and these libraries."""
+    folder = function_folder(project, name)
+    latest = max(_version_folders(folder), key=int, default=None)
+    if latest is None or list_files(folder / "draft") != list_files(folder / "versions" / latest):
+        return None
+    file = folder / "versions" / f"{latest}.lock"
+    return latest if file.is_file() and file.read_text(encoding="utf-8") == lock else None
 
 
 def list_versions(project: Path, name: str) -> list[dict]:

@@ -48,7 +48,7 @@ def test_publish_refuses_libraries_without_a_version(make, project, environments
 
 def test_publish_locks_the_dependencies_too(make, project, environments):
     make("f", requirements="python-dateutil==2.9.0.post0\n")
-    assert asyncio.run(publish_draft(environments, project, "f")) == "1"
+    assert asyncio.run(publish_draft(environments, project, "f")) == ("1", True)
     lock = project / "functions/f/versions/1.lock"
     assert {line.split("==")[0] for line in lock.read_text().splitlines()} == {"python-dateutil", "six"}
     assert not lock.stat().st_mode & 0o222
@@ -78,7 +78,7 @@ def test_version_finds_the_libraries_it_ships(make, add_wheel, project, tmp_path
     draft = make("f", requirements=OFFLINE)
     add_wheel(draft, "mylib", "mydep")
     add_wheel(draft, "mydep")
-    assert asyncio.run(publish_draft(tmp_path / "env", project, "f")) == "1"
+    assert asyncio.run(publish_draft(tmp_path / "env", project, "f")) == ("1", True)
     shutil.rmtree(draft / "wheels")  # the version has its own copy
     shutil.rmtree(tmp_path / "env")
     python = asyncio.run(prepare(tmp_path / "env", project / "functions/f/versions/1"))

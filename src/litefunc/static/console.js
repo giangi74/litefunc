@@ -12,7 +12,7 @@ import { connectTokens, forgetSecret, showNewToken, showTokens } from "./tokens.
 import { canLeaveVariables, connectVariablesPage, openVariables, variablesHaveUnsaved } from "./variables-page.js";
 
 export {
-  $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, contentsText, countText, defaultTest, diffFile, dotted, download, editForm, editor, el, encodePath, errorText, fieldName, FIXED, fn, forgetFile, FORM, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, holdFocus, icon, isChain, isDirty, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
+  $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, contentsText, countText, defaultTest, diffFile, dotted, download, editForm, editor, el, encodePath, errorText, fieldName, FIXED, fn, forgetFile, FORM, formatDate, formatNumber, formatPairs, formatSize, freeTestName, functionPath, functionsOrigin, holdFocus, icon, isChain, isDirty, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
   nameInput, nameOf, newerPart, noResult, notIsolated, offerToSave, openFile, openForm, openTabs, openTest, parsePairs, part, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, saveFile, serviceChips,
   setAddress, setContent, showPage, stoppedPart, syncWithDisk, t, toast, usualOrigin, variables, variablesChip, versionChip, versionName, versionPart,
 };
@@ -160,8 +160,8 @@ function icon(name) {
 
 /** An icon that says something by itself. */
 const sign = (image, text) => el("span", { class: "sign", role: "img", title: text, "aria-label": text }, image);
-/** How a function starts: by itself, or called through HTTP. */
-const launchIcon = (scheduled) => (scheduled ? sign(icon("schedule"), t("kind.schedule")) : sign(icon("http"), t("kind.http")));
+/** How the latest version of a function starts: by itself, or called through HTTP. */
+const launchIcon = (latest, scheduled) => (!latest ? sign(icon("functions"), t("header.never")) : scheduled ? sign(icon("schedule"), t("kind.schedule")) : sign(icon("http"), t("kind.http")));
 /** Who can call a function or a chain: anyone, or only who has a token. With `named` it is also written. */
 function accessSign(open, named = false) {
   const [image, label, hint] = open ? [icon("public"), t("public.label"), t("public.hint")] : [icon("token"), t("protected.label"), t("protected.hint")];
@@ -664,6 +664,7 @@ function renderProjectPlaces() {
   }
 }
 
+const tabsKey = () => `litefunc-files-${project}/${fn.id}`; // the files left open, and the one in front
 const choiceKey = () => `litefunc-group-${project}`; // the variables chosen by hand for the trials
 
 /** The variables for the trials: the wanted ones or, without a name, the last chosen by hand. */
@@ -742,7 +743,7 @@ function renderFunctions() {
     ...tags.map((tag) => el("button", { "aria-pressed": String(tag === chosenTag), title: tag, onclick: () => choose(tag) }, tag)),
   );
   const shown = functions.filter((f) => !chosenTag || f.tags.includes(chosenTag));
-  $("functions").replaceChildren(...shown.map(({ name, scheduled }) => sidebarItem(`functions/${name}`, launchIcon(scheduled))));
+  $("functions").replaceChildren(...shown.map(({ name, latest, scheduled }) => sidebarItem(`functions/${name}`, launchIcon(latest, scheduled))));
   $("functions-count").textContent = chosenTag ? `${shown.length}/${functions.length}` : functions.length;
   markCurrent();
 }
@@ -913,6 +914,8 @@ async function openFunction(id, wanted = tab) {
   closeFunction();
   fn = { ...detail, id, files: new Map(), tabs: [], path: null, form: {}, refused: "", testDirty: false, test: "", testFiles: [], chosen: {} };
   for (const file of detail.files) fn.files.set(file.path, { ...file });
+  const left = JSON.parse(localStorage.getItem(tabsKey()) ?? "{}");
+  fn.tabs = (left.tabs ?? []).filter((path) => fn.files.has(path));
 
   if (!sidebarItems().some((item) => item.dataset.id === id)) {
     chosenTag = null; // the filter was hiding it
@@ -931,7 +934,7 @@ async function openFunction(id, wanted = tab) {
   renderChainVersions();
   chooseTest(fn.tests[0]?.name ?? "");
   await refreshForm();
-  await openFile(fn.files.has("handler.py") ? "handler.py" : openTabs()[0]);
+  await openFile([left.path, "handler.py", openTabs()[0]].find((path) => fn.files.has(path)));
   await showTab(tab);
 }
 
@@ -1463,6 +1466,7 @@ function renderFiles() {
   ));
   renderTabs($("files"), items, fn.path, queued(openFile), queued(closeTab));
   fadeTabs();
+  if (fn.path) localStorage.setItem(tabsKey(), JSON.stringify({ tabs: fn.tabs, path: fn.path }));
   $("open-files").lastElementChild.textContent = t("files.open", { count: formatNumber(fn.files.size) });
   markUnsaved();
   drawFiles();
@@ -1833,9 +1837,15 @@ async function addTestFile() {
   renderTestBody();
 }
 
+/** The name of a test saved without one: its method and the first free number. */
+const freeTestName = (method, tests) => {
+  for (let i = 1; ; i++) if (!tests.some(({ name }) => name === `${method} ${i}`)) return `${method} ${i}`;
+};
+
 /** Saves the open test. Returns its name, or "" if the user accepted that it had been deleted, or null if the user stopped. */
 async function saveTest() {
-  const read = () => [$("test-name").value.trim() || t("test.default_name"), JSON.stringify(currentTest(), null, 2)];
+  const invented = freeTestName($("test-method").value, fn.tests);
+  const read = () => [$("test-name").value.trim() || invented, JSON.stringify(currentTest(), null, 2)];
   const [name, written] = read();
   if (name.includes("/")) throw new Error(t("test.slash"));
   let fingerprint = fn.tests.find((t) => t.name === name)?.fingerprint ?? null;
@@ -2117,9 +2127,10 @@ const publish = () =>
   withBusy("publish", async (path) => {
     const inService = fn.deployments.some((use) => !use.problem);
     if (!(await inTurn(saveAll))) return;
-    let version;
+    const of = project;
+    let version, created;
     try {
-      ({ version } = await api("POST", `${path}/publish`));
+      ({ version, created } = await api("POST", `${path}/publish`));
     } catch (e) {
       if (isOpen(path) && e.status !== 401) {
         await inTurn(async () => {
@@ -2135,7 +2146,13 @@ const publish = () =>
       throw e;
     }
     const done = { name: nameOf(path), version };
+    if (!created) return toast(t("publish.same", done), "note");
     toast(inService ? t("publish.done_in_service", done) : t("publish.done", done));
+    const listed = await api("GET", `/projects/${of}/functions`);
+    if (of === project) {
+      functions = listed;
+      renderFunctions(); // the icon says how the latest version starts
+    }
     if (isOpen(path)) await inTurn(refreshVersions);
   });
 
@@ -2230,9 +2247,9 @@ function showRefusal(reason = fn.refused) {
 async function refreshForm() {
   if (isChain(fn.id)) return;
   const listed = functions.find((f) => f.name === fn.name);
-  const { tags, schedule } = fn.settings.values;
-  if (listed && (String(listed.tags) !== String(tags) || listed.scheduled !== Boolean(schedule))) {
-    Object.assign(listed, { tags, scheduled: Boolean(schedule) });
+  const { tags } = fn.settings.values;
+  if (listed && String(listed.tags) !== String(tags)) {
+    listed.tags = tags;
     renderFunctions();
   }
   renderKind();

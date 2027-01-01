@@ -666,7 +666,7 @@ def test_a_test_changed_elsewhere_is_not_lost(console, project, answer):
     assert draft(project, "function.yaml").read_text() == f"timeout: {7 if answer == 'Annulla' else 8}\nmemory: 512\n"
     if answer == "Accetta la cancellazione":
         assert not file.exists()
-        expect(console.locator("#test-choice option")).to_have_text(["senza nome"])
+        expect(console.locator("#test-choice option")).to_have_text(["(senza nome)"])
     else:
         assert saved_test(project)["body"] == ("mio" if answer == "Tieni la mia" else "loro")
         expect(console.locator("#test-body")).to_have_value("loro" if answer == "Usa quella su disco" else "mio")
@@ -1961,12 +1961,68 @@ def test_after_publishing_the_new_version_is_compared(console, project):
     section(console, "Versioni")
     left = console.locator("#diff-from")
     expect(left).to_have_value("2")
+    draft(project, "handler.py").write_text("def handler(event, context): return 'tre'\n")
     console.click("#publish")
     expect(left).to_have_value("3")
     left.select_option("1")
+    draft(project, "handler.py").write_text("def handler(event, context): return 'quattro'\n")
     console.click("#publish")
     expect(console.locator("#versions tr")).to_have_count(4)
     expect(left).to_have_value("1")
+
+
+def test_publishing_what_has_not_changed_makes_no_version(console, project):
+    console.click("#publish")
+    toast = console.locator("#toast")
+    expect(toast).to_contain_text("creata la versione 1")
+    console.click("#publish")
+    expect(toast).to_have_text("«alfa»: nulla è cambiato rispetto alla versione 1. Non ne è stata creata un'altra.")
+    expect(toast).to_have_class("note")
+    assert [v.name for v in (project / "functions/alfa/versions").iterdir() if v.is_dir()] == ["1"]
+
+
+def test_the_open_files_are_found_again(console, project, make):
+    make("beta")
+    for name in ("a.txt", "b.txt"):
+        draft(project, name).write_text(name)
+    console.reload()
+    console.wait_for_selector(".view-line")
+    tabs = console.locator("#files [role=tab]")
+    for name in ("a.txt", "b.txt"):
+        open_files(console)
+        console.click(f"#files-list .name >> text={name}")
+    expect(tabs).to_have_text(["function.yaml", "handler.py", "requirements.txt", "a.txt", "b.txt"])
+    console.click("#files >> text=a.txt")
+
+    def found(*names, front):
+        expect(tabs).to_have_text(["function.yaml", "handler.py", "requirements.txt", *names])
+        expect(console.locator("#files [aria-selected=true]")).to_have_text(front)
+
+    console.click("#functions >> text=beta")
+    found(front="handler.py")
+    console.click("#functions >> text=alfa")
+    found("a.txt", "b.txt", front="a.txt")
+    console.reload()
+    found("a.txt", "b.txt", front="a.txt")
+    console.click("#functions >> text=beta")
+    expect(console.locator("#title")).to_have_text("beta")
+    draft(project, "a.txt").unlink()
+    console.click("#functions >> text=alfa")
+    found("b.txt", front="handler.py")
+
+
+def test_a_test_without_a_name_gets_one(console, project):
+    section(console, "Test")
+    console.select_option("#test-method", "POST")
+    for body, name in (("uno", "POST 1"), ("due", "POST 2")):
+        console.fill("#test-body", body)
+        console.click("#save")
+        expect(console.locator("#toast")).to_have_text(f"Bozza e test «{name}» salvati")
+        expect(console.locator("#test-name")).to_have_value(name)
+        expect_marks(console)
+        assert saved_test(project, name)["body"] == body
+        console.select_option("#test-choice", "")
+    assert saved_test(project, "POST 1")["body"] == "uno"
 
 
 def test_bringing_a_version_into_the_draft_compares_once(console, project):
@@ -2628,7 +2684,7 @@ def test_variables_used_through_a_group(both, data, project):
     both.click("#save-variables")
     said = both.locator("#dialog-content")
     expect(said).to_contain_text("negozio (attraverso both)")
-    expect(said).to_contain_text("Nel gruppo «both»:Cambiate: LANGHOST è coperta da «live»: non cambia")
+    expect(said).to_contain_text("Nel gruppo «both»:Cambiate: LANGHOST è sostituita da «live»: non cambia")
     both.click("#dialog-buttons .primary")
     expect(both.locator("#toast")).to_contain_text("salvat")
     both.click("#variables >> text=both")
@@ -2639,7 +2695,7 @@ def test_variables_used_through_a_group(both, data, project):
     assert members(project, "both") == ["common", "live"]
     both.click("#open-project")
     both.click("#dialog-buttons >> text=Scarta")
-    expect(both.locator("#overview-variables tr").first).to_have_text(re.compile("^both3negozio"))
+    expect(both.locator("#overview-variables tr").first).to_have_text(re.compile("^bothcommon → live3negozio"))
 
 
 def test_a_trial_with_a_group(both, make):
@@ -3777,6 +3833,7 @@ def test_what_still_answers_anyone_is_visible(chain, project, data):
     expect(uses(chain).locator(".chip").get_by_role("img", name="Risponde a chiunque, senza token")).to_be_visible()
     chain.keyboard.press("Escape")
     (project / "chains/festa.yaml").write_text(text)
+    publish(project, "alfa")  # the page of the project is about the latest version, not the draft
     chain.click("#open-project")
     for part, name in (("functions", "alfa"), ("chains", "festa")):
         row = chain.locator(f"#overview-{part} tr", has=chain.locator(f"td:first-child .who:text-is('{name}')"))
@@ -4068,6 +4125,7 @@ def test_function_says_what_is_in_service(console, data, project):
     expect(service).to_have_text("non onlineMetti online")
     create_deployment(data, "p", "negozio", {"functions": {"alfa": "1"}, "chains": {}, "variables": None})
     activate(data, "negozio", "1")
+    edit(console, "handler.py", "def handler(event, context): return 'nuova'\n")
     console.click("#publish")
     expect(service).to_have_text("Online:1 deployment 1")
     expect(uses(console).locator(".chip")).to_have_text("negozio v1")
@@ -5016,7 +5074,7 @@ def test_redrawing_the_header_keeps_the_focus(console, shop, control, title):
     expect(console.locator(title)).to_contain_text("versione 3" if control == ".put-in" else "shop")
 
 
-def test_the_focus_comes_back_after_the_work(console, shop):
+def test_the_focus_comes_back_after_the_work(console, shop, project):
     for button in ("#run", "#publish"):
         console.focus(button)
         console.keyboard.press("Enter")
@@ -5024,6 +5082,7 @@ def test_the_focus_comes_back_after_the_work(console, shop):
         expect(console.locator(button)).to_be_focused()
     waiting = []
     console.route("**/functions/alfa/publish", waiting.append)
+    draft(project, "handler.py").write_text("def handler(event, context): return 'nuova'\n")
     console.focus("#publish")
     console.keyboard.press("Enter")
     expect(console.locator("#publish")).to_be_disabled()
@@ -5038,7 +5097,7 @@ def test_the_focus_comes_back_after_the_work(console, shop):
     console.click("#overview-functions >> text=beta")
     expect(console.locator("#title")).to_have_text("beta")
     waiting[1].continue_()
-    expect(console.locator("#toast")).to_contain_text("creata la versione 5")
+    expect(console.locator("#toast")).to_contain_text("«alfa»: nulla è cambiato rispetto alla versione 4")
     expect(console.locator("#publish")).not_to_be_focused()  # there it is the button of beta
     console.click("#deployments >> text=shop")
     console.click("#deployment-tabs >> text=Prova")
@@ -6175,6 +6234,26 @@ def launch(page, row):
 
 
 HTTP, SCHEDULE = ("http", "Funzione HTTP", "Funzione HTTP"), ("schedule", "Funzione a orario", "Funzione a orario")
+NEVER = ("functions", "mai pubblicata", "mai pubblicata")
+
+
+def test_the_icon_follows_the_latest_version(console, project, make):
+    row = "#overview-functions tr:has-text('alfa')"
+    assert launch(console, "[data-id='functions/alfa']") == NEVER
+    console.click("#open-project")
+    assert launch(console, row) == NEVER
+    expect(console.locator(f"{row} .access")).to_have_count(0)  # nobody can call it, with or without a token
+    console.click("#functions >> text=alfa")
+    console.click("#publish")
+    expect(console.locator("[data-id='functions/alfa'] use")).to_have_attribute("href", "/console/icons.svg#http")
+    edit(console, "function.yaml", "public: true")
+    console.click("#open-project")
+    expect(console.locator(f"{row} .access")).to_have_attribute("title", re.compile("token"))  # only the draft is open to anyone
+    console.click("#functions >> text=alfa")
+    console.click("#publish")
+    expect(console.locator("#toast")).to_contain_text("creata la versione 2")
+    console.click("#open-project")
+    expect(console.locator(f"{row} .access.public")).to_be_visible()
 
 
 def test_icons_tell_how_a_function_starts(report):
@@ -6193,7 +6272,9 @@ def test_icons_tell_how_a_function_starts(report):
     save_settings(report)
     expect(report.locator("#kind")).to_have_text("Funzione HTTP · Con token")
     expect(report.locator("#badge")).to_have_attribute("href", "/console/icons.svg#http")
-    assert launch(report, "[data-id='functions/report']") == HTTP
+    assert launch(report, "[data-id='functions/report']") == SCHEDULE  # the latest version still starts by itself
+    report.click("#publish")
+    expect(report.locator("[data-id='functions/report'] use")).to_have_attribute("href", "/console/icons.svg#http")
 
 
 PAUSED = ("#home-paused", "#overview-paused", "#deployment-paused", "#function-paused")
@@ -7043,6 +7124,7 @@ def test_a_recorded_call_becomes_a_test(echo, call, changed):
     id, answer = send(echo, *call)
     dialog = ask_for_a_test(echo, id)
     expect(dialog).not_to_contain_text("allegati")
+    expect(dialog.get_by_label("Nome")).to_have_value(f"{call[0]} 1")
     dialog.get_by_label("Nome").fill(" ordine ")
     echo.keyboard.press("Enter")
     at(echo, "/p/functions/alfa/test", "work")
@@ -7369,7 +7451,7 @@ def test_another_function_being_written_is_not_lost(echo, project, make):
     assert saved_test(project, "ordine")["method"] == "POST"
     echo.click("#functions >> text=beta")
     expect(echo.locator("#test-params")).to_have_value("mio=1")
-    expect(echo.locator("#test-choice option")).to_have_text(["senza nome"])
+    expect(echo.locator("#test-choice option")).to_have_text(["(senza nome)"])
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])

@@ -244,6 +244,10 @@ def test_the_terminal_leaves_a_row(data, environments, make, monkeypatch, capsys
     main(["token", "create", "casa"])
     secret = capsys.readouterr().out.strip()
     main(["publish", "p/f"])
+    capsys.readouterr()
+    main(["publish", "p/f"])
+    said = capsys.readouterr()
+    assert said.out == "p/f 1\n" and "nulla è cambiato rispetto alla versione 1" in said.err
     for wrong in (["token", "create", " casa"], ["publish", "p/missing"], ["publish", "f"]):
         with pytest.raises(SystemExit):
             main(wrong)
@@ -252,5 +256,5 @@ def test_the_terminal_leaves_a_row(data, environments, make, monkeypatch, capsys
     del published["time"], created["time"]
     nobody = {"token": None, "name": None}
     assert created == nobody | {"action": "token.create", "project": None, "target": None, "detail": f"casa ({token.id}): management", "status": 201}
-    assert published == nobody | {"action": "function.publish", "project": "p", "target": "f", "detail": "1", "status": 200}
+    assert published == nobody | {"action": "function.publish", "project": "p", "target": "f", "detail": "v1", "status": 200}
     assert all(secret.encode() not in file.read_bytes() for file in (data / "actions").iterdir())

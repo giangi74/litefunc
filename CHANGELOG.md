@@ -27,7 +27,7 @@ Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò
 - Una funzione può dire quali variabili le servono, con **Variabili richieste per l'esecuzione** nelle impostazioni o `variables` in `function.yaml`. Se ne manca una tra quelle del deployment la console avvisa; con **Blocca se mancano** la versione non si crea e non si attiva. Nessuno può togliere la variabile finché la funzione è online. Le chiamate non vengono mai fermate.
 - I modelli «Manda un'email» e «Riceve un webhook» dichiarano le loro variabili e senza non vanno online. Le funzioni già create da quei modelli non cambiano.
 - Ciò che si chiamava «gruppo di variabili» ora si chiama «variabili», con il suo nome: le variabili `live`. File e indirizzi delle API restano quelli di prima.
-- Un gruppo di variabili ora ne mette insieme più d'una, in ordine: se un nome si ripete, vince l'ultimo. Si sceglie come le variabili: nei deployment, nelle prove e nei test. La sua pagina mostra il risultato, da dove arriva ogni valore e quali copre. **Attenzione:** se torni a una versione precedente di LiteFunc, i deployment che ne usano uno non rispondono.
+- Un gruppo di variabili ora ne mette insieme più d'una, in ordine: se un nome si ripete, vince l'ultimo. Si sceglie come le variabili: nei deployment, nelle prove e nei test. La sua pagina mostra il risultato, da dove arriva ogni valore e quali sostituisce. **Attenzione:** se torni a una versione precedente di LiteFunc, i deployment che ne usano uno non rispondono.
 - Le API hanno cinque operazioni nuove per i gruppi di variabili, sotto `/api/projects/{project}/groups`.
 - I deployment hanno un'icona nuova, un pacco.
 - Nel job di Nomad un programma acceso che non risponde più riparte da solo, senza fermare l'altro. `docs/nomad.it.md` spiega che cosa aggiungere se più server condividono i dati.
@@ -38,6 +38,11 @@ Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò
 - I messaggi della console compaiono in alto e hanno un colore: verde, ambra o rosso. Quelli di errore restano finché non li chiudi. Gli errori dentro le pagine stanno in un riquadro.
 - Se salvi un `function.yaml` con un errore un messaggio lo dice e la riga è segnata nell'editor. Nelle API `settings` ha anche `line`, il numero della riga.
 - **Impostazioni e manutenzione** ha gli stessi riquadri delle impostazioni di una funzione e in tutte le pagine i nomi dei campi sono in grassetto.
+- **Attenzione:** **Pubblica** non crea più una versione uguale all'ultima. La console, il terminale e le API dicono il numero di quella che c'è già; nella risposta delle API `created` dice se la versione è nuova.
+- I file aperti di una funzione restano aperti quando passi a un'altra, cambi lingua o ricarichi la pagina.
+- Nella pagina del progetto e nel menu i segni di una funzione (come parte, chi può chiamarla) seguono la sua ultima versione e non la bozza. Lo stesso vale per `scheduled` e `public` in `GET /api/projects/{progetto}/functions`.
+- La pagina del progetto dice da quali variabili è composto ogni gruppo.
+- Un test salvato senza nome ne riceve uno, per esempio `POST 1`, e non prende mai il posto di un altro.
 
 ### 0.20.0 (30-12-2026)
 
@@ -163,6 +168,11 @@ Up to 0.11.0 this is a summary, written afterwards. **Warning** marks what chang
 - The console's messages appear at the top and have a color: green, amber or red. Error messages stay until you close them. Errors inside a page are in a box.
 - If you save a `function.yaml` with an error, a message says so and the line is marked in the editor. In the API, `settings` also has `line`, the line number.
 - **Settings and maintenance** has the same boxes as a function's settings, and field names are in bold on every page.
+- **Warning:** **Publish** no longer creates a version identical to the latest one. The console, the terminal and the API give the number of the existing one; in the API response, `created` says whether the version is new.
+- A function's open files stay open when you go to another one, change language or reload the page.
+- On the project page and in the menu, a function's symbols (how it starts, who can call it) reflect its latest version, not the draft. The same goes for `scheduled` and `public` in `GET /api/projects/{project}/functions`.
+- The project page shows what each group of variables is made of.
+- A test saved without a name gets one, such as `POST 1`, and never takes the place of another.
 
 ### 0.20.0 (2026-12-30)
 

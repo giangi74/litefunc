@@ -16,6 +16,7 @@ from collections.abc import Iterable
 from contextlib import suppress
 from pathlib import Path
 
+from litefunc import drafts
 from litefunc.functions import EngineError, draft_folder, project_of, publish
 from litefunc.i18n import t
 from litefunc.sandbox import boxed
@@ -155,8 +156,11 @@ def _suggest(line: str, installed: list[str]) -> str:
     return f"{line} → {library['name']}{library['extra'] or ''}=={versions[plain(library['name'])]}{condition}"
 
 
-async def publish_draft(environments: Path, project: Path, name: str) -> str:
-    """Publishes the draft with the libraries it has been tried with, and returns the number of the version."""
+async def publish_draft(environments: Path, project: Path, name: str) -> tuple[str, bool]:
+    """
+    Publishes the draft with the libraries it has been tried with. Returns the number of the version, and whether it is a
+    new one: if the latest has the same files and libraries, it is that one.
+    """
     draft = draft_folder(project, name)
     file = draft / "requirements.txt"
 
@@ -172,7 +176,9 @@ async def publish_draft(environments: Path, project: Path, name: str) -> str:
         raise ValueError(t("libraries.unpinned", lines="\n".join(_suggest(line, installed) for line in wrong)))
     options = [line for line in _lines(requirements) if line.startswith("--")]
     lock = "".join(f"{line}\n" for line in [*options, *installed])
+    if latest := drafts.same_as_latest(project, name, lock):
+        return latest, False
     await _install(environments, draft, lock.encode())  # first, because a version that cannot be installed would stay forever
     if read() != requirements:
         raise EngineError(409, t("libraries.changed"))
-    return publish(project, name, lock)
+    return publish(project, name, lock), True

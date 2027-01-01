@@ -81,8 +81,11 @@ def main(arguments: list[str] | None = None) -> None:
     try:
         if not project or not name:
             raise ValueError(t("cli.name"))
-        version = asyncio.run(publish_draft(environments, project_folder(data, project), name))
+        version, created = asyncio.run(publish_draft(environments, project_folder(data, project), name))
     except (EngineError, ValueError) as e:
         raise SystemExit(t("cli.not_published", name=choice.name, reason=e)) from None
-    add(data, "function.publish", 200, project=project, target=name, detail=version)
+    if created:
+        add(data, "function.publish", 200, project=project, target=name, detail=f"v{version}")
+    else:
+        print(t("publish.same", name=choice.name, version=version), file=sys.stderr)
     print(choice.name, version)
