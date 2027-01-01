@@ -13,7 +13,7 @@
 <body>
 <p><a href="/console/guide/it.html">Guida di LiteFunc</a></p>
 <h1>Il modulo litefunc</h1>
-<p>Ogni funzione riceve due oggetti, <code>event</code> (la richiesta) e <code>context</code> (ciò che le serve per lavorare), e può importare <code>Response</code>, <code>InvalidData</code>, <code>Failure</code> e <code>Stop</code> per decidere come finisce la chiamata. Questa pagina li descrive per intero.</p>
+<p>Ogni funzione riceve due oggetti, <code>event</code> (la richiesta) e <code>context</code> (ciò che le serve per lavorare). Può importare <code>Response</code>, <code>InvalidData</code>, <code>Failure</code> e <code>Stop</code> per decidere come finisce la chiamata. Questa pagina li descrive per intero.</p>
 
 <nav aria-label="Indice"><ol>
   <li><a href="#import">Importare il modulo</a></li>
@@ -57,14 +57,14 @@ def handler(event: Event, context: Context):
     <tr><td><code>event.headers</code></td><td>Un dizionario con le intestazioni. I nomi sono in minuscolo: <code>event.headers.get("user-agent")</code>. Il token di chi chiama non c'è: LiteFunc lo toglie.</td></tr>
     <tr><td><code>event.body</code></td><td>Il corpo così com'è arrivato, in byte.</td></tr>
     <tr><td><code>event.text</code></td><td>Il corpo come testo. Se non è leggibile, chi chiama riceve un errore 422.</td></tr>
-    <tr><td><code>event.json()</code></td><td>Il corpo convertito da JSON. Se è vuoto o sbagliato, chi chiama riceve un errore 422. È un metodo: servono le parentesi, e tra le parentesi puoi indicare i campi che ti servono.</td></tr>
+    <tr><td><code>event.json()</code></td><td>Il corpo convertito da JSON. Se è vuoto o sbagliato, chi chiama riceve un errore 422. È un metodo: servono le parentesi e tra le parentesi puoi indicare i campi che ti servono.</td></tr>
     <tr><td><code>event.files</code></td><td>I file ricevuti da un modulo, per nome del campo. Per leggerne uno solo c'è <code>event.file()</code>.</td></tr>
   </tbody>
 </table>
-<p>Quando la funzione parte a orario non c'è una richiesta: <code>event.params</code> contiene i parametri scritti accanto all'orario, anche loro testo, e <code>event.method</code> è <code>POST</code>, o il primo metodo ammesso se <code>POST</code> non lo è. Tutto il resto è vuoto, quindi <code>event.json()</code> dà errore.</p>
+<p>Quando la funzione parte a orario non c'è una richiesta: <code>event.params</code> contiene i parametri scritti accanto all'orario, anche loro testo. <code>event.method</code> è <code>POST</code> oppure il primo metodo ammesso se <code>POST</code> non lo è. Tutto il resto è vuoto: <code>event.json()</code> dà errore.</p>
 <h2 id="checks">Leggere e controllare i dati</h2>
-<p>Questi metodi leggono un dato e lo controllano. Se qualcosa non va la funzione si ferma, e chi chiama riceve un errore 422 che dice che cosa correggere.</p>
-<p><code>event.param(nome, tipo, predefinito)</code> legge un parametro e lo converte, perché i parametri sono testo anche quando sembrano numeri:</p>
+<p>Questi metodi leggono un dato e lo controllano. Se qualcosa non va la funzione si ferma e chi chiama riceve un errore 422 che dice che cosa correggere.</p>
+<p><code>event.param(nome, tipo, predefinito)</code> legge un parametro e lo converte perché i parametri sono testo anche quando sembrano numeri:</p>
 <pre><code class="python">from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -81,7 +81,7 @@ def handler(event, context):
   <thead><tr><th>Tipo</th><th>Accetta</th></tr></thead>
   <tbody>
     <tr><td><code>str</code></td><td>Qualsiasi testo. È il tipo usato se non ne indichi uno.</td></tr>
-    <tr><td><code>int</code>, <code>float</code></td><td>Un numero intero, o anche con la virgola scritta come punto: <code>2.5</code>.</td></tr>
+    <tr><td><code>int</code>, <code>float</code></td><td>Un numero intero o anche con la virgola scritta come punto: <code>2.5</code>.</td></tr>
     <tr><td><code>bool</code></td><td><code>true</code> o <code>false</code>, in maiuscolo o in minuscolo.</td></tr>
     <tr><td><code>date</code></td><td>Una data come <code>2026-12-27</code>, il formato che inviano i moduli HTML. Per altri formati leggi il testo e convertilo tu.</td></tr>
   </tbody>
@@ -92,13 +92,13 @@ def handler(event, context):
   <li>Un valore sbagliato è un errore anche quando c'è un predefinito.</li>
   <li>Se il parametro è ripetuto è un errore. Per averne più di uno usa <code>event.params</code>.</li>
 </ul>
-<p><code>event.json(campo=tipo)</code> controlla che il corpo sia un oggetto JSON con i campi indicati, e lo restituisce intero:</p>
+<p><code>event.json(campo=tipo)</code> controlla che il corpo sia un oggetto JSON con i campi indicati e lo restituisce intero:</p>
 <pre><code class="python">def handler(event, context):
     order = event.json(customer=str, quantity=int)
     note = order.get("note", "")  # facoltativo: nessuno lo controlla
     return f"{order['quantity']} per {order['customer']}. {note}"
 </code></pre>
-<p>I tipi sono <code>str</code>, <code>int</code>, <code>float</code>, <code>bool</code>, <code>list</code> e <code>dict</code>. Qui niente viene convertito: <code>"3"</code> tra virgolette non è un <code>int</code>, e una data è un testo. Un numero intero vale come <code>float</code>, <code>true</code> non vale come numero e <code>null</code> non vale per nessun tipo. Senza campi, <code>event.json()</code> controlla solo che il JSON sia valido: può restituire anche una lista o un numero.</p>
+<p>I tipi sono <code>str</code>, <code>int</code>, <code>float</code>, <code>bool</code>, <code>list</code> e <code>dict</code>. Qui niente viene convertito: <code>"3"</code> tra virgolette non è un <code>int</code> e una data è un testo. Un numero intero vale come <code>float</code>, <code>true</code> non vale come numero e <code>null</code> non vale per nessun tipo. Senza campi, <code>event.json()</code> controlla solo che il JSON sia valido: può restituire anche una lista o un numero.</p>
 <p>Le altre regole si scrivono con <code>InvalidData</code>:</p>
 <pre><code class="python">from litefunc import InvalidData
 
@@ -111,7 +111,7 @@ def handler(event, context):
 </code></pre>
 
 <h2 id="files">I file ricevuti</h2>
-<p><code>event.file("file")</code> restituisce il file inviato nel campo <code>file</code>. Se manca, o se sono più di uno, chi chiama riceve un errore 422.</p>
+<p><code>event.file("file")</code> restituisce il file inviato nel campo <code>file</code>. Se manca o se sono più di uno, chi chiama riceve un errore 422.</p>
 <pre><code class="python">from pathlib import Path
 
 
@@ -121,25 +121,25 @@ def handler(event, context):
 </code></pre>
 <pre><code>curl -H "X-LiteFunc-Token: $TOKEN" \
   -F file=@foto.jpg http://localhost:8080/negozio/misura</code></pre>
-<p>Ogni file ha <code>path</code>, il percorso della copia su disco, <code>name</code>, il nome originale, e <code>type</code>, il tipo dichiarato da chi lo invia. Se un campo può contenere più file usa <code>event.files["file"]</code>: è un file solo, oppure una lista se sono di più. Usalo anche per un file facoltativo, controllando che <code>name</code> non sia vuoto: un modulo inviato senza scegliere il file ne consegna uno senza nome.</p>
+<p>Ogni file ha <code>path</code> (il percorso della copia su disco), <code>name</code> (il nome originale) e <code>type</code> (il tipo dichiarato da chi lo invia). Se un campo può contenere più file usa <code>event.files["file"]</code>: è un file solo oppure una lista se sono di più. Usalo anche per un file facoltativo, controllando che <code>name</code> non sia vuoto: un modulo inviato senza scegliere il file ne consegna uno senza nome.</p>
 <p>I file vengono cancellati a fine chiamata. Nome e tipo li decide chi invia: non usarli come percorso e non fidarti del tipo senza controllare il contenuto.</p>
 
 <h2 id="context">context: cartella, variabili, log e chiamata</h2>
 <table>
   <thead><tr><th>Che cosa</th><th>Contenuto</th></tr></thead>
   <tbody>
-    <tr><td><code>context.folder</code></td><td>La cartella del codice in esecuzione, come <code>Path</code>. Serve per leggere i file che accompagnano <code>handler.py</code>, quelli che <a href="/console/guide/it.html#files">carichi dalla console</a>; per scrivere usa <code>tempfile</code>.</td></tr>
+    <tr><td><code>context.folder</code></td><td>La cartella del codice in esecuzione: è un <code>Path</code>. Serve per leggere i file che accompagnano <code>handler.py</code>, quelli che <a href="/console/guide/it.html#files">carichi dalla console</a>; per scrivere usa <code>tempfile</code>.</td></tr>
     <tr><td><code>context.env</code></td><td>Un dizionario con le variabili in uso: quelle del deployment o, nelle prove, quelle scelte accanto a <b>Prova</b>. I valori sono testo.</td></tr>
     <tr><td><code>context.log</code></td><td>Scrive nel log della chiamata: <code>info</code>, <code>warning</code>, <code>error</code> ed <code>exception</code>. I messaggi <code>debug</code> non compaiono.</td></tr>
     <tr><td><code>context.test</code></td><td><code>True</code> in ogni prova dalla console.</td></tr>
     <tr><td><code>context.attempt</code></td><td>Il numero del tentativo, da 1. Cresce solo se nelle impostazioni hai scelto <b>Riprova</b>.</td></tr>
     <tr><td><code>context.call</code></td><td>L'identificativo della chiamata, uguale in tutti i tentativi. Chi chiama lo riceve nell'intestazione <code>x-call-id</code>.</td></tr>
-    <tr><td><code>context.last_attempt</code></td><td><code>True</code> se dopo questo tentativo non ce ne sono altri. Senza <b>Riprova</b>, e nelle prove, è sempre <code>True</code>.</td></tr>
+    <tr><td><code>context.last_attempt</code></td><td><code>True</code> se dopo questo tentativo non ce ne sono altri. Senza <b>Riprova</b> e nelle prove è sempre <code>True</code>.</td></tr>
     <tr><td><code>context.schedule</code></td><td>Il numero dell'orario che l'ha fatta partire, da 1. <code>None</code> negli altri casi.</td></tr>
     <tr><td><code>context.due</code></td><td>Il momento previsto della partenza, un <code>datetime</code> nel fuso dell'orario. È uguale in tutti i tentativi. <code>None</code> se non è partita a orario.</td></tr>
     <tr><td><code>context.previous</code></td><td>La partenza prevista prima di quella, dello stesso orario. <code>None</code> negli altri casi.</td></tr>
     <tr><td><code>context.function</code></td><td>Il nome della funzione.</td></tr>
-    <tr><td><code>context.version</code></td><td>La versione in esecuzione, per esempio <code>"0003"</code>, oppure <code>"draft"</code> per la bozza.</td></tr>
+    <tr><td><code>context.version</code></td><td>La versione in esecuzione, per esempio <code>"0003"</code>. Per la bozza è <code>"draft"</code>.</td></tr>
     <tr><td><code>context.deployment</code></td><td>Il nome del deployment. <code>None</code> se provi una bozza o una catena dalla sua pagina.</td></tr>
   </tbody>
 </table>
@@ -150,8 +150,8 @@ def handler(event, context):
     context.log.info("%s file nella cartella", len(files))
     return files
 </code></pre>
-<p>Del log di ogni chiamata si conservano i primi 256 KB. Non scriverci password: restano leggibili per 30 giorni, o più a lungo se nelle impostazioni del server hai scelto così.</p>
-<p>Con gli ultimi valori una funzione sa come sta girando. Per esempio, in prova può evitare di spedire davvero, e a ogni nuovo tentativo può usare la stessa chiave, così chi la riceve scarta i doppioni:</p>
+<p>Del log di ogni chiamata si conservano i primi 256 KB. Non scriverci password: restano leggibili per 30 giorni o più a lungo se nelle impostazioni del server hai scelto così.</p>
+<p>Con gli ultimi valori una funzione sa come sta girando. Per esempio, in prova può evitare di spedire davvero. A ogni nuovo tentativo può usare la stessa chiave per far scartare i doppioni a chi la riceve:</p>
 <pre><code class="python">import urllib.request
 
 
@@ -165,10 +165,10 @@ def handler(event, context):
     urllib.request.urlopen(request, timeout=10)
     return {"sent": True}
 </code></pre>
-<p>Ciò che salti con <code>context.test</code> non viene verificato dalla prova. Le prove non fanno nuovi tentativi, quindi lì <code>context.attempt</code> è sempre 1.</p>
+<p>Ciò che salti con <code>context.test</code> non viene verificato dalla prova. Le prove non fanno nuovi tentativi: lì <code>context.attempt</code> è sempre 1.</p>
 
 <h2 id="period">Lavorare su un periodo</h2>
-<p>Una funzione a orario spesso lavora su ciò che è successo dall'ultima volta: gli ordini di ieri, gli ultimi 15 minuti. Il periodo va da <code>context.previous</code> a <code>context.due</code>. Non usare l'ora attuale: se la funzione parte qualche secondo dopo, o riprova più tardi, leggerebbe un periodo diverso.</p>
+<p>Una funzione a orario spesso lavora su ciò che è successo dall'ultima volta: gli ordini di ieri, gli ultimi 15 minuti. Il periodo va da <code>context.previous</code> a <code>context.due</code>. Non usare l'ora attuale: se la funzione parte qualche secondo dopo o riprova più tardi, leggerebbe un periodo diverso.</p>
 <pre><code class="python">def handler(event, context):
     orders = read_orders(context.previous, context.due)  # dal primo compreso al secondo escluso
     try:
@@ -183,9 +183,9 @@ def handler(event, context):
   <li>Con «alle 7, da lunedì a venerdì», il lunedì <code>context.previous</code> è venerdì alle 7: il fine settimana è compreso.</li>
   <li>È la partenza prevista, non l'ultima riuscita. Se quella delle 10:00 è fallita o è stata saltata, alle 10:15 <code>context.previous</code> è comunque 10:00: il periodo rimasto indietro si vede nel log.</li>
   <li>Ogni orario ha il suo periodo. Con un orario alle 7 e un altro alle 19, alle 19 il periodo comincia alle 19 del giorno prima. Per dividere la giornata in due scrivi un orario solo, in «Cron»: <code>0 7,19 * * *</code>.</li>
-  <li>Se il motore è in ritardo e deve recuperare più partenze dello stesso orario, ne fa una sola, e il suo periodo le comprende tutte.</li>
-  <li><code>context.due - timedelta(days=1)</code> dà la stessa ora del giorno prima, anche quando cambia l'ora. Togliere ore o minuti a mano, invece, quella notte può dare un'ora che non esiste: usa <code>context.previous</code>.</li>
-  <li>Quando provi una funzione a orario, <code>context.due</code> è il minuto attuale e <code>context.previous</code> l'ultima partenza prevista prima, del primo orario. In una catena sono <code>None</code>, perché le catene non partono a orario.</li>
+  <li>Se il motore è in ritardo e deve recuperare più partenze dello stesso orario, ne fa una sola e il suo periodo le comprende tutte.</li>
+  <li><code>context.due - timedelta(days=1)</code> dà la stessa ora del giorno prima anche quando cambia l'ora. Togliere ore o minuti a mano, invece, quella notte può dare un'ora che non esiste: usa <code>context.previous</code>.</li>
+  <li>Quando provi una funzione a orario, <code>context.due</code> è il minuto attuale e <code>context.previous</code> l'ultima partenza prevista prima, del primo orario. In una catena sono <code>None</code> perché le catene non partono a orario.</li>
   <li>Se scade il tempo la funzione viene interrotta: con <code>context.last_attempt</code> non può avvisare nessuno. In quel caso guarda il log.</li>
 </ul>
 
@@ -197,11 +197,11 @@ def handler(event, context):
     <tr><td>Un testo</td><td>200, <code>text/plain; charset=utf-8</code></td></tr>
     <tr><td>Byte</td><td>200, <code>application/octet-stream</code></td></tr>
     <tr><td>Un dizionario, una lista, un numero, <code>True</code> o <code>False</code></td><td>200, <code>application/json</code></td></tr>
-    <tr><td><code>None</code>, o nessun <code>return</code></td><td>204, senza contenuto</td></tr>
+    <tr><td><code>None</code> o nessun <code>return</code></td><td>204, senza contenuto</td></tr>
     <tr><td>Una <code>Response</code></td><td>Ciò che hai indicato</td></tr>
   </tbody>
 </table>
-<p>Una data dentro un dizionario o una lista diventa testo, <code>2026-12-30</code>, e un <code>datetime</code> anche, <code>2026-12-30T07:00:00+01:00</code>. Insiemi e oggetti tuoi invece non si convertono in JSON e danno un errore 500, come una data usata come chiave di un dizionario: trasformali prima, per esempio con <code>list(names)</code>.</p>
+<p>Una data dentro un dizionario o una lista diventa testo: <code>2026-12-30</code>. Anche un <code>datetime</code>: <code>2026-12-30T07:00:00+01:00</code>. Insiemi e oggetti tuoi invece non si convertono in JSON e danno un errore 500. Succede anche con una data usata come chiave di un dizionario. Trasformali prima, per esempio con <code>list(names)</code>.</p>
 
 <h2 id="response">Response: scegliere la risposta</h2>
 <p><code>Response(body, type, status, headers)</code>: puoi omettere ogni valore o indicarlo per nome.</p>
@@ -223,7 +223,7 @@ def handler(event, context):
     headers = {"Content-Disposition": 'attachment; filename="ordini.csv"'}
     return Response(rows, "text/csv", headers=headers)
 </code></pre>
-<p>Un altro indirizzo a cui andare, oppure un errore con un contenuto scelto da te:</p>
+<p>Un altro indirizzo a cui andare oppure un errore con un contenuto scelto da te:</p>
 <pre><code class="python">from litefunc import Response
 
 
@@ -232,13 +232,13 @@ def handler(event, context):
         return Response(status=302, headers={"Location": "https://example.com"})
     return Response({"error": "pagina sconosciuta"}, status=404)
 </code></pre>
-<p>Le pagine HTML sono isolate dalla console: i loro script funzionano, ma non possono usarla né leggere ciò che rispondono le altre funzioni.</p>
+<p>Le pagine HTML sono isolate dalla console: i loro script funzionano ma non possono usarla né leggere ciò che rispondono le altre funzioni.</p>
 
 <h2 id="errors">InvalidData, Failure e gli altri errori</h2>
 <p><code>raise InvalidData("motivo")</code> ferma la funzione e dice a chi chiama che i dati inviati non vanno bene. Usa un messaggio che aiuti a correggerli:</p>
 <pre><code>{"error": {"code": 422, "message": "manca il parametro name",
            "deployment": "negozio", "function": "saluti", "call": "…"}}</code></pre>
-<p>Chi chiama senza token una funzione pubblica riceve lo stesso messaggio, ma non i nomi del deployment e della funzione.</p>
+<p>Chi chiama senza token una funzione pubblica riceve lo stesso messaggio ma non i nomi del deployment e della funzione.</p>
 <table>
   <thead><tr><th>Che cosa succede</th><th>Chi chiama riceve</th></tr></thead>
   <tbody>
@@ -249,7 +249,7 @@ def handler(event, context):
   </tbody>
 </table>
 <p>Nei primi tre casi il log contiene anche i dettagli completi dell'errore. I messaggi di <code>InvalidData</code> e <code>Failure</code> arrivano a chiunque chiami, anche senza token e anche da un passo di una catena pubblica: non metterci nulla di riservato. Arrivano a tutti anche quelli di <code>event.param</code>, <code>event.json</code> ed <code>event.file</code>, che dicono quale campo manca o è sbagliato, mai il suo valore.</p>
-<p>Se nelle impostazioni hai scelto <b>Riprova</b>, dopo un errore Python la funzione viene eseguita di nuovo, da capo; dopo <code>InvalidData</code> no, perché gli stessi dati verrebbero rifiutati ancora. Con <code>Failure</code> decidi tu: da 500 in su si riprova, da 400 a 499 no. Una <code>Response</code> con un codice d'errore non fa mai riprovare. Chi chiama riceve solo l'ultimo esito.</p>
+<p>Se nelle impostazioni hai scelto <b>Riprova</b>, dopo un errore Python la funzione viene eseguita di nuovo, da capo; dopo <code>InvalidData</code> no perché gli stessi dati verrebbero rifiutati ancora. Con <code>Failure</code> decidi tu: da 500 in su si riprova, da 400 a 499 no. Una <code>Response</code> con un codice d'errore non fa mai riprovare. Chi chiama riceve solo l'ultimo esito.</p>
 <pre><code class="python">import urllib.request
 
 from litefunc import Failure
@@ -265,15 +265,15 @@ def handler(event, context):
 </code></pre>
 
 <h2 id="chains">Dentro una catena</h2>
-<p>La funzione si scrive allo stesso modo, ma cambia ciò che riceve:</p>
+<p>La funzione si scrive allo stesso modo ma cambia ciò che riceve:</p>
 <ul>
   <li>Il primo passo riceve la richiesta completa, file compresi. Gli altri trovano in <code>event.body</code>, <code>event.text</code> ed <code>event.json()</code> il risultato del passo precedente; <code>event.files</code> è vuoto e in <code>event.headers</code> c'è solo <code>content-type</code>.</li>
   <li><code>event.params</code> contiene i parametri scritti nella catena, sempre come testo. Nel primo passo si aggiungono a quelli della richiesta e, a parità di nome, prevalgono.</li>
   <li><code>event.path</code> è vuoto.</li>
   <li><code>context.call</code> è l'identificativo del passo, che nel log ha la sua riga. L'intestazione <code>x-call-id</code> ha invece quello della catena.</li>
-  <li>Un errore, o una <code>Response</code> con uno stato diverso da 200-299, ferma la catena.</li>
+  <li>Un errore o una <code>Response</code> con uno stato diverso da 200-299 ferma la catena.</li>
 </ul>
-<p>Un passo può anche chiudere la catena senza errore, quando non c'è altro da fare. Restituisce <code>Stop</code>, che accetta gli stessi valori di <code>Response</code>:</p>
+<p>Un passo può anche chiudere la catena senza errore quando non c'è altro da fare. Restituisce <code>Stop</code>, che accetta gli stessi valori di <code>Response</code>:</p>
 <pre><code class="python">from litefunc import Stop
 
 
@@ -283,6 +283,6 @@ def handler(event, context):
         return Stop({"orders": 0})  # gli altri passi non partono
     return orders
 </code></pre>
-<p>La risposta di <code>Stop</code> diventa quella della catena, e il log dice quale passo l'ha chiusa. Si usa con <code>return</code>, non con <code>raise</code>: è un risultato. Fuori da una catena vale come una <code>Response</code>.</p>
+<p>La risposta di <code>Stop</code> diventa quella della catena e il log dice quale passo l'ha chiusa. Si usa con <code>return</code>, non con <code>raise</code>: è un risultato. Fuori da una catena vale come una <code>Response</code>.</p>
 </body>
 </html>

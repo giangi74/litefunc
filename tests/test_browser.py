@@ -3652,7 +3652,7 @@ def test_choose_who_can_call(console, project):
     section(console, "Impostazioni")
     group = console.get_by_role("group", name="Chi può chiamarla")
     expect(group.get_by_label("Chi ha un token")).to_be_checked()
-    warning = group.get_by_text("Risponde a tutta Internet, se il server è raggiungibile")
+    warning = group.get_by_text("Risponde a tutta Internet se il server è raggiungibile")
     expect(warning).to_be_hidden()
     group.get_by_label("Chi ha un token").press("ArrowRight")  # from the keyboard
     expect(group.get_by_label("Chiunque")).to_be_checked()
@@ -3847,7 +3847,7 @@ def test_unreadable_version_shows_why(console, data, deployed):
     file.chmod(0o644)
     file.write_text("functions: [")
     console.click("#deployments >> text=negozio")
-    expect(console.locator("#deployment-active")).to_have_text("Versione 0001 attiva, ma non risponde")
+    expect(console.locator("#deployment-active")).to_have_text("Versione 0001 attiva ma non risponde")
     expect(console.locator("#deployment-service")).to_contain_text("non è leggibile")
     expect(console.locator("#deployment-versions tr").first).to_contain_text("alfa 0001")  # nothing to compare with
     expect(console.locator("#deployment-versions .changes")).to_have_count(0)
@@ -4244,12 +4244,12 @@ def test_deployment_page_shows_what_answers(console, shop, project, calls):
     shutil.rmtree(project / "functions/beta/versions/0001")
     (project / "chains/festa.yaml").unlink()
     console.click("#deployments >> text=shop")
-    expect(title).to_have_text("Versione 0001 attiva, ma non tutto risponde")
+    expect(title).to_have_text("Versione 0001 attiva ma non tutto risponde")
     expect(beta).to_contain_text("non risponde: la versione")
     expect(festa).to_contain_text("non è più nel progetto")
     variables_file(project, "prod").unlink()
     console.click("#deployments >> text=shop")
-    expect(title).to_have_text("Versione 0001 attiva, ma non risponde")
+    expect(title).to_have_text("Versione 0001 attiva ma non risponde")
     expect(card).to_contain_text("le variabili «prod» non esistono")
 
 
@@ -6735,7 +6735,7 @@ def test_a_body_that_is_not_shown_says_why(recorded, calls, data):
             expect(panel).not_to_contain_text(text)
 
 
-@pytest.mark.parametrize("damage, reason", [("expired", "la chiamata non ha una registrazione, o è scaduta"), ("offline", "Il servizio non risponde")])
+@pytest.mark.parametrize("damage, reason", [("expired", "la chiamata non ha una registrazione o è scaduta"), ("offline", "Il servizio non risponde")])
 def test_a_recording_that_cannot_be_read_says_why(recorded, calls, data, damage, reason):
     id = call_id(calls.post(f"{recorded.base}/d/alfa"))
     open_log(recorded)
@@ -7038,8 +7038,8 @@ def test_a_request_that_a_test_cannot_repeat_says_why(echo):
     cases = [
         (("POST", "", "image/png", b"\x89PNG\r\n\x1a\n\x00"), "il corpo non è testo"),
         (("POST", "", "multipart/mixed; boundary=xx", UPLOAD), "il corpo non è testo"),
-        (("POST", "", "text/plain", "riga\n" * 60_000), "ne manca una parte, perché era troppo lunga"),
-        (("POST", "?" + "a&" * 27_000), "ne manca una parte, perché era troppo lunga"),
+        (("POST", "", "text/plain", "riga\n" * 60_000), "ne manca una parte perché era troppo lunga"),
+        (("POST", "?" + "a&" * 27_000), "ne manca una parte perché era troppo lunga"),
         (("GET", "", "application/json", "{}"), "il browser non manda un corpo con GET"),
         (("GET", "", WEB_FORM, "a=1"), "il browser non manda un corpo con GET"),
         (("POST", "", "text/csv", "a;b\r\n1;2\r\n"), "il corpo va a capo come su Windows"),
@@ -7167,7 +7167,7 @@ def test_the_name_of_the_test_is_checked_in_the_dialog(echo, project):
     assert saved_test(project, "altro") == {"method": "POST", "path": "", "params": [["a", "1"]], "type": "", "body": "", "fields": [], "files": []}
 
 
-@pytest.mark.parametrize("damage, reason", [("expired", "la chiamata non ha una registrazione, o è scaduta"), ("offline", "Il servizio non risponde")])
+@pytest.mark.parametrize("damage, reason", [("expired", "la chiamata non ha una registrazione o è scaduta"), ("offline", "Il servizio non risponde")])
 def test_a_recording_that_cannot_be_read_does_not_become_a_test(echo, data, project, damage, reason):
     id, _ = send(echo, "POST")
     open_log(echo)
@@ -7529,7 +7529,7 @@ def test_every_permission_is_explained(service, locale):
     guide = html.unescape((STATIC / f"guide/{locale[:2]}.html").read_text(encoding="utf-8"))
     told = dict(re.findall(r"<tr><td><code>(\w+)</code></td><td>(.*?)</td>", guide))
     everything = {
-        "it-IT": "solo in quel progetto se l'isolamento delle funzioni è attivo, altrimenti arriva a tutto",
+        "it-IT": "solo in quel progetto se l'isolamento delle funzioni è attivo. Altrimenti arriva a tutto",
         "en-US": "only in that project if function isolation is active, otherwise everywhere",
     }[locale]
     for name, text in zip(names, meaning.locator("dd").all_inner_texts(), strict=True):
@@ -9372,7 +9372,7 @@ def test_drop_from_the_computer(files, project, tmp_path):
     expect(row(files, "rules/solo.txt")).to_be_visible()
     expect(files.locator(".drop")).to_have_count(0)
     drop(files, row(files, "handler.py"), tmp_path / "solo.txt", tmp_path / "tanti")  # beside it
-    expect(files.locator("#files-message")).to_have_text("Caricati: 121 file. Saltati: 1, come .git o .DS_Store.")
+    expect(files.locator("#files-message")).to_have_text("Caricati: 121 file. Saltati: 1 (per esempio .git o .DS_Store).")
     assert "solo.txt" in on_disk(project) and sum(path.startswith("tanti/sotto/") for path in on_disk(project)) == 120
     before = on_disk(project)
     (tmp_path / "fuori.txt").write_text("x")

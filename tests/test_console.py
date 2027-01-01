@@ -2451,7 +2451,7 @@ def test_debug_from_the_beginning_to_the_end(client, data, deploy, write_chain):
     assert recording == recordings.find(data, "d", "f", failed) | {"error": "ValueError: no (handler.py, riga 4)"}
     assert (recording["version"], recording["request"]["body"], recording["response"]["status"]) == ("0001", "topsecret", 500)
     assert client.get(f"/api/calls/{fine}/recording").json()["error"] is None
-    missing = "la chiamata non ha una registrazione, o è scaduta"
+    missing = "la chiamata non ha una registrazione o è scaduta"
     for id, reason in ((before, missing), (chained, missing), ("0" * 32, "la chiamata non è nel registro")):
         assert error(client.get(f"/api/calls/{id}/recording"), 404)["message"] == reason
     assert [(row["project"], row["target"], row["detail"], row["status"]) for row in rows(data)[1:]] == [

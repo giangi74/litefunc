@@ -8,31 +8,31 @@ Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò
 
 ### Da pubblicare
 
-- I file che accompagnano una funzione, come un listino o un'immagine, si caricano, si scaricano, si spostano, si rinominano e si eliminano dalla console, con **File**. Si possono anche trascinare dal computer, cartelle comprese. Un file arriva a 20 MB, una bozza a 50 MB e 1000 file.
+- I file che accompagnano una funzione (per esempio un listino o un'immagine) si caricano, si scaricano, si spostano, si rinominano e si eliminano dalla console, con **File**. Si possono anche trascinare dal computer, cartelle comprese. Un file arriva a 20 MB, una bozza a 50 MB e 1000 file.
 - Per compatibilità tra sistemi, nella stessa cartella la console non accetta due nomi che differiscono solo per maiuscole e minuscole.
 - Nella sezione **Codice** ha una scheda solo ciò che è aperto. **Nuovo file** ed **Elimina** sono nella finestra dei file.
 - Le API hanno quattro operazioni nuove sui file di una bozza: `content` per scaricare e per caricare, `files-move` e `files-delete`.
 - Un pulsante in fondo al menu passa dal tema chiaro a quello scuro. La scelta, che c'è anche in **Impostazioni e manutenzione**, vale solo in quel browser; senza, il tema resta quello del sistema.
-- Una pagina nuova, **Attività**, dice quale token ha fatto che cosa, dove e quando. Le righe restano per 12 mesi oltre a quello in corso, e nessuno può cancellarle prima dalla console o con le API.
-- Il **Log** dice il nome del token che ha chiamato. Lo vede chi ha `read` sul progetto, anche con le API: è in `token_name`, e l'identificativo in `token`. Le chiamate di prima restano senza nome.
+- Una pagina nuova, **Attività**, dice quale token ha fatto che cosa, dove e quando. Le righe restano per 12 mesi oltre a quello in corso e nessuno può cancellarle prima dalla console o con le API.
+- Il **Log** dice il nome del token che ha chiamato. Lo vede chi ha `read` sul progetto, anche con le API: è in `token_name` e l'identificativo in `token`. Le chiamate di prima restano senza nome.
 - Le API hanno un'operazione nuova per leggere il registro delle azioni, `GET /api/actions`. Serve un token di gestione.
-- **Debug**, accanto a ogni funzione di un deployment, registra per un po' le richieste e le risposte, e il **Log** del deployment le mostra accanto ai messaggi. Lì **Solo registrate** elenca tutte le chiamate registrate, anche più di 100. Si spegne da solo, al più tardi dopo 12 ore o 500 chiamate, e le registrazioni si eliminano dopo 24 ore. Lo usa solo un token di gestione. All'inizio è spento: chi aggiorna non deve fare niente.
+- **Debug**, accanto a ogni funzione di un deployment, registra per un po' le richieste e le risposte. Il **Log** del deployment le mostra accanto ai messaggi. Lì **Solo registrate** elenca tutte le chiamate registrate, anche più di 100. Si spegne da solo, al più tardi dopo 12 ore o 500 chiamate. Le registrazioni si eliminano dopo 24 ore. Lo usa solo un token di gestione. All'inizio è spento: chi aggiorna non deve fare niente.
 - **Salva come test** fa di una chiamata registrata un test della funzione, per ripeterla sulla bozza.
-- Le API hanno quattro operazioni nuove per accendere e spegnere il debug, leggere una registrazione ed eliminarle. Chi ha `read` vede in `debug`, nello stato di un deployment, dove è acceso, e in `recorded` quali chiamate sono registrate.
-- Una funzione a orario sa su quale periodo lavorare: `context.due` è il momento previsto della partenza, `context.previous` la partenza prevista prima. Sono uguali in tutti i tentativi, e `context.last_attempt` dice se è l'ultimo.
-- Una data dentro ciò che una funzione restituisce diventa testo, come `2026-12-30`. Prima dava un errore 500.
-- Nella guida l'esempio di `event.param` chiede la data con il fuso: nel container l'ora è UTC, e subito dopo mezzanotte `date.today()` dà il giorno prima.
-- Una partenza a orario non si perde più dove il cambio d'ora salta la mezzanotte, come a Nuuk.
-- Una funzione può dire quali variabili le servono, con **Variabili richieste per l'esecuzione** nelle impostazioni o `variables` in `function.yaml`. Se ne manca una tra quelle del deployment la console avvisa; con **Blocca se mancano** la versione non si crea e non si attiva, e nessuno può togliere la variabile finché la funzione è online. Le chiamate non vengono mai fermate.
-- I modelli «Manda un'email» e «Riceve un webhook» dichiarano le loro variabili, e senza non vanno online. Le funzioni già create da quei modelli non cambiano.
+- Le API hanno quattro operazioni nuove per accendere e spegnere il debug, leggere una registrazione ed eliminarle. Nello stato di un deployment chi ha `read` vede in `debug` dove è acceso e in `recorded` quali chiamate sono registrate.
+- Una funzione a orario sa su quale periodo lavorare: `context.due` è il momento previsto della partenza, `context.previous` la partenza prevista prima. Sono uguali in tutti i tentativi e `context.last_attempt` dice se è l'ultimo.
+- Una data dentro ciò che una funzione restituisce diventa testo, per esempio `2026-12-30`. Prima dava un errore 500.
+- Nella guida l'esempio di `event.param` chiede la data con il fuso: nel container l'ora è UTC e subito dopo mezzanotte `date.today()` dà il giorno prima.
+- Una partenza a orario non si perde più dove il cambio d'ora salta la mezzanotte, per esempio a Nuuk.
+- Una funzione può dire quali variabili le servono, con **Variabili richieste per l'esecuzione** nelle impostazioni o `variables` in `function.yaml`. Se ne manca una tra quelle del deployment la console avvisa; con **Blocca se mancano** la versione non si crea e non si attiva. Nessuno può togliere la variabile finché la funzione è online. Le chiamate non vengono mai fermate.
+- I modelli «Manda un'email» e «Riceve un webhook» dichiarano le loro variabili e senza non vanno online. Le funzioni già create da quei modelli non cambiano.
 - Ciò che si chiamava «gruppo di variabili» ora si chiama «variabili», con il suo nome: le variabili `live`. File e indirizzi delle API restano quelli di prima.
-- Un gruppo di variabili ora ne mette insieme più d'una, in ordine: se un nome si ripete, vince l'ultimo. Si sceglie nei deployment, nelle prove e nei test, come le variabili. La sua pagina mostra il risultato, da dove arriva ogni valore e quali copre. **Attenzione:** se torni a una versione precedente di LiteFunc, i deployment che ne usano uno non rispondono.
+- Un gruppo di variabili ora ne mette insieme più d'una, in ordine: se un nome si ripete, vince l'ultimo. Si sceglie come le variabili: nei deployment, nelle prove e nei test. La sua pagina mostra il risultato, da dove arriva ogni valore e quali copre. **Attenzione:** se torni a una versione precedente di LiteFunc, i deployment che ne usano uno non rispondono.
 - Le API hanno cinque operazioni nuove per i gruppi di variabili, sotto `/api/projects/{project}/groups`.
 - I deployment hanno un'icona nuova, un pacco.
 - Nel job di Nomad un programma acceso che non risponde più riparte da solo, senza fermare l'altro. `docs/nomad.it.md` spiega che cosa aggiungere se più server condividono i dati.
 - Il README è più corto, con l'inglese in `README.md` e l'italiano in `README.it.md`. Nomad, proxy, limiti e il resto sono in `docs/`.
-- Ogni chiamata a una funzione parte più in fretta: nell'immagine la libreria standard di Python è già compilata, e prima si ricompilava ogni volta. Su un Mac una funzione vuota passa da circa 107 a 24 millisecondi. L'immagine cresce di meno di 30 MB.
-- Le funzioni girano con Python 3.15, e prima con 3.13. **Attenzione:** dopo l'aggiornamento la prima chiamata di ogni funzione installa di nuovo le sue librerie. Una versione già pubblicata può non partire più, se una sua libreria è troppo vecchia per Python 3.15, come `pandas` 3.0.0 o `numpy` 2.4.0: va pubblicata di nuovo con librerie più recenti.
+- Ogni chiamata a una funzione parte più in fretta: nell'immagine la libreria standard di Python è già compilata. Prima si ricompilava ogni volta. Su un Mac una funzione vuota passa da circa 107 a 24 millisecondi. L'immagine cresce di meno di 30 MB.
+- Le funzioni girano con Python 3.15. Prima giravano con 3.13. **Attenzione:** dopo l'aggiornamento la prima chiamata di ogni funzione installa di nuovo le sue librerie. Una versione già pubblicata può non partire più se una sua libreria è troppo vecchia per Python 3.15 (per esempio `pandas` 3.0.0 o `numpy` 2.4.0): va pubblicata di nuovo con librerie più recenti.
 - I testi in inglese sono stati riscritti: README, pagine, guida e console. Nella console in inglese «trial» ora è «test run». Ciò che era «in servizio», in inglese «in service», ora è «online» in tutte e due le lingue.
 
 ### 0.20.0 (30-12-2026)
@@ -41,15 +41,15 @@ Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò
 - Se la console si ferma o è occupata, il motore continua a rispondere. Le chiamate di quel momento arrivano nel registro quando la console riparte.
 - Il motore legge soltanto i dati: scrive solo in `data/engines`.
 - Ogni deployment ha la sua coda: se uno riceve troppe chiamate, gli altri non vengono più rifiutati. L'ultimo posto libero non va mai a chi ha già tutti gli altri.
-- Le prove dalla console hanno posti loro, e non ne tolgono alle chiamate.
+- Le prove dalla console hanno posti loro e non ne tolgono alle chiamate.
 - La Home e il Monitor avvisano se il motore è fermo. Il modello per Zabbix ha un avviso in più.
 - Un deployment si può chiamare anche `api`, `console` o `health`.
-- Un secondo motore sugli stessi dati non parte, e dice perché.
+- Un secondo motore sugli stessi dati non parte e dice perché.
 - Una modifica fatta a mano in `data/settings.json` vale subito, senza riavviare.
 
-Da fare a mano, se arrivi dalla 0.11.0:
+Da fare a mano se arrivi dalla 0.11.0:
 
-1. Usa il nuovo `compose.yaml`, o il nuovo job di Nomad: ci sono tutti e due i programmi. Con Nomad crea prima la cartella `engines` dentro quella dei dati, dell'utente 1000.
+1. Usa il nuovo `compose.yaml` o il nuovo job di Nomad: ci sono tutti e due i programmi. Con Nomad crea prima la cartella `engines` dentro quella dei dati, dell'utente 1000.
 2. Nel proxy manda il nome della console alla porta 8081. Quello delle funzioni resta sulla 8080: togli da lì la regola `@reserved`, che nasconderebbe un deployment chiamato `api`.
 3. Negli script che usano le API senza passare dal proxy, cambia la porta in 8081.
 4. Lancia `litefunc token create` e `litefunc publish` nel container `console`, non più in `litefunc`.
@@ -59,7 +59,7 @@ Da fare a mano, se arrivi dalla 0.11.0:
 ### 0.11.0 (29-12-2026)
 
 - **Attenzione:** la console si apre solo con un token di gestione. La password non esiste più.
-- Il registro delle chiamate funziona anche su NFS, e il job di Nomad conserva le librerie sul server.
+- Il registro delle chiamate funziona anche su NFS e il job di Nomad conserva le librerie sul server.
 
 ### 0.10.0 (29-12-2026)
 
@@ -70,8 +70,8 @@ Da fare a mano, se arrivi dalla 0.11.0:
 ### 0.9.0 (29-12-2026)
 
 - Ogni funzione gira isolata, con le librerie del suo progetto. Il Monitor dice se l'isolamento è attivo.
-- **Attenzione:** una funzione non può più scrivere accanto al proprio codice, né leggere i dati degli altri progetti.
-- Etichette con nome e versione, e pulsanti rossi per ciò che elimina.
+- **Attenzione:** una funzione non può più scrivere accanto al proprio codice né leggere i dati degli altri progetti.
+- Etichette con nome e versione e pulsanti rossi per ciò che elimina.
 
 ### 0.8.0 (28-12-2026)
 
@@ -87,13 +87,13 @@ Da fare a mano, se arrivi dalla 0.11.0:
 
 ### 0.6.5 (27-12-2026)
 
-- Cinque modelli di funzioni nuovi, e quelli creati dall'utente.
+- Cinque modelli di funzioni nuovi e quelli creati dall'utente.
 - Monitoraggio con `GET /api/metrics` e un modello per Zabbix.
 - Gli orari saltati mentre LiteFunc era spento finiscono nel registro.
 
 ### 0.6.0 (27-12-2026)
 
-- Token di accesso con permessi, e console raggiungibile da un altro computer.
+- Token di accesso con permessi e console raggiungibile da un altro computer.
 - **Attenzione:** le funzioni chiedono un token, tranne quelle dichiarate pubbliche.
 
 ### 0.5.0 (27-12-2026)
@@ -104,7 +104,7 @@ Da fare a mano, se arrivi dalla 0.11.0:
 
 ### 0.4.0 (25-12-2026)
 
-- **Attenzione:** OpenLambda diventa LiteFunc, e cambiano i nomi del modulo Python e delle variabili d'ambiente.
+- **Attenzione:** OpenLambda diventa LiteFunc e cambiano i nomi del modulo Python e delle variabili d'ambiente.
 - Confronto tra due versioni, versioni riportate in bozza e bozze messe da parte.
 
 ### 0.3.0 (24-12-2026)
