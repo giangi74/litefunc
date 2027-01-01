@@ -33,7 +33,7 @@
   <li><a href="#libraries">Librerie</a></li>
   <li><a href="#variables">Variabili e password</a></li>
   <li><a href="#groups">Gruppi di variabili</a></li>
-  <li><a href="#required">Variabili richieste</a></li>
+  <li><a href="#required">Variabili richieste per l'esecuzione</a></li>
   <li><a href="#log">Log</a></li>
   <li><a href="#debug">Debug</a></li>
   <li><a href="#chains">Catene</a></li>
@@ -226,7 +226,7 @@ def handler(event, context):
 <p>Nella scheda <b>Impostazioni</b> scegli tempo massimo, memoria, dimensione delle richieste, come parte la funzione, chi può chiamarla, i metodi HTTP e che cosa fare se fallisce. Valgono per la bozza: come per il codice, per usarli davvero pubblica e aggiorna il deployment.</p>
 <p>Alla voce <b>Chi può chiamarla</b> la scelta iniziale è <b>Chi ha un token</b>. Con <b>Chiunque</b> la funzione risponde a tutta Internet, se il server è raggiungibile: i passi sono in <a href="/console/guide/it.html#call">Chiamarla da un programma</a>. La voce non c'è se la funzione parte a orario, perché non ha un indirizzo.</p>
 <p>In <b>Tag, separati da virgole</b> puoi scrivere delle etichette, per esempio <code>email, clienti</code>. Compaiono sopra la lista delle funzioni: un clic mostra solo quelle con quel tag, un altro clic le mostra di nuovo tutte. Valgono appena salvi, senza pubblicare.</p>
-<p>In <b>Variabili richieste</b> scrivi quelle di cui la funzione non può fare a meno: la console controlla che ci siano. I passi sono in <a href="/console/guide/it.html#required">Variabili richieste</a>.</p>
+<p>In <b>Variabili richieste per l'esecuzione</b> scrivi quelle di cui la funzione non può fare a meno: la console controlla che ci siano. I passi sono in <a href="/console/guide/it.html#required">Variabili richieste per l'esecuzione</a>.</p>
 <p>Le impostazioni stanno nel file <code>function.yaml</code>, che puoi anche scrivere a mano nella scheda <b>Codice</b>. Se contiene un errore, la scheda <b>Impostazioni</b> dice quale: correggi il file, oppure premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#edit"/></svg> <b>Riscrivi function.yaml</b> per riscriverlo con i valori che vedi lì. Fino ad allora <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva</b> salva tutto il resto, ma non quei valori.</p>
 
 <h2 id="retry">Riprovare dopo un errore</h2>
@@ -310,8 +310,8 @@ Risultato   SMTP_HOST=mail.live   LANG=it   SMTP_USER=shop   DB_HOST=db.live</co
   <li>Per passare un deployment da variabili semplici a un gruppo serve una nuova versione, da attivare come le altre.</li>
 </ul>
 
-<h2 id="required">Variabili richieste</h2>
-<p>Una funzione può dire quali variabili le servono: nella scheda <b>Impostazioni</b> scrivile in <b>Variabili richieste</b>, una per riga. Così scopri che ne manca una prima di metterla in servizio, e non alla prima chiamata. Se manca, o è vuota, la console avvisa. Con <b>Blocca se mancano</b> non si va avanti.</p>
+<h2 id="required">Variabili richieste per l'esecuzione</h2>
+<p>Una funzione può dire quali variabili le servono: nella scheda <b>Impostazioni</b> scrivile in <b>Variabili richieste per l'esecuzione</b>, una per riga. Così scopri che ne manca una prima di metterla in servizio, e non alla prima chiamata. Se manca, o è vuota, la console avvisa. Con <b>Blocca se mancano</b> non si va avanti.</p>
 <table>
   <thead><tr><th>Quando</th><th>Che cosa succede</th><th>Con <b>Blocca se mancano</b></th></tr></thead>
   <tbody>

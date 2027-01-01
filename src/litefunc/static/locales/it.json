@@ -943,7 +943,7 @@
   "form.memory": "Memoria (MB)",
   "form.max_request": "Richiesta massima (MB)",
   "form.methods": "Metodi HTTP ammessi",
-  "form.required": "Variabili richieste",
+  "form.required": "Variabili richieste per l'esecuzione",
   "form.required_names": "Una per riga",
   "form.strict": "Blocca se mancano",
   "form.required_text": "Se ne manca una tra quelle del deployment la console avvisa. Se blocchi, la funzione non può andare in servizio senza, e nessuno può toglierle finché è in servizio.",
