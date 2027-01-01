@@ -358,7 +358,7 @@
       </header>
       <section class="activation">
         <div class="swap"><div id="activation-now" class="side"></div><svg class="icon arrow" aria-hidden="true"><use href="/console/icons.svg#go"/></svg><div id="activation-next" class="side after"></div></div>
-        <div id="activation-warnings" class="warnings" role="note"><h3 data-text="activation.warnings"></h3><ul></ul></div>
+        <div id="activation-warnings" class="warnings" role="note"><h3><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#warning"/></svg><span data-text="activation.warnings"></span></h3><ul></ul></div>
         <div>
           <h3 data-text="activation.changes"></h3>
           <div id="activation-table" class="scroll"><table class="steps">
@@ -384,7 +384,7 @@
       <section>
         <form id="compose-form" class="form">
           <p id="compose-error" class="error" role="alert" tabindex="-1"></p>
-          <p id="compose-note" role="status"></p>
+          <p id="compose-note" class="warnings" role="status"></p>
           <p id="compose-nothing" data-text="compose.nothing" hidden></p>
           <p id="compose-about" class="muted"></p>
           <div id="compose-naming">
@@ -582,7 +582,7 @@
               <dt translate="no">monitor</dt><dd data-text="new_token.monitor"></dd>
             </dl>
             <p><a class="guide" target="_blank" data-section="tokens"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#guide"/></svg> <span data-text="new_token.guide"></span></a></p>
-            <div id="token-strong" class="warnings" role="status"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#warning"/></svg> <span data-text="new_token.strong"></span></div>
+            <p id="token-strong" class="warnings" role="status" data-text="new_token.strong"></p>
           </fieldset>
           <div class="row">
             <label><span data-text="new_token.expiry"></span>
@@ -830,7 +830,7 @@
                 <label><input id="access-token" type="radio" name="access"> <span data-text="form.access_token"></span></label>
                 <label><input id="access-anyone" type="radio" name="access"> <span data-text="form.access_anyone"></span></label>
               </div>
-              <div role="status"><p class="warnings"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#warning"/></svg> <span data-text="form.access_warning"></span></p></div>
+              <div role="status"><p class="warnings" data-text="form.access_warning"></p></div>
             </div>
           </fieldset>
           <fieldset id="methods-box"><legend data-text="form.methods"></legend><div id="methods" class="row"></div></fieldset>

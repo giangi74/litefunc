@@ -185,7 +185,7 @@ function askDebug(owner, functions) {
       ...boxes.map((box) => el("label", {}, box, " ", box.value, on.has(box.value) ? el("span", { class: "hint" }, ` ${debugText(owner.debug[box.value])}`) : ""))),
     el("div", { class: "limits" }, el("label", {}, t("debug.time"), time), el("label", {}, t("debug.up_to"), calls, t("debug.calls"))),
     el("p", {}, t("debug.first_limit")),
-    el("p", { class: "warnings" }, icon("warning"), " ", t("debug.warning")),
+    el("p", { class: "warnings" }, t("debug.warning")),
   ];
   const send = async () => {
     const wanted = boxes.filter((box) => box.checked).map((box) => box.value);
@@ -563,7 +563,7 @@ async function askTest({ call, test, attached }) {
   const { tests } = await api("GET", functionPath("", id));
   const field = el("input", { required: true, pattern: ".*\\S.*", maxlength: "60", autocomplete: "off", spellcheck: "false", value: freeTestName(test.method, tests) });
   const content = [
-    el("p", { class: "warnings" }, icon("warning"), " ", t("debug.save_test_warning")),
+    el("p", { class: "warnings" }, t("debug.save_test_warning")),
     ...(attached ? [el("p", {}, t("debug.save_test_files"))] : []),
     el("label", {}, t("name.label"), field),
   ];

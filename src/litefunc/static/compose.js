@@ -26,7 +26,7 @@ export async function openCompose({ deployment = null, source = null, start = nu
   const first = start ?? (source && base ? { ...base, variables: null } : base) ?? NOTHING;
   const scheduled = Object.keys(state?.schedules ?? {}).join(", ");
   const copied = source && [
-    base && t("new_deployment.copy", { name: source, version: base.version }), base?.variables && t("new_deployment.copy_variables", { variables: base.variables }),
+    base?.variables && t("new_deployment.copy_variables", { variables: base.variables }),
     scheduled && t("new_deployment.copy_schedules", { name: source, names: scheduled }),
   ];
 
@@ -34,8 +34,7 @@ export async function openCompose({ deployment = null, source = null, start = nu
   showPage("compose-page", deployment && `deployments/${deployment}`);
   $("compose-kind").textContent = t(deployment ? "log.deployment" : "project.title");
   $("compose-title").textContent = deployment ? t("deployment.new_version_title", { name: deployment }) : t("new_deployment.title");
-  $("compose-about").textContent = !deployment ? t("new_deployment.text") : base ? t("deployment.starts_from", { version: base.version }) : "";
-  $("compose-note").className = copied ? "warnings" : "";
+  $("compose-about").textContent = !deployment ? [t("new_deployment.text"), source && base && t("new_deployment.copy", { name: source, version: base.version })].filter(Boolean).join(" ") : base ? t("deployment.starts_from", { version: base.version }) : "";
   $("compose-note").textContent = copied ? copied.filter(Boolean).join(" ") : note;
   $("compose-naming").hidden = $("compose-name").disabled = Boolean(deployment); // a hidden field must not stop the form
   const before = source ? t("deployment.as_in_other", { name: source }) : t("deployment.as_in", { version: base?.version });

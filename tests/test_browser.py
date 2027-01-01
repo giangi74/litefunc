@@ -3426,7 +3426,8 @@ def test_duplicating_a_deployment(console, shop, data):
     console.click("#duplicate-deployment")
     note = console.locator("#compose-note")
     expect(console.locator("#compose-title")).to_have_text("Nuovo deployment")
-    expect(note).to_contain_text("Parte dalla versione 1 di «shop». Le variabili («prod») non sono state copiate")
+    expect(note).to_have_text("Le variabili («prod») non sono state copiate: sceglile qui sotto.")
+    expect(console.locator("#compose-about")).to_contain_text("Parte dalla versione 1 di «shop».")
     expect(console.locator("#compose-variables")).to_have_value("")
     expect(console.locator("#compose-functions :checked[type=checkbox]")).to_have_count(2)
     chain = console.locator("[data-chain=festa]")
@@ -3441,9 +3442,22 @@ def test_duplicating_a_deployment(console, shop, data):
 
     # with the same text there is nothing to choose; and giving up goes back to the deployment
     console.click("#duplicate-deployment")
-    expect(note).not_to_contain_text("variabili")
+    expect(console.locator("#compose-about")).to_contain_text("Parte dalla versione 1 di «copia».")
+    expect(note).to_be_hidden()  # nothing to know
     console.click("#compose-cancel")
     expect(console.locator("#deployment-title")).to_have_text("copia")
+
+
+def test_every_message_has_the_same_box_and_an_icon(console):
+    looks = console.evaluate("""() => [...document.querySelectorAll('.warnings, p.error:not(td *, [data-error])')].map((box) => {
+      if (!box.textContent.trim()) box.textContent = 'x';
+      const [look, drawn, icon] = [getComputedStyle(box), getComputedStyle(box, '::before'), box.querySelector(':scope > h3 > .icon')];
+      const size = icon ? getComputedStyle(icon).width : drawn.width;
+      return [box.id, Boolean(icon) + (drawn.content !== 'none'), size, look.padding, look.borderStyle, look.borderRadius];
+    })""")
+    assert len(looks) > 15
+    for name, *look in looks:
+        assert look == [1, "18px", "10px 14px", "solid", "8px"], name  # one icon, never two
 
 
 def test_a_duplicate_says_what_already_starts_by_itself(report):

@@ -59,18 +59,26 @@ textarea { width: 100%; resize: vertical; }
 .muted { color: var(--muted); }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* only for screen readers */
 .error { color: var(--error); }
-/* the icon of `warning`, for the messages that the scripts write as text */
-p.error:not(:empty)::before, #toast .icon { flex: none; width: 18px; height: 18px; }
-p.error:not(:empty)::before {
-  content: ""; display: inline-block; margin-right: 6px; vertical-align: -4px; background: var(--error);
-  mask: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l10 18H2zM12 10v5M12 18v.01'/%3E%3C/svg%3E");
+/*
+ * The messages: `error` for what went wrong, `warnings` for what to know. All of them have an icon, here if they have no title
+ * with its own, and are in a box, except the errors where there is no room: inside a table and under a field.
+ */
+p.error { --look: var(--error); }
+.warnings { --look: var(--variables); }
+p.error:not(:empty)::before, .warnings:not(:empty, :has(> h3))::before, .warnings h3 .icon, #toast > .icon { flex: none; width: 18px; height: 18px; stroke-width: 2.4; }
+p.error:not(:empty)::before, .warnings:not(:empty, :has(> h3))::before {
+  content: ""; display: inline-block; margin-right: 6px; vertical-align: -4px; background: var(--look);
+  mask: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l10 18H2zM12 10v5M12 18v.01'/%3E%3C/svg%3E");
 }
-/* in a box, except where there is no room: inside a table and under a field */
-p.error:not(:empty, td *, [data-error]) {
-  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 10px 14px; border: 1px solid var(--error); border-radius: 8px;
-  background: color-mix(in srgb, var(--error) 9%, transparent); color: var(--text); overflow-wrap: anywhere;
+p.error:not(:empty, td *, [data-error]), .warnings:not(:empty) {
+  padding: 10px 14px; border: 1px solid var(--look); border-radius: 8px;
+  background: color-mix(in srgb, var(--look) 9%, transparent); color: var(--text); overflow-wrap: anywhere;
 }
-p.error:not(:empty, td *, [data-error])::before { margin: 1px 0 0; }
+p.error:not(:empty, td *, [data-error]), .warnings:not(:empty, :has(> h3)) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
+p.error:not(:empty, td *, [data-error])::before, .warnings:not(:empty, :has(> h3))::before { margin: 1px 0 0; }
+.warnings h3 { display: flex; align-items: start; gap: 8px; margin: 0 0 4px; font-size: 14px; }
+.warnings h3 .icon { margin-top: 1px; color: var(--look); }
+.warnings > h3 ~ * { margin-left: 26px; } /* under the title, not under its icon */
 [aria-invalid=true] { border-color: var(--error); }
 .spacer { flex: 1; }
 .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
@@ -274,9 +282,6 @@ a.chip:hover { border-color: var(--kind); background: var(--bg); box-shadow: 0 0
 .side.after { border-color: var(--deployments); background: color-mix(in srgb, var(--deployments) 7%, transparent); }
 .side h3 { margin: 0; font-size: 20px; }
 .arrow { color: var(--muted); }
-.warnings { padding: 10px 14px; border: 1px solid var(--variables); border-radius: 8px; background: color-mix(in srgb, var(--variables) 9%, transparent); }
-.warnings h3 { margin: 0 0 4px; font-size: 14px; }
-.warnings h3 .icon { margin-right: 6px; color: var(--variables); }
 .paused:empty { display: none; }
 .paused { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .work > .paused { flex: none; padding: 0 14px 10px; }
@@ -458,11 +463,9 @@ legend, :is(.form, #dialog-content) label:not(.limits *):has(> :is(input:not([ty
 #compose-form label + p { margin-top: 4px; }
 #access-box:not(:has(#access-anyone:checked)) .warnings { display: none; }
 #access-box .warnings { margin-top: 10px; }
-#access-box .warnings .icon { margin-right: 6px; color: var(--variables); }
 #token-form:has(#token-management:checked) #token-permissions { display: none; }
 #token-strong { margin-top: 10px; }
 #token-permissions:not(:has(:is([value=secrets], [value=write]):checked)) #token-strong { display: none; }
-#token-strong .icon { margin-right: 6px; color: var(--variables); }
 .report .content .form { padding: 0; }
 .server-name { color: var(--muted); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .server-name:empty { display: none; }
