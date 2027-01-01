@@ -65,7 +65,7 @@ from litefunc.functions import (
     parse_variables,
     wrong_line,
 )
-from litefunc.i18n import DEFAULT, LANGUAGES, choose_language, language, t
+from litefunc.i18n import LANGUAGES, choose_language, language, t
 from litefunc.libraries import clean, unused
 from litefunc.monitor import EVERY
 from litefunc.options import LOG_DAYS
@@ -165,7 +165,7 @@ class Endpoint:
 
     async def answer(self, request: Request) -> Response:
         self.engine.refresh()  # someone may have changed the file by hand: what is shown, or saved, starts from there
-        language.set(choose_language(request.headers.get("accept-language", ""), self.engine.options.language or DEFAULT))
+        language.set(choose_language(request.headers.get("accept-language", ""), self.engine.options.language))
         try:
             self.authorize(request)
             result = await self.handler(request)
@@ -1071,7 +1071,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     def shown_options() -> dict:
         now = engine.options
         return {
-            "name": now.name, "language": now.language or DEFAULT, "functions_url": now.functions_url,
+            "name": now.name, "language": choose_language("", now.language), "functions_url": now.functions_url,
             "concurrent": now.concurrent, "waiting": now.waiting, "log_days": now.log_days,
         }  # fmt: skip
 

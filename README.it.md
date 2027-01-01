@@ -22,28 +22,24 @@ Funzioni Python leggere sul proprio server o sul proprio computer. Ogni funzione
 
 ## Avvio
 
-Servono Docker e Git. Scarica il progetto:
+Servono Docker e Git. Scarica il progetto e avvialo:
 
 ```bash
 git clone https://github.com/giangi74/litefunc.git
 cd litefunc
-```
-
-Su Linux guarda anche il numero del tuo utente, con `id -u`:
-
-- **1000**: non devi fare altro.
-- **0** (root): come root LiteFunc non può isolare le funzioni. Lascia che giri come utente 1000, senza scrivere `.env`. Poi dai a lui la cartella dei dati: `sudo chown -R 1000:1000 data`.
-- **Un altro numero**: scrivi i numeri del tuo utente nel file `.env`, accanto a `compose.yaml`. Servono a ogni `docker compose up`, anche a quelli che farai dopo:
-
-  ```bash
-  printf 'LITEFUNC_UID=%s\nLITEFUNC_GID=%s\n' "$(id -u)" "$(id -g)" >> .env
-  ```
-
-Poi avvia:
-
-```bash
 docker compose up -d --wait
 ```
+
+> [!NOTE]
+> **Su Linux, se il numero del tuo utente non è 1000** (lo dice `id -u`), fai prima questo. Se hai già lanciato `docker compose up`, poi lancialo di nuovo:
+>
+> - **Un numero diverso da 0**: scrivi i numeri del tuo utente e del tuo gruppo nel file `.env`, accanto a `compose.yaml`. Servono a ogni `docker compose up`, anche a quelli che farai dopo:
+>
+>   ```bash
+>   printf 'LITEFUNC_UID=%s\nLITEFUNC_GID=%s\n' "$(id -u)" "$(id -g)" >> .env
+>   ```
+>
+> - **0** (root): come root LiteFunc non può isolare le funzioni. Lascia che giri come utente 1000, senza scrivere `.env`. Poi dai a lui la cartella dei dati: `sudo chown -R 1000:1000 data`.
 
 Partono due programmi. Il **motore**, sulla porta 8080, risponde alle chiamate e fa partire gli orari. La **console**, sulla 8081, è la pagina da cui si lavora. Il motore non dipende dalla console: se lei si ferma o è occupata, le funzioni rispondono lo stesso.
 

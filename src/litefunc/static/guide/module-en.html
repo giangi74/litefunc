@@ -46,6 +46,7 @@ def handler(event, context):
 def handler(event: Event, context: Context):
     return event.params
 </code></pre>
+<p>The console's editor helps too: after <code>event.</code>, <code>context.</code> and <code>from litefunc import</code> it lists what you can use, with a one-line explanation. <code>Enter</code> writes the selected entry, and <code>Ctrl</code> with <code>Space</code> opens the list again. This works if the two objects are called exactly <code>event</code> and <code>context</code>.</p>
 
 <h2 id="event">event: the request</h2>
 <table>

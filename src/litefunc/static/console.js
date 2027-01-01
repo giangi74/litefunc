@@ -7,6 +7,7 @@ import { connectGroupPage, openGroup } from "./group.js";
 import { pausedNotice, showHome, showProject, silentNotice } from "./overview.js";
 import { connectSettings, showSettings } from "./settings.js";
 import { connectSchedule, readRetry, readSchedule, showRetry, showSchedule } from "./schedule.js";
+import { connectSuggestions } from "./suggestions.js";
 import { showTemplates } from "./templates.js";
 import { connectTokens, forgetSecret, showNewToken, showTokens } from "./tokens.js";
 import { canLeaveVariables, connectVariablesPage, openVariables, variablesHaveUnsaved } from "./variables-page.js";
@@ -14,7 +15,7 @@ import { canLeaveVariables, connectVariablesPage, openVariables, variablesHaveUn
 export {
   $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, contentsText, countText, defaultTest, diffFile, dotted, download, editForm, editor, el, encodePath, errorText, fieldName, FIXED, fn, forgetFile, FORM, formatDate, formatNumber, formatPairs, formatSize, freeTestName, functionPath, functionsOrigin, holdFocus, icon, isChain, isDirty, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
   nameInput, nameOf, newerPart, noResult, notIsolated, offerToSave, openFile, openForm, openTabs, openTest, parsePairs, part, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, saveFile, serviceChips,
-  setAddress, setContent, showPage, sign, stoppedPart, syncWithDisk, t, toast, usualOrigin, variables, variablesChip, versionChip, versionName, versionPart,
+  setAddress, setContent, showPage, sign, stoppedPart, syncWithDisk, t, texts, toast, usualOrigin, variables, variablesChip, versionChip, versionName, versionPart,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -39,7 +40,7 @@ const busy = new Map(); // address of a function or chain -> "run" or "publish"
 /* ---------- language ---------- */
 
 const LANGUAGE_KEY = "litefunc-language";
-const DEFAULT_LANGUAGE = "it";
+const DEFAULT_LANGUAGE = "en";
 let language = DEFAULT_LANGUAGE;
 let texts = {};
 
@@ -2715,6 +2716,7 @@ function connect() {
 async function boot() {
   await loadLanguage();
   monaco = await loadMonaco();
+  connectSuggestions(monaco);
   connectTheme();
   editor = monaco.editor.create($("editor"), { model: null, automaticLayout: true, minimap: { enabled: false }, scrollBeyondLastLine: false, fontSize: 13 });
   connect();

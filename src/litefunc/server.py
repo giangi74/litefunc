@@ -31,7 +31,7 @@ from litefunc.deployments import Release, active_release, answers_anyone, count_
 from litefunc.drafts import version_folder
 from litefunc.executor import CallInfo, Executor, FunctionRequest, Outcome
 from litefunc.functions import EngineError, Settings, draft_folder, explained, read_settings
-from litefunc.i18n import DEFAULT, choose_language, language, t
+from litefunc.i18n import choose_language, language, t
 from litefunc.metrics import WINDOW
 from litefunc.monitor import Monitor
 from litefunc.options import LOG_DAYS, Options, read_options, write_options
@@ -313,7 +313,7 @@ class Engine:
         The release is read once: activating another version does not change a call that has already started.
         `check` is for the public addresses: the API has already checked who is asking.
         """
-        language.set(choose_language(request.headers.get("accept-language", ""), self.options.language or DEFAULT))
+        language.set(choose_language(request.headers.get("accept-language", ""), self.options.language))
         id = uuid.uuid4().hex
         extra = {"x-call-id": id}  # headers added to every response, errors included
         subject = {}

@@ -22,28 +22,24 @@ Lightweight Python functions on your own server, or on your own computer. Each f
 
 ## Getting started
 
-You need Docker and Git. Download the project:
+You need Docker and Git. Download the project and start it:
 
 ```bash
 git clone https://github.com/giangi74/litefunc.git
 cd litefunc
-```
-
-On Linux, check your user ID first, with `id -u`:
-
-- **1000**: there is nothing else to do.
-- **0**, the root user: LiteFunc cannot isolate functions when it runs as root. Leave it running as user 1000, don't create `.env`, and make that user the owner of the data folder: `sudo chown -R 1000:1000 data`.
-- **Any other number**: write your user and group IDs to the `.env` file, next to `compose.yaml`. Every `docker compose up` needs them, including later ones:
-
-  ```bash
-  printf 'LITEFUNC_UID=%s\nLITEFUNC_GID=%s\n' "$(id -u)" "$(id -g)" >> .env
-  ```
-
-Then start it:
-
-```bash
 docker compose up -d --wait
 ```
+
+> [!NOTE]
+> **On Linux, if your user ID is not 1000** (run `id -u` to see it), do this first. If you have already run `docker compose up`, run it again afterwards:
+>
+> - **Any number except 0**: write your user and group IDs to the `.env` file, next to `compose.yaml`. Every `docker compose up` needs them, including later ones:
+>
+>   ```bash
+>   printf 'LITEFUNC_UID=%s\nLITEFUNC_GID=%s\n' "$(id -u)" "$(id -g)" >> .env
+>   ```
+>
+> - **0**, the root user: LiteFunc cannot isolate functions when it runs as root. Leave it running as user 1000, don't create `.env`, and make that user the owner of the data folder: `sudo chown -R 1000:1000 data`.
 
 Two programs start. The **engine**, on port 8080, handles the calls and starts the scheduled functions. The **console**, on port 8081, is the web page you work in. The engine does not depend on the console: if the console stops or is busy, the functions keep responding.
 

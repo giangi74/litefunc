@@ -49,6 +49,8 @@ Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò
 - La Dashboard dice a quale misura corrispondono le durate: p50 per quelle tipiche, p95 per le più lente.
 - La pagina di un nuovo token spiega ogni permesso in breve sotto il suo nome. Un permesso scelto su **Tutti i progetti (anche futuri)** disattiva le caselle dei singoli progetti perché li comprende già.
 - L'elenco dei token si ordina per nome, creazione o scadenza e può nascondere quelli scaduti.
+- **Attenzione:** chi chiama senza chiedere una lingua riceve i messaggi in inglese e non più in italiano. Si cambia in **Impostazioni e manutenzione**. Anche il terminale risponde in inglese se `LANG` non dice altro.
+- L'editor suggerisce ciò che offre il modulo `litefunc`: i campi di `event` e `context` e i nomi da importare, ognuno con una riga di spiegazione.
 
 ### 0.20.0 (30-12-2026)
 
@@ -185,6 +187,8 @@ Up to 0.11.0 this is a summary, written afterwards. **Warning** marks what chang
 - The Dashboard says which measure the durations are: p50 for the typical ones, p95 for the slow ones.
 - The page for a new token explains each permission briefly under its name. A permission selected on **All projects (including future ones)** disables the boxes of the single projects, because it already includes them.
 - The token list can be sorted by name, creation or expiry, and can hide the expired ones.
+- **Warning:** callers that do not request a language get messages in English, no longer in Italian. You can change this in **Settings and maintenance**. The terminal also uses English, unless `LANG` says otherwise.
+- The editor suggests what the `litefunc` module offers: the fields of `event` and `context` and the names to import, each with a one-line explanation.
 
 ### 0.20.0 (2026-12-30)
 

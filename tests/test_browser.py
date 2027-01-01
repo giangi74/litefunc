@@ -41,7 +41,7 @@ expect = sync_api.expect
 if not (STATIC / "monaco").exists():
     pytest.skip("the Monaco editor is not installed", allow_module_level=True)
 
-MODULES = ("console.js", "deployments.js", "overview.js", "activation.js", "compose.js", "variables-page.js", "group.js", "variables.js", "schedule.js", "tokens.js", "activity.js", "templates.js", "settings.js", "files.js", "theme.js")
+MODULES = ("console.js", "deployments.js", "overview.js", "activation.js", "compose.js", "variables-page.js", "group.js", "variables.js", "schedule.js", "suggestions.js", "tokens.js", "activity.js", "templates.js", "settings.js", "files.js", "theme.js")
 SCRIPTS = "\n".join((STATIC / name).read_text(encoding="utf-8") for name in MODULES)
 
 
@@ -2312,14 +2312,17 @@ def test_project_is_deleted_only_without_deployments(console, data, project, dep
     expect(console.locator("#home-start")).to_be_visible()  # the steps are in the page even when it is hidden
     expect(console.locator("#home-new-project")).to_be_hidden()
     assert not project.exists()
-    for button in ("#new-function", "#new-chain", "#upload", "#open-dashboard", "#open-project", "#new-deployment"):
+    for button in ("#new-function", "#new-chain", "#upload", "#open-project", "#new-deployment"):
         expect(console.locator(button)).to_be_disabled()
-    expect(console.locator("#sidebar a:not([href])")).to_have_count(3)  # these are links that lead nowhere
+    expect(console.locator("#sidebar a:not([href])")).to_have_count(2)  # these are links that lead nowhere
+    console.click("#open-dashboard")  # it is not about one project
+    expect(console.locator("#stats-functions")).to_have_text("Nessuna chiamata in questo periodo.")
+    console.click("#open-home")
     console.click("#first-project")
     console.fill("#dialog-content input", "nuovo")
     console.click("#dialog-buttons .primary")
     expect(console.locator("#project-title")).to_have_text("nuovo")
-    for button in ("#new-function", "#open-dashboard", "#open-project", "#new-deployment"):
+    for button in ("#new-function", "#open-project", "#new-deployment"):
         expect(console.locator(button)).to_be_enabled()
 
 
@@ -5751,6 +5754,39 @@ def test_the_dashboard_keeps_its_period(console):
     check("7", True)
     console.go_back()  # the choices were not steps
     at(console, "/p/functions/alfa/code", "work")
+
+
+def test_the_editor_suggests_the_module(console, project):
+    shown = console.locator(".suggest-widget.visible .monaco-list-row")
+
+    def write(text):
+        """Key by key: the suggestions come by themselves."""
+        console.click("#editor .view-lines")
+        console.keyboard.press("ControlOrMeta+a")
+        console.keyboard.press("Backspace")
+        console.keyboard.type(text)
+
+    write("from litefunc import Resp")
+    expect(shown).to_have_count(1)
+    expect(shown).to_contain_text("una risposta con stato")
+    console.keyboard.press("Enter")
+    console.keyboard.type("\n\nevent.pa")
+    expect(shown.locator(".label-name")).to_have_text(["param", "params", "path"])
+    console.keyboard.press("Enter")
+    console.keyboard.type("day")  # in the place to fill
+    console.keyboard.press("End")
+    console.keyboard.type("\ncontext.last")
+    expect(shown.locator(".label-name")).to_have_text(["last_attempt"])
+    console.keyboard.press("Enter")
+    console.keyboard.type("\nFailure\nResp")  # the first has not been imported
+    expect(shown.locator(".label-name")).to_have_text(["Response"])
+    console.keyboard.press("Enter")
+    console.keyboard.type("1")
+    console.keyboard.press("Tab")
+    console.keyboard.type("201")
+    console.click("#save")
+    expect(console.locator("#toast")).to_have_text("Bozza salvata")
+    assert draft(project, "handler.py").read_text() == 'from litefunc import Response\n\nevent.param("day")\ncontext.last_attempt\nFailure\nResponse(1, status=201)'
 
 
 def test_the_dashboard_of_every_project(console, project, make, deploy, calls, data):

@@ -14,11 +14,11 @@ import pytest
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
-from litefunc import call_log
+from litefunc import call_log, i18n
 from litefunc.console import Endpoint, create_console
 from litefunc.deployments import activate, create_deployment, create_version
 from litefunc.functions import publish
-from litefunc.i18n import DEFAULT, language
+from litefunc.i18n import language
 from litefunc.sandbox import isolation
 from litefunc.server import create_engine
 from litefunc.tokens import TOKEN_HEADER, Tokens
@@ -82,10 +82,11 @@ class Caller(TestClient):
 
 @pytest.fixture(autouse=True)
 def default_language(monkeypatch):
-    """The tests must not depend on the language of the computer, nor on each other."""
+    """The tests must not depend on the language of the computer, nor on each other. They read the messages in Italian."""
     for name in ("LC_ALL", "LC_MESSAGES", "LANG"):
         monkeypatch.delenv(name, raising=False)
-    language.set(DEFAULT)
+    monkeypatch.setattr(i18n, "DEFAULT", "it")
+    language.set("it")
 
 
 @pytest.fixture

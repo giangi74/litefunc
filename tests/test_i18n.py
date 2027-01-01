@@ -1,7 +1,10 @@
 import asyncio
 import html
+import importlib.util
 import json
 import re
+import sys
+from dataclasses import fields
 from pathlib import Path
 
 import httpx2
@@ -12,8 +15,8 @@ from starlette.routing import Match
 from starlette.testclient import TestClient
 
 import litefunc
-from litefunc import drafts, main, recordings
-from litefunc.i18n import LANGUAGES, choose_language, language, t
+from litefunc import drafts, i18n, main, recordings
+from litefunc.i18n import DEFAULT, LANGUAGES, choose_language, language, t
 from litefunc.tokens import PERMISSIONS, TOKEN_HEADER
 
 BASE = "http://localhost:8080"
@@ -51,6 +54,7 @@ def test_texts_used_by_the_code():
     used |= set(re.findall(r'data-(?:text|placeholder|label|tip|keys)="([^"]+)"', source))
     used |= set(re.findall(r"@@([\w.]+)@@", source))
     codes = {f"activity.{code}" for code in re.findall(r'\baction="(\w+\.\w+)"', source)}  # the page Activity puts the two parts together
+    codes |= {key for key in known if key.startswith("suggest.")}  # the editor takes them by what comes before
     used |= codes
     assert used - known == set()
     assert {k for k in known - codes if not re.search(rf"""["'@]{re.escape(k)}["'@]""", source)} == set()
@@ -68,6 +72,32 @@ def test_no_italian_left_in_the_code():
 ])  # fmt: skip
 def test_choose_language(accepted, expected):
     assert choose_language(accepted) == expected
+
+
+def test_english_where_nobody_has_chosen(monkeypatch, data, environments):
+    monkeypatch.setattr(i18n, "DEFAULT", DEFAULT)  # the tests have another one
+    assert [choose_language(accepted) for accepted in ("", "fr", "C.UTF-8", "it")] == ["en", "en", "en", "it"]
+    client = Caller(create_app(data, environments), data, base_url=BASE, headers={"accept-language": ""})
+    assert message(client.get("/missing/f")).startswith("the deployment")
+    client.log_in()
+    assert client.get("/api/settings").json()["values"]["language"] == "en"
+
+
+def test_the_editor_suggests_the_whole_module(monkeypatch):
+    """What a function finds in `event` and in `context`, and what it can import."""
+    spec = importlib.util.spec_from_file_location("module", PACKAGE / "adapters/python/litefunc.py")
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "module", module)  # the dataclasses look for it
+    spec.loader.exec_module(module)
+    given = {"method": "", "path": "", "params": {}, "headers": {}, "files": {}, "messages": {}}
+    event = {name for name in dir(module.Event(given, Path())) if not name.startswith("_")}
+    names = {name for name, kind in vars(module).items() if isinstance(kind, type) and kind.__module__ == module.__name__}
+    expected = {"event": event, "context": {field.name for field in fields(module.Context)}, "litefunc": names}
+    assert {"Response", "File"} <= names and "json" in event
+    for texts in LANGUAGES.values():
+        assert {key.removeprefix("suggest.") for key in texts if key.startswith("suggest.")} == {
+            f"{owner}.{name}" for owner, found in expected.items() for name in found
+        }
 
 
 def test_regional_language(monkeypatch):

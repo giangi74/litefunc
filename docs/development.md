@@ -26,7 +26,7 @@ With the editor and Google Chrome installed, `uv run pytest` also tests the cons
 
 The console texts and the error messages are in `src/litefunc/static/locales/`, one file per language. To add a language, copy `en.json` to a file named after its code, in lowercase (for example `fr.json` or `pt-br.json`), translate the values, leaving placeholders such as `{name}` unchanged, and run `uv run pytest tests/test_i18n.py`, which reports missing or wrong texts. The guide stays in English until you also translate `static/guide/en.html` and `module-en.html` into two new files (for example `fr.html` and `module-fr.html`) and set the first one in `guide.file`. With Docker, then rebuild the image: `docker compose up -d --build --wait`.
 
-Direct calls to functions get errors in the language requested with `Accept-Language`, or in Italian without it. The terminal follows `LANG`: with Docker, `docker compose exec -e LANG=en console litefunc publish <project>/<function>`. Messages written inside a function are not translated.
+Direct calls to functions get errors in the language requested with `Accept-Language`. Without it, they get the one chosen in **Settings and maintenance**, which is English at first. The terminal follows `LANG`, or else uses English: with Docker, `docker compose exec -e LANG=it console litefunc publish <project>/<function>`. Messages written inside a function are not translated.
 
 ## Docker's list
 
