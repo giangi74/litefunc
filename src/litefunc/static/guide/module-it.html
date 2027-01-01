@@ -129,7 +129,7 @@ def handler(event, context):
   <thead><tr><th>Che cosa</th><th>Contenuto</th></tr></thead>
   <tbody>
     <tr><td><code>context.folder</code></td><td>La cartella del codice in esecuzione, come <code>Path</code>. Serve per leggere i file che accompagnano <code>handler.py</code>, quelli che <a href="/console/guide/it.html#files">carichi dalla console</a>; per scrivere usa <code>tempfile</code>.</td></tr>
-    <tr><td><code>context.env</code></td><td>Un dizionario con le variabili del gruppo in uso: quello del deployment o, nelle prove, quello scelto accanto a <b>Prova</b>. I valori sono testo.</td></tr>
+    <tr><td><code>context.env</code></td><td>Un dizionario con le variabili in uso: quelle del deployment o, nelle prove, quelle scelte accanto a <b>Prova</b>. I valori sono testo.</td></tr>
     <tr><td><code>context.log</code></td><td>Scrive nel log della chiamata: <code>info</code>, <code>warning</code>, <code>error</code> ed <code>exception</code>. I messaggi <code>debug</code> non compaiono.</td></tr>
     <tr><td><code>context.test</code></td><td><code>True</code> in ogni prova dalla console.</td></tr>
     <tr><td><code>context.attempt</code></td><td>Il numero del tentativo, da 1. Cresce solo se nelle impostazioni hai scelto <b>Riprova</b>.</td></tr>

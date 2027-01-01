@@ -10,15 +10,15 @@
 
 </div>
 
-Lightweight Python functions on your own server, or on your own computer. Each function is a folder with Python code; the engine runs it in a separate process for every HTTP call, or at the times you choose. A web console lets you write, try and publish functions, gathered in projects. A deployment decides which versions answer, and you can go back at any time. A function answers whoever has a token, or anyone if you declare it public. The console and the error messages are in Italian and English.
+Lightweight Python functions on your own server, or on your own computer. Each function is a folder with Python code; the engine runs it in a separate process for every HTTP call, or on a schedule. A web console lets you write, test and publish functions, organized into projects. A deployment determines which versions are online, and you can roll back at any time. A function responds only to callers with a token, or to anyone if you make it public. The console and the error messages are available in English and Italian.
 
-<img src="docs/images/console.png" alt="The console: the code of a function, and the result of a trial">
+<img src="docs/images/console.png" alt="The console: the code of a function, and the result of a test run">
 
-| ![The page that activates a version of a deployment](docs/images/activation.png) | ![A chain of two functions, and the result of a trial](docs/images/chain.png) |
+| ![The page for activating a deployment version](docs/images/activation.png) | ![A chain of two functions, and the result of a test run](docs/images/chain.png) |
 | --- | --- |
-| Before a version answers, a page says what changes | A chain runs several functions in a row |
-| ![The dashboard of a project, with the calls of the last 24 hours](docs/images/dashboard.png) | ![The list of the tokens, with their permissions](docs/images/tokens.png) |
-| Calls, errors and durations of a project | Each token says what it can do, and where |
+| Before a version goes online, a page shows what will change | A chain runs several functions in sequence |
+| ![A project's dashboard, with the calls from the last 24 hours](docs/images/dashboard.png) | ![The token list, with their permissions](docs/images/tokens.png) |
+| A project's calls, errors and durations | Each token defines what it can do, and where |
 
 ## Getting started
 
@@ -29,11 +29,11 @@ git clone https://github.com/giangi74/litefunc.git
 cd litefunc
 ```
 
-On Linux also look at the number of your user, with `id -u`:
+On Linux, check your user ID first, with `id -u`:
 
 - **1000**: there is nothing else to do.
-- **0**, that is root: as root LiteFunc cannot isolate the functions. Let it run as user 1000, without writing `.env`, and give that user the data folder: `sudo chown -R 1000:1000 data`.
-- **Another number**: write the numbers of your user in the file `.env`, next to `compose.yaml`. Every `docker compose up` needs them, also those you will run later:
+- **0**, the root user: LiteFunc cannot isolate functions when it runs as root. Leave it running as user 1000, don't create `.env`, and make that user the owner of the data folder: `sudo chown -R 1000:1000 data`.
+- **Any other number**: write your user and group IDs to the `.env` file, next to `compose.yaml`. Every `docker compose up` needs them, including later ones:
 
   ```bash
   printf 'LITEFUNC_UID=%s\nLITEFUNC_GID=%s\n' "$(id -u)" "$(id -g)" >> .env
@@ -45,32 +45,32 @@ Then start it:
 docker compose up -d --wait
 ```
 
-Two programs start. The **engine**, on port 8080, answers the calls and starts the schedules. The **console**, on 8081, is the page you work from. The engine does not depend on the console: if that stops, or is busy, the functions answer all the same.
+Two programs start. The **engine**, on port 8080, handles the calls and starts the scheduled functions. The **console**, on port 8081, is the web page you work in. The engine does not depend on the console: if the console stops or is busy, the functions keep responding.
 
-The first time, Docker downloads the ready-made image, for Intel, AMD and ARM processors. If you changed the code, add `--build`: the image is built from this folder.
+The first time, Docker downloads the prebuilt image, for Intel, AMD and ARM processors. If you changed the code, add `--build`: the image is built from this folder.
 
-Create your key to get in, a management token:
+Create a management token, your key to the console:
 
 ```bash
 docker compose exec console litefunc token create laptop
 ```
 
-It can do everything and lasts 90 days. The secret, which starts with `lf_`, is shown only now: copy it, open <http://localhost:8081/console> and paste it there. You can run the command again whenever you like, for example if the token is lost or has expired.
+It can do everything and lasts 90 days. The secret, which starts with `lf_`, is shown only once: copy it, open <http://localhost:8081/console> and paste it there. You can run the command again at any time, for example if you lose the token or it expires.
 
-Run it exactly like this: `docker compose exec` uses the user of the service, and in the container of the engine the data can only be read. If another user creates it, for example root, the service cannot read the file of the tokens, and whoever sends a token gets 500 until `data/tokens.json` and `data/tokens.lock` belong to the right user again.
+Run it exactly as shown: `docker compose exec` runs as the service's user, and the engine's container has read-only access to the data. If another user, such as root, creates the token, the service cannot read the token file, and every request with a token gets a 500 until `data/tokens.json` and `data/tokens.lock` belong to the right user again.
 
-Then open **Monitor**: under **Function isolation** it must say **Active**. It means that each function sees only its own files, and not the secrets of the other projects. On Ubuntu, from version 23.10, a setting of the server is needed first. Which one, and what to do in the other cases, is in the guide, under **Function isolation**.
+Then open **Monitor**: under **Function isolation** it should say **Active**. This means that each function sees only its own files, and not the secrets of other projects. On Ubuntu 23.10 and later, you need to change a server setting first. The guide explains which one, and what to do in other cases, under **Function isolation**.
 
 ## The first call
 
-The project `examples` contains two commented functions to start from. To make them answer:
+The project `examples` contains two commented functions to get you started. To put them online:
 
-1. In the console, with the project `examples` open, open `hello` and press **Publish**: this creates version 0001. Do the same with `text-stats`.
+1. In the console, open the `examples` project, then open `hello` and press **Publish**: this creates version 0001. Do the same with `text-stats`.
 2. Next to **Deployments** press **+**, type the name `demo`, choose version 0001 of both and press **Create version**.
-3. In the row of the version press **Activate**, then confirm with **Activate 0001** in the page that opens.
-4. In the menu, under **Server**, press **Tokens**, then **New token**. Type a name, tick `call` in the row of `examples`, press **Create token** and copy the secret.
+3. In the version's row press **Activate**, then confirm with **Activate 0001** in the page that opens.
+4. In the menu, under **Server**, press **Tokens**, then **New token**. Type a name, tick `call` in the `examples` row, press **Create token** and copy the secret.
 
-`hello` is public, because its `function.yaml` has `public: true`, and answers anyone. `text-stats` is not: it wants the token, even from this same computer. In place of `lf_...` put the secret:
+`hello` is public, because its `function.yaml` has `public: true`, so it responds to anyone. `text-stats` is not: it requires a token, even from this computer. Replace `lf_...` with your secret:
 
 ```bash
 curl "localhost:8080/demo/hello?name=Ada"                                       # {"message": "Hello, Ada!"}
@@ -80,35 +80,35 @@ curl -H "X-LiteFunc-Token: $TOKEN" -d '{"text": "Light as a feather"}' localhost
 
 ## How it works
 
-| What | What it is for |
+| What | Purpose |
 | --- | --- |
 | **Project** | Holds functions, chains and variables. Two projects can have functions with the same name |
-| **Function** | Answers an HTTP call or starts on a schedule. It has a draft, which you edit and run, and numbered versions that never change |
-| **Chain** | Runs several functions in a row. It has no versions |
-| **Variables** | Passwords and settings, outside the code. A group puts several of them together |
-| **Deployment** | A list of exact versions. It answers at `/<deployment>/<function or chain>` and starts the scheduled functions; the name is unique among all the projects |
-| **Token** | The key of whoever opens the console, or of a program: it says what it can do, where and until when |
+| **Function** | Responds to an HTTP call or starts on a schedule. It has a draft, which you edit and run, and numbered versions that never change |
+| **Chain** | Runs several functions in sequence. It has no versions |
+| **Variables** | Passwords and settings, outside the code. A group combines several sets of them |
+| **Deployment** | A list of exact versions. It responds at `/<deployment>/<function or chain>` and starts the scheduled functions; the name is unique across all projects |
+| **Token** | The key for a person using the console, or for a program: it defines what they can do, where and until when |
 
-Publishing a function, or editing a chain, does not change what callers get. For that you create a new version of the deployment, which starts with the choices of the active one: you try it while the earlier one still answers, then you activate it. The versions of a deployment never change either, and to go back you just activate an earlier one.
+Publishing a function, or editing a chain, does not change what callers get. To change that, create a new version of the deployment, which starts as a copy of the active one: test it while the previous version is still online, then activate it. Deployment versions never change either: to roll back, just activate an earlier one.
 
-A deployment keeps the version numbers of the functions and a copy of the text of the chains, not of the code: this is why a function in use cannot be deleted. Of the variables it keeps only the name, and they can still be edited: a new value applies from the next call, for the versions already created too. Before saving, the console warns you and says which deployments change.
+A deployment stores the version numbers of the functions and a copy of the chains' text, not the code: this is why a function in use cannot be deleted. For variables it stores only the name, so you can still edit them: a new value takes effect on the next call, even for existing versions. Before saving, the console warns you and tells you which deployments are affected.
 
-Every response has the header `x-call-id`, the number of the call. Whoever sends a token with `call` also gets `x-version` and `x-deployment`, for example `demo/0002`.
+Every response has an `x-call-id` header with the call ID. Callers whose token has the `call` permission also get `x-version` and `x-deployment`, for example `demo/0002`.
 
 ## Before you rely on it
 
-- The isolation separates the files and the secrets of the projects, but it is not enough to run code written by strangers.
-- LiteFunc does not check that there is HTTPS in front of it: without it, the tokens travel in clear. At first the ports are open only on this computer. To open them to others, follow [From another computer](docs/proxy.md).
+- Isolation separates the files and the secrets of each project, but it is not enough to run untrusted code.
+- LiteFunc does not check that there is HTTPS in front of it: without it, tokens are sent unencrypted. By default, the ports are only open on this computer. To open them to others, see [From another computer](docs/proxy.md).
 
-The others are in [Known limits](docs/limits.md).
+For the rest, see [Known limits](docs/limits.md).
 
 ## Documentation
 
-With LiteFunc running, the **Guide** icon (?), at the bottom left of the console, explains everything step by step. These pages are here instead:
+With LiteFunc running, the **Guide** icon (?), at the bottom left of the console, explains everything step by step. The repository also has these pages:
 
 - [Tokens and public functions](docs/tokens.md): who can do what, and where
 - [From another computer](docs/proxy.md): HTTPS with a proxy, and a name for each function
-- [With Nomad](docs/nomad.md), in place of Docker Compose
+- [With Nomad](docs/nomad.md), instead of Docker Compose
 - [Console](docs/console.md): what each page and each button does
 - [Functions](docs/functions.md): code, settings, schedules, libraries, chains and zip files
 - [Known limits](docs/limits.md)
@@ -116,7 +116,7 @@ With LiteFunc running, the **Guide** icon (?), at the bottom left of the console
 
 ## Updates
 
-Read in [`CHANGELOG.md`](CHANGELOG.md) what changes and what must be done by hand. Make a backup, as the guide says under [Make a backup](http://localhost:8081/console/guide/en.html#backup). Then, in the folder of LiteFunc:
+Read [`CHANGELOG.md`](CHANGELOG.md) to see what has changed and what you need to do by hand. Make a backup, as described in the guide under [Make a backup](http://localhost:8081/console/guide/en.html#backup). Then, in the LiteFunc folder:
 
 ```bash
 git pull &&
@@ -124,10 +124,10 @@ git pull &&
   docker compose up -d --wait
 ```
 
-`git pull` also updates `compose.yaml`, which sometimes changes together with the image. If something cannot be downloaded, the other commands do not run and the earlier version stays on. If you changed the code or the `Dockerfile`, use `docker compose build --pull` in place of `docker compose pull`. With Nomad see [With Nomad](docs/nomad.md).
+`git pull` also updates `compose.yaml`, which sometimes changes together with the image. If something cannot be downloaded, the other commands do not run and the previous version keeps running. If you changed the code or the `Dockerfile`, use `docker compose build --pull` instead of `docker compose pull`. If you use Nomad, see [With Nomad](docs/nomad.md).
 
-To stay on an exact version, write its number in place of `latest` in `compose.yaml`. The list is in the [page of the images](https://github.com/giangi74/litefunc/pkgs/container/litefunc).
+To pin a version, replace `latest` with its number in `compose.yaml`. The list is on the [image page](https://github.com/giangi74/litefunc/pkgs/container/litefunc).
 
 ## License
 
-LiteFunc is under the [MIT](LICENSE) license. The exception is `docker/seccomp.json`, which comes from [moby/profiles](https://github.com/moby/profiles) and is under the [Apache 2.0](docker/LICENSE.seccomp) license.
+LiteFunc is released under the [MIT](LICENSE) license, except for `docker/seccomp.json`, which comes from [moby/profiles](https://github.com/moby/profiles) and is under the [Apache 2.0](docker/LICENSE.seccomp) license.

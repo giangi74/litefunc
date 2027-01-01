@@ -7530,7 +7530,7 @@ def test_every_permission_is_explained(service, locale):
     told = dict(re.findall(r"<tr><td><code>(\w+)</code></td><td>(.*?)</td>", guide))
     everything = {
         "it-IT": "solo in quel progetto se l'isolamento delle funzioni è attivo, altrimenti arriva a tutto",
-        "en-US": "only in that project if function isolation is active, otherwise they get to everything",
+        "en-US": "only in that project if function isolation is active, otherwise everywhere",
     }[locale]
     for name, text in zip(names, meaning.locator("dd").all_inner_texts(), strict=True):
         assert text.startswith(told[name]) and (everything in text) == (name in ("secrets", "write")), name

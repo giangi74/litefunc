@@ -33,6 +33,7 @@ Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò
 - Il README è più corto, con l'inglese in `README.md` e l'italiano in `README.it.md`. Nomad, proxy, limiti e il resto sono in `docs/`.
 - Ogni chiamata a una funzione parte più in fretta: nell'immagine la libreria standard di Python è già compilata, e prima si ricompilava ogni volta. Su un Mac una funzione vuota passa da circa 107 a 24 millisecondi. L'immagine cresce di meno di 30 MB.
 - Le funzioni girano con Python 3.15, e prima con 3.13. **Attenzione:** dopo l'aggiornamento la prima chiamata di ogni funzione installa di nuovo le sue librerie. Una versione già pubblicata può non partire più, se una sua libreria è troppo vecchia per Python 3.15, come `pandas` 3.0.0 o `numpy` 2.4.0: va pubblicata di nuovo con librerie più recenti.
+- I testi in inglese sono stati riscritti: README, pagine, guida e console. Nella console in inglese «trial» ora è «test run» e «in service» è «online».
 
 ### 0.20.0 (30-12-2026)
 
@@ -128,31 +129,32 @@ Up to 0.11.0 this is a summary, written afterwards. **Warning** marks what chang
 
 ### To be released
 
-- The files that come with a function, such as a price list or an image, are uploaded, downloaded, moved, renamed and deleted from the console, with **Files**. You can also drag them from the computer, folders included. A file can be up to 20 MB, a draft up to 50 MB and 1000 files.
+- The files that come with a function, such as a price list or an image, can be uploaded, downloaded, moved, renamed and deleted from the console, with **Files**. You can also drag them from your computer, folders included. A file can be up to 20 MB, a draft up to 50 MB and 1000 files.
 - For compatibility between systems, the console does not accept two names in the same folder that differ only in upper and lower case.
-- In the **Code** section only what is open has a tab. **New file** and **Delete** are in the window of the files.
-- The API has four new operations on the files of a draft: `content` to download and to upload, `files-move` and `files-delete`.
-- A button at the bottom of the menu switches between the light and the dark theme. The choice, which is also in **Settings and maintenance**, applies only in that browser; without it, the theme is still that of the system.
-- A new page, **Activity**, says which token did what, where and when. The lines stay for 12 months besides the current one, and nobody can delete them sooner from the console or with the API.
-- The **Log** says the name of the token that called. Whoever has `read` on the project sees it, with the API too: it is in `token_name`, and the identifier in `token`. The earlier calls stay without a name.
-- The API has a new operation to read the log of the actions, `GET /api/actions`. It takes a management token.
-- **Debug**, next to each function of a deployment, records the requests and the responses for a while, and the **Log** of the deployment shows them next to the messages. There **Only recorded** lists all the recorded calls, even more than 100. It turns itself off, at the latest after 12 hours or 500 calls, and the recordings are deleted after 24 hours. Only a management token uses it. At first it is off: those who update have nothing to do.
-- **Save as test** turns a recorded call into a test of the function, to repeat it on the draft.
-- The API has four new operations to turn the debug on and off, to read a recording and to delete them. Whoever has `read` sees in `debug`, in the state of a deployment, where it is on, and in `recorded` which calls are recorded.
-- A scheduled function knows what period to work on: `context.due` is the planned moment of the start, `context.previous` the planned start before it. They are the same in every attempt, and `context.last_attempt` says whether it is the last one.
-- A date in what a function returns becomes text, such as `2026-12-30`. It used to give a 500 error.
-- In the guide the example of `event.param` asks for the date with the time zone: in the container the time is UTC, and just after midnight `date.today()` gives the day before.
-- A scheduled start is no longer lost where the change of the clocks skips midnight, as in Nuuk.
-- A function can say which variables it needs, with **Required variables** in the settings or `variables` in `function.yaml`. If one is missing from those of the deployment the console warns you; with **Block if they are missing** the version is not created and not activated, and nobody can remove the variable while the function is in service. Calls are never stopped.
-- The templates “Sends an email” and “Receives a webhook” declare their variables, and do not go into service without them. The functions already created from those templates do not change.
-- What was called a “group of variables” is now called “variables”, with its name: the variables `live`. Files and addresses of the API stay as before.
-- A group of variables now puts several of them together, in order: if a name is repeated, the last one wins. It is chosen in deployments, in trials and in tests, like the variables. Its page shows the result, where each value comes from and which ones it covers. **Careful:** if you go back to an earlier version of LiteFunc, the deployments that use one do not answer.
-- The API has five new operations for the groups of variables, under `/api/projects/{project}/groups`.
+- In the **Code** section, only open files have a tab. **New file** and **Delete** are in the files window.
+- The API has four new operations on the files of a draft: `content` for downloading and for uploading, `files-move` and `files-delete`.
+- A button at the bottom of the menu switches between the light and the dark theme. The choice, which is also in **Settings and maintenance**, applies only to that browser; if you do not choose, the console follows the system theme.
+- A new page, **Activity**, shows which token did what, where and when. The lines are kept for 12 months plus the current one, and nobody can delete them earlier from the console or with the API.
+- The **Log** shows the name of the token that made each call. Anyone with `read` on the project can see it, with the API too: it is in `token_name`, and the ID is in `token`. Earlier calls have no name.
+- The API has a new operation for reading the activity log, `GET /api/actions`. It requires a management token.
+- **Debug**, next to each function of a deployment, records requests and responses for a while, and the deployment's **Log** shows them next to the messages. There, **Recorded only** lists all the recorded calls, even more than 100. It turns off automatically, after 12 hours or 500 calls at the latest, and the recordings are deleted after 24 hours. Only a management token can use it. It is off by default: if you are updating, there is nothing to do.
+- **Save as test** turns a recorded call into a test of the function, so that you can repeat it on the draft.
+- The API has four new operations for turning debugging on and off, reading a recording and deleting recordings. In the state of a deployment, anyone with `read` can see where debugging is on, in `debug`, and which calls are recorded, in `recorded`.
+- A scheduled function knows what period to work on: `context.due` is the scheduled start time, `context.previous` the previous scheduled start. They are the same in every attempt, and `context.last_attempt` tells you whether it is the last one.
+- A date inside what a function returns becomes text, such as `2026-12-30`. It used to cause a 500 error.
+- In the guide, the `event.param` example gets the date with the time zone: the container runs on UTC, and just after midnight `date.today()` returns the day before.
+- A scheduled start is no longer lost where a clock change skips midnight, as in Nuuk.
+- A function can declare which variables it needs, with **Required variables** in the settings or `variables` in `function.yaml`. If one is missing from the deployment's variables, the console warns you; with **Block if missing**, the version cannot be created or activated, and nobody can remove the variable while the function is online. Calls are never blocked.
+- The templates “Sends an email” and “Receives a webhook” declare their variables, and cannot go online without them. Functions already created from those templates do not change.
+- What was called a “group of variables” is now called “variables”, with its name: the variables `live`. Files and API addresses stay the same.
+- A group of variables now combines several sets of variables, in order: if a name is repeated, the last one wins. You choose it in deployments, test runs and tests, just like variables. Its page shows the result, where each value comes from and which ones it overrides. **Careful:** if you go back to an earlier version of LiteFunc, deployments that use a group do not respond.
+- The API has five new operations for groups of variables, under `/api/projects/{project}/groups`.
 - Deployments have a new icon, a package.
-- In the Nomad job, a program that is running but no longer answers is started again by itself, without stopping the other one. `docs/nomad.md` says what to add if several servers share the data.
+- In the Nomad job, a program that is running but no longer responding is restarted automatically, without stopping the other one. `docs/nomad.md` explains what to add if several servers share the data.
 - The README is shorter, with English in `README.md` and Italian in `README.it.md`. Nomad, proxy, limits and the rest are in `docs/`.
-- Every call to a function starts faster: in the image the standard library of Python is already compiled, while before it was compiled again each time. On a Mac an empty function goes from about 107 to 24 milliseconds. The image grows by less than 30 MB.
-- Functions run on Python 3.15, and before on 3.13. **Warning:** after the update the first call of each function installs its libraries again. A version already published may no longer start, if one of its libraries is too old for Python 3.15, such as `pandas` 3.0.0 or `numpy` 2.4.0: publish it again with newer libraries.
+- Every function call starts faster: the Python standard library is now precompiled in the image, while before it was compiled again on each call. On a Mac, an empty function goes from about 107 to 24 milliseconds. The image grows by less than 30 MB.
+- Functions run on Python 3.15 instead of 3.13. **Warning:** after the update, the first call to each function reinstalls its libraries. A version that is already published may no longer start if one of its libraries is too old for Python 3.15, such as `pandas` 3.0.0 or `numpy` 2.4.0: publish it again with newer libraries.
+- The English texts have been rewritten: README, pages, guide and console. In the English console, “trial” is now “test run” and “in service” is now “online”.
 
 ### 0.20.0 (2026-12-30)
 
