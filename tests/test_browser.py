@@ -13,7 +13,7 @@ import threading
 import time
 import unicodedata
 import zipfile
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from urllib.parse import quote
 
 import pytest
@@ -6514,12 +6514,12 @@ def test_only_errors_in_the_log(failed, data, address):
     rows, caption = failed.locator(f"{LOGS[address]} tr"), failed.locator(".bar:has(+ .split.calls):visible .muted")
     trials = "escluse le prove" if "deployments" in address else "comprese le prove"
     expect(rows).to_have_count(100)
-    expect(caption).to_have_text(f"Ultime 100 chiamate, {trials}")
+    expect(caption).to_have_text(f"Chiamate, {trials}")
     only = failed.get_by_role("checkbox", name="Solo errori")
     only.focus()
     failed.keyboard.press("Space")
     expect(rows).to_have_text(["Nessun errore."])
-    expect(caption).to_have_text(f"Ultimi 100 errori, {trials}")
+    expect(caption).to_have_text(f"Errori, {trials}")
     add("old", 404, 5000)
     failed.click("button[data-tip='log.refresh']:visible")
     expect(rows.locator("code")).to_have_text(["old"])
@@ -6535,7 +6535,75 @@ def test_only_errors_in_the_log(failed, data, address):
         expect(rows).to_have_text(["Nessun errore."])
     expect(only).to_be_checked()
     only.uncheck()
-    expect(caption).to_have_text(f"Ultime 100 chiamate, {trials}")
+    expect(caption).to_have_text(f"Chiamate, {trials}")
+
+
+@pytest.mark.parametrize("address", LOGS)
+def test_the_log_goes_back_in_time(failed, data, address):
+    log = CallLog(data / "calls.db")
+    name = {"functions/alfa/log": "alfa", "chains/festa/log": "chains/festa", "deployments/d/log": "alfa"}[address]
+    noon = datetime.combine(date.today() - timedelta(1), datetime.min.time()).timestamp() + 43200  # of yesterday
+
+    def add(number, status=200):
+        """One every 30 seconds: number 0 is at noon."""
+        log.add(f"n{number}", name, "1", noon + number * 30, Outcome(status, None, {}, b"", f"log {number}", "", 1), project="p", deployment="d", deployment_version="1")
+
+    def names(start, stop):
+        """Those on the page, from the latest."""
+        return [f"n{number}" for number in range(start, stop - 1, -1)]
+
+    for number in range(250):
+        add(number)
+    failed.goto(f"{failed.base}/console#/p/{address}")
+    failed.reload()
+    rows = failed.locator(f"{LOGS[address]} tr")
+    ids = rows.locator("td:first-child code")
+    newer, older = (failed.get_by_role("button", name=f"Mostra 100 più {which}") for which in ("recenti", "vecchie"))
+    until, box = failed.locator("#deployment-log-until" if "deployments" in address else "#log-until"), failed.locator(".split.calls:visible > .scroll")
+    expect(ids).to_have_text(names(249, 150))
+    expect(newer).to_be_hidden()  # these are the latest
+
+    rows.nth(50).locator("button").click()
+    add(250)  # a new call does not move the others
+    older.focus()
+    failed.keyboard.press("Enter")
+    expect(ids).to_have_text(names(249, 50))
+    expect(rows.nth(100).locator("button")).to_be_focused()
+    expect(rows.nth(100)).to_be_in_viewport()
+    expect(rows.nth(50)).to_have_attribute("aria-current", "true")  # its log is still open
+    older.click()
+    expect(ids).to_have_text(names(249, 0))
+    expect(older).to_be_hidden()
+
+    until.fill(datetime.fromtimestamp(noon + 3600).strftime("%Y-%m-%dT%H:%M"))  # at one: number 120 and 121, in the same minute
+    expect(ids).to_have_text(names(121, 22))
+    expect(older).to_be_visible()
+    newer.click()
+    expect(ids).to_have_text(names(221, 22))
+    expect(rows.nth(99).locator("button")).to_be_focused()
+    expect(rows.nth(100)).to_be_in_viewport()  # where the reading was
+    assert box.evaluate("box => box.scrollTop") > 0
+    newer.click()
+    expect(ids).to_have_text(names(250, 22))
+    expect(newer).to_be_hidden()
+    older.click()
+    expect(ids).to_have_text(names(250, 0))
+
+    until.fill(datetime.fromtimestamp(noon - 3600).strftime("%Y-%m-%dT%H:%M"))
+    expect(rows).to_have_text(["Niente fino a quel momento."])
+    expect(older).to_be_hidden()
+    newer.click()
+    expect(ids).to_have_text(names(99, 0))
+    add(-1, 500)
+    failed.get_by_role("checkbox", name="Solo errori").check()
+    until.fill(datetime.fromtimestamp(noon + 3600).strftime("%Y-%m-%dT%H:%M"))
+    expect(ids).to_have_text(["n-1"])
+    expect(older).to_be_hidden()
+    expect(newer).to_be_hidden()  # no errors after it
+    until.fill("")
+    failed.get_by_role("checkbox", name="Solo errori").uncheck()
+    expect(ids).to_have_text(names(250, 151))
+    expect(newer).to_be_hidden()
 
 
 @pytest.mark.parametrize("width", [1280, 800])
@@ -6902,10 +6970,12 @@ def test_the_recorded_calls_are_found_among_many(recorded, calls, data):
     errors, only = page.get_by_role("checkbox", name="Solo errori"), page.get_by_role("checkbox", name="Solo con debug")
     expect(rows).to_have_count(100)
     expect(rows.locator(".sign")).to_have_count(0)
-    expect(caption).to_have_text("Ultime 100 chiamate, escluse le prove")
+    expect(caption).to_have_text("Chiamate, escluse le prove")
     only.focus()
     page.keyboard.press("Space")
     expect(rows.locator("code")).to_have_text([fine, failed])
+    expect(page.locator("#deployment-log-until")).to_be_hidden()  # they are all there
+    expect(page.locator(".beyond:visible")).to_have_count(0)
     expect(rows.locator(".sign")).to_have_count(2)
     expect(caption).to_have_text("Tutte le chiamate con debug")
     errors.check()
@@ -6916,7 +6986,7 @@ def test_the_recorded_calls_are_found_among_many(recorded, calls, data):
     expect(rows.locator("code")).to_have_text([another, failed])
     expect(only).to_be_checked()
     only.uncheck()
-    expect(caption).to_have_text("Ultimi 100 errori, escluse le prove")
+    expect(caption).to_have_text("Errori, escluse le prove")
     add("not-saved", 500)
     page.click("#refresh-deployment-log")
     expect(rows.locator("code")).to_have_text(["not-saved", another, failed])
@@ -7102,7 +7172,7 @@ def test_another_deployment_does_not_show_the_open_recording(recorded, calls, da
     choose_call(recorded, id)
     recording_tab(recorded, "Richiesta")
     expect(recorded.locator("#deployment-call-log")).to_contain_text("ciao")
-    recorded.route("**/deployments/e/calls", lambda route: route.abort())
+    recorded.route("**/deployments/e/calls*", lambda route: route.abort())
     recorded.click("#deployments >> text=e")
     recorded.click("#deployment-tabs >> text=Log")
     expect(recorded.locator("#toast")).to_have_text("Il servizio non risponde")
@@ -8132,7 +8202,7 @@ def test_activity_goes_back_in_time(console, data):
         act(data, project="p", target=f"d{number}")
     open_activity(console)
     rows, more = console.locator("#action-rows tr"), console.locator("#more-actions")
-    expect(more).to_have_text("Mostra le 100 precedenti")
+    expect(more).to_have_text("Mostra 100 più vecchie")
     expect(rows).to_have_count(100)
     act(data, project="p", target="nuova")  # it moves the others down
     more.focus()

@@ -227,7 +227,7 @@ def test_the_guide_explains_the_activity(code):
     ids = re.findall(r'<h2 id="([^"]+)"', guide(code, ""))
     assert ids[ids.index("tokens") + 1] == "activity"
     text, texts = html.unescape(guide_section(code, "activity")), LANGUAGES[code]
-    names = [f"<b>{texts[key]}</b>" for key in ("activity.kind", "project.title", "login.token", "activity.minor", "activity.more")]
+    names = [f"<b>{texts[key]}</b>" for key in ("activity.kind", "project.title", "login.token", "activity.minor", "log.older")]
     names += ["data/actions", "12 mesi" if code == "it" else "12 months", *(f"<code>{sign}</code>" for sign in "+~-?=;&")]
     assert [n for n in names if n not in text] == []
     row = ("time", "token", "name", "action", "project", "target", "detail", "status")

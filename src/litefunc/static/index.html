@@ -323,17 +323,22 @@
 
       <section id="deployment-tab-log" role="tabpanel" data-label="tab.log" hidden>
         <div class="bar"><span id="deployment-log-caption" class="muted" data-text="deployment.log_caption"></span><span class="spacer"></span>
+          <label><span data-text="log.go_to"></span> <input id="deployment-log-until" type="datetime-local" min="2020-01-01T00:00"></label>
           <label><input id="only-deployment-errors" type="checkbox"> <span data-text="log.only_errors"></span></label>
           <label><input id="only-recorded" type="checkbox"> <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#debug"/></svg> <span data-text="log.only_recorded"></span></label>
           <button id="refresh-deployment-log" class="square" data-tip="log.refresh"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg></button></div>
         <div class="split calls">
-          <div class="scroll"><table>
+          <div class="scroll">
+            <button id="deployment-newer" class="beyond" hidden><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="log.newer"></span></button>
+            <table>
             <thead><tr>
               <th data-text="log.when"></th><th data-text="deployment.target"></th><th data-text="log.deployment"></th><th data-text="log.status"></th>
               <th data-text="log.duration"></th><th data-text="monitor.cpu"></th><th data-text="monitor.memory"></th>
               <th data-text="log.error"></th>
             </tr></thead>
-            <tbody id="deployment-calls"></tbody></table></div>
+            <tbody id="deployment-calls"></tbody></table>
+            <button id="deployment-older" class="beyond" hidden><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="log.older"></span></button>
+          </div>
           <div class="call">
             <div id="recording-bar" class="bar" hidden><div id="recording-tabs" role="tablist" data-label="log.call"></div>
               <span class="spacer"></span>
@@ -637,7 +642,7 @@
           </tr></thead>
           <tbody id="action-rows"></tbody>
         </table>
-        <button id="more-actions" hidden><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="activity.more"></span></button>
+        <button id="more-actions" class="beyond" hidden><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="log.older"></span></button>
       </div>
     </main>
 
@@ -854,16 +859,21 @@
 
       <section id="tab-log" role="tabpanel" data-label="tab.log" hidden>
         <div class="bar"><span id="log-caption" class="muted" data-text="log.caption"></span><span class="spacer"></span>
+          <label><span data-text="log.go_to"></span> <input id="log-until" type="datetime-local" min="2020-01-01T00:00"></label>
           <label><input id="only-errors" type="checkbox"> <span data-text="log.only_errors"></span></label>
           <button id="refresh-log" class="square" data-tip="log.refresh"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg></button></div>
         <div class="split calls">
-          <div class="scroll"><table>
+          <div class="scroll">
+            <button id="newer" class="beyond" hidden><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="log.newer"></span></button>
+            <table>
             <thead><tr>
               <th data-text="log.when"></th><th data-text="log.deployment"></th><th data-text="log.version"></th><th data-text="log.status"></th>
               <th data-text="log.duration"></th><th data-text="monitor.cpu"></th><th data-text="monitor.memory"></th>
               <th data-text="log.error"></th>
             </tr></thead>
-            <tbody id="calls"></tbody></table></div>
+            <tbody id="calls"></tbody></table>
+            <button id="older" class="beyond" hidden><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="log.older"></span></button>
+          </div>
           <pre id="call-log" class="call-log" tabindex="0" data-label="log.call"></pre>
         </div>
       </section>

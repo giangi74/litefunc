@@ -713,6 +713,27 @@ def test_dashboard(client, make, data, project, write_chain):
     }  # fmt: skip
 
 
+def test_the_calls_before_and_after_a_time(client, deploy, data):
+    deploy("f")
+    log, now = CallLog(data / "calls.db"), time.time() - 1000
+    for number in range(8):
+        log.add(str(number), "f", "1", now + number, Outcome(500 if number % 2 else 200, None, {}, b"", None, "", 1), project="p", deployment="d")
+    for url in (f"{P}/functions/f/calls", "/api/deployments/d/calls"):
+
+        def ids(query):
+            return "".join(call["id"] for call in client.get(f"{url}?{query}").json())
+
+        assert ids("") == "76543210"
+        assert ids("limit=3") == "765"
+        assert ids(f"limit=3&before={now + 5}") == "432"  # the closest ones, always from the latest
+        assert ids(f"limit=3&after={now + 2}") == "543"
+        assert ids(f"after={now + 2}&before={now + 5}") == "43"
+        assert ids(f"errors=1&limit=2&before={now + 7}") == "53"
+        assert ids(f"before={now}") == ids(f"after={now + 7}") == ""
+        for wrong in ("before=x", "before=nan", "after=", "after=inf", "limit=0", "limit=1001", "limit=x", "limit=-1", "limit="):
+            assert wrong.split("=")[0] in error(client.get(f"{url}?{wrong}"), 400)["message"], wrong
+
+
 @pytest.mark.parametrize("query", ["", "?edge=x", "?edge=2&edge=1", "?edge=nan", "?" + "&".join(f"edge={n}" for n in range(101))])
 def test_dashboard_with_wrong_edges(client, query):
     assert "edge" in error(client.get(f"/api/dashboard{query}"), 400)["message"]

@@ -51,6 +51,7 @@ Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò
 - L'elenco dei token si ordina per nome, creazione o scadenza e può nascondere quelli scaduti.
 - **Attenzione:** chi chiama senza chiedere una lingua riceve i messaggi in inglese e non più in italiano. Si cambia in **Impostazioni e manutenzione**. Anche il terminale risponde in inglese se `LANG` non dice altro.
 - L'editor suggerisce ciò che offre il modulo `litefunc`: i campi di `event` e `context` e i nomi da importare, ognuno con una riga di spiegazione.
+- Il log di funzioni, catene e deployment non si ferma più a 100 chiamate: due pulsanti aggiungono le 100 più vecchie o le 100 più recenti e **Vai al** salta a un giorno e a un'ora. Nelle API `before`, `after` e `limit` fanno la stessa cosa.
 
 ### 0.20.0 (30-12-2026)
 
@@ -189,6 +190,7 @@ Up to 0.11.0 this is a summary, written afterwards. **Warning** marks what chang
 - The token list can be sorted by name, creation or expiry, and can hide the expired ones.
 - **Warning:** callers that do not request a language get messages in English, no longer in Italian. You can change this in **Settings and maintenance**. The terminal also uses English, unless `LANG` says otherwise.
 - The editor suggests what the `litefunc` module offers: the fields of `event` and `context` and the names to import, each with a one-line explanation.
+- The log of functions, chains and deployments no longer stops at 100 calls: two buttons add the 100 older or the 100 newer ones, and **Go to** jumps to a day and time. In the API, `before`, `after` and `limit` do the same.
 
 ### 0.20.0 (2026-12-30)
 

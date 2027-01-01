@@ -14,8 +14,8 @@ import { canLeaveVariables, connectVariablesPage, openVariables, variablesHaveUn
 
 export {
   $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, contentsText, countText, defaultTest, diffFile, dotted, download, editForm, editor, el, encodePath, errorText, fieldName, FIXED, fn, forgetFile, FORM, formatDate, formatNumber, formatPairs, formatSize, freeTestName, functionPath, functionsOrigin, holdFocus, icon, isChain, isDirty, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
-  nameInput, nameOf, newerPart, noResult, notIsolated, offerToSave, openFile, openForm, openTabs, openTest, parsePairs, part, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, saveFile, serviceChips,
-  setAddress, setContent, showPage, sign, stoppedPart, syncWithDisk, t, texts, toast, usualOrigin, variables, variablesChip, versionChip, versionName, versionPart,
+  nameInput, nameOf, newerPart, noResult, notIsolated, offerToSave, openFile, openForm, openTabs, openTest, parsePairs, part, project, queued, readResponse, readServer, readTest, redraw, renderResult, renderTabs, resolveConflict, saveFile, serviceChips,
+  setAddress, setContent, showCalls, showPage, sign, stoppedPart, syncWithDisk, t, texts, toast, usualOrigin, variables, variablesChip, versionChip, versionName, versionPart,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -2368,51 +2368,101 @@ const launchText = ({ schedule, attempt }) =>
 async function loadCalls() {
   const owner = fn;
   const errors = $("only-errors").checked;
-  const calls = await api("GET", functionPath(errors ? "/calls?errors=1" : "/calls"));
-  if (owner !== fn) return;
-  $("log-caption").textContent = errors ? t("log.caption_errors") : t("log.caption");
-  renderCalls(calls, errors ? t("log.no_errors") : t("log.empty"), $("calls"), $("call-log"), (call) => {
-    const { test, deployment, deployment_version: version } = call;
-    const used = isChain(owner.id) || call.version === "draft" ? call.version.split(", ").map(versionName).join(", ") : versionChip("functions", call.version);
-    return [dotted(test && t("log.trial"), deployment && chip("deployments", deployment, [versionPart(version)]), launchText(call), call.token_name), used];
+  await showCalls("", functionPath("/calls"), {
+    filters: errors ? { errors: 1 } : {},
+    caption: errors ? t("log.caption_errors") : t("log.caption"),
+    empty: errors ? t("log.no_errors") : t("log.empty"),
+    who: (call) => {
+      const { test, deployment, deployment_version: version } = call;
+      const used = isChain(owner.id) || call.version === "draft" ? call.version.split(", ").map(versionName).join(", ") : versionChip("functions", call.version);
+      return [dotted(test && t("log.trial"), deployment && chip("deployments", deployment, [versionPart(version)]), launchText(call), call.token_name), used];
+    },
+    left: () => owner !== fn,
   });
 }
 
+const CALLS = 100;
+
+/** The latest calls or, with [side, time], the closest ones "before" or "after" it. And whether there are `more` beyond them. */
+async function readCalls(address, filters, [side, time] = []) {
+  const query = new URLSearchParams(filters);
+  if (!filters.recorded) query.set("limit", CALLS + 1); // one more says that there are others. Those recorded come all together
+  if (side) query.set(side, time);
+  const calls = await api("GET", `${address}?${query}`);
+  const more = !filters.recorded && calls.length > CALLS;
+  if (more) calls.splice(side === "after" ? 0 : -1, 1);
+  return { calls, more };
+}
+
 /**
- * Fills a table of calls, which says `empty` if there are none. `who` gives the contents of the second and third column,
- * and `head` is the name of the third. A click on a call shows its whole number and its log, then `open` gets the call:
- * null as long as none is chosen.
+ * Fills the log of a page, whose elements have a `prefix`: the latest calls or, if a time is chosen, those up to that
+ * minute. The two buttons add the ones before and after those on the page. They start from a time and not from a number of
+ * rows, which would change as new calls arrive.
+ *
+ * `who` gives the contents of the second and third column, and `head` is the name of the third. A click on a call shows its
+ * whole number and its log, then `open` gets the call: null as long as none is chosen. `left` says if the page has gone.
  */
-function renderCalls(calls, empty, table, text, who, head = t("log.version"), open = () => {}) {
+async function showCalls(prefix, address, { filters, caption, empty, who, head = t("log.version"), open = () => {}, left = () => false }) {
+  const [table, text, newer, older, until] = ["calls", "call-log", "newer", "older", "log-until"].map((id) => $(prefix + id));
+  until.parentElement.hidden = Boolean(filters.recorded);
+  const end = !filters.recorded && until.value && until.validity.valid ? new Date(until.value).getTime() / 1000 + 60 : null; // with its whole minute
+  const { calls, more } = await readCalls(address, filters, end === null ? [] : ["before", end]);
+  const top = calls[0]?.start ?? end;
+  const above = end !== null && (await api("GET", `${address}?${new URLSearchParams({ ...filters, after: top, limit: 1 })}`)).length > 0;
+  if (left()) return;
+
   let chosen;
+  const row = (call) => {
+    const show = action(async () => {
+      const click = (chosen = {});
+      const { log } = await api("GET", `/calls/${call.id}`);
+      if (chosen !== click || !line.isConnected) return; // meanwhile another one was chosen, or the same one again, or the list was read again
+      for (const other of table.children) other.setAttribute("aria-current", String(other === line));
+      const token = call.token && t("log.token", { name: call.token_name, id: call.token });
+      text.replaceChildren(el("span", { class: "muted" }, ...dotted(t("log.number", { id: call.id }), token)), `\n\n${log || t("result.no_messages")}`);
+      open(call);
+    });
+    const [from, version] = who(call);
+    const line = el("tr", {},
+      el("td", {}, el("button", { onclick: show }, formatDate(call.start)), el("code", { class: "muted" }, call.id), call.recorded ? sign(icon("debug"), t("debug.recorded")) : ""),
+      el("td", {}, ...from),
+      el("td", { "data-head": head }, version),
+      el("td", { "data-head": t("log.status"), class: call.status >= 400 ? "error" : "" }, String(call.status)),
+      el("td", { "data-head": t("log.duration") }, `${call.duration_ms} ms`),
+      el("td", { "data-head": t("monitor.cpu") }, call.cpu_ms === null ? "–" : `${call.cpu_ms} ms`),
+      el("td", { "data-head": t("monitor.memory") }, call.memory === null ? "–" : formatSize(call.memory)),
+      el("td", {}, call.error ?? ""),
+    );
+    return line;
+  };
+
+  $(`${prefix}log-caption`).textContent = caption;
   text.textContent = t("log.choose");
   open(null);
-  table.replaceChildren(
-    ...calls.map((call) => {
-      const show = action(async () => {
-        const click = (chosen = {});
-        const { log } = await api("GET", `/calls/${call.id}`);
-        if (chosen !== click || !row.isConnected) return; // meanwhile another one was chosen, or the same one again, or the list was read again
-        for (const other of table.children) other.setAttribute("aria-current", String(other === row));
-        const token = call.token && t("log.token", { name: call.token_name, id: call.token });
-        text.replaceChildren(el("span", { class: "muted" }, ...dotted(t("log.number", { id: call.id }), token)), `\n\n${log || t("result.no_messages")}`);
-        open(call);
-      });
-      const [from, version] = who(call);
-      const row = el("tr", {},
-        el("td", {}, el("button", { onclick: show }, formatDate(call.start)), el("code", { class: "muted" }, call.id), call.recorded ? sign(icon("debug"), t("debug.recorded")) : ""),
-        el("td", {}, ...from),
-        el("td", { "data-head": head }, version),
-        el("td", { "data-head": t("log.status"), class: call.status >= 400 ? "error" : "" }, String(call.status)),
-        el("td", { "data-head": t("log.duration") }, `${call.duration_ms} ms`),
-        el("td", { "data-head": t("monitor.cpu") }, call.cpu_ms === null ? "–" : `${call.cpu_ms} ms`),
-        el("td", { "data-head": t("monitor.memory") }, call.memory === null ? "–" : formatSize(call.memory)),
-        el("td", {}, call.error ?? ""),
-      );
-      return row;
-    }),
-  );
-  if (!calls.length) table.replaceChildren(el("tr", {}, el("td", { colSpan: 8, class: "muted" }, empty)));
+  const nothing = el("tr", {}, el("td", { colSpan: 8, class: "muted" }, end === null ? empty : t("log.none_until")));
+  table.replaceChildren(...(calls.length ? calls.map(row) : [nothing]));
+  table.parentElement.parentElement.scrollTop = 0;
+
+  const edges = { before: calls.at(-1)?.start, after: top };
+  for (const [button, side, beyond] of [[older, "before", more], [newer, "after", above]]) {
+    button.hidden = !beyond;
+    button.onclick = queued(async () => {
+      const first = table.firstElementChild;
+      const found = await readCalls(address, filters, [side, edges[side]]);
+      if (!first.isConnected || left()) return; // the list was read again
+      button.hidden = !found.more;
+      if (!found.calls.length) return; // the last ones have expired
+      const rows = found.calls.map(row);
+      const box = table.parentElement.parentElement;
+      const below = box.scrollHeight - box.scrollTop;
+      if (side === "before") table.append(...rows);
+      else table.prepend(...rows);
+      nothing.remove();
+      if (side === "after") box.scrollTop = box.scrollHeight - below; // what was being read stays where it is
+      edges[side] = found.calls.at(side === "before" ? -1 : 0).start;
+      rows.at(side === "before" ? 0 : -1).querySelector("button").focus({ preventScroll: side === "after" }); // the reading goes on from there, and the button may go away
+    }, false);
+  }
 }
 
 /* ---------- versions ---------- */
@@ -2648,6 +2698,7 @@ function connect() {
     if (fn.test) fn.testDirty = true; // it is part of the saved test
   };
   $("refresh-log").onclick = $("only-errors").onchange = queued(loadCalls);
+  $("log-until").onchange = queued(({ target }) => !target.validity.rangeUnderflow && loadCalls()); // a year being typed: 0002, 0020, 0202
   $("logout").onclick = queued(async () => {
     if (!(await canLeave())) return;
     sessionStorage.removeItem(TOKEN_KEY); // it stays valid: it is only forgotten here

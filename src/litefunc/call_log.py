@@ -265,26 +265,31 @@ class CallLog:
 
     def recent(
         self, function: str | None = None, limit: int = 100, *, project: str | None = None, deployment: str | None = None, errors: bool = False,
-        among: set[str] | None = None,
+        among: set[str] | None = None, before: float | None = None, after: float | None = None,
     ) -> list[dict]:  # fmt: skip
         """
         Latest calls first, without their log. With a deployment, only the real calls and not the trials. With `errors`,
         only the outcomes from 400 on: they may be few and old, and have their own index. With `among`, only the calls with
-        these ids, and all of them: the limit does not count.
+        these ids, and all of them: the limit does not count. With `before`, the latest that started before a time; with
+        `after`, the first that started after it.
         """
         self.collect()
         failed = "status >= 400 AND" if errors else ""  # as in the index, or SQLite does not use it
         chosen = "id IN (SELECT value FROM json_each(:among)) AND" if among is not None else ""  # one value: SQLite takes only so many
+        # written only if they are there, so that SQLite starts from that point of the index
+        period = ("start < :before AND " if before is not None else "") + ("start > :after AND" if after is not None else "")
         rows = self._execute(
-            f"SELECT {SUMMARY} FROM calls WHERE {failed} {chosen} (:function IS NULL OR function = :function)"
+            f"SELECT {SUMMARY} FROM calls WHERE {failed} {chosen} {period} (:function IS NULL OR function = :function)"
             " AND (:project IS NULL OR project = :project)"
-            " AND (:deployment IS NULL OR (deployment = :deployment AND NOT test)) ORDER BY start DESC LIMIT :limit",
+            " AND (:deployment IS NULL OR (deployment = :deployment AND NOT test))"
+            f" ORDER BY start {'DESC' if after is None else 'ASC'} LIMIT :limit",
             {
                 "function": function, "project": project, "deployment": deployment,
                 "limit": limit if among is None else -1, "among": json.dumps(list(among or ())),
+                "before": before, "after": after,
             },
         )  # fmt: skip
-        return [dict(r) for r in rows]
+        return [dict(r) for r in rows][:: 1 if after is None else -1]
 
     def all(self, function: str, project: str | None = None) -> Iterator[dict]:
         """Every call kept in the log, oldest first, with its messages. One at a time: together they may not fit in memory."""

@@ -242,6 +242,25 @@ def owner(data: Path, deployment: str) -> str:
         raise EngineError(500, t("service.failed")) from None
 
 
+def asked_time(request: Request, name: str) -> float | None:
+    try:
+        found = float(request.query_params[name]) if name in request.query_params else None
+    except ValueError:
+        found = math.nan
+    if found is not None and not math.isfinite(found):
+        raise EngineError(400, t("request.field", name=name))
+    return found
+
+
+def asked_calls(request: Request) -> dict:
+    """Which calls of a log the address asks for, in the words of `CallLog.recent`."""
+    limit = request.query_params.get("limit", "100")
+    if not re.fullmatch("[0-9]{1,4}", limit) or not 1 <= int(limit) <= 1000:
+        raise EngineError(400, t("request.field", name="limit"))
+    times = {name: asked_time(request, name) for name in ("before", "after")}
+    return {"errors": "errors" in request.query_params, "limit": int(limit), **times}
+
+
 def logged_call(engine: Engine, id: str) -> dict:
     found = engine.history.get(id)
     if found is None:
@@ -694,10 +713,10 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     @api("GET", "/deployments/{name}/calls", needs="read")
     async def deployment_calls(request):
         found = describe(data, request.path_params["name"])
-        errors, only = "errors" in request.query_params, "recorded" in request.query_params
+        only = "recorded" in request.query_params
         recorded = await run_in_threadpool(recordings.ids, data, found["name"]) if only else None
         # with the project, because another one may have used the name
-        rows = engine.history.recent(project=found["project"], deployment=found["name"], errors=errors, among=recorded)
+        rows = engine.history.recent(project=found["project"], deployment=found["name"], among=recorded, **asked_calls(request))
         if not only:  # after the rows, or the latest call could be there without its mark
             recorded = await run_in_threadpool(recordings.ids, data, found["name"])
         return [row | {"recorded": row["id"] in recorded} for row in rows]
@@ -904,8 +923,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     @api("GET", "/projects/{project}/functions/{name}/calls", needs="read")
     async def calls(request):
         function_folder(project(request), request.path_params["name"])
-        name, errors = request.path_params["name"], "errors" in request.query_params
-        return engine.history.recent(name, project=request.path_params["project"], errors=errors)
+        return engine.history.recent(request.path_params["name"], project=request.path_params["project"], **asked_calls(request))
 
     @api("GET", "/projects/{project}/chains", needs="read")
     async def chains(request):
@@ -1026,8 +1044,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     @api("GET", "/projects/{project}/chains/{name}/calls", needs="read")
     async def chain_calls(request):
         file = chain_file(project(request), request.path_params["name"])
-        errors = "errors" in request.query_params
-        return engine.history.recent(f"chains/{file.stem}", project=request.path_params["project"], errors=errors)
+        return engine.history.recent(f"chains/{file.stem}", project=request.path_params["project"], **asked_calls(request))
 
     @api("GET", "/calls/{id}", needs="read")
     async def call(request):
@@ -1153,13 +1170,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
 
     @api("GET", "/actions", needs="management")
     async def read_actions(request):
-        asked = request.query_params
-        try:
-            before = float(asked["before"]) if "before" in asked else None
-        except ValueError:
-            before = math.nan
-        if before is not None and not math.isfinite(before):
-            raise EngineError(400, t("request.field", name="before"))
+        asked, before = request.query_params, asked_time(request, "before")
         filters = {name: asked.get(name) for name in ("kind", "project", "token")}
         return await run_in_threadpool(actions.read, data, **filters, minor="minor" in asked, before=before)
 

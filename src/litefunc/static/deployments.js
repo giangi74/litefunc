@@ -4,8 +4,8 @@
  */
 import {
   $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, defaultTest, dotted, el, errorText, FORM, formatDate, formatNumber, formatPairs, freeTestName, functionPath, functionsOrigin, holdFocus, icon, isChain, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
-  nameOf, newerPart, noResult, openTest, parsePairs, part, project, queued, readResponse, readServer, readTest, renderCalls, renderResult, renderTabs,
-  setAddress, showPage, sign, t, toast, variablesChip, versionChip, versionName, versionPart,
+  nameOf, newerPart, noResult, openTest, parsePairs, part, project, queued, readResponse, readServer, readTest, renderResult, renderTabs,
+  setAddress, showCalls, showPage, sign, t, toast, variablesChip, versionChip, versionName, versionPart,
 } from "./console.js";
 import { NOTHING, openActivation } from "./activation.js";
 import { openCompose } from "./compose.js";
@@ -402,16 +402,20 @@ async function runDeployment() {
 
 async function loadDeploymentCalls() {
   const [errors, only] = [$("only-deployment-errors").checked, $("only-recorded").checked];
-  const query = [errors && "errors=1", only && "recorded=1"].filter(Boolean).join("&");
-  const calls = await api("GET", deploymentPath(`/calls${query && `?${query}`}`));
   const [caption, empty] = only
     ? errors ? [t("deployment.log_caption_recorded_errors"), t("log.no_recorded_errors")] : [t("deployment.log_caption_recorded"), t("log.no_recorded")]
     : errors ? [t("deployment.log_caption_errors"), t("log.no_errors")] : [t("deployment.log_caption"), t("log.empty")];
-  $("deployment-log-caption").textContent = caption;
-  renderCalls(calls, empty, $("deployment-calls"), $("deployment-call-log"), (call) => {
-    const chain = isChain(call.function);
-    return [dotted(chip(chain ? "chains" : "functions", nameOf(call.function), [!chain && versionPart(call.version)]), launchText(call), call.token_name), versionChip("deployments", call.deployment_version)];
-  }, t("log.deployment"), openCall);
+  await showCalls("deployment-", deploymentPath("/calls"), {
+    filters: { ...(errors && { errors: 1 }), ...(only && { recorded: 1 }) },
+    caption,
+    empty,
+    who: (call) => {
+      const chain = isChain(call.function);
+      return [dotted(chip(chain ? "chains" : "functions", nameOf(call.function), [!chain && versionPart(call.version)]), launchText(call), call.token_name), versionChip("deployments", call.deployment_version)];
+    },
+    head: t("log.deployment"),
+    open: openCall,
+  });
 }
 
 /* ---------- the recording of a call ---------- */
@@ -601,4 +605,5 @@ export function connectPages() {
   for (const id of ["deployment-version", "deployment-target"]) $(id).onchange = queued(() => (clearTrial(), renderTrial()), false);
   $("deployment-test").onchange = clearTrial;
   $("only-deployment-errors").onchange = $("only-recorded").onchange = queued(loadDeploymentCalls, false);
+  $("deployment-log-until").onchange = queued(({ target }) => !target.validity.rangeUnderflow && loadDeploymentCalls(), false);
 }

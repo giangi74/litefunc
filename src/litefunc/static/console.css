@@ -508,7 +508,8 @@ legend, :is(.form, #dialog-content) label:not(.limits *):has(> :is(input:not([ty
 #action-list th:is(:nth-child(2), :nth-child(4)) { width: 22%; }
 #action-list td { vertical-align: baseline; } /* the detail is under the action */
 #action-list td:is(:first-child, :last-child) { white-space: nowrap; }
-#more-actions { justify-self: center; }
+button.beyond { display: flex; width: fit-content; margin: 10px auto; }
+.bar input[type=datetime-local] { margin-left: 6px; }
 @media (max-width: 1000px) { /* a block for each token, or action: the columns do not fit */
   :is(#token-list, #action-list), :is(#token-list, #action-list) tbody { display: block; }
   :is(#token-list, #action-list) thead { display: none; }
