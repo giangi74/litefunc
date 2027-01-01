@@ -6,7 +6,7 @@ Un token si crea e si revoca nella pagina **Token** della console, e si manda ne
 
 | Permesso | Permette di | È un vero limite? |
 | --- | --- | --- |
-| `call` | Chiamare le funzioni e le catene in servizio | Sì |
+| `call` | Chiamare le funzioni e le catene online | Sì |
 | `read` | Leggere codice, test, versioni, deployment, log e statistiche; mai i valori delle variabili | Sì |
 | `deploy` | Pubblicare la bozza che c'è già; creare, provare e attivare versioni dei deployment | Sì, ma esegue il codice scritto da altri con le variabili del deployment: se quel codice le restituisce o le scrive nel log, si leggono |
 | `secrets` | Leggere e modificare le variabili e i loro gruppi | Sì, se l'isolamento delle funzioni è attivo. Chi cambia le variabili può far eseguire comandi, ma solo dentro quel progetto |
@@ -27,6 +27,6 @@ Un token si crea e si revoca nella pagina **Token** della console, e si manda ne
 
 **Errori.** Chi presenta un token con `call` vede tutto: eccezione, file, riga e passo della catena. Gli altri ricevono un messaggio generico e il numero della chiamata, che serve a ritrovarla nella scheda Log. I messaggi scritti con `InvalidData` e `Failure`, e quelli di `event.param`, `event.json` ed `event.file`, arrivano invece a chiunque.
 
-Con un token si può comandare tutto LiteFunc anche da uno script, per esempio per mettere in servizio le modifiche: gli indirizzi e un esempio sono nella guida, alla voce **Comandare LiteFunc da un programma**.
+Con un token si può comandare tutto LiteFunc anche da uno script, per esempio per mettere online le modifiche: gli indirizzi e un esempio sono nella guida, alla voce **Comandare LiteFunc da un programma**.
 
 **Zabbix.** LiteFunc si può sorvegliare con Zabbix 8.0: avvisa se è spento, se una funzione dà errori o non parte a orario, o se il disco si riempie. Il modello da importare e i passi sono nella guida, alla voce **Collegare Zabbix**.

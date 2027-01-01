@@ -4,10 +4,10 @@
 
 L'icona **Guida** (?), in basso a sinistra, spiega le basi passo per passo, comprese le altre icone. Nel menu a sinistra c'è in alto ciò che riguarda il progetto aperto; in basso, sotto **Server**, le pagine che valgono per tutti: Monitor, Token, Attività, Modelli, Impostazioni e manutenzione. Il menu si può ridurre a una colonna di icone; passando il mouse su un'icona se ne legge il nome.
 
-- **Home** è la pagina che si apre per prima: per ogni progetto mostra i deployment in servizio, il contenuto e le chiamate con gli errori delle ultime 24 ore. Senza progetti dice da dove cominciare.
+- **Home** è la pagina che si apre per prima: per ogni progetto mostra i deployment online, il contenuto e le chiamate con gli errori delle ultime 24 ore. Senza progetti dice da dove cominciare.
 - **Prova** salva ed esegue la bozza, con le variabili scelte accanto al test, che si salvano insieme a lui: ciò che risponde a chi chiama non cambia. Le prove girano nella console, due alla volta, e non tolgono posti alle chiamate.
 - **Pubblica** crea una versione numerata di codice, file, impostazioni e librerie. Per usarla, va inclusa in un deployment.
-- **Metti in servizio**, nella pagina di una funzione pubblicata o di una catena che non è in nessun deployment, la mette in uno che scegli o crei lì. Risponde solo dopo la conferma.
+- **Metti online**, nella pagina di una funzione pubblicata o di una catena che non è in nessun deployment, la mette in uno che scegli o crei lì. Risponde solo dopo la conferma.
 - **Metti in** *nome del deployment*, nell'elenco dei deployment che si apre in alto nella pagina di una funzione o di una catena, compare quando lì risponde ancora la versione di prima. Prepara una versione del deployment uguale a quella attiva, ma aggiornata, e apre la pagina per attivarla: fino alla conferma, per chi chiama non cambia nulla.
 - **Nuova versione**, nella pagina di un deployment, ne prepara un'altra a partire da quella attiva. **Prova** la esegue con i test salvati. **Attiva** apre una pagina che dice che cosa cambia e che cosa controllare, per esempio gli indirizzi che smetteranno di rispondere e quelli che risponderanno a chiunque: la versione risponde solo dopo la conferma.
 - **A orario**, nella scheda Impostazioni alla voce **Avvio**, fa partire una funzione da sola, a uno o più orari, ognuno con i suoi parametri. Si scelgono con una maschera semplice o con un'espressione cron.

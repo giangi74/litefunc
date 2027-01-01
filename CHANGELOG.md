@@ -23,8 +23,8 @@ Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò
 - Una data dentro ciò che una funzione restituisce diventa testo, come `2026-12-30`. Prima dava un errore 500.
 - Nella guida l'esempio di `event.param` chiede la data con il fuso: nel container l'ora è UTC, e subito dopo mezzanotte `date.today()` dà il giorno prima.
 - Una partenza a orario non si perde più dove il cambio d'ora salta la mezzanotte, come a Nuuk.
-- Una funzione può dire quali variabili le servono, con **Variabili richieste per l'esecuzione** nelle impostazioni o `variables` in `function.yaml`. Se ne manca una tra quelle del deployment la console avvisa; con **Blocca se mancano** la versione non si crea e non si attiva, e nessuno può togliere la variabile finché la funzione è in servizio. Le chiamate non vengono mai fermate.
-- I modelli «Manda un'email» e «Riceve un webhook» dichiarano le loro variabili, e senza non vanno in servizio. Le funzioni già create da quei modelli non cambiano.
+- Una funzione può dire quali variabili le servono, con **Variabili richieste per l'esecuzione** nelle impostazioni o `variables` in `function.yaml`. Se ne manca una tra quelle del deployment la console avvisa; con **Blocca se mancano** la versione non si crea e non si attiva, e nessuno può togliere la variabile finché la funzione è online. Le chiamate non vengono mai fermate.
+- I modelli «Manda un'email» e «Riceve un webhook» dichiarano le loro variabili, e senza non vanno online. Le funzioni già create da quei modelli non cambiano.
 - Ciò che si chiamava «gruppo di variabili» ora si chiama «variabili», con il suo nome: le variabili `live`. File e indirizzi delle API restano quelli di prima.
 - Un gruppo di variabili ora ne mette insieme più d'una, in ordine: se un nome si ripete, vince l'ultimo. Si sceglie nei deployment, nelle prove e nei test, come le variabili. La sua pagina mostra il risultato, da dove arriva ogni valore e quali copre. **Attenzione:** se torni a una versione precedente di LiteFunc, i deployment che ne usano uno non rispondono.
 - Le API hanno cinque operazioni nuove per i gruppi di variabili, sotto `/api/projects/{project}/groups`.
@@ -33,7 +33,7 @@ Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò
 - Il README è più corto, con l'inglese in `README.md` e l'italiano in `README.it.md`. Nomad, proxy, limiti e il resto sono in `docs/`.
 - Ogni chiamata a una funzione parte più in fretta: nell'immagine la libreria standard di Python è già compilata, e prima si ricompilava ogni volta. Su un Mac una funzione vuota passa da circa 107 a 24 millisecondi. L'immagine cresce di meno di 30 MB.
 - Le funzioni girano con Python 3.15, e prima con 3.13. **Attenzione:** dopo l'aggiornamento la prima chiamata di ogni funzione installa di nuovo le sue librerie. Una versione già pubblicata può non partire più, se una sua libreria è troppo vecchia per Python 3.15, come `pandas` 3.0.0 o `numpy` 2.4.0: va pubblicata di nuovo con librerie più recenti.
-- I testi in inglese sono stati riscritti: README, pagine, guida e console. Nella console in inglese «trial» ora è «test run» e «in service» è «online».
+- I testi in inglese sono stati riscritti: README, pagine, guida e console. Nella console in inglese «trial» ora è «test run». Ciò che era «in servizio», in inglese «in service», ora è «online» in tutte e due le lingue.
 
 ### 0.20.0 (30-12-2026)
 
@@ -154,7 +154,7 @@ Up to 0.11.0 this is a summary, written afterwards. **Warning** marks what chang
 - The README is shorter, with English in `README.md` and Italian in `README.it.md`. Nomad, proxy, limits and the rest are in `docs/`.
 - Every function call starts faster: the Python standard library is now precompiled in the image, while before it was compiled again on each call. On a Mac, an empty function goes from about 107 to 24 milliseconds. The image grows by less than 30 MB.
 - Functions run on Python 3.15 instead of 3.13. **Warning:** after the update, the first call to each function reinstalls its libraries. A version that is already published may no longer start if one of its libraries is too old for Python 3.15, such as `pandas` 3.0.0 or `numpy` 2.4.0: publish it again with newer libraries.
-- The English texts have been rewritten: README, pages, guide and console. In the English console, “trial” is now “test run” and “in service” is now “online”.
+- The English texts have been rewritten: README, pages, guide and console. In the English console, “trial” is now “test run”. What was “in service”, in Italian “in servizio”, is now “online” in both languages.
 
 ### 0.20.0 (2026-12-30)
 

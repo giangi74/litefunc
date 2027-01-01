@@ -1018,7 +1018,7 @@ def test_the_state_has_a_sign(console, data, project, write_chain, scheme):
     expect_sign("mai pubblicata", False)
     console.click("#publish")
     expect(console.locator("#latest")).to_have_text("ultima versione 0001")
-    expect_sign("non in servizio", False)
+    expect_sign("non online", False)
     write_chain("festa", "alfa")
     parts = {"functions": {"alfa": "0001"}, "chains": {"festa": (project / "chains/festa.yaml").read_text()}, "variables": None}
     console.reload()
@@ -1027,14 +1027,14 @@ def test_the_state_has_a_sign(console, data, project, write_chain, scheme):
     create_deployment(data, "p", "negozio", parts)
     activate(data, "negozio", "0001")
     console.reload()
-    expect_sign("In servizio:", True)
+    expect_sign("Online:", True)
     console.click("#functions >> text=alfa")
     expect(console.locator("#title")).to_have_text("alfa")
-    expect_sign("In servizio:", True)
+    expect_sign("Online:", True)
     shutil.rmtree(project / "functions/alfa/versions/0001")
     console.reload()
     expect(uses(console)).to_contain_text("negozio non risponde")
-    expect_sign("non in servizio", False)
+    expect_sign("non online", False)
 
 
 @pytest.mark.parametrize("console", ["en-US"], indirect=True)
@@ -2439,7 +2439,7 @@ def test_removing_a_variable_that_a_function_needs(console, deployed, data, proj
     console.click("#variables >> text=prod")
     console.click("#variables-rows .delete-row")
     console.click("#save-variables")
-    expect(console.locator("#dialog-content .warnings")).to_contain_text("«alfa», in servizio nel deployment «negozio»: KEY")
+    expect(console.locator("#dialog-content .warnings")).to_contain_text("«alfa», online nel deployment «negozio»: KEY")
     expect(console.locator("#dialog-title")).to_have_text("«prod» non si può salvare" if strict else "Salvare «prod»?")
     expect(console.locator("#dialog-buttons button")).to_have_text(["Annulla"] if strict else ["Annulla", "Salva"])
     console.locator("#dialog-buttons button").last.click()
@@ -3217,7 +3217,7 @@ def test_deployment_from_creation_to_rollback(console, project, calls):
     expect(console.locator("#activation-now")).to_contain_text("non risponde")
     expect(console.locator("#activation-changes tr")).to_contain_text("+ aggiunta")
     console.click("#activation-confirm")
-    expect(console.locator("#deployment-active")).to_have_text("In servizio 0001")
+    expect(console.locator("#deployment-active")).to_have_text("Online 0001")
     expect(console.locator("#deployment-versions tr")).to_have_count(0)
     expect(console.locator("#deployment-service header button")).to_have_text(["Prova"])
     assert call().text() == "ciao"
@@ -3240,11 +3240,11 @@ def test_deployment_from_creation_to_rollback(console, project, calls):
     expect(console.locator("#activation-changes tr").first).to_contain_text("OK 200")  # the trial of this version
     expect(console.locator("#activation-warnings")).to_be_hidden()
     console.click("#activation-confirm")
-    expect(console.locator("#deployment-active")).to_have_text("In servizio 0002")
+    expect(console.locator("#deployment-active")).to_have_text("Online 0002")
     assert call().text() == "nuovo"
     console.click("#deployment-versions tr:last-child >> text=Attiva")
     console.click("#activation-confirm")
-    expect(console.locator("#deployment-active")).to_have_text("In servizio 0001")
+    expect(console.locator("#deployment-active")).to_have_text("Online 0001")
     assert call().text() == "ciao"
 
 
@@ -3355,7 +3355,7 @@ def test_an_equal_version_is_not_created_twice(console, shop, data):
     versions = lambda: sorted(f.stem for f in (data / "deployments/shop/versions").iterdir())  # noqa: E731
     compose(console, "shop")
     console.click("#compose-create")
-    expect(console.locator("#compose-error")).to_have_text("È uguale alla versione 0001, in servizio: cambia qualcosa.")
+    expect(console.locator("#compose-error")).to_have_text("È uguale alla versione 0001, online: cambia qualcosa.")
     expect(console.locator("#compose-error")).to_be_focused()
     console.uncheck("[data-include='functions/beta']")
     include(console, "alfa", "0002")
@@ -3372,7 +3372,7 @@ def test_an_equal_version_is_not_created_twice(console, shop, data):
         console.uncheck(f"[data-include='{kind}/{name}']")
     console.select_option("#compose-variables", "")
     console.click("#compose-create")
-    expect(console.locator("#compose-error")).to_contain_text("È uguale alla versione 0003, in servizio")
+    expect(console.locator("#compose-error")).to_contain_text("È uguale alla versione 0003, online")
     assert versions() == ["0001", "0002", "0003"]
 
 
@@ -3570,7 +3570,7 @@ def test_the_version_in_service_wins_over_an_equal_one(console, shop, data):
     shutil.copy(versions / f"{active}.yaml", versions / "0009.yaml")
     compose(console, "shop")
     console.click("#compose-create")
-    expect(console.locator("#compose-error")).to_have_text(f"È uguale alla versione {active}, in servizio: cambia qualcosa.")
+    expect(console.locator("#compose-error")).to_have_text(f"È uguale alla versione {active}, online: cambia qualcosa.")
 
 
 def test_the_choices_survive_the_end_of_the_session(console, shop):
@@ -4020,11 +4020,11 @@ def test_function_says_what_is_in_service(console, data, project):
     service = console.locator("#service")
     expect(console.locator("#status")).to_have_text("mai pubblicata")
     console.click("#publish")
-    expect(service).to_have_text("non in servizioMetti in servizio")
+    expect(service).to_have_text("non onlineMetti online")
     create_deployment(data, "p", "negozio", {"functions": {"alfa": "0001"}, "chains": {}, "variables": None})
     activate(data, "negozio", "0001")
     console.click("#publish")
-    expect(service).to_have_text("In servizio:1 deployment 1")
+    expect(service).to_have_text("Online:1 deployment 1")
     expect(uses(console).locator(".chip")).to_have_text("negozio 0001")
     expect(uses(console).get_by_role("link", name="negozio versione 0001 della funzione disponibile 0002")).to_be_visible()
     console.click("#editor .view-lines")
@@ -4042,7 +4042,7 @@ def test_function_says_what_is_in_service(console, data, project):
     shutil.rmtree(project / "functions/alfa/versions/0002")
     console.click("#open-monitor")
     console.click("#functions >> text=alfa")
-    expect(service).to_have_text("non in servizio1 deployment 1")
+    expect(service).to_have_text("non online1 deployment 1")
     expect(uses(console).locator(".uses")).to_have_text("negozio non risponde")
 
 
@@ -4229,7 +4229,7 @@ def test_deployment_page_shows_what_answers(console, shop, project, calls):
     card = console.locator("#deployment-service")
     title = console.locator("#deployment-active")
     alfa, beta, festa = (card.locator("tr", has_text=name) for name in ("alfa", "beta", "festa"))
-    expect(title).to_have_text("In servizio 0001")
+    expect(title).to_have_text("Online 0001")
     expect(card).to_contain_text("1 chiamata")
     expect(card.locator(".facts .chip")).to_have_text("prod")
     expect(alfa.get_by_role("img", name="disponibile 0002")).to_have_text("0002")
@@ -4323,7 +4323,7 @@ def test_activation_page_shows_the_consequences(console, shop, data, calls):
 
     console.reload()  # the address keeps the page
     console.click("#activation-confirm")
-    expect(console.locator("#deployment-active")).to_have_text("In servizio 0002")
+    expect(console.locator("#deployment-active")).to_have_text("Online 0002")
     expect(console.locator("#toast")).to_have_text("«shop»: attiva la versione 0002")
     assert active_version(data, "shop") == "0002"
     console.click("#deployment-versions >> text=Attiva")
@@ -4372,7 +4372,7 @@ def test_activation_without_the_variables_that_a_function_needs(console, shop, d
     console.goto(f"{console.base}/console#/p/deployments/shop/activate/0003")
     console.reload()
     warnings = console.locator("#activation-warnings li")
-    expect(warnings.first).to_have_text("«alfa» non può andare in servizio. Variabili che mancano in «prod»: SERVE")
+    expect(warnings.first).to_have_text("«alfa» non può andare online. Variabili che mancano in «prod»: SERVE")
     expect(warnings.filter(has_text="Variabili che servono a «gamma» e non ci sono: SERVE.")).to_have_count(1)
     expect(console.locator("#activation-confirm")).to_be_disabled()
     file.write_text("ALTRO=segreto\nSERVE=segreto")
@@ -4449,7 +4449,7 @@ def test_the_trial_reads_again_a_choice_it_could_not_read(console, shop):
 def test_activation_of_a_missing_or_active_version(console, shop, version):
     console.goto(f"{console.base}/console#/p/deployments/shop/activate/{version}")
     console.reload()
-    expect(console.locator("#deployment-active")).to_have_text("In servizio 0001")
+    expect(console.locator("#deployment-active")).to_have_text("Online 0001")
 
 
 def test_project_page_after_the_session_expires(console):
@@ -4557,7 +4557,7 @@ def test_the_summary_says_what_needs_attention(console, data, project):
     expect(summary).to_be_visible()
     summary.click()
     expect(console.locator(".uses > *")).to_have_text(["aperto 0001", "Metti in aperto", "buono 0002", "aggiornato", "rotto non risponde", ""])
-    expect(console.get_by_role("group", name="Deployment in servizio")).to_be_visible()
+    expect(console.get_by_role("group", name="Deployment online")).to_be_visible()
 
 
 def test_the_summary_stays_on_one_line(console, data, project):
@@ -4639,7 +4639,7 @@ def test_put_in_service_without_deployments(console, data, calls):
     expect(console.locator("#latest")).to_have_text("mai pubblicata")
     expect(button).to_have_count(0)
     console.click("#publish")
-    expect(console.locator("#service")).to_have_text("non in servizioMetti in servizio")
+    expect(console.locator("#service")).to_have_text("non onlineMetti online")
     button.click()
     expect(console.locator("#compose-title")).to_have_text("Nuovo deployment")
     expect(console.locator("#compose-name")).to_be_focused()
@@ -4650,10 +4650,10 @@ def test_put_in_service_without_deployments(console, data, calls):
     expect(console.locator("#activation-title")).to_have_text("Attiva la versione 0001")
     assert calls.get(f"{console.base}/negozio/alfa").status == 404 and active_version(data, "negozio") is None
     console.click("#activation-confirm")
-    expect(console.locator("#deployment-active")).to_have_text("In servizio 0001")
+    expect(console.locator("#deployment-active")).to_have_text("Online 0001")
     assert calls.get(f"{console.base}/negozio/alfa").text() == "ciao"
     console.click("#functions >> text=alfa")
-    expect(console.locator("#service")).to_have_text("In servizio:1 deployment")
+    expect(console.locator("#service")).to_have_text("Online:1 deployment")
 
 
 def test_put_in_service_in_one_of_two(console, two, data, calls):
@@ -4668,7 +4668,7 @@ def test_put_in_service_in_one_of_two(console, two, data, calls):
     assert versions_of(data, "due") == {"0001": {"beta": "0001"}}
     assert calls.get(f"{console.base}/uno/alfa").status == 404 and active_version(data, "uno") == "0001"
     console.click("#activation-confirm")
-    expect(console.locator("#deployment-active")).to_have_text("In servizio 0002")
+    expect(console.locator("#deployment-active")).to_have_text("Online 0002")
     assert calls.get(f"{console.base}/uno/alfa").text() == "ciao" and calls.get(f"{console.base}/due/alfa").status == 404
 
 
@@ -4744,7 +4744,7 @@ def test_put_a_chain_in_service_with_its_functions(console, two, data, project, 
     assert list(versions_of(data, name).values())[-1] == {"alfa": "0002", "beta": "0001"}
     assert calls.post(f"{console.base}/{name}/festa").status == 404
     console.click("#activation-confirm")
-    expect(console.locator("#deployment-active")).to_contain_text("In servizio")
+    expect(console.locator("#deployment-active")).to_contain_text("Online")
     assert calls.post(f"{console.base}/{name}/festa").status == 200
 
 
@@ -4756,7 +4756,7 @@ def test_the_menu_works_from_the_keyboard(console, two, data):
     def expanded():
         """As a screen reader hears it: the browser says it without an attribute."""
         nodes = console.context.new_cdp_session(console).send("Accessibility.getFullAXTree")["nodes"]
-        [button] = [n for n in nodes if n["role"]["value"] == "button" and n["name"]["value"] == "Metti in servizio"]
+        [button] = [n for n in nodes if n["role"]["value"] == "button" and n["name"]["value"] == "Metti online"]
         return {p["name"]: p["value"]["value"] for p in button["properties"]}["expanded"]
 
     button, menu, focused = console.locator("#service .put-in"), console.locator("#service-menu"), console.locator(":focus")
@@ -8475,7 +8475,7 @@ def test_stopping_every_schedule_is_visible(report, data):
     open_settings(report)
     report.fill("#server-name", "ancora da salvare")
     state, button = report.locator("#schedules-state"), report.locator("#stop-schedules")
-    expect(state).to_have_text("Funzioni a orario in servizio: 1. Deployment: 1.")
+    expect(state).to_have_text("Funzioni a orario online: 1. Deployment: 1.")
     expect(button).to_have_text("Sospendi tutti gli orari")
     button.press("Enter")
     expect(button).to_have_text("Riprendi gli orari")
@@ -8492,7 +8492,7 @@ def test_stopping_every_schedule_is_visible(report, data):
     expect(row.get_by_role("button", name="Sospendi")).to_be_visible()  # it is not stopped by itself
     report.click("#deployment-paused >> text=Impostazioni e manutenzione")
     button.click()
-    expect(state).to_contain_text("in servizio: 1")
+    expect(state).to_contain_text("online: 1")
     report.click("#open-home")
     expect(report.locator("#home-page")).to_be_visible()
     expect(report.locator("#home-paused")).to_be_hidden()
@@ -8523,7 +8523,7 @@ def test_damaged_options_are_explained_and_repaired(service, data):
     expect(page.locator("#toast")).to_have_text("Impostazioni salvate")
     expect(page.locator("#settings-failure")).to_be_empty()
     page.click("#stop-schedules")
-    expect(page.locator("#schedules-state")).to_contain_text("in servizio: 0")
+    expect(page.locator("#schedules-state")).to_contain_text("online: 0")
     page.click("#open-home")
     expect(page.locator("#home-page")).to_be_visible()
     expect(page.locator("#home-paused")).to_be_hidden()
