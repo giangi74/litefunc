@@ -14,7 +14,7 @@ import { canLeaveVariables, connectVariablesPage, openVariables, variablesHaveUn
 export {
   $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, contentsText, countText, defaultTest, diffFile, dotted, download, editForm, editor, el, encodePath, errorText, fieldName, FIXED, fn, forgetFile, FORM, formatDate, formatNumber, formatPairs, formatSize, freeTestName, functionPath, functionsOrigin, holdFocus, icon, isChain, isDirty, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
   nameInput, nameOf, newerPart, noResult, notIsolated, offerToSave, openFile, openForm, openTabs, openTest, parsePairs, part, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, saveFile, serviceChips,
-  setAddress, setContent, showPage, stoppedPart, syncWithDisk, t, toast, usualOrigin, variables, variablesChip, versionChip, versionName, versionPart,
+  setAddress, setContent, showPage, sign, stoppedPart, syncWithDisk, t, toast, usualOrigin, variables, variablesChip, versionChip, versionName, versionPart,
 };
 
 const $ = (id) => document.getElementById(id);

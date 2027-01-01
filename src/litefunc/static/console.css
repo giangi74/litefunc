@@ -165,6 +165,7 @@ h1 .logotype { font-size: 32px; }
 a.chip:hover { border-color: var(--kind); background: var(--bg); box-shadow: 0 0 0 1px var(--kind); }
 .chip .icon { width: 13px; height: 13px; stroke-width: 2; }
 .chip .sign { display: inline-flex; }
+.service td:first-child > .sign { margin-left: 6px; color: var(--variables); }
 .chip > span { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; color: var(--kind); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .chip > .who { flex: 0 1 auto; min-width: 0; font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
 .chip > * + span:not(.version, .now, .stopped, :is(.added, .removed) + *) { border-left: 1px solid color-mix(in srgb, var(--kind) 30%, var(--bg)); }

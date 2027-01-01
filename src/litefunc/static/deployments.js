@@ -5,12 +5,12 @@
 import {
   $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, defaultTest, dotted, el, errorText, FORM, formatDate, formatNumber, formatPairs, freeTestName, functionPath, functionsOrigin, holdFocus, icon, isChain, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
   nameOf, newerPart, noResult, openTest, parsePairs, part, project, queued, readResponse, readServer, readTest, renderCalls, renderResult, renderTabs,
-  setAddress, showPage, t, toast, variablesChip, versionChip, versionName, versionPart,
+  setAddress, showPage, sign, t, toast, variablesChip, versionChip, versionName, versionPart,
 } from "./console.js";
 import { NOTHING, openActivation } from "./activation.js";
 import { openCompose } from "./compose.js";
 import { closeVariables } from "./variables-page.js";
-import { debugIn, debugNotice, pausedIn, pausedNotice, showProject, stoppedNotice } from "./overview.js";
+import { debugIn, debugNotice, debugText, pausedIn, pausedNotice, showProject, stoppedNotice } from "./overview.js";
 import { cronText, runText } from "./schedule.js";
 
 /** Another project is about to be opened, or the page to be left. */
@@ -21,7 +21,7 @@ export function closePages() {
 
 /* ---------- deployments ---------- */
 
-const DEPLOYMENT_TABS = { versions: "tab.versions", trial: "result.label", log: "tab.log" };
+const DEPLOYMENT_TABS = { versions: "tab.versions", trial: "deployment.try", log: "tab.log" };
 /*
  * The open one: what the service says of it, plus the state of its trials: `trial` is what the form offers, `result`
  * the last result, `running` is true while a trial is running. `tab` is the one on the page.
@@ -43,6 +43,7 @@ export async function openDeployment(name, tab = "versions") {
   const versions = Object.fromEntries(parts.functions.map((f) => [f.name, f.versions]));
   Object.assign(deployment, found, { allStopped: server.schedules_stopped !== null, parts: { functions: versions, chains: parts.chains } }); // the parts of the project, to say what is newer there
   $("deployment-title").textContent = name;
+  $("duplicate-deployment").hidden = !startingVersion(found.versions);
   const opened = deployment;
   const debugged = debugNotice(debugIn([opened]), () => openDeployment(name, opened.tab));
   $("deployment-paused").replaceChildren(Object.keys(found.schedules).length ? stoppedNotice(server) : "", pausedNotice(pausedIn([deployment])), debugged);
@@ -63,7 +64,7 @@ async function showDeploymentTab(tab) {
 
 const versionButton = (version, work, image, label) =>
   el("button", { onclick: queued(() => work(version), false) }, image, label);
-const tryButton = (version) => versionButton(version, tryVersion, icon("run"), t("action.run"));
+const tryButton = (version) => versionButton(version, tryVersion, icon("run"), t("deployment.try"));
 export const createdOn = (created) => (created ? formatDate(Date.parse(created) / 1000) : "");
 
 /** The versions: the active one with what answers now, the others with what would change by activating them. */
@@ -102,7 +103,7 @@ function serviceCard(active) {
   const fact = (label, ...value) => el("span", {}, el("span", { class: "muted" }, `${t(label)}:`), " ", el("span", {}, ...value));
   return [
     el("header", { class: reason || stopped ? "stopped" : "" },
-      title(...state), el("span", { class: "muted" }, t("deployment.created_on", { date: createdOn(active.created) })), el("span", { class: "spacer" }), tryButton(version)),
+      title(...state), el("span", { class: "muted" }, t("deployment.created_on", { date: createdOn(active.created) })), el("span", { class: "spacer" }), debugButton(Object.keys(active.functions)), tryButton(version)),
     ...(reason ? [el("p", { class: "error" }, reason)] : []),
     el("div", { class: "facts" },
       fact("sidebar.variables", active.variables ? variablesChip(active.variables) : t("run.no_variables")),
@@ -125,16 +126,16 @@ function serviceRow(name, { functions, chains }) {
   const kind = version ? "functions" : "chains";
   const notes = version ? [] : [t("deployment.post_only"), !known && t("deployment.gone")];
   const problem = problems.names[name];
-  const debug = version ? debugButton(name) : "";
   return el("tr", {},
-    el("td", {}, known ? itemChip(`${kind}/${name}`, ...label) : chip(kind, name, label[0], { image: label[1] }), ...(name in schedules ? [] : [accessSign(deployment.public.includes(name))])),
+    el("td", {}, known ? itemChip(`${kind}/${name}`, ...label) : chip(kind, name, label[0], { image: label[1] }), ...(name in schedules ? [] : [accessSign(deployment.public.includes(name))]),
+      name in deployment.debug ? sign(icon("debug"), t("debug.on")) : ""),
     el("td", { class: "muted" }, notes.filter(Boolean).join(" · "), problem ? el("p", { class: "error" }, `${t("service.stopped")}: ${problem}`) : ""),
-    el("td", {}, name in schedules ? scheduleCell(name, debug) : el("div", { class: "starts" }, address(`/${deployment.name}/${name}`), debug)),
+    el("td", {}, name in schedules ? scheduleCell(name) : address(`/${deployment.name}/${name}`)),
   );
 }
 
-/** When a function starts by itself, in place of the address, and the button to stop it only here, before the other one. */
-function scheduleCell(name, other) {
+/** When a function starts by itself, in place of the address, and the button to stop it only here. */
+function scheduleCell(name) {
   const { timezone, times } = deployment.schedules[name];
   const stopped = name in deployment.paused;
   const next = runText(Math.min(...times.map((time) => time.next)), timezone);
@@ -144,7 +145,7 @@ function scheduleCell(name, other) {
     el("div", {},
       ...times.map(({ cron }) => el("p", {}, cronText(cron))),
       el("p", { class: "muted" }, `${timezone} · ${stopped || deployment.allStopped ? t("paused.short") : t("schedule.next_run", { time: next })}`)),
-    el("div", { class: "row" }, button, other));
+    button);
 }
 
 /** Stops or starts again a scheduled function, at once and only in this deployment. */
@@ -155,35 +156,50 @@ async function setPaused(name, stop) {
   $("deployment-service").querySelector(`[data-pause="${name}"]`)?.focus();
 }
 
-function debugButton(name) {
-  const [owner, on] = [deployment, name in deployment.debug];
-  const label = t(on ? "debug.stop" : "debug.title");
-  return el("button", { "data-debug": name, "aria-label": `${label} ${name}`, onclick: queued(() => setDebug(owner, name, !on), false) }, icon(on ? "cancel" : "debug"), label);
+function debugButton(functions) {
+  const owner = deployment;
+  return el("button", { id: "debug-deployment", onclick: queued(() => setDebug(owner, functions), false) }, icon("debug"), t("debug.title"));
 }
 
-/** Records the calls of a function, after having asked for how long, or stops. */
-async function setDebug(owner, name, on) {
-  if (owner !== deployment || on === (name in owner.debug)) return; // pressed twice: Enter in the dialog also presses the button again
-  if (!on) await api("DELETE", deploymentPath(`/debug/${name}`));
-  else if (!(await askDebug(name))) return;
+/** Asks which functions to debug, then shows the page as it is now: also if the user stopped after something had been refused. */
+async function setDebug(owner, functions) {
+  if (owner !== deployment) return;
+  await askDebug(owner, functions);
+  if (owner !== deployment) return;
   await openDeployment(owner.name);
-  $("deployment-service").querySelector(`[data-debug="${name}"]`)?.focus();
+  $("debug-deployment")?.focus();
 }
 
-/** Turns the debug on with the limits that the user chooses. False if the user stopped. */
-function askDebug(name) {
+/** Turns the debug on for the functions that the user ticks, with the same limits for each, and off for those no longer ticked. */
+function askDebug(owner, functions) {
+  const on = new Set(Object.keys(owner.debug)); // some can be of a version that was active before
+  const names = [...new Set([...functions, ...on])].sort();
+  const boxes = names.map((name) => el("input", { type: "checkbox", value: name, checked: on.has(name) || names.length === 1 }));
   const lasting = (count, unit) => formatNumber(count, { style: "unit", unit, unitDisplay: "long" });
   const options = [15, 60, 180, 360, 720].map((minutes) =>
     el("option", { value: String(minutes), selected: minutes === 60 }, minutes < 60 ? lasting(minutes, "minute") : lasting(minutes / 60, "hour")));
   const time = el("select", {}, ...options);
   const calls = el("input", { type: "number", min: "1", max: "500", value: "100", required: true });
   const content = [
+    el("fieldset", { class: "names" }, el("legend", {}, t("sidebar.functions")),
+      ...boxes.map((box) => el("label", {}, box, " ", box.value, on.has(box.value) ? el("span", { class: "hint" }, ` ${debugText(owner.debug[box.value])}`) : ""))),
     el("div", { class: "limits" }, el("label", {}, t("debug.time"), time), el("label", {}, t("debug.up_to"), calls, t("debug.calls"))),
     el("p", {}, t("debug.first_limit")),
     el("p", { class: "warnings" }, icon("warning"), " ", t("debug.warning")),
   ];
-  return askAndSend(t("debug.start_title", { name, deployment: deployment.name }), content, [t("debug.start"), icon("debug")], calls, () =>
-    api("PUT", deploymentPath(`/debug/${name}`), { minutes: Number(time.value), calls: Number(calls.value) }));
+  const send = async () => {
+    const wanted = boxes.filter((box) => box.checked).map((box) => box.value);
+    if (!wanted.length && !on.size) throw new Error(t("debug.choose"));
+    for (const name of wanted.filter((name) => !on.has(name))) {
+      await api("PUT", deploymentPath(`/debug/${name}`), { minutes: Number(time.value), calls: Number(calls.value) });
+      on.add(name); // if the next one is refused, trying again must not start this one from zero
+    }
+    for (const name of [...on].filter((name) => !wanted.includes(name))) {
+      await api("DELETE", deploymentPath(`/debug/${name}`));
+      on.delete(name);
+    }
+  };
+  return askAndSend(t("debug.start_title", { deployment: owner.name }), content, on.size ? [t("action.save"), icon("save")] : [t("debug.start"), icon("debug")], calls, send);
 }
 
 /** What activating `after` changes, given that `before` answers now: functions and chains by name, then the variables. */
@@ -576,7 +592,7 @@ async function deleteRecordings() {
 
 export function connectPages() {
   const commands = {
-    "new-version": () => openCompose({ deployment: deployment.name }), "delete-deployment": deleteDeployment, "delete-recordings": deleteRecordings,
+    "new-version": () => openCompose({ deployment: deployment.name }), "duplicate-deployment": () => openCompose({ source: deployment.name }), "delete-deployment": deleteDeployment, "delete-recordings": deleteRecordings,
     "refresh-deployment-log": () => openDeployment(deployment.name, "log"), // with the notice, which counts the calls
   };
   for (const [id, work] of Object.entries(commands)) $(id).onclick = queued(() => work(), false);

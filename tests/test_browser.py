@@ -25,7 +25,7 @@ from litefunc import actions, main, monitor, recordings, sandbox
 from litefunc.call_log import CallLog
 from litefunc.chains import Step, read_chain
 from litefunc.console import STATIC
-from litefunc.deployments import activate, active_version, create_deployment, create_version, delete_deployment, pause
+from litefunc.deployments import activate, active_version, create_deployment, create_version, delete_deployment, pause, read_release
 from litefunc.drafts import TEMPLATES, save_template, translate
 from litefunc.executor import Outcome
 from litefunc.functions import Required, parse_variables, publish, read_settings
@@ -3417,6 +3417,38 @@ def test_compose_opens_from_its_address(console, shop, data):
     expect(console.locator("#deployment-title")).to_have_text("new")
 
 
+def test_duplicating_a_deployment(console, shop, data):
+    """It starts from the active version, without its variables. The chain is no longer that of the project: there is a choice."""
+    console.click("#deployments >> text=shop")
+    console.click("#duplicate-deployment")
+    note = console.locator("#compose-note")
+    expect(console.locator("#compose-title")).to_have_text("Nuovo deployment")
+    expect(note).to_contain_text("Parte dalla versione 1 di «shop». Le variabili («prod») non sono state copiate")
+    expect(console.locator("#compose-variables")).to_have_value("")
+    expect(console.locator("#compose-functions :checked[type=checkbox]")).to_have_count(2)
+    chain = console.locator("[data-chain=festa]")
+    expect(chain.locator("option")).to_have_text(["quella di «shop»", "attuale del progetto"])
+    expect(chain).to_have_value("before")
+    console.fill("#compose-name", "copia")
+    console.click("#compose-create")
+    expect(console.locator("#activation-page")).to_be_visible()
+    source, copy = (read_release(data, name, "1") for name in ("shop", "copia"))
+    assert (copy.functions, copy.chains, copy.variables) == (source.functions, source.chains, None)
+    console.click("#activation-cancel")
+
+    # with the same text there is nothing to choose; and giving up goes back to the deployment
+    console.click("#duplicate-deployment")
+    expect(note).not_to_contain_text("variabili")
+    console.click("#compose-cancel")
+    expect(console.locator("#deployment-title")).to_have_text("copia")
+
+
+def test_a_duplicate_says_what_already_starts_by_itself(report):
+    report.click("#deployments >> text=shop")
+    report.click("#duplicate-deployment")
+    expect(report.locator("#compose-note")).to_contain_text("report parte già a orario in «shop»")
+
+
 def test_compose_keeps_the_choices_when_refused(console, shop, data):
     console.click("#new-deployment")
     where = console.locator("#compose-where")
@@ -6522,11 +6554,11 @@ def test_debug_from_the_dialog_to_the_end(mirror, calls, data):
     row, home, notice = mirror.locator("#deployment-service"), mirror.locator("#home-paused"), mirror.locator("#deployment-paused")
     expect(notice).to_be_hidden()
     before = call_id(calls.post(f"{mirror.base}/d/alfa"))
-    row.get_by_role("button", name="Debug alfa").click()
-    dialog = mirror.get_by_role("dialog", name="Accendere il debug di alfa in d?")
+    row.get_by_role("button", name="Debug").click()
+    dialog = mirror.get_by_role("dialog", name="Di quali funzioni di d accendere il debug?")
     expect(dialog).to_contain_text("password")
+    expect(dialog.get_by_role("checkbox", name="alfa")).to_be_checked()  # there is no other one
     time_, most = dialog.get_by_role("combobox", name="Per"), dialog.get_by_role("spinbutton", name="oppure fino a")
-    expect(time_).to_be_focused()
     expect(time_.locator("option")).to_have_text(["15 minuti", "1 ora", "3 ore", "6 ore", "12 ore"])
     expect(time_).to_have_value("60")
     expect(most).to_have_value("100")
@@ -6534,8 +6566,8 @@ def test_debug_from_the_dialog_to_the_end(mirror, calls, data):
     most.fill("3")
     mirror.keyboard.press("Enter")
     expect(dialog).to_be_hidden()
-    turn_off = row.get_by_role("button", name="Spegni il debug alfa")
-    expect(turn_off).to_be_focused()
+    expect(row.get_by_role("button", name="Debug")).to_be_focused()
+    expect(row.locator("tr", has_text="alfa").get_by_role("img", name="Debug acceso")).to_be_visible()
     debug = recordings.debugging(data, "d")["alfa"]
     assert debug.calls == 3 and 14 * 60 < debug.until - time.time() <= 15 * 60
     end = r"fino alle \d\d:\d\d( del \d\d/\d\d/\d\d)?"
@@ -6547,7 +6579,7 @@ def test_debug_from_the_dialog_to_the_end(mirror, calls, data):
     home.get_by_role("link", name="alfa").click()
     expect(mirror.locator("#deployment-title")).to_have_text("d")
     mirror.click("#deployment-tabs >> text=Log")
-    marks = mirror.get_by_role("img", name="richiesta e risposta registrate")
+    marks = mirror.get_by_role("img", name="dati di debug: richiesta e risposta")
     expect(marks).to_have_count(1)
     expect(mirror.locator("#deployment-calls tr", has=marks)).to_contain_text(fine)
     tabs, panel = mirror.locator("#recording-tabs [role=tab]"), mirror.locator("#deployment-call-log")
@@ -6573,7 +6605,7 @@ def test_debug_from_the_dialog_to_the_end(mirror, calls, data):
 
 
 def test_debug_limits_are_checked_in_the_dialog(mirror, data):
-    mirror.click("[data-debug=alfa]")
+    mirror.click("#debug-deployment")
     dialog, most = mirror.locator("#dialog"), mirror.locator("#dialog").get_by_role("spinbutton")
     for wrong in ("0", "501", "1.5", ""):
         most.fill(wrong)
@@ -6596,32 +6628,77 @@ def test_debug_limits_are_checked_in_the_dialog(mirror, data):
 
 def test_enter_pressed_twice_turns_the_debug_on_once(mirror, data):
     held = hold(mirror, "**/debug/alfa")
-    mirror.click("[data-debug=alfa]")
+    mirror.click("#debug-deployment")
     with mirror.expect_request("**/debug/alfa"):
         mirror.keyboard.press("Enter")
     mirror.keyboard.press("Enter")  # on the button, which has the focus again
     held[0].continue_()
-    expect(mirror.locator("#deployment-service").get_by_role("button", name="Spegni il debug")).to_be_focused()
+    expect(mirror.locator("#debug-deployment")).to_be_focused()
     expect(mirror.locator("#dialog")).to_be_hidden()
     assert len(held) == 1 and "alfa" in recordings.debugging(data, "d")
 
 
-def test_a_scheduled_function_has_both_buttons(report, data):
+def test_the_debug_of_several_functions(report, data):
+    report.click("#deployments >> text=shop")
+    dialog, service = report.locator("#dialog"), report.locator("#deployment-service")
+    on = lambda: {name: debug.calls for name, debug in recordings.debugging(data, "shop").items()}
+    box = lambda name: dialog.get_by_role("checkbox", name=name)
+    marks = service.get_by_role("img", name="Debug acceso")
+    report.click("#debug-deployment")
+    expect(dialog.get_by_role("checkbox", checked=True)).to_have_count(0)
+    report.click("#dialog-buttons >> text=Accendi il debug")
+    expect(dialog.get_by_role("alert")).to_have_text("scegli almeno una funzione")
+    box("alfa").check()
+    box("report").check()
+    dialog.get_by_role("spinbutton").fill("7")
+    report.click("#dialog-buttons >> text=Accendi il debug")
+    expect(marks).to_have_count(2)
+    assert on() == {"alfa": 7, "report": 7}
+
+    recordings.stop(data, "shop", "report")
+    report.click("#deployments >> text=shop")
+    expect(marks).to_have_count(1)
+    until = recordings.debugging(data, "shop")["alfa"].until
+    report.click("#debug-deployment")
+    expect(dialog.locator("fieldset")).to_contain_text("0 chiamate su 7")
+    box("report").check()
+    report.click("#dialog-buttons >> text=Salva")
+    expect(marks).to_have_count(2)
+    assert on() == {"alfa": 7, "report": 100} and recordings.debugging(data, "shop")["alfa"].until == until  # it goes on as it was
+    report.click("#debug-deployment")
+    box("alfa").uncheck()
+    report.click("#dialog-buttons >> text=Salva")
+    expect(marks).to_have_count(1)
+    assert on() == {"report": 100}
+
+
+def test_a_debug_refused_halfway_does_not_start_again(report, data):
+    """Trying again sends only what is still missing."""
+    report.click("#deployments >> text=shop")
+    report.route("**/debug/report", lambda route: route.abort(), times=1)
+    report.click("#debug-deployment")
+    for name in ("alfa", "report"):
+        report.locator("#dialog").get_by_role("checkbox", name=name).check()
+    report.click("#dialog-buttons >> text=Accendi il debug")
+    expect(report.locator("#dialog").get_by_role("alert")).to_have_text("Il servizio non risponde")
+    until = recordings.debugging(data, "shop")["alfa"].until
+    report.click("#dialog-buttons >> text=Accendi il debug")
+    expect(report.locator("#deployment-service").get_by_role("img", name="Debug acceso")).to_have_count(2)
+    assert recordings.debugging(data, "shop")["alfa"].until == until
+
+
+def test_a_suspended_function_with_the_debug(report, data):
     report.click("#deployments >> text=shop")
     row = report.locator("#deployment-service tr:has-text('report')")
-    expect(row.get_by_role("button")).to_have_text(["Sospendi", "Debug"])
+    expect(row.get_by_role("button")).to_have_text(["Sospendi"])
     pause(data, "shop", "report")
     recordings.start(data, "shop", "report", 60, 100)
-    recordings.start(data, "shop", "alfa", 60, 100)
     report.click("#deployments >> text=shop")
-    expect(row.get_by_role("button")).to_have_text(["Riprendi", "Spegni il debug"])
+    expect(row.get_by_role("button")).to_have_text(["Riprendi"])
     notices = report.locator("#deployment-paused .warnings")
     expect(notices.locator("h3")).to_have_text(["Funzioni a orario sospese", "Debug acceso"])
     first, second = (notice.bounding_box() for notice in notices.all())
     assert second["y"] - first["y"] - first["height"] >= 8
-    row.get_by_role("button", name="Spegni il debug").click()
-    expect(row.get_by_role("button", name="Debug report")).to_be_focused()
-    expect(notices.locator("li")).to_have_count(2)  # report is still suspended, and the debug of alfa is on
     notices.get_by_role("button", name="Spegni").click()
     expect(notices.locator("h3")).to_have_text(["Funzioni a orario sospese"])
 
@@ -6632,7 +6709,8 @@ def test_a_chain_has_no_debug(console, deploy, write_chain):
     console.goto(f"{console.base}/console#/p/deployments/d")
     console.reload()
     expect(console.locator("#deployment-service tr")).to_have_count(2)
-    expect(console.locator("[data-debug]")).to_have_count(1)
+    console.click("#debug-deployment")
+    expect(console.locator("#dialog").get_by_role("checkbox")).to_have_count(1)
 
 
 def test_the_day_is_shown_only_if_it_is_another(console):
@@ -6753,7 +6831,7 @@ def test_the_recorded_calls_are_found_among_many(recorded, calls, data):
         add(f"later-{i}", 200)
     open_log(page)
     rows, caption = page.locator("#deployment-calls tr"), page.locator("#deployment-log-caption")
-    errors, only = page.get_by_role("checkbox", name="Solo errori"), page.get_by_role("checkbox", name="Solo registrate")
+    errors, only = page.get_by_role("checkbox", name="Solo errori"), page.get_by_role("checkbox", name="Solo con debug")
     expect(rows).to_have_count(100)
     expect(rows.locator(".sign")).to_have_count(0)
     expect(caption).to_have_text("Ultime 100 chiamate, escluse le prove")
@@ -6761,10 +6839,10 @@ def test_the_recorded_calls_are_found_among_many(recorded, calls, data):
     page.keyboard.press("Space")
     expect(rows.locator("code")).to_have_text([fine, failed])
     expect(rows.locator(".sign")).to_have_count(2)
-    expect(caption).to_have_text("Tutte le chiamate registrate")
+    expect(caption).to_have_text("Tutte le chiamate con debug")
     errors.check()
     expect(rows.locator("code")).to_have_text([failed])
-    expect(caption).to_have_text("Tutte le chiamate registrate con un errore")
+    expect(caption).to_have_text("Tutte le chiamate con debug e con un errore")
     another = call_id(calls.post(f"{url}?fail=1"))
     page.click("#refresh-deployment-log")
     expect(rows.locator("code")).to_have_text([another, failed])
@@ -6782,10 +6860,10 @@ def test_the_recorded_calls_are_found_among_many(recorded, calls, data):
     expect(page.locator("#deployment-call-log")).to_contain_text("ciao")
     page.click("#delete-recordings")
     page.click("#dialog-buttons .primary")
-    expect(rows).to_have_text(["Nessuna chiamata registrata."])
+    expect(rows).to_have_text(["Nessuna chiamata con debug."])
     assert recordings.ids(data, "d") == set()
     errors.check()
-    expect(rows).to_have_text(["Nessuna chiamata registrata con un errore."])
+    expect(rows).to_have_text(["Nessuna chiamata con debug e con un errore."])
 
 
 @pytest.mark.parametrize("locale", ["it-IT", "en-GB"])
@@ -6799,7 +6877,7 @@ def test_the_bar_of_the_log_of_a_deployment_on_a_phone(service, deploy, locale):
     page.reload()
     page.locator("#only-deployment-errors").check()
     page.locator("#only-recorded").check()
-    expect(page.locator("#deployment-log-caption")).to_have_text(re.compile("registrate con un errore|recorded calls with an error"))
+    expect(page.locator("#deployment-log-caption")).to_have_text(re.compile("con debug e con un errore|debug data and an error"))
     bar = page.locator("#deployment-tab-log > .bar")
     assert bar.evaluate("""bar => {
         const boxes = [...bar.querySelectorAll("#deployment-log-caption, label, button")].map(part => part.getBoundingClientRect());
@@ -6862,7 +6940,7 @@ def test_a_body_that_is_not_shown_says_why(recorded, calls, data):
             expect(panel).not_to_contain_text(text)
 
 
-@pytest.mark.parametrize("damage, reason", [("expired", "la chiamata non ha una registrazione o è scaduta"), ("offline", "Il servizio non risponde")])
+@pytest.mark.parametrize("damage, reason", [("expired", "la chiamata non ha dati di debug o sono scaduti"), ("offline", "Il servizio non risponde")])
 def test_a_recording_that_cannot_be_read_says_why(recorded, calls, data, damage, reason):
     id = call_id(calls.post(f"{recorded.base}/d/alfa"))
     open_log(recorded)
@@ -7025,7 +7103,7 @@ def test_recordings_are_deleted(recorded, calls, data):
     expect(notice).to_contain_text("2 chiamate su 100")
     choose_call(recorded, first)
     recorded.click("#delete-recordings")
-    dialog = recorded.get_by_role("dialog", name="Eliminare le registrazioni di alfa in d?")
+    dialog = recorded.get_by_role("dialog", name="Eliminare i dati di debug di alfa in d?")
     expect(dialog).to_contain_text("Se il debug è acceso, si spegne")
     recorded.click("#dialog-buttons >> text=Annulla")
     expect(dialog).to_be_hidden()
@@ -7051,7 +7129,7 @@ def test_the_buttons_of_the_debug_are_readable(recorded, calls, scheme):
     choose_call(recorded, call)
     assert contrast(recorded, "#delete-recordings", "color", "backgroundColor", under="body") >= 4.5
     assert contrast(recorded, "#deployment-calls .sign", "color", "backgroundColor", under="body") >= 3
-    actions_ = "#delete-recordings, #deployment-paused button, [data-debug]"
+    actions_ = "#delete-recordings, #deployment-paused button, #debug-deployment"
     for button in recorded.locator(actions_).all():
         expect(button.locator(".icon")).to_have_count(1)
         expect(button).not_to_be_empty()
@@ -7295,7 +7373,7 @@ def test_the_name_of_the_test_is_checked_in_the_dialog(echo, project):
     assert saved_test(project, "altro") == {"method": "POST", "path": "", "params": [["a", "1"]], "type": "", "body": "", "fields": [], "files": []}
 
 
-@pytest.mark.parametrize("damage, reason", [("expired", "la chiamata non ha una registrazione o è scaduta"), ("offline", "Il servizio non risponde")])
+@pytest.mark.parametrize("damage, reason", [("expired", "la chiamata non ha dati di debug o sono scaduti"), ("offline", "Il servizio non risponde")])
 def test_a_recording_that_cannot_be_read_does_not_become_a_test(echo, data, project, damage, reason):
     id, _ = send(echo, "POST")
     open_log(echo)

@@ -15,23 +15,31 @@ let composed = null;
 
 /**
  * The page that composes a version: of a new deployment or, with its name, of one that exists. `start` has the choices
- * already made ({ functions, chains, variables }), or else those of the active version. `reason` is why the service has
+ * already made ({ functions, chains, variables }), or else those of the active version. `source` is the deployment that a new
+ * one is a copy of: everything but its variables, which are often what makes the difference between the two. `reason` is why the service has
  * just refused them, `note` what was added for the user.
  */
-export async function openCompose({ deployment = null, start = null, reason = "", note = "" } = {}) {
+export async function openCompose({ deployment = null, source = null, start = null, reason = "", note = "" } = {}) {
   if (!(await canLeavePage())) return;
-  const [found, state] = await Promise.all([api("GET", `/projects/${project}/parts`), deployment && api("GET", `/deployments/${deployment}`)]);
+  const [found, state] = await Promise.all([api("GET", `/projects/${project}/parts`), (deployment ?? source) && api("GET", `/deployments/${deployment ?? source}`)]);
   const base = startingVersion(state?.versions ?? []);
-  const first = start ?? base ?? NOTHING;
+  const first = start ?? (source && base ? { ...base, variables: null } : base) ?? NOTHING;
+  const scheduled = Object.keys(state?.schedules ?? {}).join(", ");
+  const copied = source && [
+    base && t("new_deployment.copy", { name: source, version: base.version }), base?.variables && t("new_deployment.copy_variables", { variables: base.variables }),
+    scheduled && t("new_deployment.copy_schedules", { name: source, names: scheduled }),
+  ];
 
   setAddress(deployment ? `/${project}/deployments/${deployment}/new-version` : `/${project}/new-deployment`);
   showPage("compose-page", deployment && `deployments/${deployment}`);
   $("compose-kind").textContent = t(deployment ? "log.deployment" : "project.title");
   $("compose-title").textContent = deployment ? t("deployment.new_version_title", { name: deployment }) : t("new_deployment.title");
   $("compose-about").textContent = !deployment ? t("new_deployment.text") : base ? t("deployment.starts_from", { version: base.version }) : "";
-  $("compose-note").textContent = note;
+  $("compose-note").className = copied ? "warnings" : "";
+  $("compose-note").textContent = copied ? copied.filter(Boolean).join(" ") : note;
   $("compose-naming").hidden = $("compose-name").disabled = Boolean(deployment); // a hidden field must not stop the form
-  composed = { deployment, fill: () => fill(found, base, first) };
+  const before = source ? t("deployment.as_in_other", { name: source }) : t("deployment.as_in", { version: base?.version });
+  composed = { deployment, source, fill: () => fill(found, base, first, before) };
   composed.fill();
   $("compose-form").inert = false;
   $("compose-create").disabled = !composed.functions.some(({ box }) => !box.disabled);
@@ -40,8 +48,8 @@ export async function openCompose({ deployment = null, start = null, reason = ""
   if (!reason && !deployment) $("compose-name").focus();
 }
 
-/** Writes the choices the page starts from. `found` has the parts of the project, `base` is the version the chains can stay as in. */
-function fill(found, base, { functions, chains, variables }) {
+/** Writes the choices the page starts from. `found` has the parts of the project, `base` is the version the chains can stay as in, and `asBefore` says so. */
+function fill(found, base, { functions, chains, variables }, asBefore) {
   $("compose-name").value = "";
   showWhere();
 
@@ -55,7 +63,7 @@ function fill(found, base, { functions, chains, variables }) {
   const [now, before, chosen, wanted] = [found.chains, base?.chains ?? {}, functions, chains].map((parts) => new Map(Object.entries(parts)));
   const names = (one, other) => [...new Set([...one.keys(), ...other.keys()])].sort();
   composed.functions = names(versions, chosen).map((name) => functionRow(name, versions.get(name) ?? [], chosen.get(name)));
-  composed.chains = names(now, before).map((name) => chainRow(name, before.get(name), now.get(name), wanted.get(name), base?.version));
+  composed.chains = names(now, before).map((name) => chainRow(name, before.get(name), now.get(name), wanted.get(name), asBefore));
   for (const kind of ["functions", "chains"]) {
     $(`compose-${kind}`).replaceChildren(...composed[kind].map(({ node }) => node));
     $(`compose-${kind}`).parentElement.hidden = !composed[kind].length;
@@ -78,9 +86,9 @@ function functionRow(name, versions, chosen) {
 }
 
 /** A chain: if its text in the project is no longer the one of the version, there is a choice between the two. */
-function chainRow(name, before, now, wanted, version) {
+function chainRow(name, before, now, wanted, asBefore) {
   const changed = before !== undefined && now !== undefined && before !== now;
-  const texts = { before: t("deployment.as_in", { version }), now: t("deployment.current") };
+  const texts = { before: asBefore, now: t("deployment.current") };
   const select = changed ? el("select", { "data-chain": name }, ...options(Object.entries(texts))) : null;
   if (select) select.value = wanted === before ? "before" : "now";
   const note = () => (now === undefined ? t("deployment.gone") : changed ? t("deployment.modified") : "");
@@ -167,6 +175,7 @@ export function connectCompose() {
   $("compose-cancel").onclick = queued(() => {
     composed.fill(); // the user has just decided: if the other page does not open, here there is nothing to lose
     editForm(null);
-    return composed.deployment ? openDeployment(composed.deployment) : showProject();
+    const from = composed.deployment ?? composed.source;
+    return from ? openDeployment(from) : showProject();
   }, false);
 }

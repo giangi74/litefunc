@@ -26,7 +26,7 @@ data/
   settings.json            server settings changed in the console
   actions/                 activity log, which token did what: one file per month
   calls.db                 call log, written by the console
-  engines/main/            what the engine writes: its state, the schedules, the calls to add to the log and the debug recordings
+  engines/main/            what the engine writes: its state, the schedules, the calls to add to the log and the debug data
 ```
 
 Names use lowercase letters, digits and hyphens. Git stores drafts, tests, chains and templates; variables, versions, deployments and tokens stay only on this computer: to keep them safe, back up the `data/` folder. The guide explains how to do it, and how to restore it, under **Make a backup**.

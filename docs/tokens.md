@@ -20,7 +20,7 @@ You create and revoke tokens on the **Tokens** page of the console, and send the
 - Revoking a token takes effect on the next request. To revoke all tokens at once, delete `data/tokens.json`.
 - A revoked token disappears from the list, but what it did stays on the **Activity** page, with its name and ID, for 12 months plus the current one. Only a management token can read that page.
 - The **Log** shows the name of the token that made each call, and anyone with `read` on the project can see it. It is kept for as long as the call.
-- Only a management token can turn debugging on and off for a function, and read and delete the recordings; each of these actions leaves a line in **Activity**. Anyone with `read` on the project can see that debugging is on, until when, and how many calls it has recorded, but not the recordings.
+- Only a management token can turn debugging on and off for a function, and read and delete the debug data; each of these actions leaves a line in **Activity**. Anyone with `read` on the project can see that debugging is on, until when, and how many calls it has recorded, but not the data.
 - Create one token for each person and one for each program, with a name you recognise: LiteFunc knows which token did something, not who was using it.
 
 **Public functions.** Without a token, a function returns 401, even to calls from the computer where it runs. To let it respond to anyone, choose **Anyone** in the Settings tab, under **Who can call it**, or write `public: true` in `function.yaml` or in the chain file. The setting is part of the version: it takes effect after you publish and activate.

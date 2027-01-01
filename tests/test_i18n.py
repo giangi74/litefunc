@@ -211,7 +211,7 @@ def test_the_guide_explains_the_debug(code):
     ids = re.findall(r'<h2 id="([^"]+)"', guide(code, ""))
     assert ids[ids.index("log") + 1] == "debug"
     text, texts, hours = html.unescape(guide_section(code, "debug")), LANGUAGES[code], "ore" if code == "it" else "hours"
-    buttons = ("title", "start", "stop", "stop_short", "messages", "request", "response", "save_test", "delete")
+    buttons = ("title", "start", "stop_short", "messages", "request", "response", "save_test", "delete")
     names = [f"<b>{texts[f'debug.{key}']}</b>" for key in buttons] + [f"<code>{name.title()}</code>" for name in recordings.HIDDEN]
     names += [f"{recordings.MAX_MINUTES // 60} {hours}", str(recordings.MAX_CALLS), f"{recordings.LIMIT // 1024} KB", f"{recordings.KEPT // 3600} {hours}"]
     assert [n for n in (*names, "data/engines/main/debug", "context.log") if n not in text] == []

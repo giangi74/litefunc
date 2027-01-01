@@ -20,7 +20,7 @@ Un token si crea e si revoca nella pagina **Token** della console e si manda nel
 - La revoca vale dalla richiesta successiva. Per revocarli tutti insieme, cancella `data/tokens.json`.
 - Un token revocato non è più nell'elenco. Ciò che ha fatto resta nella pagina **Attività**, con il suo nome e il suo identificativo, per 12 mesi oltre a quello in corso. Quella pagina la può leggere solo un token di gestione.
 - Nel **Log** c'è il nome del token che ha chiamato: lo vede chi ha `read` sul progetto. Ci resta quanto la chiamata.
-- Solo un token di gestione accende e spegne il debug di una funzione, legge le registrazioni e le elimina. Ogni volta resta una riga in **Attività**. Chi ha `read` sul progetto vede che è acceso, fino a quando e quante chiamate ha registrato, non le registrazioni.
+- Solo un token di gestione accende e spegne il debug di una funzione, legge i dati di debug e li elimina. Ogni volta resta una riga in **Attività**. Chi ha `read` sul progetto vede che è acceso, fino a quando e quante chiamate ha registrato ma non i dati.
 - Creane uno per ogni persona e uno per ogni programma, con un nome che riconosci: LiteFunc sa quale token ha fatto una cosa, non chi lo stava usando.
 
 **Funzioni pubbliche.** Senza un token una funzione risponde 401, anche dal computer su cui gira. Per farla rispondere a chiunque si sceglie **Chiunque** nella scheda Impostazioni, alla voce **Chi può chiamarla**. In alternativa si scrive `public: true` in `function.yaml` o nel file della catena. Fa parte della versione: vale dopo aver pubblicato e attivato.

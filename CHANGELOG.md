@@ -17,9 +17,9 @@ Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò
 - Una pagina nuova, **Attività**, dice quale token ha fatto che cosa, dove e quando. Le righe restano per 12 mesi oltre a quello in corso e nessuno può cancellarle prima dalla console o con le API.
 - Il **Log** dice il nome del token che ha chiamato. Lo vede chi ha `read` sul progetto, anche con le API: è in `token_name` e l'identificativo in `token`. Le chiamate di prima restano senza nome.
 - Le API hanno un'operazione nuova per leggere il registro delle azioni, `GET /api/actions`. Serve un token di gestione.
-- **Debug**, accanto a ogni funzione di un deployment, registra per un po' le richieste e le risposte. Il **Log** del deployment le mostra accanto ai messaggi. Lì **Solo registrate** elenca tutte le chiamate registrate, anche più di 100. Si spegne da solo, al più tardi dopo 12 ore o 500 chiamate. Le registrazioni si eliminano dopo 24 ore. Lo usa solo un token di gestione. All'inizio è spento: chi aggiorna non deve fare niente.
+- **Debug**, nella pagina di un deployment, registra per un po' le richieste e le risposte delle funzioni che scegli. Il **Log** del deployment le mostra accanto ai messaggi. Lì **Solo con debug** elenca tutte quelle chiamate, anche più di 100. Si spegne da solo, al più tardi dopo 12 ore o 500 chiamate. I dati si eliminano dopo 24 ore. Lo usa solo un token di gestione. All'inizio è spento: chi aggiorna non deve fare niente.
 - **Salva come test** fa di una chiamata registrata un test della funzione, per ripeterla sulla bozza.
-- Le API hanno quattro operazioni nuove per accendere e spegnere il debug, leggere una registrazione ed eliminarle. Nello stato di un deployment chi ha `read` vede in `debug` dove è acceso e in `recorded` quali chiamate sono registrate.
+- Le API hanno quattro operazioni nuove per accendere e spegnere il debug, leggerne i dati ed eliminarli. Nello stato di un deployment chi ha `read` vede in `debug` dove è acceso e in `recorded` quali chiamate sono registrate.
 - Una funzione a orario sa su quale periodo lavorare: `context.due` è il momento previsto della partenza, `context.previous` la partenza prevista prima. Sono uguali in tutti i tentativi e `context.last_attempt` dice se è l'ultimo.
 - Una data dentro ciò che una funzione restituisce diventa testo, per esempio `2026-12-30`. Prima dava un errore 500.
 - Nella guida l'esempio di `event.param` chiede la data con il fuso: nel container l'ora è UTC e subito dopo mezzanotte `date.today()` dà il giorno prima.
@@ -43,6 +43,7 @@ Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò
 - Nella pagina del progetto e nel menu i segni di una funzione (come parte, chi può chiamarla) seguono la sua ultima versione e non la bozza. Lo stesso vale per `scheduled` e `public` in `GET /api/projects/{progetto}/functions`.
 - La pagina del progetto dice da quali variabili è composto ogni gruppo.
 - Un test salvato senza nome ne riceve uno, per esempio `POST 1`, e non prende mai il posto di un altro.
+- **Duplica**, nella pagina di un deployment, ne prepara uno nuovo con le stesse funzioni, versioni e catene. Le variabili si scelgono di nuovo.
 
 ### 0.20.0 (30-12-2026)
 
@@ -147,9 +148,9 @@ Up to 0.11.0 this is a summary, written afterwards. **Warning** marks what chang
 - A new page, **Activity**, shows which token did what, where and when. The lines are kept for 12 months plus the current one, and nobody can delete them earlier from the console or with the API.
 - The **Log** shows the name of the token that made each call. Anyone with `read` on the project can see it, with the API too: it is in `token_name`, and the ID is in `token`. Earlier calls have no name.
 - The API has a new operation for reading the activity log, `GET /api/actions`. It requires a management token.
-- **Debug**, next to each function of a deployment, records requests and responses for a while, and the deployment's **Log** shows them next to the messages. There, **Recorded only** lists all the recorded calls, even more than 100. It turns off automatically, after 12 hours or 500 calls at the latest, and the recordings are deleted after 24 hours. Only a management token can use it. It is off by default: if you are updating, there is nothing to do.
+- **Debug**, on the page of a deployment, records the requests and responses of the functions you choose for a while, and the deployment's **Log** shows them next to the messages. There, **With debug only** lists all those calls, even more than 100. It turns off automatically, after 12 hours or 500 calls at the latest, and the data is deleted after 24 hours. Only a management token can use it. It is off by default: if you are updating, there is nothing to do.
 - **Save as test** turns a recorded call into a test of the function, so that you can repeat it on the draft.
-- The API has four new operations for turning debugging on and off, reading a recording and deleting recordings. In the state of a deployment, anyone with `read` can see where debugging is on, in `debug`, and which calls are recorded, in `recorded`.
+- The API has four new operations for turning debugging on and off, and for reading and deleting its data. In the state of a deployment, anyone with `read` can see where debugging is on, in `debug`, and which calls are recorded, in `recorded`.
 - A scheduled function knows what period to work on: `context.due` is the scheduled start time, `context.previous` the previous scheduled start. They are the same in every attempt, and `context.last_attempt` tells you whether it is the last one.
 - A date inside what a function returns becomes text, such as `2026-12-30`. It used to cause a 500 error.
 - In the guide, the `event.param` example gets the date with the time zone: the container runs on UTC, and just after midnight `date.today()` returns the day before.
@@ -173,6 +174,7 @@ Up to 0.11.0 this is a summary, written afterwards. **Warning** marks what chang
 - On the project page and in the menu, a function's symbols (how it starts, who can call it) reflect its latest version, not the draft. The same goes for `scheduled` and `public` in `GET /api/projects/{project}/functions`.
 - The project page shows what each group of variables is made of.
 - A test saved without a name gets one, such as `POST 1`, and never takes the place of another.
+- **Duplicate**, on the page of a deployment, prepares a new one with the same functions, versions and chains. The variables have to be chosen again.
 
 ### 0.20.0 (2026-12-30)
 

@@ -62,11 +62,16 @@ export const pausedNotice = (items) =>
 export const debugIn = (deployments, of) =>
   deployments.flatMap(({ name: deployment, debug }) => Object.entries(debug).map(([name, limits]) => ({ project: of, deployment, name, ...limits })));
 
+/** Until when a debug lasts, and how many calls it has recorded. */
+export function debugText({ until, calls, recorded }) {
+  const [date, today] = [until, Date.now() / 1000].map((seconds) => formatDate(seconds, { dateStyle: "short" }));
+  const end = t(date === today ? "debug.until" : "debug.until_day", { time: formatDate(until, { timeStyle: "short" }), date });
+  return `${end} · ${t("debug.count", { count: countText("calls", recorded), calls })}`;
+}
+
 /** The warning that the calls of some functions are being recorded, with a button to stop. `refresh` opens the same page again. */
 export const debugNotice = (items, refresh) =>
-  functionsNotice(icon("debug"), t("debug.on"), items, ({ deployment, name, until, calls, recorded }) => {
-    const [date, today] = [until, Date.now() / 1000].map((seconds) => formatDate(seconds, { dateStyle: "short" }));
-    const end = t(date === today ? "debug.until" : "debug.until_day", { time: formatDate(until, { timeStyle: "short" }), date });
+  functionsNotice(icon("debug"), t("debug.on"), items, ({ deployment, name, ...limits }) => {
     const stop = queued(async () => {
       if (!button.isConnected) return; // pressed twice
       await api("DELETE", `/deployments/${deployment}/debug/${name}`);
@@ -76,7 +81,7 @@ export const debugNotice = (items, refresh) =>
       page.focus(); // the button is gone
     }, false);
     const button = el("button", { "aria-label": `${t("debug.stop")} ${name} · ${deployment}`, onclick: stop }, icon("cancel"), t("debug.stop_short"));
-    return [`${end} · ${t("debug.count", { count: countText("calls", recorded), calls })} `, button];
+    return [`${debugText(limits)} `, button];
   });
 
 /** The warning that the engine is stopped. `since` is its last sign of life, 0 if there has never been one, null if it is running. */

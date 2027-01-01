@@ -285,6 +285,7 @@
         <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg></span>
         <div class="name"><p class="kind"><span data-text="log.deployment"></span> <span class="muted">· <span data-project></span></span></p><h1 id="deployment-title"></h1></div>
         <span class="spacer"></span>
+        <button id="duplicate-deployment"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#duplicate"/></svg><span data-text="action.duplicate"></span></button>
         <button id="delete-deployment"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="action.delete"></span></button>
         <button id="new-version" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg><span data-text="deployment.new_version"></span></button>
       </header>
@@ -303,12 +304,12 @@
         </div>
       </section>
 
-      <section id="deployment-tab-trial" role="tabpanel" data-label="result.label" hidden>
+      <section id="deployment-tab-trial" role="tabpanel" data-label="deployment.try" hidden>
         <fieldset id="deployment-trial" class="bar">
           <label><span data-text="versions.version"></span> <select id="deployment-version"></select></label>
           <label><span data-text="deployment.target"></span> <select id="deployment-target"></select></label>
           <label><span data-text="deployment.test"></span> <select id="deployment-test"></select></label>
-          <button id="run-deployment"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg><span data-text="action.run"></span></button>
+          <button id="run-deployment"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#run"/></svg><span data-text="deployment.try"></span></button>
         </fieldset>
         <div id="deployment-result" class="result">
           <div class="bar">
@@ -323,7 +324,7 @@
       <section id="deployment-tab-log" role="tabpanel" data-label="tab.log" hidden>
         <div class="bar"><span id="deployment-log-caption" class="muted" data-text="deployment.log_caption"></span><span class="spacer"></span>
           <label><input id="only-deployment-errors" type="checkbox"> <span data-text="log.only_errors"></span></label>
-          <label><input id="only-recorded" type="checkbox"> <span data-text="log.only_recorded"></span></label>
+          <label><input id="only-recorded" type="checkbox"> <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#debug"/></svg> <span data-text="log.only_recorded"></span></label>
           <button id="refresh-deployment-log" class="square" data-tip="log.refresh"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg></button></div>
         <div class="split calls">
           <div class="scroll"><table>
