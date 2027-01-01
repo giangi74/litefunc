@@ -3320,7 +3320,7 @@ def test_deployment_from_creation_to_rollback(console, project, calls):
     console.click("#activation-confirm")
     expect(console.locator("#deployment-active")).to_have_text("Online v1")
     expect(console.locator("#deployment-versions tr")).to_have_count(0)
-    expect(console.locator("#deployment-service header button")).to_have_text(["Prova"])
+    expect(console.locator("#deployment-service header button")).to_have_text(["Debug", "Prova"])
     assert call().text() == "ciao"
 
     draft(project, "handler.py").write_text("def handler(event, context): return 'nuovo'")
