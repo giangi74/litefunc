@@ -102,6 +102,7 @@
   <li>Puoi restituire testo, un dizionario, una lista oppure <code>Response(contenuto, tipo)</code>, per esempio per una pagina o un'immagine.</li>
 </ul>
 <p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva</b> (oppure <code>Ctrl</code> o <code>Cmd</code> + <code>S</code>) salva insieme i file, le impostazioni e il test che hai modificato. Un pallino sul pulsante e sulle schede segna dove c'è qualcosa da salvare. Se qualcosa non si può salvare, un messaggio dice perché e il pallino resta.</p>
+<p>I messaggi compaiono in alto: verdi se l'operazione è riuscita, ambra se c'è qualcosa da sapere, rossi se c'è un errore. I primi spariscono da soli dopo 5 secondi, quelli rossi restano finché non li chiudi.</p>
 <p>Tutto ciò che offrono <code>event</code> e <code>context</code> è in <a href="/console/guide/module-it.html">Il modulo litefunc</a>. Lì trovi anche come controllare i dati e segnalare gli errori.</p>
 
 <h2 id="run">Provarla</h2>
@@ -227,7 +228,7 @@ def handler(event, context):
 <p>Alla voce <b>Chi può chiamarla</b> la scelta iniziale è <b>Chi ha un token</b>. Con <b>Chiunque</b> la funzione risponde a tutta Internet se il server è raggiungibile: i passi sono in <a href="/console/guide/it.html#call">Chiamarla da un programma</a>. La voce non c'è se la funzione parte a orario perché non ha un indirizzo.</p>
 <p>In <b>Tag, separati da virgole</b> puoi scrivere delle etichette, per esempio <code>email, clienti</code>. Compaiono sopra la lista delle funzioni: un clic mostra solo quelle con quel tag, un altro clic le mostra di nuovo tutte. Valgono appena salvi, senza pubblicare.</p>
 <p>In <b>Variabili richieste per l'esecuzione</b> scrivi quelle di cui la funzione non può fare a meno: la console controlla che ci siano. I passi sono in <a href="/console/guide/it.html#required">Variabili richieste per l'esecuzione</a>.</p>
-<p>Le impostazioni stanno nel file <code>function.yaml</code>, che puoi anche scrivere a mano nella scheda <b>Codice</b>. Se contiene un errore, la scheda <b>Impostazioni</b> dice quale: correggi il file oppure premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#edit"/></svg> <b>Riscrivi function.yaml</b> per riscriverlo con i valori che vedi lì. Fino ad allora <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva</b> salva tutto il resto ma non quei valori.</p>
+<p>Le impostazioni stanno nel file <code>function.yaml</code>, che puoi anche scrivere a mano nella scheda <b>Codice</b>. Se contiene un errore si salva lo stesso ma un messaggio lo dice e la riga è segnata nell'editor. Anche la scheda <b>Impostazioni</b> dice quale: correggi il file oppure premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#edit"/></svg> <b>Riscrivi function.yaml</b> per riscriverlo con i valori che vedi lì. Fino ad allora <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva</b> salva tutto il resto ma non quei valori.</p>
 
 <h2 id="retry">Riprovare dopo un errore</h2>
 <p>Un sito che non risponde per un momento non deve far fallire tutto. Nella scheda <b>Impostazioni</b>, alla voce <b>Se fallisce</b>, scegli <b>Riprova</b>, poi quanti <b>Nuovi tentativi</b> fare (da 1 a 10) e l'attesa prima di ognuno: sempre uguale oppure che raddoppia ogni volta. Sotto leggi le attese che ne risultano; nessuna supera un'ora.</p>
@@ -748,6 +749,7 @@ networks:
   <li><b>Chiamate in coda</b>: quante aspettano il loro turno, da 0 a 1000. All'inizio sono 20. Il numero vale per ogni deployment: se uno riceve troppe chiamate, le sue in più ricevono subito l'errore 503 e gli altri continuano a rispondere. Quando si libera un posto, tocca al deployment che ne sta usando di meno.</li>
   <li><b>Conserva il log per</b>: 30 giorni, 90 giorni o un anno. Un log più lungo occupa più disco. Se accorci il tempo, le chiamate più vecchie si cancellano per sempre: prima una finestra dice quante sono.</li>
 </ul>
+<p><b>Salva</b> riguarda solo i riquadri che gli stanno sopra. Quelli più in basso hanno effetto subito.</p>
 <p>Sotto <b>Questo browser</b> c'è il <b>Tema</b>: <b>Come il sistema</b>, <b>Chiaro</b> o <b>Scuro</b>. A differenza del resto della pagina riguarda solo il browser che stai usando e vale subito senza premere <b>Salva</b>.</p>
 
 <h3>Fermare tutti gli orari</h3>

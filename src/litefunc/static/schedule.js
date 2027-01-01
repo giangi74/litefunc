@@ -2,7 +2,7 @@
  * The part of the settings of a function about when it starts by itself, and how it tries again after an error.
  * This module and console.js import each other: use what is imported only inside functions.
  */
-import { $, api, el, errorText, formatPairs, icon, parsePairs, t } from "./console.js";
+import { $, api, el, errorText, fieldName, formatPairs, icon, parsePairs, t } from "./console.js";
 
 const STEPS = [1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30]; // with another number of minutes the pace would break at every hour
 const WEEK = [1, 2, 3, 4, 5, 6, 0]; // as in cron, from Monday
@@ -167,7 +167,7 @@ function timeRow({ cron, params }) {
       ),
       form,
       next,
-      el("label", { class: "params" }, t("schedule.params"), lines),
+      el("label", { class: "params" }, ...fieldName(t("schedule.params")), lines),
       editable ? "" : el("p", { class: "muted" }, t("schedule.params_by_hand")),
     ),
   );

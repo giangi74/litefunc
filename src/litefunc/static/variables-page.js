@@ -314,7 +314,7 @@ export function connectVariablesPage() {
     $("variables-rows").lastElementChild.querySelector("input").focus();
   };
   $("variables-rows").addEventListener("paste", (e) => {
-    if (/[\r\n]/.test(e.clipboardData.getData("text").trim())) toast(t("variables.pasted")); // the field joins the lines without saying so
+    if (/[\r\n]/.test(e.clipboardData.getData("text").trim())) toast(t("variables.pasted"), "note"); // the field joins the lines without saying so
   });
   $("show-text").onclick = () => {
     variables.uncovered = true;

@@ -148,7 +148,7 @@ def edit(page, path, text):
     page.keyboard.press("Backspace")
     page.keyboard.insert_text(text)
     page.click("#save")
-    expect(page.locator("#toast")).to_have_text("Bozza salvata")
+    expect(page.locator("#toast")).to_have_text(re.compile("^Bozza salvata"))
     expect(page.locator("#files .unsaved")).to_have_count(0)
 
 
@@ -381,6 +381,51 @@ def test_a_refused_rewriting_says_why(console, project):
     console.click("#rewrite-settings")
     expect(error).to_be_empty()
     assert read_settings(draft(project, "")).tags == ("email",)
+
+
+@pytest.mark.parametrize("text, reason", [("memory: 512\npps:\n", "impostazioni sconosciute in function.yaml: pps"), ("timeout: zero", "timeout deve essere un numero")])
+def test_saving_wrong_settings_says_so(console, project, text, reason):
+    toast = console.locator("#toast")
+    edit(console, "function.yaml", text)
+    expect(toast).to_contain_text(f"Bozza salvata con un errore: {reason}")
+    expect(toast).to_have_class("note")
+    expect(console.locator("#editor .squiggly-error")).to_be_visible()
+    assert draft(project, "function.yaml").read_text() == text
+
+    edit(console, "function.yaml", "timeout: 5")
+    expect(toast).to_have_text("Bozza salvata")
+    expect(toast).to_have_class("done")
+    expect(console.locator("#editor .squiggly-error")).to_have_count(0)
+
+
+def test_only_an_error_waits_to_be_closed(console, project):
+    console.clock.install()
+    toast = console.locator("#toast")
+    console.click("#save")
+    expect(toast).to_have_text("Bozza salvata")
+    assert toast.bounding_box()["y"] < 20
+    console.clock.run_for(6000)
+    expect(toast).to_be_empty()
+    (project / "functions/alfa/draft/handler.py").unlink()
+    console.click("#publish")
+    expect(toast).to_have_class("error")
+    console.clock.run_for(60_000)
+    expect(toast).to_contain_text("handler.py")
+    console.set_viewport_size({"width": 700, "height": 700})  # here it is over the buttons of the page, which still work
+    console.click("#more")
+    console.keyboard.press("Escape")
+    toast.get_by_role("button", name="Chiudi").click()
+    expect(toast).to_be_empty()
+
+
+def test_the_name_of_a_field_is_bold_and_its_hint_is_not(console):
+    section(console, "Impostazioni")
+    weight = "e => Number(getComputedStyle(e).fontWeight)"
+    label = console.locator("label:has(#tags)")
+    expect(label).to_contain_text("Tag, separati da virgole")
+    assert label.evaluate(weight) >= 600
+    for lighter in (label.locator(".hint"), console.locator("#tags"), console.locator("label:has(#access-token)")):
+        assert lighter.evaluate(weight) == 400
 
 
 def test_settings_form_repairs_a_broken_file(console, project):

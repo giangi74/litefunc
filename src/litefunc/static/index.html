@@ -13,7 +13,7 @@
   <!-- These texts are written here too: they are needed when the others do not arrive -->
   <main id="boot">
     <div>
-      <h1><img src="/console/logo.svg" width="40" height="40" alt="">LiteFunc</h1>
+      <h1><img src="/console/logo.svg" width="40" height="40" alt=""><span class="logotype" translate="no">Lite<b>Func</b></span></h1>
       <p id="boot-text" role="status" data-text="boot.loading">Loading…</p>
       <p id="boot-error" class="error" role="alert" data-text="boot.service" hidden>The service does not answer. Check that it is running, then try again.</p>
       <button id="boot-retry" class="primary" hidden><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg><span data-text="boot.retry">Try again</span></button>
@@ -22,7 +22,7 @@
 
   <main id="login" hidden>
     <form id="login-form">
-      <h1><img src="/console/logo.svg" width="40" height="40" alt="">LiteFunc</h1>
+      <h1><img src="/console/logo.svg" width="40" height="40" alt=""><span class="logotype" translate="no">Lite<b>Func</b></span></h1>
       <p id="login-name" class="server-name"></p>
       <p class="muted" data-text="login.claim"></p>
       <p id="login-text" data-text="login.ask_token"></p>
@@ -39,7 +39,7 @@
     <button id="skip"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#go"/></svg><span data-text="skip.content"></span></button>
     <nav id="sidebar" data-label="sidebar.label">
       <div class="brand">
-        <img src="/console/logo.svg" width="28" height="28" alt=""><span class="wide">LiteFunc<span id="brand-name" class="server-name"></span></span>
+        <img src="/console/logo.svg" width="28" height="28" alt=""><span class="wide"><span class="logotype" translate="no">Lite<b>Func</b></span><span id="brand-name" class="server-name"></span></span>
         <button id="toggle-sidebar" class="quiet square"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#menu"/></svg></button>
       </div>
       <a id="open-home" class="place page" href="#/" data-tip="home.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#home"/></svg><span class="wide" data-text="home.title"></span></a>
@@ -661,49 +661,58 @@
       <div class="content">
         <p id="settings-failure" class="error" role="alert"></p>
         <div id="settings-parts">
-          <h3 data-text="tab.settings"></h3>
           <form id="server-form" class="form">
-            <div class="pair">
-              <label><span data-text="server.name"></span> <input id="server-name" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="server-name-hint"></label>
-              <label><span data-text="language.label"></span> <select id="server-language" aria-describedby="server-language-hint"></select></label>
-              <p id="server-name-hint" class="muted" data-text="server.name_hint"></p>
-              <p id="server-language-hint" class="muted" data-text="server.language_hint"></p>
-            </div>
-            <label><span data-text="server.url"></span> <input id="server-url" type="url" autocomplete="off" spellcheck="false" aria-describedby="server-url-hint"></label>
-            <p id="server-url-hint" class="muted" data-text="server.url_hint"></p>
-            <div class="pair">
-              <label><span data-text="server.concurrent"></span> <input id="server-concurrent" type="number" min="1" max="64" required aria-describedby="server-memory"></label>
-              <label><span data-text="server.waiting"></span> <input id="server-waiting" type="number" min="0" max="1000" required aria-describedby="server-waiting-hint"></label>
-              <p id="server-memory" class="muted"></p>
-              <p id="server-waiting-hint" class="muted" data-text="server.waiting_hint"></p>
-            </div>
-            <label><span data-text="server.log"></span>
-              <select id="server-log">
-                <option value="30" data-text="new_token.days_30"></option>
-                <option value="90" data-text="new_token.days_90"></option>
-                <option value="365" data-text="new_token.year"></option>
-              </select>
-            </label>
+            <fieldset class="launch"><legend data-text="server.this"></legend>
+              <div class="pair">
+                <label><span data-text="server.name"></span> <input id="server-name" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="server-name-hint"></label>
+                <label><span data-text="language.label"></span> <select id="server-language" aria-describedby="server-language-hint"></select></label>
+                <p id="server-name-hint" class="muted" data-text="server.name_hint"></p>
+                <p id="server-language-hint" class="muted" data-text="server.language_hint"></p>
+              </div>
+              <div>
+                <label><span data-text="server.url"></span> <input id="server-url" type="url" autocomplete="off" spellcheck="false" aria-describedby="server-url-hint"></label>
+                <p id="server-url-hint" class="muted" data-text="server.url_hint"></p>
+              </div>
+            </fieldset>
+            <fieldset class="launch"><legend data-text="dashboard.calls"></legend>
+              <div class="pair">
+                <label><span data-text="server.concurrent"></span> <input id="server-concurrent" type="number" min="1" max="64" required aria-describedby="server-memory"></label>
+                <label><span data-text="server.waiting"></span> <input id="server-waiting" type="number" min="0" max="1000" required aria-describedby="server-waiting-hint"></label>
+                <p id="server-memory" class="muted"></p>
+                <p id="server-waiting-hint" class="muted" data-text="server.waiting_hint"></p>
+              </div>
+            </fieldset>
+            <fieldset class="launch"><legend data-text="tab.log"></legend>
+              <label><span data-text="server.log"></span>
+                <select id="server-log">
+                  <option value="30" data-text="new_token.days_30"></option>
+                  <option value="90" data-text="new_token.days_90"></option>
+                  <option value="365" data-text="new_token.year"></option>
+                </select>
+              </label>
+            </fieldset>
             <p id="server-error" class="error" role="alert"></p>
             <button id="save-server" class="primary"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg><span data-text="action.save"></span></button>
           </form>
-          <h3 data-text="theme.browser"></h3>
           <div class="form">
-            <label><span data-text="theme.label"></span>
-              <select id="theme-choice" aria-describedby="theme-hint">
-                <option value="" data-text="theme.system"></option>
-                <option value="light" data-text="theme.light"></option>
-                <option value="dark" data-text="theme.dark"></option>
-              </select>
-            </label>
-            <p id="theme-hint" class="muted" data-text="theme.hint"></p>
-          </div>
-          <h3 data-text="server.maintenance"></h3>
-          <div class="maintenance">
-            <div><strong data-text="schedules.title"></strong><p id="schedules-state" role="status"></p><p class="muted" data-text="schedules.hint"></p></div>
-            <button id="stop-schedules"></button>
-            <div><strong data-text="monitor.disk_libraries"></strong><p id="unused-state" role="status"></p><p class="muted" data-text="unused.hint"></p></div>
-            <button id="clean-libraries"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="unused.delete"></span></button>
+            <fieldset class="launch"><legend data-text="theme.browser"></legend>
+              <label><span data-text="theme.label"></span>
+                <select id="theme-choice" aria-describedby="theme-hint">
+                  <option value="" data-text="theme.system"></option>
+                  <option value="light" data-text="theme.light"></option>
+                  <option value="dark" data-text="theme.dark"></option>
+                </select>
+              </label>
+              <p id="theme-hint" class="muted" data-text="theme.hint"></p>
+            </fieldset>
+            <fieldset class="maintenance"><legend data-text="schedules.title"></legend>
+              <div><p id="schedules-state" role="status"></p><p class="muted" data-text="schedules.hint"></p></div>
+              <button id="stop-schedules"></button>
+            </fieldset>
+            <fieldset class="maintenance"><legend data-text="monitor.disk_libraries"></legend>
+              <div><p id="unused-state" role="status"></p><p class="muted" data-text="unused.hint"></p></div>
+              <button id="clean-libraries"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg><span data-text="unused.delete"></span></button>
+            </fieldset>
           </div>
         </div>
       </div>
@@ -821,7 +830,7 @@
             </fieldset>
           </fieldset>
           <fieldset class="launch"><legend data-text="form.required"></legend>
-            <label><span data-text="form.required_names"></span>
+            <label><span class="hint" data-text="form.required_names"></span>
               <textarea id="required" rows="3" spellcheck="false" autocapitalize="off" placeholder="SMTP_HOST"></textarea></label>
             <label><input id="strict" type="checkbox"> <span data-text="form.strict"></span></label>
             <p class="muted" data-text="form.required_text"></p>
@@ -902,7 +911,7 @@
     <div id="dialog-content"></div>
     <div id="dialog-buttons" class="row"></div>
   </form></dialog>
-  <p id="toast" role="status"></p>
+  <div id="toast" role="status"></div>
   <div id="tooltip" aria-hidden="true" hidden></div>
 
   <script src="/console/console.js" type="module"></script>

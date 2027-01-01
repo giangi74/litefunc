@@ -121,6 +121,22 @@ def parse_settings(text: str) -> Settings:
     return settings_from(data)
 
 
+def wrong_line(text: str) -> int | None:
+    """Where the error that `parse_settings` finds in function.yaml is, if it is about one setting."""
+    try:
+        root = yaml.compose(text, Loader=_Loader)
+    except yaml.MarkedYAMLError as e:
+        return e.problem_mark.line + 1 if e.problem_mark else None
+    except Exception:  # PyYAML raises more than its own errors
+        return None
+    for key, value in root.value if isinstance(root, yaml.MappingNode) else ():
+        try:
+            parse_settings(text[key.start_mark.index : value.end_mark.index])  # each one by itself
+        except ValueError:
+            return key.start_mark.line + 1
+    return None
+
+
 def settings_from(data: dict) -> Settings:
     unknown = [str(k) for k in data if k not in {f.name for f in fields(Settings)}]
     if unknown:

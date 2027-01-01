@@ -102,6 +102,7 @@
   <li>You can return text, a dictionary, a list or <code>Response(content, type)</code>, for example for a page or an image.</li>
 </ul>
 <p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save</b>, or <code>Ctrl</code> or <code>Cmd</code> + <code>S</code>, saves the files, settings and test you have edited, all at once. A dot on the button and on the tabs shows where there is something to save. If something cannot be saved, a message says why and the dot stays.</p>
+<p>Messages appear at the top: green if the operation succeeded, amber if there is something to know, red if there is an error. The first ones go away by themselves after 5 seconds, and the red ones stay until you close them.</p>
 <p>For everything that <code>event</code> and <code>context</code> offer, and how to check data and report errors, see <a href="/console/guide/module-en.html">The litefunc module</a>.</p>
 
 <h2 id="run">Run it</h2>
@@ -227,7 +228,7 @@ def handler(event, context):
 <p>Under <b>Who can call it</b>, the default is <b>Callers with a token</b>. With <b>Anyone</b>, the function responds to the whole Internet, if the server can be reached: the steps are in <a href="/console/guide/en.html#call">Call it from a program</a>. This setting is not there if the function runs on a schedule, because it has no address.</p>
 <p>In <b>Tags, separated by commas</b> you can enter labels, for example <code>email, customers</code>. They appear above the list of functions: click one to show only the functions with that tag, and click it again to show them all. Tags take effect as soon as you save, without publishing.</p>
 <p>In <b>Required variables</b>, list the ones the function cannot do without: the console checks that they are there. The steps are in <a href="/console/guide/en.html#required">Required variables</a>.</p>
-<p>The settings are in the <code>function.yaml</code> file, which you can also write by hand in the <b>Code</b> tab. If it contains an error, the <b>Settings</b> tab says which one: fix the file, or press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#edit"/></svg> <b>Rewrite function.yaml</b> to rewrite it with the values you see there. Until then, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save</b> saves everything else, but not those values.</p>
+<p>The settings are in the <code>function.yaml</code> file, which you can also write by hand in the <b>Code</b> tab. If it contains an error it is saved all the same, but a message says so and the line is marked in the editor. The <b>Settings</b> tab also says which error it is: fix the file, or press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#edit"/></svg> <b>Rewrite function.yaml</b> to rewrite it with the values you see there. Until then, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save</b> saves everything else, but not those values.</p>
 
 <h2 id="retry">Retry after an error</h2>
 <p>A site that stops responding for a moment should not make everything fail. In the <b>Settings</b> tab, under <b>If it fails</b>, choose <b>Retry</b>, then how many <b>Retries</b> to make, from 1 to 10, and the wait before each one: always the same, or doubling every time. Below you see the resulting waits; none is longer than one hour.</p>
@@ -748,6 +749,7 @@ networks:
   <li><b>Queued calls</b>: how many calls can wait their turn, from 0 to 1000. The default is 20. The number applies to each deployment: if one gets too many calls, its extra ones immediately get a 503 error, and the other deployments keep responding. When a slot becomes free, it goes to the deployment that is using the fewest.</li>
   <li><b>Keep the log for</b>: 30 days, 90 days or one year. A longer log takes more disk space. If you shorten it, older calls are permanently deleted: a dialog first tells you how many there are.</li>
 </ul>
+<p><b>Save</b> applies only to the boxes above it. Those below it take effect immediately.</p>
 <p>Under <b>This browser</b> you can choose the <b>Theme</b>: <b>Same as system</b>, <b>Light</b> or <b>Dark</b>. Unlike the rest of the page, it applies only to the browser you are using, and it takes effect immediately, without pressing <b>Save</b>.</p>
 
 <h3>Stop all schedules</h3>

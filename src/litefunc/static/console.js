@@ -12,7 +12,7 @@ import { connectTokens, forgetSecret, showNewToken, showTokens } from "./tokens.
 import { canLeaveVariables, connectVariablesPage, openVariables, variablesHaveUnsaved } from "./variables-page.js";
 
 export {
-  $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, contentsText, countText, defaultTest, diffFile, dotted, download, editForm, editor, el, encodePath, errorText, FIXED, fn, forgetFile, FORM, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, holdFocus, icon, isChain, isDirty, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
+  $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, contentsText, countText, defaultTest, diffFile, dotted, download, editForm, editor, el, encodePath, errorText, fieldName, FIXED, fn, forgetFile, FORM, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, holdFocus, icon, isChain, isDirty, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
   nameInput, nameOf, newerPart, noResult, notIsolated, offerToSave, openFile, openForm, openTabs, openTest, parsePairs, part, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, saveFile, serviceChips,
   setAddress, setContent, showPage, stoppedPart, syncWithDisk, t, toast, usualOrigin, variables, variablesChip, versionChip, versionName, versionPart,
 };
@@ -45,6 +45,12 @@ let texts = {};
 
 const t = (key, values = {}) => (texts[key] ?? key).replace(/\{(\w+)\}/g, (found, name) => values[name] ?? found);
 
+/** The name of a field, and after it, lighter, how to fill it: "Tags, separated by commas", "Memory (MB)". */
+function fieldName(text) {
+  const [, name, hint] = /^(.+?)((?:, | \().+)$/.exec(text) ?? [null, text];
+  return hint ? [name, el("span", { class: "hint" }, hint)] : [name];
+}
+
 /** Loads the texts and writes them in the page. Without a choice, follows the languages of the browser. */
 async function loadLanguage() {
   const available = await api("GET", "/languages");
@@ -55,7 +61,7 @@ async function loadLanguage() {
   texts = await response.json();
 
   document.documentElement.lang = language;
-  for (const node of document.querySelectorAll("[data-text]")) node.textContent = t(node.dataset.text);
+  for (const node of document.querySelectorAll("[data-text]")) node.replaceChildren(...(node.parentElement.matches("label") ? fieldName(t(node.dataset.text)) : [t(node.dataset.text)]));
   for (const [data, attribute] of [["placeholder", "placeholder"], ["label", "aria-label"], ["tip", "aria-label"]]) {
     for (const node of document.querySelectorAll(`[data-${data}]`)) node.setAttribute(attribute, t(node.dataset[data]));
   }
@@ -266,10 +272,15 @@ const isOpen = (path) => Boolean(fn) && functionPath() === path;
 const formatDate = (seconds, options = { dateStyle: "short", timeStyle: "medium" }) => new Date(seconds * 1000).toLocaleString(language, options);
 
 let toastTimer;
-function toast(text) {
-  $("toast").textContent = text;
+/** Says how something went: "done", "note" if there is something to know, "error". With `stays`, until the user closes it: it can need time to be read. */
+function toast(text, look = "done", stays = look === "error") {
+  const box = $("toast");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => ($("toast").textContent = ""), 5000);
+  box.className = look;
+  if (!text) return box.replaceChildren();
+  const close = el("button", { type: "button", class: "quiet square", "aria-label": t("action.close"), onclick: () => toast("") }, icon("cancel"));
+  box.replaceChildren(icon(look === "done" ? "confirm" : "warning"), el("span", {}, text), ...(stays ? [close] : []));
+  if (!stays) toastTimer = setTimeout(() => toast(""), 5000);
 }
 
 const errorText = (e) => (e instanceof TypeError && /fetch|load/i.test(e.message) ? t("error.offline") : e.message);
@@ -282,7 +293,7 @@ function action(work) {
       await work(...args);
     } catch (e) {
       if (!(e instanceof ApiError)) console.error(e);
-      if (e.status !== 401) toast(errorText(e));
+      if (e.status !== 401) toast(errorText(e), "error");
     }
   };
 }
@@ -305,7 +316,7 @@ function ask(title, content, buttons) {
   const dialog = $("dialog");
   if (dialog.open) return Promise.resolve("");
   if (hasMoved()) {
-    toast(t("dialog.left", { title })); // about a page that is being left: like Cancel
+    toast(t("dialog.left", { title }), "note"); // about a page that is being left: like Cancel
     return Promise.resolve("");
   }
   $("dialog-title").textContent = title;
@@ -1534,6 +1545,7 @@ async function openFile(path) {
   $("editor").hidden = !file.editable;
   $("not-editable").hidden = file.editable;
   editor.setModel(file.model ?? null);
+  if (path === "function.yaml") markSettings();
   if (file.view) editor.restoreViewState(file.view);
   renderFiles();
   if (another) $("files").querySelector("[aria-selected=true]").scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -1732,7 +1744,7 @@ function chooseTest(name) {
     test = saved ? readTest(saved.text) : defaultTest();
   } catch {
     test = defaultTest();
-    toast(t("test.unreadable", { name }));
+    toast(t("test.unreadable", { name }), "error");
   }
   fn.test = saved ? name : "";
   fn.testDirty = false;
@@ -1784,7 +1796,7 @@ function renderTestChoice() {
 function renderTestBody() {
   const type = $("test-type").value;
   $("test-body-label").hidden = !type;
-  $("test-body-title").textContent = type === FORM ? t("test.fields") : t("test.body");
+  $("test-body-title").replaceChildren(...fieldName(type === FORM ? t("test.fields") : t("test.body")));
   $("test-files-box").hidden = type !== FORM;
   $("test-files").replaceChildren(
     ...fn.testFiles.map((file, i) =>
@@ -1930,7 +1942,7 @@ async function withBusy(kind, work) {
     await work(path);
   } catch (e) {
     if (isOpen(path) || e.status === 401) throw e;
-    toast(t("result.other", { name: nameOf(path), message: errorText(e) }));
+    toast(t("result.other", { name: nameOf(path), message: errorText(e) }), "error");
   } finally {
     busy.delete(path);
     renderBusy();
@@ -2043,7 +2055,7 @@ async function readResponse(response, name, sent) {
 async function showResponse(response, path, sent) {
   const read = await readResponse(response, nameOf(path), sent);
   if (!read) return;
-  if (!isOpen(path)) return toast(t("result.other", { name: nameOf(path), message: read.outcome })); // the user has opened another function
+  if (!isOpen(path)) return toast(t("result.other", { name: nameOf(path), message: read.outcome }), read.ok ? "done" : "error"); // the user has opened another function
   $("outcome").textContent = read.outcome;
   $("outcome").className = read.ok ? "" : "error";
   if (read.error) read.errors.push(...linkToLine(read.error));
@@ -2238,7 +2250,15 @@ async function refreshForm() {
 
 async function refreshSettings() {
   fn.settings = (await api("GET", functionPath())).settings;
+  markSettings();
   await refreshForm();
+}
+
+/** In the editor, the line of function.yaml that is wrong. */
+function markSettings() {
+  const { model } = fn.files.get("function.yaml") ?? {};
+  const { error, line } = fn.settings;
+  if (model) mark(model, "settings", error && { line: line ?? 1, message: error });
 }
 
 function editRequirements() {
@@ -2440,7 +2460,7 @@ async function loadDraft(side) {
   const name = fn.stash.some((s) => s.id === side) ? stashName(fn.stash.find((s) => s.id === side)) : side;
   const { changed, stashed } = await api("POST", functionPath("/load"), { side });
   await syncWithDisk();
-  toast(changed ? t(stashed ? "stash.loaded_kept" : "stash.loaded", { name }) : t("stash.already", { name }));
+  toast(changed ? t(stashed ? "stash.loaded_kept" : "stash.loaded", { name }) : t("stash.already", { name }), changed ? "done" : "note");
   await renderVersions();
 }
 
@@ -2557,6 +2577,7 @@ const save = action(async () => {
   if (!saved) return;
   const { test: name } = saved;
   if (isChain(fn.id)) toast(name ? t("files.chain_saved_with_test", { name }) : t("files.chain_saved"));
+  else if (fn.settings.error) toast(t("files.saved_wrong", { error: fn.settings.error }), "note", true);
   else toast(name ? t("files.saved_with_test", { name }) : t("files.saved"));
 });
 

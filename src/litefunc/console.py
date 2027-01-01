@@ -63,6 +63,7 @@ from litefunc.functions import (
     is_valid_name,
     parse_settings,
     parse_variables,
+    wrong_line,
 )
 from litefunc.i18n import DEFAULT, LANGUAGES, choose_language, language, t
 from litefunc.libraries import clean, unused
@@ -756,12 +757,14 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         name = request.path_params["name"]
         draft, folder = draft_folder(project(request), name), function_folder(project(request), name)
         files = drafts.list_files(draft)
+        settings, error, line, text = Settings(), None, None, ""
         try:
-            settings, error = parse_settings(drafts.read(draft, "function.yaml")["text"] or ""), None
+            text = drafts.read(draft, "function.yaml")["text"] or ""
+            settings = parse_settings(text)
         except EngineError:  # the file is optional
-            settings, error = Settings(), None
+            pass
         except ValueError as e:
-            settings, error = Settings(), str(e)
+            error, line = str(e), wrong_line(text)
         versions = drafts.list_versions(project(request), name)
         return {
             "name": name,
@@ -770,6 +773,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
             "settings": {
                 "values": asdict(settings),
                 "error": error,
+                "line": line,
                 "fingerprint": next((f["fingerprint"] for f in files if f["path"] == "function.yaml"), None),
             },
             "tests": saved_tests(folder / "tests"),

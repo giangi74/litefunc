@@ -259,13 +259,14 @@ def test_broken_draft_can_still_be_fixed(client, make):
     assert "YAML" in error(client.get("/api/projects/p/functions/f/run"), 500)["message"]
     detail = client.get("/api/projects/p/functions/f").json()
     assert "YAML" in detail["settings"]["error"] and detail["settings"]["values"]["timeout"] == 30
+    assert detail["settings"]["line"] == 1
     assert "YAML" in error(client.post("/api/projects/p/functions/f/publish"), 422)["message"]
     r = client.put(
         "/api/projects/p/functions/f/settings", json={"values": {"timeout": 5}, "fingerprint": detail["settings"]["fingerprint"]}
     )
     assert r.status_code == 200
     settings = client.get("/api/projects/p/functions/f").json()["settings"]
-    assert settings["error"] is None and settings["values"]["timeout"] == 5
+    assert settings["error"] is settings["line"] is None and settings["values"]["timeout"] == 5
 
 
 def test_function_detail(client, make):

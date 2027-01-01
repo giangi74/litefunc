@@ -51,8 +51,8 @@ function toggle(path) {
 /* ---------- the list ---------- */
 
 /** Writes in the window; if it was closed meanwhile, in the page. */
-function say(text) {
-  if (!$("files-dialog").open) return toast(text);
+function say(text, look) {
+  if (!$("files-dialog").open) return toast(text, look);
   if ($("files-message").textContent !== text) $("files-message").textContent = text; // while dragging it is always the same: it must be read aloud once
 }
 
@@ -385,7 +385,7 @@ async function receive(list, to) {
     ...(skipped ? [t("files.skipped", { count: formatNumber(skipped) })] : []),
     ...(problems.length ? [t("files.not_uploaded", { list: problems.slice(0, 5).join(", ") + more })] : []),
     ...(left && !full ? [t("files.stopped", { files: countText("files", left) })] : []),
-  ].join(" "));
+  ].join(" "), problems.length ? "error" : left || skipped ? "note" : "done");
 }
 
 /** All the files of something dropped, as { path, file }. What would be skipped is not opened: it can be huge. */

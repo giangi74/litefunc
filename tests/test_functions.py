@@ -5,10 +5,12 @@ from litefunc.functions import (
     Required,
     Settings,
     function_folder,
+    parse_settings,
     parse_variables,
     project_of,
     read_settings,
     publish,
+    wrong_line,
 )
 from litefunc.schedules import Retry
 
@@ -238,3 +240,14 @@ def test_project_of(project, function, data):
 def test_project_of_another_folder(folder, data):
     with pytest.raises(ValueError):
         project_of(data / "projects" / folder)
+
+
+@pytest.mark.parametrize("text, line", [
+    ("timeout: 5\npps:\n", 2), ("# first\n\nmemory: 512\ntimeout: zero\nmethods: [GET]", 4), ("timeout: 5\nschedule:\n  - 99 * * * *\n", 2),
+    ("tags: [a]\ntimeout: [5\n", 3), ("- timeout", None), ("timeout: 5", None),
+])  # fmt: skip
+def test_the_line_of_a_wrong_setting(text, line):
+    if text != "timeout: 5":
+        with pytest.raises(ValueError):
+            parse_settings(text)
+    assert wrong_line(text) == line

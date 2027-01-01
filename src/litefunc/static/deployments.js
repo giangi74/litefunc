@@ -362,11 +362,11 @@ async function runDeployment() {
   owner.running = $("deployment-trial").disabled = true;
   $("deployment-outcome").textContent = t("action.busy");
   $("deployment-outcome").className = "muted";
-  const other = (message) => toast(t("result.other", { name: owner.name, message })); // the user has opened another one
+  const other = (message, look = "error") => toast(t("result.other", { name: owner.name, message }), look); // the user has opened another one
   try {
     const read = await readResponse(await fetch(...request), nameOf(id), request[1].headers);
     if (!read) return;
-    if (deployment !== owner) return other(read.outcome);
+    if (deployment !== owner) return other(read.outcome, read.ok ? "done" : "error");
     owner.result = read;
     $("deployment-outcome").textContent = read.outcome;
     $("deployment-outcome").className = read.ok ? "" : "error";
