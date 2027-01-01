@@ -1289,7 +1289,7 @@ def test_dashboard(console, project, make, deploy, calls):
     console.click("#open-dashboard")
     expect(console.locator("#work")).to_be_hidden()
     expect(console.locator("#total-calls")).to_have_text("3")
-    expect(console.locator("#stats-functions tr td:nth-child(-n+3)")).to_have_text(["alfa", "d", "2", "dashboard", "d", "1"])
+    expect(console.locator("#stats-functions tr td:nth-child(-n+4)")).to_have_text(["alfa", "p", "d", "2", "dashboard", "p", "d", "1"])
     expect(console.locator("#chart .band")).to_have_count(24)
     console.keyboard.press("ControlOrMeta+s")  # nothing to save here
     console.check("#with-tests")
@@ -1570,7 +1570,7 @@ def test_the_menu_puts_the_server_last(console):
         console.keyboard.press("Tab")
         found.append(console.evaluate("(({ id, dataset, classList }) => id || dataset.id || classList[0])(document.activeElement)"))
     assert found == [
-        "open-home", "project-choice", "new-project", "open-project", "open-dashboard",
+        "open-home", "open-dashboard", "open-project", "new-project", "project-choice",
         "deployments-toggle", "new-deployment", "functions-toggle", "upload", "new-function", "functions/alfa",
         "chains-toggle", "new-chain", "variables-toggle", "new-variables",
         "server-toggle", "open-monitor", "open-tokens", "open-activity", "open-templates", "open-settings", "guide", "language", "theme", "logout",
@@ -1626,7 +1626,7 @@ def test_the_narrow_menu_always_shows_the_server(console):
     expect(console.locator("#server-toggle")).to_be_hidden()
     icons = "[...document.querySelectorAll('#sidebar .page')].filter((b) => b.checkVisibility()).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map((b) => b.id)"
     assert console.evaluate(icons) == [
-        "open-home", "open-project", "open-dashboard", "deployments-shortcut", "functions-shortcut", "chains-shortcut", "variables-shortcut",
+        "open-home", "open-dashboard", "open-project", "deployments-shortcut", "functions-shortcut", "chains-shortcut", "variables-shortcut",
         "open-monitor", "open-tokens", "open-activity", "open-templates", "open-settings",
     ]  # fmt: skip
     console.click("#toggle-sidebar")
@@ -1822,7 +1822,7 @@ def test_buttons_with_consequences_have_icon_and_text(console, project):
 
 def test_every_action_has_an_icon(console, project):
     """Without an icon only what is chosen by name: tabs, functions, tags and rows of a table."""
-    named = "[role=tab], li > [data-id], #files-list .name, .link, #tag-filter button, #calls button, #stats-functions a, #stats-chains a"
+    named = "[role=tab], li > [data-id], #files-list .name, .link, #tag-filter button, #calls button, #stats-functions a, #stats-chains a, [data-sort] button"
     plain = f"b => b.checkVisibility() && !b.matches('{named}') && !b.querySelector('.icon')"
 
     def check(where):
@@ -4014,7 +4014,7 @@ def test_dashboard_opens_the_log_of_a_chain_that_is_only_deployed(chain, data, p
     activate(data, "negozio", "1")
     calls.post(f"{chain.base}/negozio/festa")
     (project / "chains/festa.yaml").unlink()
-    chain.goto(f"{chain.base}/console#/p/dashboard")
+    chain.goto(f"{chain.base}/console#dashboard")
     chain.reload()
     chain.click("#stats-chains tr")
     expect(chain.locator("#deployment-title")).to_have_text("negozio")
@@ -4031,7 +4031,7 @@ def test_every_page_says_what_it_shows(chain, project, deploy):
         ("#chains >> text=festa", "Catena · Con token · p", "festa", "festa · p – LiteFunc"),
         ("#variables >> text=prod", "Variabili · p", "prod", "prod · p – LiteFunc"),
         ("#deployments a", "Deployment · p", "d", "d · p – LiteFunc"),
-        ("#open-dashboard", "Progetto · p", "Dashboard", "Dashboard · p – LiteFunc"),
+        ("#open-dashboard", "Tutti i progetti", "Dashboard", "Dashboard – LiteFunc"),
         ("#open-monitor", "Tutti i progetti", "Monitor", "Monitor – LiteFunc"),
         ("#open-activity", "Tutti i progetti", "Attività", "Attività – LiteFunc"),
         ("#open-project", "Progetto", "p", "p – LiteFunc"),
@@ -5719,11 +5719,11 @@ def test_a_start_without_the_projects_can_be_used(console):
 
 def test_the_dashboard_keeps_its_period(console):
     console.click("#open-dashboard")
-    at(console, "/p/dashboard", "dashboard")
+    at(console, "dashboard", "dashboard")
     console.select_option("#period", "7")
-    at(console, "/p/dashboard?days=7", "dashboard")
+    at(console, "dashboard?days=7", "dashboard")
     console.check("#with-tests")
-    at(console, "/p/dashboard?days=7&tests=1", "dashboard")
+    at(console, "dashboard?days=7&tests=1", "dashboard")
     expect(console.locator("#chart .band")).to_have_count(7)
 
     def check(days, tests):
@@ -5735,22 +5735,54 @@ def test_the_dashboard_keeps_its_period(console):
     check("7", True)
     console.click("#open-home")
     at(console, "/", "home-page")
-    for address, days, tests in (("/p/dashboard?days=30", "30", False), ("/p/dashboard", "1", False)):
+    for address, days, tests in (("dashboard?days=30", "30", False), ("dashboard", "1", False)):
         write_address(console, address)
         at(console, address, "dashboard")
         check(days, tests)
-    write_address(console, "/p/dashboard?days=99&tests=no")
-    at(console, "/p/dashboard", "dashboard")
+    write_address(console, "dashboard?days=99&tests=no")
+    at(console, "dashboard", "dashboard")
     check("1", False)
     for _ in range(3):
         console.go_back()
         at(console, console.url.partition("#")[2], "dashboard" if "dashboard" in console.url else "home-page")
     at(console, "/", "home-page")
     console.go_back()
-    at(console, "/p/dashboard?days=7&tests=1", "dashboard")
+    at(console, "dashboard?days=7&tests=1", "dashboard")
     check("7", True)
     console.go_back()  # the choices were not steps
     at(console, "/p/functions/alfa/code", "work")
+
+
+def test_the_dashboard_of_every_project(console, project, make, deploy, calls, data):
+    make("beta")
+    publish(project, "beta")
+    deploy("beta")
+    calls.get(f"{console.base}/d/beta")
+    shutil.copytree(project, data / "projects/altro")
+    create_deployment(data, "altro", "e", {"functions": {"beta": "1"}, "chains": {}, "variables": None})
+    activate(data, "e", "1")
+    for _ in range(2):
+        calls.get(f"{console.base}/e/beta")
+    console.reload()
+    console.click("#open-dashboard")
+    rows = console.locator("#stats-functions tr")
+    expect(rows.locator("td:nth-child(-n+4)")).to_have_text(["beta", "altro", "e", "2", "beta", "p", "d", "1"])
+    console.select_option("#dashboard-project", "p")
+    at(console, "dashboard?project=p", "dashboard")
+    expect(rows).to_have_count(1)
+    expect(console.locator("#total-calls")).to_have_text("1")
+    expect(rows.locator(".of-project")).to_be_hidden()
+    console.reload()
+    expect(console.locator("#dashboard-project")).to_have_value("p")
+    expect(rows).to_have_count(1)
+    console.select_option("#dashboard-project", "")
+    expect(rows).to_have_count(2)
+    rows.first.locator("a").click()  # in the other project
+    at(console, "/altro/functions/beta/log", "work")
+    expect(console.locator("#project-choice")).to_have_value("altro")
+    write_address(console, "dashboard?project=sparito")
+    at(console, "dashboard", "dashboard")
+    expect(rows).to_have_count(2)
 
 
 def test_address_after_the_session_expires(console, make):
@@ -5898,10 +5930,10 @@ def test_links_open_in_another_tab(console, shop, calls, how):
     check("#service-menu .chip", "/p/deployments/shop/versions", "deployment-page")
     expect(console.locator("#editor .view-lines")).to_contain_text("da salvare")
     console.click("#open-dashboard")
-    at(console, "/p/dashboard", "dashboard")
+    at(console, "dashboard", "dashboard")
     console.select_option("#period", "7")
-    at(console, "/p/dashboard?days=7", "dashboard")
-    check("#open-dashboard", "/p/dashboard?days=7", "dashboard")
+    at(console, "dashboard?days=7", "dashboard")
+    check("#open-dashboard", "dashboard?days=7", "dashboard")
     check("#stats-functions a", "/p/functions/alfa/log", "work")  # its row can be clicked too, but this click is not for it
 
 
@@ -5914,7 +5946,7 @@ def test_every_place_is_a_link(console, shop, calls):
     ]  # fmt: skip
     inside = ["#/p/chains/festa", "#/p/deployments/shop", "#/p/functions/alfa", "#/p/functions/beta", "#/p/functions/gamma", "#/p/variables/prod", "#/p/variables/prova"]
     for opener, page, places in (
-        (None, "#sidebar", ["#/", "#/p", "#/p/dashboard", "#/p/new-deployment", *inside, "#activity", "#monitor", "#settings", "#templates", "#tokens"]),
+        (None, "#sidebar", ["#/", "#/p", "#/p/new-deployment", *inside, "#activity", "#dashboard", "#monitor", "#settings", "#templates", "#tokens"]),
         ("#open-home", "#home-page", ["#/p", "#/p/deployments/shop", "#monitor"]),  # the last one in the warning: here nothing is isolated
         ("#open-project", "#project-page", inside),
         ("#open-dashboard", "#dashboard", ["#/p/functions/alfa/log"]),
@@ -5940,16 +5972,16 @@ def test_the_menu_keeps_the_choices_of_the_dashboard(console, data):
     (data / "projects/altro").mkdir()
     console.reload()
     menu = console.locator("#open-dashboard")
-    expect(menu).to_have_attribute("href", "#/p/dashboard")
+    expect(menu).to_have_attribute("href", "#dashboard")
     menu.click()
-    at(console, "/p/dashboard", "dashboard")
+    at(console, "dashboard", "dashboard")
     console.select_option("#period", "7")
     console.check("#with-tests")
-    at(console, "/p/dashboard?days=7&tests=1", "dashboard")
+    at(console, "dashboard?days=7&tests=1", "dashboard")
 
     def check():
         menu.click()
-        at(console, "/p/dashboard?days=7&tests=1", "dashboard")
+        at(console, "dashboard?days=7&tests=1", "dashboard")
         expect(console.locator("#period")).to_have_value("7")
         expect(console.locator("#with-tests")).to_be_checked()
         expect(console.locator("#chart .band")).to_have_count(7)
@@ -5971,15 +6003,15 @@ def test_the_menu_keeps_the_choices_of_the_dashboard(console, data):
     check()
     console.select_option("#project-choice", "altro")
     at(console, "/altro", "project-page")
-    expect(menu).to_have_attribute("href", "#/altro/dashboard?days=7&tests=1")
+    expect(menu).to_have_attribute("href", "#dashboard?days=7&tests=1")
     console.route("**/dashboard?*", lambda route: route.abort())
     menu.click()
     expect(console.locator("#toast")).to_have_text("Il servizio non risponde")
     at(console, "/altro", "project-page")
     console.unroute("**/dashboard?*")
-    write_address(console, "/p/dashboard")  # an address says it all
-    at(console, "/p/dashboard", "dashboard")
-    expect(menu).to_have_attribute("href", "#/p/dashboard")
+    write_address(console, "dashboard")  # an address says it all
+    at(console, "dashboard", "dashboard")
+    expect(menu).to_have_attribute("href", "#dashboard")
 
 
 def test_a_link_asks_before_leaving(console, shop):
@@ -7664,7 +7696,7 @@ def test_rows_of_the_deployments(console, data, project):
     (data / "projects/vuoto").mkdir()
     new_token(console, "ci")
     rows = console.locator("#token-grants tbody tr")
-    expect(rows.locator("th")).to_have_text(["Tutti i progetti", "p", "solo negozio", "vuoto"])
+    expect(rows.locator("th")).to_have_text(["Tutti i progetti (anche futuri)", "p", "solo negozio", "vuoto"])
     expect(rows.nth(2).locator("input")).to_have_count(2)
     expect(grant(console, "call", "p/negozio")).to_be_visible()
     expect(grant(console, "read", "p/negozio")).to_have_count(0)
@@ -7676,13 +7708,13 @@ def test_rows_of_the_deployments(console, data, project):
     console.click("#open-tokens")
     console.click("#dialog-buttons >> text=Scarta")
     new_token(console, "ci")
-    expect(rows.locator("th")).to_have_text(["Tutti i progetti", "p", "vuoto"])
+    expect(rows.locator("th")).to_have_text(["Tutti i progetti (anche futuri)", "p", "vuoto"])
 
 
 def test_monitor_token_from_the_keyboard(console, data, project):
     create_deployment(data, "p", "negozio", {"functions": {"alfa": publish(project, "alfa")}, "chains": {}, "variables": None})
     new_token(console, "zabbix")
-    expect(console.locator("#token-grants thead th").last).to_have_text("monitor")
+    expect(console.locator("#token-grants thead th").last).to_contain_text("monitor")
     expect(console.locator("#token-grants input[value=monitor]")).to_have_count(1)  # not on a project or a deployment
     box = grant(console, "monitor", "tutti i progetti")
     for _ in range(12):
@@ -7696,6 +7728,54 @@ def test_monitor_token_from_the_keyboard(console, data, project):
     expect(console.locator("#token-created")).to_be_visible()
     assert [token.permissions for token in Tokens(data).list() if token.name == "zabbix"] == [{"*": ["monitor"]}]
     assert not console.locator("#token-strong").is_visible()
+
+
+def test_every_project_includes_the_others(console, data, project):
+    create_deployment(data, "p", "negozio", {"functions": {"alfa": publish(project, "alfa")}, "chains": {}, "variables": None})
+    new_token(console, "ci")
+    every, one, only = (grant(console, "call", place) for place in ("tutti i progetti", "p", "p/negozio"))
+    one.check()
+    expect(every).not_to_be_checked()  # it would be also about the projects to come
+    every.check()
+    for box in (one, only):
+        expect(box).to_be_checked()
+        expect(box).to_be_disabled()
+    expect(grant(console, "read", "p")).to_be_enabled()
+    every.uncheck()
+    expect(one).to_be_checked()
+    expect(only).not_to_be_checked()
+    for box in (one, only):
+        expect(box).to_be_enabled()
+    every.check()
+    grant(console, "read", "p").check()
+    create_token(console)
+    [token] = [token for token in Tokens(data).list() if token.name == "ci"]
+    assert token.permissions == {"*": ["call"], "p": ["read"]}
+
+
+def test_the_list_of_tokens_can_be_sorted(console, data):
+    for name, expires in (("beta", None), ("Alfa", "2030-01-01T00:00:00Z"), ("gamma", "2029-01-01T00:00:00Z")):
+        Tokens(data).create(name, "management", {}, expires)
+    file = data / "tokens.json"
+    entries = json.loads(file.read_text())
+    for day_, entry in enumerate(entries.values(), 1):
+        entry["created"] = f"2026-01-0{day_}T00:00:00Z"
+    file.write_text(json.dumps(entries))
+    open_tokens(console)
+    names = console.locator("#token-rows td:first-child")
+    sort = lambda name: console.locator("#token-list thead").get_by_role("button", name=name).click()
+    expect(names).to_have_text(["gamma", "Alfa", "beta", "console"])
+    expect(console.locator("#token-filter")).to_be_hidden()  # none has expired
+    sort("Nome")
+    expect(names).to_have_text(["Alfa", "beta", "console", "gamma"])
+    expect(console.locator("[data-sort=name]")).to_have_attribute("aria-sort", "ascending")
+    sort("Nome")
+    expect(names).to_have_text(["gamma", "console", "beta", "Alfa"])
+    sort("Scade")
+    expect(names).to_have_text(["gamma", "Alfa", "beta", "console"])  # the last two never expire
+    expect(console.locator("[aria-sort]")).to_have_count(1)
+    sort("Creato")
+    expect(names).to_have_text(["console", "beta", "Alfa", "gamma"])
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
@@ -7729,17 +7809,24 @@ def test_every_permission_is_explained(service, locale):
     expect(page.locator("#token-grants tbody tr").first).to_be_visible()
     meaning = page.locator("#token-grants + dl")
     assert meaning.get_attribute("id") == page.get_attribute("#token-grants", "aria-describedby")
-    names = page.locator("#token-grants thead th").all_inner_texts()
-    assert meaning.locator("dt").all_inner_texts() == names == list(PERMISSIONS)
-    assert page.evaluate("[...document.querySelectorAll('#token-grants thead th, #token-grants + dl dt')].every(name => !name.translate)")
+    heads = page.locator("#token-grants thead th")
+    assert meaning.locator("dt").all_inner_texts() == heads.locator("span").all_inner_texts() == list(PERMISSIONS)
+    assert page.evaluate("[...document.querySelectorAll('#token-grants thead span, #token-grants + dl dt')].every(name => !name.translate)")
     guide = html.unescape((STATIC / f"guide/{locale[:2]}.html").read_text(encoding="utf-8"))
     told = dict(re.findall(r"<tr><td><code>(\w+)</code></td><td>(.*?)</td>", guide))
     everything = {
         "it-IT": "solo in quel progetto se l'isolamento delle funzioni è attivo. Altrimenti arriva a tutto",
         "en-US": "only in that project if function isolation is active, otherwise everywhere",
     }[locale]
-    for name, text in zip(names, meaning.locator("dd").all_inner_texts(), strict=True):
+    for name, text in zip(PERMISSIONS, heads.evaluate_all("heads => heads.map(head => head.title)"), strict=True):
         assert text.startswith(told[name]) and (everything in text) == (name in ("secrets", "write")), name
+    expect(page.locator("#token-permissions a.guide")).to_have_attribute("href", f"/console/guide/{locale[:2]}.html#tokens")
+    expect(heads.locator("small").first).to_be_hidden()  # no room here: the list below says the same
+    short = meaning.locator("dd").all_inner_texts()
+    page.set_viewport_size({"width": 1280, "height": 900})
+    expect(meaning).to_be_hidden()
+    assert heads.locator("small").all_inner_texts() == short and all(short)
+    page.set_viewport_size({"width": 800, "height": 900})
     assert meaning.evaluate("list => list.scrollWidth <= list.clientWidth && document.documentElement.scrollWidth <= innerWidth")
 
 
@@ -7862,6 +7949,14 @@ def test_expired_and_orphan_tokens(console, data):
     shutil.rmtree(data / "projects/sparito")
     open_tokens(console)
     expect(console.locator("#token-rows tr").filter(has_text="vecchio").locator("td").nth(4)).to_have_text("scaduto")
+    hide = console.get_by_role("checkbox", name="Nascondi quelli scaduti")
+    hide.check()
+    expect(console.locator("#token-rows tr")).to_have_count(2)
+    console.reload()
+    expect(hide).to_be_checked()
+    expect(console.locator("#token-rows tr")).to_have_count(2)
+    hide.uncheck()
+    expect(console.locator("#token-rows tr")).to_have_count(3)
     orphan = console.locator("#token-rows tr").filter(has_text="<b>orfano</b>")
     expect(orphan.locator("td").nth(2).locator("div")).to_have_text(["sparito: read, write", "p: call"])
     orphan.locator("button").click()

@@ -54,7 +54,7 @@
 
 <h2 id="menu">The menu and the icons</h2>
 <p>The menu is on the left. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#menu"/></svg> collapses it to a column of icons, leaving more room for the editor, and expands it again. When it is collapsed, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#chains"/></svg> and <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#variables"/></svg> expand it at the deployments, functions, chains or variables. The browser remembers how you left it.</p>
-<p>At the top is everything about the open project. At the bottom, below a line, the <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#settings"/></svg> <b>Server</b> section groups the pages that apply to every project:</p>
+<p>At the top are <b>Home</b> and <b>Dashboard</b>, which cover all projects. Under <b>Project</b> you choose which one to open: from there down, the menu shows what it contains. The <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> next to it creates another one. At the bottom, below a line, the <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#settings"/></svg> <b>Server</b> section groups the pages that apply to every project:</p>
 <ul>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>: how much CPU, memory and disk LiteFunc uses, and whether the functions are isolated. See <a href="/console/guide/en.html#monitor">Monitor</a>.</li>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Tokens</b>: creates and revokes the keys used to access LiteFunc: yours for the console and those for programs. See <a href="/console/guide/en.html#tokens">Tokens</a>.</li>
@@ -64,7 +64,7 @@
 </ul>
 <p>Click a section title to close the section or open it again; the browser remembers your choice. <b>Server</b> opens automatically when you go to one of its pages.</p>
 <p>Hover over an icon, or reach it with the <code>Tab</code> key, to see its name. The first <code>Tab</code> takes you to <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#go"/></svg> <b>Skip to content</b>, which jumps to the open page, bypassing the menu. In this guide every command has its icon next to it. Buttons that save, run, publish, activate or delete also have a text label. On pages and in dialogs, buttons have a gray border; the green one is the main action.</p>
-<p>The browser's Back and Forward buttons go from one page to another, as on any site; tabs within the same page do not count. If you would lose unsaved changes, the console asks first, just as it does when you use the menu. An open dialog closes, as with <b>Cancel</b>. Every page has its own address, which you can bookmark. The dashboard's address also remembers the period and <b>Include test runs</b>. To open a menu entry, or a name, in another tab, click it while holding <code>Ctrl</code>, or <code>Cmd</code> on a Mac: the page you are on stays as it is. The new tab asks for the token again, because each tab remembers only its own.</p>
+<p>The browser's Back and Forward buttons go from one page to another, as on any site; tabs within the same page do not count. If you would lose unsaved changes, the console asks first, just as it does when you use the menu. An open dialog closes, as with <b>Cancel</b>. Every page has its own address, which you can bookmark. The dashboard's address also remembers the project, the period and <b>Include test runs</b>. To open a menu entry, or a name, in another tab, click it while holding <code>Ctrl</code>, or <code>Cmd</code> on a Mac: the page you are on stays as it is. The new tab asks for the token again, because each tab remembers only its own.</p>
 <p>Next to each function, an icon shows how it starts: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#http"/></svg> with an HTTP call, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#schedule"/></svg> on a schedule. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg> means that it has never been published. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#pause"/></svg> next to a deployment means that a scheduled function is suspended there.</p>
 <p>On the console's pages, a name appears in a label, together with its version. The color shows what it is: green for a function, purple for a chain, blue for a deployment, ochre for variables and their groups. A label can have other symbols; hover over them to see what they mean:</p>
 <ul>
@@ -459,7 +459,8 @@ steps:
 <p>A zip contains code that will run: upload only zips you trust.</p>
 
 <h2 id="dashboard">Dashboard</h2>
-<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg> <b>Dashboard</b>, at the top left, shows the project's calls, errors and durations for the last 24 hours, 7 days or 30 days. Click a row to open that function's log. A function that is in several deployments has a row for each. Test runs are not counted, unless you choose <b>Include test runs</b>. Scheduled starts are counted, and every retry counts as a call: an error solved by a later attempt is still an error.</p>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg> <b>Dashboard</b>, at the top left, shows the calls, errors and durations of all projects for the last 24 hours, 7 days or 30 days. Use <b>Project</b> to look at just one. Click a row to open that function's log. A function that is in several deployments has a row for each. Test runs are not counted, unless you choose <b>Include test runs</b>. Scheduled starts are counted, and every retry counts as a call: an error solved by a later attempt is still an error.</p>
+<p><b>Typical</b> is the p50 duration: half of the calls take less. <b>Slow</b> is the p95: only 5 calls out of 100 take longer.</p>
 
 <h2 id="monitor">Monitor</h2>
 <p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>, under <b>Server</b> at the bottom left, shows the CPU and memory used by the engine in the last hour, functions included, and the disk space used by projects and deployments, the log and libraries. At the top it also says whether <a href="/console/guide/en.html#isolation">function isolation</a> is active. It covers all projects together. It refreshes automatically; to recalculate the disk space, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg> <b>Refresh</b>. The charts start over at every restart; outside Docker there are none.</p>
@@ -558,7 +559,7 @@ def handler(event, context):
 <ol>
   <li>In the menu, under <b>Server</b>, press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Tokens</b> and then <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New token</b>.</li>
   <li>Enter a name that says who will use it, for example <code>ci</code> or <code>site</code>. Leave <b>Type</b> set to <b>Limited</b>.</li>
-  <li>Choose the <b>Permissions</b>, only the ones you need: below the table you can read what each one allows. Then choose the <b>Expiry</b>. The default is <b>90 days</b>.</li>
+  <li>Choose the <b>Permissions</b>, only the ones you need: the page says briefly what each one allows, and the table below says it in full. Then choose the <b>Expiry</b>. The default is <b>90 days</b>.</li>
   <li>Press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Create token</b> and copy the secret, which starts with <code>lf_</code>, right away: you will not be able to see it again.</li>
 </ol>
 <p>If you go to another page before creating the token, the console asks whether to discard what you have entered. It also asks afterwards, if you have not copied the secret yet.</p>
@@ -583,7 +584,7 @@ def handler(event, context):
 
 <h3>Where they apply</h3>
 <ul>
-  <li><b>All projects</b>: including those you create later. This is the only place where you can grant <code>monitor</code>.</li>
+  <li><b>All projects (including future ones)</b>: also those you create later. If you select a permission here, the boxes below are disabled, because they are already included. Selecting the projects one by one is not the same: a new project is left out. This is the only place where you can grant <code>monitor</code>.</li>
   <li>A project: this includes all its deployments.</li>
   <li>A single deployment, for example “only live”: here you can grant only <code>call</code> and <code>deploy</code>, because functions, chains and variables belong to the project.</li>
 </ul>
@@ -591,7 +592,7 @@ def handler(event, context):
 <p>However, the two deployments share the drafts and the variables, because these belong to the project: a change to the draft or the variables affects both. And anyone with <code>deploy</code> on <code>prova</code> can read the whole project, including the logs of <code>live</code>. To keep them completely separate, you need two projects.</p>
 
 <h3>Change or revoke a token</h3>
-<p>A token cannot be edited: you create another one instead. Two tokens can have the same name, so you can prepare the new one before removing the old one; the <b>ID</b>, which is not secret, tells them apart. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Revoke</b> takes effect on the next request; one already in progress runs to completion. An expired token no longer works, but stays in the list until you revoke it. What a revoked token did stays in <a href="/console/guide/en.html#activity">Activity</a>, under its name.</p>
+<p>A token cannot be edited: you create another one instead. Two tokens can have the same name, so you can prepare the new one before removing the old one; the <b>ID</b>, which is not secret, tells them apart. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Revoke</b> takes effect on the next request; one already in progress runs to completion. An expired token no longer works, but stays in the list until you revoke it; <b>Hide expired ones</b> removes it from view. Click <b>Name</b>, <b>Created</b> or <b>Expires</b> to sort the list. What a revoked token did stays in <a href="/console/guide/en.html#activity">Activity</a>, under its name.</p>
 
 <h3>Log in to the console</h3>
 <p>The console asks for a token whose <b>Type</b> is “Management”, which can do everything. You create the first one from the server's terminal: it lasts 90 days, and the secret is shown only once.</p>

@@ -692,30 +692,60 @@ def test_dashboard(client, make, data, project, write_chain):
         log.add(f"other-{number}", name, "1", base + start, outcome, project="q", deployment=used or None, test=bool(test))
         log.add(f"old-{number}", name, "1", base + start, outcome)
 
-    r = client.get(f"{P}/dashboard?edge={base + 100}&edge={base + 200}&edge={base + 300}").json()
+    r = client.get(f"/api/dashboard?project=p&edge={base + 100}&edge={base + 200}&edge={base + 300}").json()
     assert r["functions"] == [
-        {"name": "f", "deployment": "d", "calls": 3, "errors": 2, "typical": 20, "slow": 30, "last": base + 250},
-        {"name": "g", "deployment": "d", "calls": 2, "errors": 0, "typical": 40, "slow": 40, "last": base + 5000},
-        {"name": "f", "deployment": "e", "calls": 1, "errors": 0, "typical": 5, "slow": 5, "last": base + 260},
+        {"project": "p", "name": "f", "deployment": "d", "calls": 3, "errors": 2, "typical": 20, "slow": 30, "last": base + 250},
+        {"project": "p", "name": "g", "deployment": "d", "calls": 2, "errors": 0, "typical": 40, "slow": 40, "last": base + 5000},
+        {"project": "p", "name": "f", "deployment": "e", "calls": 1, "errors": 0, "typical": 5, "slow": 5, "last": base + 260},
     ]
     assert r["chains"] == [
-        {"name": "chains/c", "deployment": "d", "calls": 1, "errors": 0, "typical": 500, "slow": 500, "last": base + 120},
-        {"name": "chains/removed", "deployment": "e", "calls": 1, "errors": 0, "typical": 1, "slow": 1, "last": base + 120},
+        {"project": "p", "name": "chains/c", "deployment": "d", "calls": 1, "errors": 0, "typical": 500, "slow": 500, "last": base + 120, "in_project": True},
+        {"project": "p", "name": "chains/removed", "deployment": "e", "calls": 1, "errors": 0, "typical": 1, "slow": 1, "last": base + 120, "in_project": False},
     ]
     assert r["totals"] == {"calls": 6, "errors": 2, "typical": 20}
     assert r["timeline"] == [{"calls": 2, "errors": 1}, {"calls": 3, "errors": 1}, {"calls": 1, "errors": 0}]
 
-    r = client.get(f"{P}/dashboard?edge={base + 100}&edge={base + 200}&tests=1").json()
+    r = client.get(f"/api/dashboard?project=p&edge={base + 100}&edge={base + 200}&tests=1").json()
     assert r["totals"]["calls"] == 8
     assert [(f["name"], f["deployment"], f["calls"]) for f in r["functions"]] == [("f", "d", 3), ("f", None, 2), ("g", "d", 2), ("f", "e", 1)]
-    assert client.get(f"{P}/dashboard?edge={base + 9999}").json() == {
+    assert client.get(f"/api/dashboard?project=p&edge={base + 9999}").json() == {
         "totals": {"calls": 0, "errors": 0, "typical": None}, "functions": [], "chains": [], "timeline": [{"calls": 0, "errors": 0}],
     }  # fmt: skip
 
 
 @pytest.mark.parametrize("query", ["", "?edge=x", "?edge=2&edge=1", "?edge=nan", "?" + "&".join(f"edge={n}" for n in range(101))])
 def test_dashboard_with_wrong_edges(client, query):
-    assert "edge" in error(client.get(f"/api/projects/p/dashboard{query}"), 400)["message"]
+    assert "edge" in error(client.get(f"/api/dashboard{query}"), 400)["message"]
+
+
+def test_dashboard_of_all_the_projects(client, using, data, make):
+    """The same names in two projects stay apart, and nobody sees a project that the token cannot read."""
+    client.post("/api/projects", json={"name": "q"})
+    make("f")
+    shutil.copytree(data / "projects/p/functions", data / "projects/q/functions")
+    log = CallLog(data / "calls.db")
+    for project, deployment, calls in (("p", "d", 2), ("q", "e", 1)):
+        publish(data / "projects" / project, "f")
+        create_deployment(data, project, deployment, {"functions": {"f": "1"}, "chains": {}, "variables": None})
+        for number in range(calls):
+            log.add(f"{project}{number}", "f", "1", time.time(), Outcome(200, None, {}, b"", None, "", 1), project=project, deployment=deployment)
+        log.add(f"{project}t", "f", "1", time.time(), Outcome(200, None, {}, b"", None, "", 1), project=project, test=True)
+
+    def found(client, query=""):
+        answer = client.get(f"/api/dashboard?edge=1{query}").json()
+        return answer["totals"]["calls"], [(f["project"], f["name"], f["deployment"], f["calls"]) for f in answer["functions"]]
+
+    both = [("p", "f", "d", 2), ("q", "f", "e", 1)]
+    assert found(client) == (3, both)
+    assert found(client, "&project=q") == (1, both[1:])
+    assert found(client, "&tests=1") == (5, [both[0], ("p", "f", None, 1), ("q", "f", None, 1), both[1]])
+    error(client.get("/api/dashboard?edge=1&project=missing"), 404)
+
+    reader = using({"q": ["read"]})
+    assert found(reader) == (1, both[1:])
+    for name in ("p", "missing"):  # without saying which of the two exists
+        assert "read" in error(reader.get(f"/api/dashboard?edge=1&project={name}"), 403)["message"]
+    assert found(using({"*": ["call"]})) == (0, [])
 
 
 def test_slow_calls_ignore_the_rare_ones(client, deploy, data):
@@ -723,7 +753,7 @@ def test_slow_calls_ignore_the_rare_ones(client, deploy, data):
     log = CallLog(data / "calls.db")
     for number in range(100):
         log.add(str(number), "f", "1", time.time(), Outcome(200, None, {}, b"", None, "", number + 1), project="p", deployment="d")
-    [f] = client.get(f"{P}/dashboard?edge=1").json()["functions"]
+    [f] = client.get(f"/api/dashboard?project=p&edge=1").json()["functions"]
     assert (f["typical"], f["slow"]) == (50, 95)
 
 
@@ -1401,7 +1431,6 @@ NEEDS = {  # the table of the design, written out by hand and not taken from the
     "read": [
         "GET /projects/{project}/parts",
         "GET /projects/{project}/overview",
-        "GET /projects/{project}/dashboard",
         "GET /projects/{project}/variables",
         "GET /projects/{project}/groups",
         "GET /projects/{project}/deployments",
@@ -1474,7 +1503,7 @@ NEEDS = {  # the table of the design, written out by hand and not taken from the
     "read *": ["GET /monitor", "GET /monitor/disk"],
     "write *": ["POST /projects"],
     "monitor *": ["GET /metrics"],
-    "token": ["GET /status", "GET /projects", "GET /home", "GET /templates", "GET /packages/template", "POST /syntax", "POST /schedule/next"],
+    "token": ["GET /status", "GET /projects", "GET /home", "GET /dashboard", "GET /templates", "GET /packages/template", "POST /syntax", "POST /schedule/next"],
     "anyone": ["GET /languages"],
     "management": [
         "GET /tokens", "POST /tokens", "DELETE /tokens/{id}", "POST /templates", "DELETE /templates/{name}", "GET /settings", "PUT /settings",

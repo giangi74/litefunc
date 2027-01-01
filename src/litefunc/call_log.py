@@ -297,10 +297,10 @@ class CallLog:
             if call := self._get(id):  # it may have expired in the meantime
                 yield call
 
-    def stats(self, project: str, deployments: set[str], names: set[str], edges: list[float], tests: bool) -> dict:
+    def stats(self, projects: dict[str, tuple[set[str], set[str]]], edges: list[float], tests: bool) -> dict:
         """
-        How the functions and the chains of a project are doing from the first edge on, in each of its deployments.
-        With `tests`, also the trials of the given names, together and without a deployment. The timeline counts the
+        How the functions and the chains of some projects are doing from the first edge on. Of each project, `projects` has
+        the deployments to look at, and the names whose trials count with `tests`, together and without a deployment. The timeline counts the
         calls from each edge to the next. Chains are not in the totals nor in the timeline: each of their steps is
         already a call.
         """
@@ -309,14 +309,15 @@ class CallLog:
         timeline = [{"calls": 0, "errors": 0} for _ in edges]
         # shortcut: reads every call of the period, fine up to some 100,000; beyond that, let SQL group them
         rows = self._execute(
-            "SELECT function, deployment, test, start, duration_ms, status FROM calls"
-            " WHERE start >= ? AND project = ? AND (? OR NOT test) ORDER BY start",
-            (edges[0], project, tests),
+            "SELECT project, function, deployment, test, start, duration_ms, status FROM calls"
+            " WHERE start >= ? AND project IN (SELECT value FROM json_each(?)) AND (? OR NOT test) ORDER BY start",
+            (edges[0], json.dumps(list(projects)), tests),
         )
-        for name, deployment, test, start, duration, status in rows:
+        for project, name, deployment, test, start, duration, status in rows:
+            deployments, names = projects[project]
             if name not in names if test else deployment not in deployments:
                 continue
-            row = name, None if test else deployment
+            row = project, name, None if test else deployment
             durations[row].append(duration)
             errors[row] += status >= 400
             last[row] = start
@@ -327,18 +328,19 @@ class CallLog:
 
         found = [
             {
-                "name": row[0],
-                "deployment": row[1],
+                "project": row[0],
+                "name": row[1],
+                "deployment": row[2],
                 "calls": len(times),
                 "errors": errors[row],
                 "typical": _percentile(sorted(times), 50),
                 "slow": _percentile(sorted(times), 95),
                 "last": last[row],
             }
-            for row, times in sorted(durations.items(), key=lambda item: (-len(item[1]), item[0][0], item[0][1] or ""))
+            for row, times in sorted(durations.items(), key=lambda item: (-len(item[1]), item[0][1], item[0][0], item[0][2] or ""))
         ]
         functions = [f for f in found if not f["name"].startswith("chains/")]
-        typical = _percentile(sorted(d for f in functions for d in durations[f["name"], f["deployment"]]), 50)
+        typical = _percentile(sorted(d for f in functions for d in durations[f["project"], f["name"], f["deployment"]]), 50)
         return {
             "totals": {"calls": sum(f["calls"] for f in functions), "errors": sum(f["errors"] for f in functions), "typical": typical},
             "functions": functions,

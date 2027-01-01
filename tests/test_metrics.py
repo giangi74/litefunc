@@ -104,7 +104,7 @@ def test_two_dashboards_at_once(tmp_path):
         log.add(f"q{n}", "f", "1", now, outcome(500), project="q", deployment="d")
 
     def stats(project):
-        return log.stats(project, {"d"}, set(), [now - 60], tests=False)["totals"]
+        return log.stats({project: ({"d"}, set())}, [now - 60], tests=False)["totals"]
 
     assert not asked_at_once(
         (lambda: stats("p"), {"calls": 20, "errors": 0, "typical": 5}), (lambda: stats("q"), {"calls": 20, "errors": 20, "typical": 5})

@@ -17,8 +17,8 @@ Lightweight Python functions on your own server, or on your own computer. Each f
 | ![The page for activating a deployment version](docs/images/activation.png) | ![A chain of two functions, and the result of a test run](docs/images/chain.png) |
 | --- | --- |
 | Before a version goes online, a page shows what will change | A chain runs several functions in sequence |
-| ![A project's dashboard, with the calls from the last 24 hours](docs/images/dashboard.png) | ![The token list, with their permissions](docs/images/tokens.png) |
-| A project's calls, errors and durations | Each token defines what it can do, and where |
+| ![The dashboard, with the calls from the last 24 hours](docs/images/dashboard.png) | ![The token list, with their permissions](docs/images/tokens.png) |
+| Calls, errors and durations for all projects | Each token defines what it can do, and where |
 
 ## Getting started
 

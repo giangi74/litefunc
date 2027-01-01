@@ -43,12 +43,12 @@
         <button id="toggle-sidebar" class="quiet square"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#menu"/></svg></button>
       </div>
       <a id="open-home" class="place page" href="#/" data-tip="home.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#home"/></svg><span class="wide" data-text="home.title"></span></a>
-      <div class="project wide">
-        <select id="project-choice" data-label="project.choice"></select>
-        <button id="new-project" class="quiet square" data-tip="new_project.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg></button>
+      <a id="open-dashboard" class="place page" href="#dashboard" data-tip="dashboard.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg><span class="wide" data-text="dashboard.title"></span></a>
+      <div class="project">
+        <a id="open-project" class="place page" role="link" data-tip="project.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg><span class="wide" data-text="project.title"></span></a>
+        <button id="new-project" class="quiet square wide" data-tip="new_project.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg></button>
       </div>
-      <a id="open-project" class="place page" role="link" data-tip="project.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#project"/></svg><span class="wide" data-text="project.title"></span></a>
-      <a id="open-dashboard" class="place page" role="link" data-tip="dashboard.title"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg><span class="wide" data-text="dashboard.title"></span></a>
+      <select id="project-choice" class="wide" data-label="project.choice"></select>
       <button id="deployments-shortcut" class="page narrow" data-tip="sidebar.deployments"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg></button>
       <button id="functions-shortcut" class="page narrow" data-tip="sidebar.functions"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg></button>
       <button id="chains-shortcut" class="page narrow" data-tip="sidebar.chains"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#chains"/></svg></button>
@@ -404,9 +404,10 @@
     <main id="dashboard" class="report" hidden>
       <header class="title">
         <span class="badge"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg></span>
-        <div class="name"><p class="kind"><span data-text="project.title"></span> <span class="muted">· <span data-project></span></span></p><h1 data-text="dashboard.title"></h1></div>
+        <div class="name"><p class="kind"><span data-text="monitor.scope"></span></p><h1 data-text="dashboard.title"></h1></div>
       </header>
       <div class="bar">
+        <label><span data-text="project.title"></span> <select id="dashboard-project"><option value="" data-text="activity.all"></option></select></label>
         <label><span data-text="dashboard.period"></span> <select id="period">
           <option value="1" data-text="dashboard.day"></option>
           <option value="7" data-text="dashboard.week"></option>
@@ -441,14 +442,14 @@
         </figure>
         <table>
           <thead><tr>
-            <th data-text="dashboard.function"></th><th data-text="log.deployment"></th><th data-text="dashboard.calls"></th><th data-text="dashboard.errors"></th>
+            <th data-text="dashboard.function"></th><th class="of-project" data-text="project.title"></th><th data-text="log.deployment"></th><th data-text="dashboard.calls"></th><th data-text="dashboard.errors"></th>
             <th data-text="dashboard.typical"></th><th data-text="dashboard.slow"></th><th data-text="dashboard.last"></th>
           </tr></thead>
           <tbody id="stats-functions"></tbody>
         </table>
         <table id="chain-stats">
           <thead><tr>
-            <th data-text="dashboard.chain"></th><th data-text="log.deployment"></th><th data-text="dashboard.calls"></th><th data-text="dashboard.errors"></th>
+            <th data-text="dashboard.chain"></th><th class="of-project" data-text="project.title"></th><th data-text="log.deployment"></th><th data-text="dashboard.calls"></th><th data-text="dashboard.errors"></th>
             <th data-text="dashboard.typical"></th><th data-text="dashboard.slow"></th><th data-text="dashboard.last"></th>
           </tr></thead>
           <tbody id="stats-chains"></tbody>
@@ -530,10 +531,11 @@
       </header>
       <div class="content">
         <p id="tokens-error" class="error" role="alert"></p>
+        <label id="token-filter"><input id="hide-expired" type="checkbox"> <span data-text="tokens.hide_expired"></span></label>
         <table id="token-list">
           <thead><tr>
-            <th data-text="name.label"></th><th data-text="tokens.id"></th><th data-text="tokens.permissions"></th>
-            <th data-text="tokens.created"></th><th data-text="tokens.expires"></th><th><span class="unseen" data-text="table.actions"></span></th>
+            <th data-sort="name"><button type="button" class="quiet" data-text="name.label"></button></th><th data-text="tokens.id"></th><th data-text="tokens.permissions"></th>
+            <th data-sort="created"><button type="button" class="quiet" data-text="tokens.created"></button></th><th data-sort="expires"><button type="button" class="quiet" data-text="tokens.expires"></button></th><th><span class="unseen" data-text="table.actions"></span></th>
           </tr></thead>
           <tbody id="token-rows"></tbody>
         </table>
@@ -556,17 +558,25 @@
           <fieldset id="token-permissions">
             <legend data-text="tokens.permissions"></legend>
             <table id="token-grants" aria-describedby="token-meaning">
-              <thead><tr translate="no"><td></td><th scope="col">call</th><th scope="col">read</th><th scope="col">deploy</th><th scope="col">secrets</th><th scope="col">write</th><th scope="col">monitor</th></tr></thead>
+              <thead><tr><td></td>
+                <th scope="col"><span translate="no">call</span><small data-text="new_token.call"></small></th>
+                <th scope="col"><span translate="no">read</span><small data-text="new_token.read"></small></th>
+                <th scope="col"><span translate="no">deploy</span><small data-text="new_token.deploy"></small></th>
+                <th scope="col"><span translate="no">secrets</span><small data-text="new_token.secrets"></small></th>
+                <th scope="col"><span translate="no">write</span><small data-text="new_token.write"></small></th>
+                <th scope="col"><span translate="no">monitor</span><small data-text="new_token.monitor"></small></th>
+              </tr></thead>
               <tbody></tbody>
             </table>
             <dl id="token-meaning" class="meaning">
-              <dt translate="no">call</dt><dd data-text="tokens.call"></dd>
-              <dt translate="no">read</dt><dd data-text="tokens.read"></dd>
-              <dt translate="no">deploy</dt><dd data-text="tokens.deploy"></dd>
-              <dt translate="no">secrets</dt><dd data-text="tokens.secrets"></dd>
-              <dt translate="no">write</dt><dd data-text="tokens.write"></dd>
-              <dt translate="no">monitor</dt><dd data-text="tokens.monitor"></dd>
+              <dt translate="no">call</dt><dd data-text="new_token.call"></dd>
+              <dt translate="no">read</dt><dd data-text="new_token.read"></dd>
+              <dt translate="no">deploy</dt><dd data-text="new_token.deploy"></dd>
+              <dt translate="no">secrets</dt><dd data-text="new_token.secrets"></dd>
+              <dt translate="no">write</dt><dd data-text="new_token.write"></dd>
+              <dt translate="no">monitor</dt><dd data-text="new_token.monitor"></dd>
             </dl>
+            <p><a class="guide" target="_blank" data-section="tokens"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#guide"/></svg> <span data-text="new_token.guide"></span></a></p>
             <div id="token-strong" class="warnings" role="status"><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#warning"/></svg> <span data-text="new_token.strong"></span></div>
           </fieldset>
           <div class="row">

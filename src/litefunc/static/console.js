@@ -604,6 +604,7 @@ async function openAddress(address = location.hash, anew = false) {
   const another = wanted && wanted !== project;
   if (another && !(await canLeave())) return;
   if (anew || !project || another || (id && !inMenu())) await loadSidebar(wanted, project ?? localStorage.getItem(PROJECT_KEY));
+  if (path === "#dashboard") return await showDashboard(new URLSearchParams(query));
   if (path === "#monitor") return await showMonitor();
   if (path === "#tokens") return await showTokens();
   if (path === "#tokens/new") return await showNewToken();
@@ -611,7 +612,6 @@ async function openAddress(address = location.hash, anew = false) {
   if (path === "#templates") return await showTemplates();
   if (path === "#settings") return await showSettings();
   if (!project || wanted !== project) return await showHome();
-  if (kind === "dashboard") return await showDashboard(new URLSearchParams(query));
   if (kind === "new-deployment") return await openCompose();
   if (!id || !inMenu()) return await showProject();
   await openItem(id, wantedTab, version);
@@ -655,9 +655,10 @@ async function loadSidebar(...wanted) {
   renderFunctions();
 }
 
-/** The links of the menu about the open project. Without one they lead nowhere. */
+/** The links of the menu about the open project. Without one they lead nowhere. That of the dashboard keeps what was chosen in it. */
 function renderProjectPlaces() {
-  for (const [id, rest] of [["open-project", ""], ["open-dashboard", `/dashboard${chosenStats()}`], ["new-deployment", "/new-deployment"]]) {
+  $("open-dashboard").href = `#dashboard${chosenStats()}`;
+  for (const [id, rest] of [["open-project", ""], ["new-deployment", "/new-deployment"]]) {
     if (project) $(id).href = `#/${project}${rest}`;
     else $(id).removeAttribute("href");
     $(id).setAttribute("aria-disabled", String(!project));
@@ -830,7 +831,7 @@ const brand = () => [serverName, "LiteFunc"].filter(Boolean).join(" · ");
 /** The title of the tab of the browser. */
 function showTitle() {
   const pages = { "home-page": t("home.title"), "compose-page": t("new_deployment.title"), dashboard: t("dashboard.title"), monitor: t("monitor.title"), tokens: t("tokens.title"), "new-token": t("tokens.new"), activity: t("activity.title"), templates: t("templates.title"), settings: t("server.title") };
-  const ofAll = ["home-page", "monitor", "tokens", "new-token", "activity", "templates", "settings"].includes(shownPage); // about every project, not only the open one
+  const ofAll = ["home-page", "dashboard", "monitor", "tokens", "new-token", "activity", "templates", "settings"].includes(shownPage); // about every project, not only the open one
   const names = [shown ? nameOf(shown) : pages[shownPage], !ofAll && project].filter(Boolean);
   document.title = names.length ? `${names.join(" · ")} – ${brand()}` : brand();
 }
@@ -1220,16 +1221,21 @@ function chartEdges(days) {
   return Array.from({ length: 24 }, (_, i) => new Date(hour - (23 - i) * 3_600_000));
 }
 
-/** The period and the trials chosen in the page, as its address has them. */
+/** The project, the period and the trials chosen in the page, as its address has them. */
 function chosenStats() {
   const days = Number($("period").value);
-  const chosen = [...(days > 1 ? [`days=${days}`] : []), ...($("with-tests").checked ? ["tests=1"] : [])].join("&");
+  const of = $("dashboard-project").value;
+  const chosen = [...(of ? [`project=${of}`] : []), ...(days > 1 ? [`days=${days}`] : []), ...($("with-tests").checked ? ["tests=1"] : [])].join("&");
   return chosen && `?${chosen}`;
 }
 
-/** `wanted` has the period and the trials of its address; without it, those chosen in the page. */
+/** Of all the projects, or only of one. `wanted` has what its address says; without it, those chosen in the page. */
 async function showDashboard(wanted = null) {
   if (!(await canLeavePage())) return;
+  const [choice, projects] = [$("dashboard-project"), [...$("project-choice").options].map(({ value }) => value)];
+  const of = wanted ? wanted.get("project") : choice.value;
+  redraw(choice, choice.options[0].cloneNode(true), ...projects.map((name) => el("option", {}, name)));
+  choice.value = projects.includes(of) ? of : "";
   if (wanted) {
     const options = [...$("period").options];
     (options.find((o) => o.value === wanted.get("days")) ?? options[0]).selected = true;
@@ -1241,15 +1247,17 @@ async function showDashboard(wanted = null) {
   const edges = chartEdges(days);
   const query = new URLSearchParams(edges.map((edge) => ["edge", edge / 1000]));
   if ($("with-tests").checked) query.set("tests", "1");
-  const { totals, functions, chains, timeline } = await api("GET", `/projects/${project}/dashboard?${query}`);
+  if (choice.value) query.set("project", choice.value);
+  const { totals, functions, chains, timeline } = await api("GET", `/dashboard?${query}`);
 
-  setAddress(`/${project}/dashboard`, chosen);
+  setAddress("dashboard", chosen);
   showPage("dashboard");
+  $("dashboard").classList.toggle("one-project", Boolean(query.get("project")));
   $("total-calls").textContent = formatNumber(totals.calls);
   $("total-errors").textContent = formatErrors(totals);
   $("total-typical").textContent = totals.calls ? formatDuration(totals.typical) : "–";
   $("stats-functions").replaceChildren(...functions.map(statsRow));
-  if (!functions.length) $("stats-functions").append(el("tr", {}, el("td", { colSpan: 7, class: "muted" }, t("dashboard.empty"))));
+  if (!functions.length) $("stats-functions").append(el("tr", {}, el("td", { colSpan: 8, class: "muted" }, t("dashboard.empty"))));
   $("stats-chains").replaceChildren(...chains.map(statsRow));
   $("chain-stats").hidden = !chains.length;
   renderChart(edges, timeline, days);
@@ -1262,11 +1270,12 @@ const formatErrors = ({ calls, errors }) =>
 function statsRow(stats) {
   const id = isChain(stats.name) ? stats.name : `functions/${stats.name}`;
   // a chain can be only in the deployment, no longer in the project
-  const gone = isChain(id) && !sidebarItems().some((item) => item.dataset.id === id);
-  const href = `#/${project}/${gone && stats.deployment ? `deployments/${stats.deployment}` : id}/log`;
+  const gone = isChain(id) && !stats.in_project;
+  const href = `#/${stats.project}/${gone && stats.deployment ? `deployments/${stats.deployment}` : id}/log`;
   const name = el("a", { class: "place quiet", href, title: t("dashboard.open_log") }, nameOf(stats.name));
   return el("tr", { onclick: ({ target }) => target.closest("a") || name.click() }, // the click on the name arrives here too
     el("td", {}, name),
+    el("td", { class: "name of-project" }, stats.project),
     el("td", { class: "name" }, stats.deployment ?? t("log.trial")),
     el("td", {}, formatNumber(stats.calls)),
     el("td", { class: stats.errors ? "error" : "" }, formatErrors(stats)),
@@ -2604,7 +2613,7 @@ function connect() {
   $("publish").onclick = action(publish);
   $("refresh-dashboard").onclick = queued(() => showDashboard(), false);
   $("refresh-monitor").onclick = queued(showMonitor, false);
-  for (const id of ["period", "with-tests"]) $(id).onchange = queued(() => showDashboard(), false);
+  for (const id of ["dashboard-project", "period", "with-tests"]) $(id).onchange = queued(() => showDashboard(), false);
   $("project-choice").onchange = queued(changeProject, false);
   for (const id of ["new-project", "first-project", "home-new-project"]) $(id).onclick = queued(newProject, false);
   $("delete-project").onclick = queued(deleteProject, false);

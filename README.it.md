@@ -17,8 +17,8 @@ Funzioni Python leggere sul proprio server o sul proprio computer. Ogni funzione
 | ![La pagina che attiva una versione di un deployment](docs/images/activation.png) | ![Una catena di due funzioni e l'esito di una prova](docs/images/chain.png) |
 | --- | --- |
 | Prima che una versione risponda, una pagina dice che cosa cambia | Una catena esegue più funzioni in fila |
-| ![La dashboard di un progetto, con le chiamate delle ultime 24 ore](docs/images/dashboard.png) | ![L'elenco dei token, con i loro permessi](docs/images/tokens.png) |
-| Chiamate, errori e durate di un progetto | Ogni token dice che cosa può fare e dove |
+| ![La dashboard, con le chiamate delle ultime 24 ore](docs/images/dashboard.png) | ![L'elenco dei token, con i loro permessi](docs/images/tokens.png) |
+| Chiamate, errori e durate di tutti i progetti | Ogni token dice che cosa può fare e dove |
 
 ## Avvio
 

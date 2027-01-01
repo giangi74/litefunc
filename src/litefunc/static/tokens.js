@@ -6,6 +6,8 @@ import { $, action, api, ask, canLeavePage, editForm, el, errorText, icon, openF
 
 const ON_PROJECTS = ["call", "read", "deploy", "secrets", "write"];
 const PERMISSIONS = [...ON_PROJECTS, "monitor"]; // "monitor" only on every project
+const MEANINGS = { call: "tokens.call", read: "tokens.read", deploy: "tokens.deploy", secrets: "tokens.secrets", write: "tokens.write", monitor: "tokens.monitor" };
+const HIDE_EXPIRED_KEY = "litefunc-hide-expired-tokens";
 const ON_DEPLOYMENTS = ["call", "deploy"];
 
 const day = (date) => new Date(date).toLocaleDateString(document.documentElement.lang, { day: "2-digit", month: "2-digit", year: "numeric" });
@@ -24,6 +26,27 @@ export function forgetSecret() {
 
 /* ---------- list ---------- */
 
+let listed = []; // as the service gives them
+const order = { by: "created", down: true };
+/** What the list is sorted by. A token that never expires comes after all the others. */
+const SORTS = {
+  name: (a, b) => a.name.localeCompare(b.name, document.documentElement.lang),
+  created: (a, b) => new Date(a.created) - new Date(b.created),
+  expires: (a, b) => (a.expires ? Date.parse(a.expires) : Number.MAX_VALUE) - (b.expires ? Date.parse(b.expires) : Number.MAX_VALUE),
+};
+
+function renderTokens() {
+  const expired = listed.some((token) => token.expired);
+  $("token-filter").hidden = !expired;
+  $("token-list").hidden = !listed.length;
+  for (const head of $("token-list").querySelectorAll("[data-sort]")) {
+    if (head.dataset.sort === order.by) head.setAttribute("aria-sort", order.down ? "descending" : "ascending");
+    else head.removeAttribute("aria-sort");
+  }
+  const shown = listed.filter((token) => !(token.expired && $("hide-expired").checked)).sort((a, b) => (order.down ? SORTS[order.by](b, a) : SORTS[order.by](a, b)));
+  $("token-rows").replaceChildren(...shown.map(tokenRow));
+}
+
 export async function showTokens() {
   if (!(await canLeavePage())) return;
   let found = [];
@@ -38,8 +61,8 @@ export async function showTokens() {
   showPage("tokens");
   $("tokens-error").textContent = failure ? errorText(failure) : "";
   $("add-token").disabled = Boolean(failure);
-  $("token-list").hidden = !found.length;
-  $("token-rows").replaceChildren(...found.map(tokenRow));
+  listed = found;
+  renderTokens();
 }
 
 function tokenRow(token, index) {
@@ -91,11 +114,12 @@ export async function showNewToken() {
   $("token-form").reset();
   showDateField();
   $("token-error").textContent = "";
+  for (const head of $("token-grants").querySelectorAll("thead th")) head.title = t(MEANINGS[head.firstElementChild.textContent]);
   const rows = projects.flatMap((project, i) => [
     grantRow(project, project, project),
     ...deployments[i].map(({ name }) => grantRow(`${project}/${name}`, `${project}/${name}`, t("new_token.only", { name }))),
   ]);
-  $("token-grants").tBodies[0].replaceChildren(grantRow("*", t("tokens.every"), t("monitor.scope")), ...rows);
+  $("token-grants").tBodies[0].replaceChildren(grantRow("*", t("tokens.every"), t("new_token.every")), ...rows);
 }
 
 /** A row of the table: `place` names it in the boxes, `label` is what is read at its start. */
@@ -107,6 +131,16 @@ function grantRow(scope, place, label) {
       ? el("span", { "aria-hidden": "true" }, "·")
       : el("input", { type: "checkbox", name: scope, value: permission, "aria-label": t("new_token.grant", { permission, place }) });
   return el("tr", only ? { class: "only" } : {}, el("th", { scope: "row" }, label), ...PERMISSIONS.map((p) => el("td", {}, box(p))));
+}
+
+/** A permission on every project includes those below, which cannot be chosen any more; without it they are again as they were. */
+function includeProjects({ target }) {
+  if (target.name !== "*") return;
+  for (const box of $("token-grants").querySelectorAll(`input[value=${target.value}]:not([name="*"])`)) {
+    if (target.checked) box.dataset.before = box.checked ? "1" : "";
+    box.checked = target.checked || Boolean(box.dataset.before);
+    box.disabled = target.checked;
+  }
 }
 
 function showDateField() {
@@ -131,7 +165,7 @@ function expiry() {
 async function createToken() {
   const management = $("token-management").checked;
   const permissions = {};
-  for (const box of management ? [] : $("token-grants").querySelectorAll("input:checked")) (permissions[box.name] ??= []).push(box.value);
+  for (const box of management ? [] : $("token-grants").querySelectorAll("input:checked:enabled")) (permissions[box.name] ??= []).push(box.value);
   const type = management ? "management" : "client";
   $("token-error").textContent = "";
   const { name, token } = await api("POST", "/tokens", { name: $("token-name").value, type, permissions, expires: expiry() });
@@ -150,6 +184,19 @@ function showSecret() {
 
 export function connectTokens() {
   $("add-token").onclick = queued(showNewToken, false);
+  for (const head of $("token-list").querySelectorAll("[data-sort]")) {
+    head.firstElementChild.onclick = () => {
+      Object.assign(order, { by: head.dataset.sort, down: order.by === head.dataset.sort && !order.down });
+      renderTokens();
+    };
+  }
+  $("hide-expired").checked = Boolean(localStorage.getItem(HIDE_EXPIRED_KEY));
+  $("hide-expired").onchange = ({ target }) => {
+    if (target.checked) localStorage.setItem(HIDE_EXPIRED_KEY, "1");
+    else localStorage.removeItem(HIDE_EXPIRED_KEY);
+    renderTokens();
+  };
+  $("token-grants").onchange = includeProjects;
   $("token-expiry").onchange = showDateField;
   const discard = () => {
     $("token-form").reset();

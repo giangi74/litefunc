@@ -929,19 +929,31 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         request.state.detail = name
         return JSONResponse({"name": name}, 201)
 
-    @api("GET", "/projects/{project}/dashboard", needs="read")
+    @api("GET", "/dashboard", needs="token")
     async def dashboard(request):
-        """The page chooses where each column of the chart starts, because only it knows the local time."""
+        """
+        Of one project or, without it, of all those that the token can read. The page chooses where each column of the
+        chart starts, because only it knows the local time.
+        """
         try:
             edges = [float(edge) for edge in request.query_params.getlist("edge")]
         except ValueError:
             edges = []
         if not 1 <= len(edges) <= 100 or not all(math.isfinite(e) for e in edges) or edges != sorted(edges):
             raise EngineError(400, t("request.field", name="edge"))
-        folder = project(request)
-        deployments = {d["name"] for d in list_deployments(data, folder.name)}
-        names = {f["name"] for f in drafts.list_functions(folder)} | {f"chains/{c['name']}" for c in list_chains(folder)}
-        return engine.history.stats(folder.name, deployments, names, edges, "tests" in request.query_params)
+        chosen = request.query_params.get("project")
+        if chosen is not None and not allowed(request, "read", chosen):
+            raise EngineError(403, t("access.project", permission="read", project=chosen))
+        projects = {}
+        for name in [chosen] if chosen is not None else list_projects(data):
+            if allowed(request, "read", name):
+                folder = project_folder(data, name)
+                names = {f["name"] for f in drafts.list_functions(folder)} | {f"chains/{c['name']}" for c in list_chains(folder)}
+                projects[name] = {d["name"] for d in list_deployments(data, name)}, names
+        found = await run_in_threadpool(engine.history.stats, projects, edges, "tests" in request.query_params)
+        for chain in found["chains"]:  # it can be only in the deployment, no longer in the project
+            chain["in_project"] = chain["name"] in projects[chain["project"]][1]
+        return found
 
     @api("GET", "/monitor", needs="read")
     async def monitor(request):

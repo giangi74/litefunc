@@ -187,7 +187,7 @@ def _steps(release: Release | None) -> dict[str, list[str] | None]:
 
 
 def _last_day(call_log: CallLog, project: str, deployments: list[str]) -> dict:
-    return call_log.stats(project, set(deployments), set(), [time.time() - 86400], tests=False)
+    return call_log.stats({project: (set(deployments), set())}, [time.time() - 86400], tests=False)
 
 
 def _active_release(data: Path, name: str) -> Release | None:

@@ -54,7 +54,7 @@
 
 <h2 id="menu">Il menu e le icone</h2>
 <p>Il menu è a sinistra. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#menu"/></svg> lo riduce a una colonna di icone, per lasciare più spazio all'editor. Lo riapre. Da ridotto, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg>, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#chains"/></svg> e <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#variables"/></svg> lo riaprono sui deployment, sulle funzioni, sulle catene o sulle variabili. Il browser ricorda come l'hai lasciato.</p>
-<p>In alto c'è ciò che riguarda il progetto aperto. In basso, sotto una linea, la sezione <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#settings"/></svg> <b>Server</b> raccoglie le pagine che valgono per tutti i progetti:</p>
+<p>In alto ci sono <b>Home</b> e <b>Dashboard</b>, che riguardano tutti i progetti. Sotto <b>Progetto</b> scegli quale aprire: da lì in giù il menu mostra ciò che contiene. Il <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> accanto ne crea un altro. In basso, sotto una linea, la sezione <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#settings"/></svg> <b>Server</b> raccoglie le pagine che valgono per tutti i progetti:</p>
 <ul>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>: quanta CPU, memoria e disco usa LiteFunc e se le funzioni sono isolate. Vedi <a href="/console/guide/it.html#monitor">Monitor</a>.</li>
   <li><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Token</b>: crea e revoca le chiavi con cui si usa LiteFunc: la tua per la console e quelle dei programmi. Vedi <a href="/console/guide/it.html#tokens">I token</a>.</li>
@@ -64,7 +64,7 @@
 </ul>
 <p>Un clic sul titolo di una sezione la chiude o la riapre: il browser se ne ricorda. <b>Server</b> si apre da sola quando passi a una delle sue pagine.</p>
 <p>Passa il mouse su un'icona o raggiungila con il tasto <code>Tab</code> per leggerne il nome. Con il primo <code>Tab</code> trovi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#go"/></svg> <b>Salta al contenuto</b>, che porta alla pagina aperta senza passare dal menu. In questa guida ogni comando ha accanto la sua icona. I pulsanti che salvano, eseguono, pubblicano, attivano o cancellano hanno anche il testo. Nelle pagine e nelle finestre i pulsanti hanno un bordo grigio; quello verde è l'azione principale.</p>
-<p>I pulsanti Indietro e Avanti del browser passano da una pagina all'altra come in ogni sito; le schede di una stessa pagina non contano. Se così perderesti modifiche non salvate, la console lo chiede prima come quando usi il menu. Una finestra aperta si chiude come con <b>Annulla</b>. Ogni pagina ha il suo indirizzo, che puoi tenere fra i segnalibri. Quello della dashboard ricorda anche il periodo e <b>Includi le prove</b>. Per aprire una voce del menu o un nome in un'altra scheda fai clic tenendo premuto <code>Ctrl</code> o <code>Cmd</code> sul Mac: la pagina dove sei resta com'è. La nuova scheda chiede di nuovo il token perché ogni scheda ricorda solo il suo.</p>
+<p>I pulsanti Indietro e Avanti del browser passano da una pagina all'altra come in ogni sito; le schede di una stessa pagina non contano. Se così perderesti modifiche non salvate, la console lo chiede prima come quando usi il menu. Una finestra aperta si chiude come con <b>Annulla</b>. Ogni pagina ha il suo indirizzo, che puoi tenere fra i segnalibri. Quello della dashboard ricorda anche il progetto, il periodo e <b>Includi le prove</b>. Per aprire una voce del menu o un nome in un'altra scheda fai clic tenendo premuto <code>Ctrl</code> o <code>Cmd</code> sul Mac: la pagina dove sei resta com'è. La nuova scheda chiede di nuovo il token perché ogni scheda ricorda solo il suo.</p>
 <p>Accanto a ogni funzione un'icona dice come parte: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#http"/></svg> con una chiamata HTTP, <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#schedule"/></svg> a orario. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#functions"/></svg> vuol dire che non è mai stata pubblicata. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#pause"/></svg> accanto a un deployment vuol dire che lì c'è una funzione a orario sospesa.</p>
 <p>Nelle pagine un nome sta in un'etichetta, insieme alla sua versione. Il colore dice che cos'è: verde una funzione, viola una catena, blu un deployment, ocra le variabili e i loro gruppi. Un'etichetta può portare altri segni. Passandoci sopra il mouse ne leggi il significato:</p>
 <ul>
@@ -459,7 +459,8 @@ steps:
 <p>Uno zip contiene codice che verrà eseguito: carica solo quelli di cui ti fidi.</p>
 
 <h2 id="dashboard">Dashboard</h2>
-<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg> <b>Dashboard</b>, in alto a sinistra, mostra chiamate, errori e durate del progetto nelle ultime 24 ore o negli ultimi 7 o 30 giorni. Un clic su una riga apre il log di quella funzione. Se una funzione è in più deployment, ha una riga per ciascuno. Le prove non sono contate, a meno di scegliere <b>Includi le prove</b>. Le partenze a orario sono contate. Ogni nuovo tentativo conta come una chiamata: un errore poi risolto resta un errore.</p>
+<p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#dashboard"/></svg> <b>Dashboard</b>, in alto a sinistra, mostra chiamate, errori e durate di tutti i progetti nelle ultime 24 ore o negli ultimi 7 o 30 giorni. Con <b>Progetto</b> ne guardi uno solo. Un clic su una riga apre il log di quella funzione. Se una funzione è in più deployment, ha una riga per ciascuno. Le prove non sono contate, a meno di scegliere <b>Includi le prove</b>. Le partenze a orario sono contate. Ogni nuovo tentativo conta come una chiamata: un errore poi risolto resta un errore.</p>
+<p><b>Tipica</b> è la durata p50: metà delle chiamate dura di meno. <b>Più lente</b> è la p95: solo 5 chiamate su 100 durano di più.</p>
 
 <h2 id="monitor">Monitor</h2>
 <p><svg class="icon" aria-hidden="true"><use href="/console/icons.svg#monitor"/></svg> <b>Monitor</b>, sotto <b>Server</b> in basso a sinistra, mostra la CPU e la memoria usate dal motore nell'ultima ora (funzioni comprese) e lo spazio su disco di progetti e deployment, registro e librerie. In alto dice anche se l'<a href="/console/guide/it.html#isolation">isolamento delle funzioni</a> è attivo. Vale per tutti i progetti insieme. Si aggiorna da solo; per ricalcolare lo spazio premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#refresh"/></svg> <b>Aggiorna</b>. I grafici ripartono da zero a ogni riavvio; fuori da Docker non ci sono.</p>
@@ -558,7 +559,7 @@ def handler(event, context):
 <ol>
   <li>Nel menu, sotto <b>Server</b>, premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Token</b> e poi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuovo token</b>.</li>
   <li>Scrivi un nome che dica chi lo userà, per esempio <code>ci</code> o <code>sito</code>. Alla voce <b>Tipo</b> lascia <b>Limitato</b>.</li>
-  <li>Scegli i <b>Permessi</b>, solo quelli che servono: sotto la tabella leggi che cosa consente ognuno. Poi scegli la <b>Scadenza</b>. All'inizio è <b>90 giorni</b>.</li>
+  <li>Scegli i <b>Permessi</b>, solo quelli che servono: la pagina dice in breve che cosa consente ognuno, la tabella qui sotto lo dice per esteso. Poi scegli la <b>Scadenza</b>. All'inizio è <b>90 giorni</b>.</li>
   <li>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg> <b>Crea token</b> e copia subito il segreto, che inizia con <code>lf_</code>: non potrai più vederlo.</li>
 </ol>
 <p>Se passi a un'altra pagina prima di averlo creato, la console chiede se scartare ciò che hai scritto. Lo chiede anche dopo se non hai ancora copiato il segreto.</p>
@@ -583,7 +584,7 @@ def handler(event, context):
 
 <h3>Dove valgono</h3>
 <ul>
-  <li><b>Tutti i progetti</b>: anche quelli che creerai dopo. Solo qui si può dare <code>monitor</code>.</li>
+  <li><b>Tutti i progetti (anche futuri)</b>: anche quelli che creerai dopo. Se scegli qui un permesso, le caselle sotto si disattivano perché sono già comprese. Sceglierli uno per uno non è la stessa cosa: un progetto nuovo resta fuori. Solo qui si può dare <code>monitor</code>.</li>
   <li>Un progetto: con tutti i suoi deployment.</li>
   <li>Un solo deployment, per esempio «solo live»: qui si possono dare solo <code>call</code> e <code>deploy</code> perché funzioni, catene e variabili sono del progetto.</li>
 </ul>
@@ -591,7 +592,7 @@ def handler(event, context):
 <p>I due deployment però condividono le bozze e le variabili perché sono del progetto: una modifica alla bozza o alle variabili riguarda entrambi. E chi ha <code>deploy</code> su <code>prova</code> legge tutto il progetto, compresi i log di <code>live</code>. Per tenerli separati del tutto servono due progetti.</p>
 
 <h3>Cambiarlo o revocarlo</h3>
-<p>Un token non si modifica: se ne crea un altro. Possono avere lo stesso nome: così ne prepari uno nuovo prima di togliere il vecchio; per distinguerli c'è l'<b>Identificativo</b>, che non è segreto. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Revoca</b> vale dalla richiesta successiva; una già in corso finisce. Un token scaduto non funziona più e resta nell'elenco finché non lo revochi. Ciò che ha fatto un token revocato resta in <a href="/console/guide/it.html#activity">Attività</a>, con il suo nome.</p>
+<p>Un token non si modifica: se ne crea un altro. Possono avere lo stesso nome: così ne prepari uno nuovo prima di togliere il vecchio; per distinguerli c'è l'<b>Identificativo</b>, che non è segreto. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#delete"/></svg> <b>Revoca</b> vale dalla richiesta successiva; una già in corso finisce. Un token scaduto non funziona più e resta nell'elenco finché non lo revochi: <b>Nascondi quelli scaduti</b> lo toglie dalla vista. Un clic su <b>Nome</b>, <b>Creato</b> o <b>Scade</b> ordina l'elenco. Ciò che ha fatto un token revocato resta in <a href="/console/guide/it.html#activity">Attività</a>, con il suo nome.</p>
 
 <h3>Entrare nella console</h3>
 <p>La console chiede un token di <b>Tipo</b> «Gestione», che può fare tutto. Il primo si crea dal terminale del server: dura 90 giorni e il segreto si vede una volta sola.</p>

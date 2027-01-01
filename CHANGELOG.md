@@ -44,6 +44,11 @@ Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò
 - La pagina del progetto dice da quali variabili è composto ogni gruppo.
 - Un test salvato senza nome ne riceve uno, per esempio `POST 1`, e non prende mai il posto di un altro.
 - **Duplica**, nella pagina di un deployment, ne prepara uno nuovo con le stesse funzioni, versioni e catene. Le variabili si scelgono di nuovo.
+- **Attenzione:** la Dashboard mostra tutti i progetti insieme e con **Progetto** ne mostra uno solo. Nelle API `GET /api/dashboard`, con `project` facoltativo, sostituisce `GET /api/projects/{project}/dashboard`. Ogni riga dice il suo progetto.
+- Nel menu la Dashboard è sotto la Home. Il progetto si sceglie sotto **Progetto**, che ha accanto il pulsante per crearne uno nuovo.
+- La Dashboard dice a quale misura corrispondono le durate: p50 per quelle tipiche, p95 per le più lente.
+- La pagina di un nuovo token spiega ogni permesso in breve sotto il suo nome. Un permesso scelto su **Tutti i progetti (anche futuri)** disattiva le caselle dei singoli progetti perché li comprende già.
+- L'elenco dei token si ordina per nome, creazione o scadenza e può nascondere quelli scaduti.
 
 ### 0.20.0 (30-12-2026)
 
@@ -175,6 +180,11 @@ Up to 0.11.0 this is a summary, written afterwards. **Warning** marks what chang
 - The project page shows what each group of variables is made of.
 - A test saved without a name gets one, such as `POST 1`, and never takes the place of another.
 - **Duplicate**, on the page of a deployment, prepares a new one with the same functions, versions and chains. The variables have to be chosen again.
+- **Warning:** the Dashboard shows all projects together, and **Project** narrows it to one. In the API, `GET /api/dashboard`, with an optional `project`, replaces `GET /api/projects/{project}/dashboard`. Each row names its project.
+- In the menu, the Dashboard is below the Home. You choose the project under **Project**, which has the button to create a new one next to it.
+- The Dashboard says which measure the durations are: p50 for the typical ones, p95 for the slow ones.
+- The page for a new token explains each permission briefly under its name. A permission selected on **All projects (including future ones)** disables the boxes of the single projects, because it already includes them.
+- The token list can be sorted by name, creation or expiry, and can hide the expired ones.
 
 ### 0.20.0 (2026-12-30)
 
