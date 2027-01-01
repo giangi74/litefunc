@@ -47,7 +47,7 @@ from litefunc.tokens import TOKEN_HEADER, Tokens
 SANDBOX = "sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads"
 # handled by the server: repeating them would produce an invalid HTTP response
 IGNORED = {"content-length", "transfer-encoding", "connection"}
-# how the console says what to use in a trial: the name of the variables, and versions such as "one=0001, two=0003"
+# how the console says what to use in a trial: the name of the variables, and versions such as "one=1, two=3"
 VARIABLES_HEADER, VERSIONS_HEADER = "x-litefunc-variables", "x-litefunc-versions"
 TRIALS, TRIALS_WAITING = 2, 20  # places of the console, which take none from the calls
 MAX_QUOTE = 500  # characters of a function's response repeated in an error
@@ -437,7 +437,8 @@ class Engine:
                         function_request.method = expected_method(settings)
                         outcome, response = await self._run(uuid.uuid4().hex, release, target, function_request, folder)
                         done.append(outcome)
-                        log.append(f"[{number}] {function} {version}: {outcome.status}, {outcome.duration_ms} ms\n{outcome.log}")
+                        shown = version if version == "draft" else f"v{version}"
+                        log.append(f"[{number}] {function} {shown}: {outcome.status}, {outcome.duration_ms} ms\n{outcome.log}")
                         if response is None:
                             raise EngineError(outcome.status, outcome.error, private=not outcome.chosen)
                         if response.status_code >= 300:

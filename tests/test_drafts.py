@@ -43,7 +43,7 @@ def test_a_saved_template_makes_independent_functions(data, project, make):
     draft = make("report", "x = 1\n", "public: true\n", "requests==2.32.5\n")
     (project / "functions/report/tests").mkdir()
     (project / "functions/report/tests/a.json").write_text("{}")
-    (project / "functions/report/versions/0001").mkdir(parents=True)
+    (project / "functions/report/versions/1").mkdir(parents=True)
     drafts.save_template(data, project, "report", "mio", "  Report del mattino ")
     assert drafts.list_templates(data)[-1] == {"name": "mio", "title": "mio", "description": "Report del mattino", "builtin": False}
     (draft / "handler.py").write_text("x = 2\n")
@@ -97,7 +97,7 @@ def test_list_functions(make, project):
     (project / "functions/Non Valida/draft").mkdir(parents=True)
     (project / "functions/senza-draft").mkdir()
     assert drafts.list_functions(project) == [
-        {"name": "a", "latest": "0001", "tags": ("email",), "scheduled": False, "public": False},
+        {"name": "a", "latest": "1", "tags": ("email",), "scheduled": False, "public": False},
         {"name": "b", "latest": None, "tags": (), "scheduled": False, "public": False},
     ]  # fmt: skip
 
@@ -479,7 +479,7 @@ def test_update_settings_repairs_broken_or_missing_file(make):
 def test_compare(make, project):
     draft = make("f", "one")
     publish(project, "f")
-    version = drafts.version_folder(project, "f", "0001")
+    version = drafts.version_folder(project, "f", "1")
     assert drafts.compare(version, draft) == []
     (draft / "handler.py").write_text("two")
     (draft / "new.txt").write_text("n")
@@ -519,14 +519,14 @@ def test_version_into_draft_and_back(make, project):
     (draft / ".git/config").write_text("mine")
     publish_date = drafts.list_versions(project, "f")
 
-    assert drafts.load_draft(project, "f", "0001") == {"changed": True, "stashed": True}
+    assert drafts.load_draft(project, "f", "1") == {"changed": True, "stashed": True}
     assert (draft / "handler.py").read_text() == "one" and (draft / "old/a.txt").read_text() == "a"
     assert not (draft / "outside").is_symlink() and (draft / ".git/config").read_text() == "mine"
     (draft / "handler.py").write_text("one")  # not read-only like the version
     assert drafts.list_versions(project, "f") == publish_date  # the version in use has not changed
     [kept] = drafts.list_stash(project, "f")
-    assert (kept["name"], kept["version"]) == ("", "0001")
-    assert drafts.load_draft(project, "f", "0001") == {"changed": False, "stashed": False}
+    assert (kept["name"], kept["version"]) == ("", "1")
+    assert drafts.load_draft(project, "f", "1") == {"changed": False, "stashed": False}
 
     # taken back: it leaves the list, and the draft equal to a version is not kept
     assert drafts.load_draft(project, "f", kept["id"]) == {"changed": True, "stashed": False}
@@ -545,7 +545,7 @@ def test_stash(make, project):
     assert drafts.load_draft(project, "f", first) == {"changed": True, "stashed": False}  # the second one is already a copy
     drafts.delete_stash(project, "f", second)
     assert drafts.list_stash(project, "f") == []
-    for id in (second, "stash-", "stash-/../../draft", "../draft", "0001"):
+    for id in (second, "stash-", "stash-/../../draft", "../draft", "1"):
         with pytest.raises(EngineError) as e:
             drafts.load_draft(project, "f", id)
         assert e.value.code == 404
@@ -556,12 +556,19 @@ def test_versions(make, project):
     assert drafts.list_versions(project, "f") == []
     for _ in range(3):
         publish(project, "f")
-    assert [v["version"] for v in drafts.list_versions(project, "f")] == ["0003", "0002", "0001"]
-    assert set(drafts.list_versions(project, "f")[0]) == {"version", "date"} and drafts.list_functions(project)[0]["latest"] == "0003"
-    for invalid in ("0009", "../draft", "", "1", "draft"):
+    assert [v["version"] for v in drafts.list_versions(project, "f")] == ["3", "2", "1"]
+    assert set(drafts.list_versions(project, "f")[0]) == {"version", "date"} and drafts.list_functions(project)[0]["latest"] == "3"
+    for invalid in ("9", "../draft", "", "0001", "draft"):
         with pytest.raises(EngineError) as e:
             drafts.version_folder(project, "f", invalid)
         assert e.value.code == 404
+
+
+def test_versions_follow_their_number(make, project):
+    """Not their text, where 10 comes before 9. Those of the releases up to 0.20.0 have four digits, and the next one goes on from there."""
+    (make("f").parent / "versions/0009").mkdir(parents=True)
+    assert [publish(project, "f"), publish(project, "f")] == ["10", "11"]
+    assert [v["version"] for v in drafts.list_versions(project, "f")] == ["11", "10", "0009"]
 
 
 def test_version_date(make, project):
@@ -597,7 +604,7 @@ def test_duplicate_function(make, project):
     assert sorted(p.name for p in copy.iterdir()) == ["draft", "tests"]
     assert drafts.compare(draft, copy / "draft") == [] and not (copy / "draft/__pycache__").exists()
     assert (copy / "tests/uno.json").read_text() == "{}"
-    assert [(f["name"], f["latest"], f["tags"]) for f in drafts.list_functions(project)] == [("f", "0001", ()), ("g", None, ())]
+    assert [(f["name"], f["latest"], f["tags"]) for f in drafts.list_functions(project)] == [("f", "1", ()), ("g", None, ())]
 
 
 def test_duplicate_function_rejects(make, project):

@@ -65,7 +65,7 @@ def test_a_call_is_recorded_whole(client, deploy, data):  # noqa: F811
     headers = dict(found["request"].pop("headers"))
     assert (headers["content-type"], headers["x-mine"]) == ("application/json", "yes") and TOKEN_HEADER not in headers
     assert found == {
-        "version": "0001",
+        "version": "1",
         "request": {
             "method": "POST", "path": "/a/b", "params": [["n", "1"], ["n", "2"], ["city", "Forlì"]], "files": [],
             "body": '{"name":"Zoë"}', "size": 15, "cut": False,
@@ -242,7 +242,7 @@ def test_what_is_not_recorded(client, deploy, data):  # noqa: F811
     deploy("other")
     start(data, "d", "f", 60, 100)
     client.log_in()
-    for path in ("/api/projects/p/functions/f/run", "/api/deployments/d/versions/0001/run/f", "/api/deployments/d/versions/0002/run/f"):
+    for path in ("/api/projects/p/functions/f/run", "/api/deployments/d/versions/1/run/f", "/api/deployments/d/versions/2/run/f"):
         assert client.post(path).text == "1"  # trials
     assert client.get("/d/f", headers={TOKEN_HEADER: "wrong"}).status_code == 401
     assert client.delete("/d/f").status_code == 405
@@ -276,8 +276,8 @@ def record(data, tmp_path, request, body, outcome):
     (data / "deployments/d").mkdir(parents=True)
     (data / "deployments/d/debug.json").write_text(json.dumps({"f": GOOD}))
     (tmp_path / "body").write_bytes(body)
-    with Recorder(data).recording(Release("p", {"f": "0001"}, deployment="d"), "f", request, tmp_path) as write:
-        write("a" * 32, "0001", outcome)
+    with Recorder(data).recording(Release("p", {"f": "1"}, deployment="d"), "f", request, tmp_path) as write:
+        write("a" * 32, "1", outcome)
     [file] = files(data)
     assert file.stat().st_size < 1_000_000
     return find(data, "d", "f", "a" * 32)
@@ -341,12 +341,12 @@ def test_what_the_function_left_in_place_of_the_body(tmp_path, data, capsys):
     (data / "deployments/d").mkdir(parents=True)
     (data / "deployments/d/debug.json").write_text(json.dumps({"f": GOOD}))
     (tmp_path / "secret").write_text("topsecret")
-    recorder, release = Recorder(data), Release("p", {"f": "0001"}, deployment="d")
+    recorder, release = Recorder(data), Release("p", {"f": "1"}, deployment="d")
 
     def recorded_with(put):
         put(tmp_path / "body")
         with recorder.recording(release, "f", FunctionRequest("POST", "", {}, {}, {}), tmp_path) as write:
-            write("a" * 32, "0001", Outcome(200, None, {}, b"", None, "", 1))
+            write("a" * 32, "1", Outcome(200, None, {}, b"", None, "", 1))
         (tmp_path / "body").unlink()
         assert recorder.running == []
         return find(data, "d", "f", "a" * 32), len(capsys.readouterr().err.splitlines())
@@ -398,7 +398,7 @@ def test_cleaning_stays_in_its_folder(data, tmp_path):
 
 def test_a_file_that_cannot_be_read_is_said_once(client, deploy, data, capsys):  # noqa: F811
     deploy("f", ONE)
-    activate(data, "e", create_deployment(data, "p", "e", {"functions": {"f": "0001"}, "chains": {}, "variables": None}))
+    activate(data, "e", create_deployment(data, "p", "e", {"functions": {"f": "1"}, "chains": {}, "variables": None}))
     f, other = "/d/f", "/e/f"
     broken, others = (data / "deployments" / name / "debug.json" for name in "de")
 
@@ -602,7 +602,7 @@ def test_another_version_goes_on(client, deploy, data):  # noqa: F811
     client.get("/d/f")
     deploy("f", "def handler(event, context): return 2")
     client.get("/d/f")
-    assert (last(data)["version"], last(data)["response"]["body"], len(ids(data, "d"))) == ("0002", "2", 2)
+    assert (last(data)["version"], last(data)["response"]["body"], len(ids(data, "d"))) == ("2", "2", 2)
 
 
 def test_a_deleted_deployment(client, deploy, data):  # noqa: F811

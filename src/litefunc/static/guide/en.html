@@ -129,7 +129,7 @@
   <li>Next to <b>Deployments</b> press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>New deployment</b> and type the name, for example <code>shop</code>: below it you see how the addresses will begin.</li>
   <li>Select the functions and chains to include. For each function the version is the latest, unless you choose another one; a function that has never been published cannot be included.</li>
   <li>Press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#go"/></svg> <b>Create and check</b>. A page opens that shows what will change: nothing is active yet.</li>
-  <li>Read <b>Check before activating</b>, if it is there, and confirm at the bottom with <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> “Activate 0001”: from then on the version handles calls. If you press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#cancel"/></svg> <b>Cancel</b>, the version stays in the deployment, and you can activate it whenever you want with <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Activate</b> in its row.</li>
+  <li>Read <b>Check before activating</b>, if it is there, and confirm at the bottom with <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> “Activate v1”: from then on the version handles calls. If you press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#cancel"/></svg> <b>Cancel</b>, the version stays in the deployment, and you can activate it whenever you want with <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Activate</b> in its row.</li>
 </ol>
 <p>If something is wrong, for example a name already in use, the page says why and keeps your choices. If you go to another page before creating the deployment, the console asks whether to discard your choices.</p>
 <p>Before you activate, the page warns you if an address will stop responding, if it will respond to anyone or only to callers with a token, if a function goes back to an older version, if some variables, or those that a function requires, will be missing, which functions will start on a schedule, which will no longer start or will stay suspended, and if something has never been tested or failed its last test run. <b>See changes</b> shows the changed lines. A version that cannot respond cannot be activated, and the page says why.</p>
@@ -165,7 +165,7 @@ with urllib.request.urlopen(request) as response:
 </code></pre>
 <p>You need the token even if you call from the same computer. Replace <code>lf_...</code> with the secret. Keep it in an environment variable, such as <code>TOKEN</code> above, not in the code or in the address. The function does not receive it.</p>
 <p>The full address is on the deployment page, next to the name of the function: press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#copy"/></svg> <b>Copy</b> to copy it to the clipboard.</p>
-<p>Callers who send a token with <code>call</code> can also see which version responded, in the response's <code>x-deployment</code> header: for example <code>shop/0002</code>.</p>
+<p>Callers who send a token with <code>call</code> can also see which version responded, in the response's <code>x-deployment</code> header: for example <code>shop/2</code>.</p>
 
 <h3>Let anyone call it</h3>
 <p>Sometimes the caller cannot have a token: someone following a link or submitting a form from your site, or a service that notifies you when something happens. In that case, make the function public. This is not enough, however, for a script in your site's pages if the site has a different address: normally the browser does not let it read the response.</p>
@@ -173,7 +173,7 @@ with urllib.request.urlopen(request) as response:
   <li>In the <b>Settings</b> tab, under <b>Who can call it</b>, choose <b>Anyone</b> and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Save</b>. <code>public: true</code> appears in <code>function.yaml</code>.</li>
   <li>Press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Publish</b>. Callers still get the same response as before.</li>
   <li>At the top, open the list of deployments and press <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> “Put in shop” or, if the function is not in any deployment yet, <b>Put online</b>.</li>
-  <li>The page that opens warns you that the address “will respond to anyone, without a token”. If this is what you want, confirm with “Activate 0002”.</li>
+  <li>The page that opens warns you that the address “will respond to anyone, without a token”. If this is what you want, confirm with “Activate v2”.</li>
 </ol>
 <p>From then on it responds to the whole Internet, if the server can be reached. <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#public"/></svg>, the globe, is there to remind you: next to the name on the project and deployment pages, and with the words <b>No token</b> above the function's title. If a token is required, you see <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg>, the key, with the words <b>With token</b>. To go back, choose <b>Callers with a token</b> and repeat the same steps, or activate the previous version again.</p>
 <p>A public function can be called as many times as anyone likes, and fills its deployment's queue: with too many calls, the other functions in that deployment return 503 too. To set a limit, use the proxy, the program that receives requests from the Internet and passes them to LiteFunc.</p>
@@ -603,7 +603,7 @@ def handler(event, context):
 <p>Anything that changes something or runs code is recorded, for example publishing a function, activating a version, saving a file, doing a test run, creating or revoking a token. Reading alone is not recorded, except for the values of variables and the <a href="/console/guide/en.html#debug">debug</a> recordings. Unsuccessful attempts are recorded too, unless the request had no valid token: there is no way to know whose it is. Calls to functions are in the <a href="/console/guide/en.html#log">Log</a>.</p>
 <ul>
   <li><b>Token</b>: the name and, next to it, the ID, because two tokens can have the same name. <b>Terminal</b>, without an ID, stands for the commands <code>litefunc token create</code> and <code>litefunc publish</code>, which are recorded only if they succeed.</li>
-  <li><b>Action</b>: what was done. Below it there can be a detail: the versions before and after, such as <code>0001 → 0002</code>, the number of a new version, a new name, the files, the permissions of a new token. If there are more than five files, you see the first five and how many more there are. Token secrets and file contents are never written there: if someone puts a token secret in an address by mistake, it is replaced with <code>?</code>. Nor are the values of variables, except in one case, explained below.</li>
+  <li><b>Action</b>: what was done. Below it there can be a detail: the versions before and after, such as <code>v1 → v2</code>, the number of a new version, a new name, the files, the permissions of a new token. If there are more than five files, you see the first five and how many more there are. Token secrets and file contents are never written there: if someone puts a token secret in an address by mistake, it is replaced with <code>?</code>. Nor are the values of variables, except in one case, explained below.</li>
   <li><b>Where</b>: the project, and what the action applied to.</li>
   <li><b>Outcome</b>: “Refused 403” means that the token did not have the required permission. Any other error is “Failed”, with its code.</li>
 </ul>
@@ -840,11 +840,11 @@ ask("POST", "/deployments/live/activate", change)
 <table class="operations">
   <thead><tr><th>Operation</th><th>What it does</th><th>Permission</th></tr></thead>
   <tbody>
-    <tr><td><code>POST /api/projects/shop/<wbr>functions/orders/<wbr>publish</code></td><td>Publishes the draft. It returns <code>{"version": "0004"}</code>.</td><td><code>deploy</code>, even on a single deployment</td></tr>
-    <tr><td><code>POST /api/projects/shop/<wbr>deployments</code></td><td>Creates a deployment with its first version, which you then activate: <code>{"name": "live", "functions": {"orders": "0004"}, "chains": {}, "variables": "production"}</code>. Each chain needs its name and text, for example <code>{"invoices": "steps: …"}</code>; if there are no variables, use <code>null</code>.</td><td><code>deploy</code> on the project</td></tr>
+    <tr><td><code>POST /api/projects/shop/<wbr>functions/orders/<wbr>publish</code></td><td>Publishes the draft. It returns <code>{"version": "4"}</code>.</td><td><code>deploy</code>, even on a single deployment</td></tr>
+    <tr><td><code>POST /api/projects/shop/<wbr>deployments</code></td><td>Creates a deployment with its first version, which you then activate: <code>{"name": "live", "functions": {"orders": "4"}, "chains": {}, "variables": "production"}</code>. Each chain needs its name and text, for example <code>{"invoices": "steps: …"}</code>; if there are no variables, use <code>null</code>.</td><td><code>deploy</code> on the project</td></tr>
     <tr><td><code>POST /api/deployments/live/<wbr>versions</code></td><td>Adds a version: the same data, but without <code>name</code>.</td><td><code>deploy</code></td></tr>
-    <tr><td><code>GET /api/deployments/live/<wbr>versions/0012/run/orders</code></td><td>Runs a function or a chain from that version, without activating it. The method and data are the same as for a real call.</td><td><code>deploy</code></td></tr>
-    <tr><td><code>POST /api/deployments/live/<wbr>activate</code></td><td>Activates a version: <code>{"version": "0012", "active": "0011"}</code>. <code>active</code> is the version that is active now, or <code>null</code> if there is none.</td><td><code>deploy</code></td></tr>
+    <tr><td><code>GET /api/deployments/live/<wbr>versions/12/run/orders</code></td><td>Runs a function or a chain from that version, without activating it. The method and data are the same as for a real call.</td><td><code>deploy</code></td></tr>
+    <tr><td><code>POST /api/deployments/live/<wbr>activate</code></td><td>Activates a version: <code>{"version": "12", "active": "11"}</code>. <code>active</code> is the version that is active now, or <code>null</code> if there is none.</td><td><code>deploy</code></td></tr>
     <tr><td><code>PUT /api/deployments/live/<wbr>paused/report</code><br><code>DELETE /api/deployments/live/<wbr>paused/report</code></td><td>Suspends a scheduled function, or resumes it.</td><td><code>deploy</code></td></tr>
     <tr><td><code>PUT /api/deployments/live/<wbr>debug/orders</code><br><code>DELETE /api/deployments/live/<wbr>debug/orders</code></td><td>Turns <a href="/console/guide/en.html#debug">debugging</a> on or off for a function. To turn it on, send the two limits, <code>{"minutes": 60, "calls": 100}</code>: at most 720 minutes and 500 calls. If it is already on, it starts over from zero.</td><td>a management token</td></tr>
     <tr><td><code>DELETE /api/deployments/live/<wbr>debug/orders/<wbr>recordings</code></td><td>Deletes the function's recordings in that deployment, and turns debugging off if it is on.</td><td>a management token</td></tr>
@@ -902,7 +902,7 @@ ask("POST", "/deployments/live/activate", change)
   "cpu": 3.1, "memory": 118000000, "memory_limit": 8000000000,
   "queue": {"running": 2, "waiting": 0, "refused": 0},
   "disks": [{"name": "data", "free": 52000000000, "total": 100000000000}],
-  "deployments": [{"name": "live", "project": "shop", "version": "0012", "ready": true}],
+  "deployments": [{"name": "live", "project": "shop", "version": "12", "ready": true}],
   "functions": [{"deployment": "live", "name": "orders", "kind": "function", "ready": true,
                  "calls": 120, "failed": 2, "rejected": 5, "slow_ms": 340}],
   "schedules_checked": "2026-12-27T16:20:00Z",

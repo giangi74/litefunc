@@ -19,7 +19,7 @@ def log(tmp_path):
     """400 calls of about 10 KB, one a day: the first one just now."""
     log = CallLog(tmp_path / "calls.db", 1000)
     for i in range(400):
-        log.add(f"{i}", "f", "0001", time.time() - i * DAY, Outcome(200, None, {}, b"", None, "x" * 10_000, 1))
+        log.add(f"{i}", "f", "1", time.time() - i * DAY, Outcome(200, None, {}, b"", None, "x" * 10_000, 1))
     return log
 
 
@@ -37,14 +37,14 @@ def test_shorten_the_log(log):
     log.keep(30)
     assert ids(log) == [f"{i}" for i in range(30)]
     assert size(log) < before / 5
-    log.add("old", "f", "0001", time.time() - 31 * DAY, Outcome(200, None, {}, b"", None, "", 1))
+    log.add("old", "f", "1", time.time() - 31 * DAY, Outcome(200, None, {}, b"", None, "", 1))
     assert "old" not in ids(log)  # from now on, the new limit
 
 
 def test_lengthen_the_log(log):
     log.keep(365)
     log.keep(1000)
-    log.add("old", "f", "0001", time.time() - 500 * DAY, Outcome(200, None, {}, b"", None, "", 1))
+    log.add("old", "f", "1", time.time() - 500 * DAY, Outcome(200, None, {}, b"", None, "", 1))
     assert "old" in ids(log) and len(ids(log)) == 366
 
 
@@ -101,7 +101,7 @@ def test_calls_that_arrive_meanwhile_are_not_lost(log):
     def calls():
         while not stop.is_set():
             added.append(f"new-{len(added)}")
-            log.add(added[-1], "f", "0001", time.time(), Outcome(200, None, {}, b"", None, "", 1))
+            log.add(added[-1], "f", "1", time.time(), Outcome(200, None, {}, b"", None, "", 1))
 
     writer = threading.Thread(target=calls)
     writer.start()
@@ -131,7 +131,7 @@ def test_errors_are_found_without_reading_the_others(tmp_path):
 def test_chosen_calls_are_found_without_reading_the_others(tmp_path, errors):
     log = CallLog(tmp_path / "calls.db")
     for i in range(5):
-        log.add(f"{i}", "f", "0001", time.time() - i, Outcome(500 if i % 2 else 200, None, {}, b"", None, "", 1), project="p", deployment="d")
+        log.add(f"{i}", "f", "1", time.time() - i, Outcome(500 if i % 2 else 200, None, {}, b"", None, "", 1), project="p", deployment="d")
     asked = []
     log.db.set_trace_callback(asked.append)
     found = log.recent(project="p", deployment="d", errors=errors, limit=1, among={"0", "3", "4", "gone"})
@@ -147,8 +147,8 @@ def test_recent_errors(tmp_path):
     now = time.time()
 
     def add(id, status, ago, name="f", **extra):
-        extra = {"project": "p", "deployment": "live", "deployment_version": "0001"} | extra
-        log.add(id, name, "0001", now - ago, Outcome(status, None, {}, b"", None, "", 1), **extra)
+        extra = {"project": "p", "deployment": "live", "deployment_version": "1"} | extra
+        log.add(id, name, "1", now - ago, Outcome(status, None, {}, b"", None, "", 1), **extra)
 
     add("old", 400, 5000)
     for i in range(150):
@@ -195,11 +195,11 @@ class Lost:
 
 def test_the_log_opens_again_if_the_lock_is_lost(tmp_path):
     log, done = CallLog(tmp_path / "calls.db"), Outcome(200, None, {}, b"", None, "", 1)
-    log.add("before", "f", "0001", time.time() - 9, done)
+    log.add("before", "f", "1", time.time() - 9, done)
     log.db = Lost(log.db)
     assert ids(log) == ["before"]
     log.db = Lost(log.db)
-    assert log.add("after", "f", "0001", time.time(), done)
+    assert log.add("after", "f", "1", time.time(), done)
     assert ids(log) == ["after", "before"]
 
 
@@ -212,12 +212,12 @@ def test_a_lock_taken_by_another_copy(tmp_path):
         copy.stdout.readline()
         log.db = Lost(log.db)
         begun = time.monotonic()
-        assert not log.add("lost", "f", "0001", time.time(), done)
+        assert not log.add("lost", "f", "1", time.time(), done)
         assert time.monotonic() - begun < 1
         with pytest.raises(sqlite3.OperationalError, match="database is locked"):
             log.recent()
         copy.communicate(b"\n")
-    log.add("after", "f", "0001", time.time(), done)
+    log.add("after", "f", "1", time.time(), done)
     assert ids(log) == ["after"]
 
 
@@ -230,14 +230,14 @@ def spool(tmp_path):
 
 
 def one(spool, id, ago=0, **launch):
-    spool.add(id, "f", "0001", time.time() - ago, Outcome(200, None, {}, b"", None, "", 1), **launch)
+    spool.add(id, "f", "1", time.time() - ago, Outcome(200, None, {}, b"", None, "", 1), **launch)
 
 
 def test_what_the_engine_writes_is_in_the_log(spool, tmp_path):
     outcome = Outcome(500, None, {}, b"", "però\nno", "first\nsecond €\u2028\udc00", 7, 3, 4096)
-    release = {"project": "p", "deployment": "d", "deployment_version": "0002"}
-    spool.add("a", "f", "0001", time.time() - 9, outcome, **release, schedule=2, attempt=3)
-    spool.add("b", "f", "0001", time.time() - 8, outcome, **release, final=False)
+    release = {"project": "p", "deployment": "d", "deployment_version": "2"}
+    spool.add("a", "f", "1", time.time() - 9, outcome, **release, schedule=2, attempt=3)
+    spool.add("b", "f", "1", time.time() - 8, outcome, **release, final=False)
     spool.add("c", "f", "draft", time.time() - 7, outcome, project="p", test=True)
     log = CallLog(tmp_path / "calls.db")
     assert ids(log) == ["c", "b", "a"]

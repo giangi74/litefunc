@@ -69,7 +69,7 @@ def deployments(make, data, project):
         (other / "functions/f/draft" / file.name).write_bytes(file.read_bytes())
     publish(other, "f")
     for owner, name in (("p", "live"), ("p", "trial"), ("q", "other")):
-        create_deployment(data, owner, name, {"functions": {"f": "0001"}, "chains": {}, "variables": None})
+        create_deployment(data, owner, name, {"functions": {"f": "1"}, "chains": {}, "variables": None})
 
 
 @pytest.mark.parametrize("given, live, trial, whole, read, releases", [
@@ -252,5 +252,5 @@ def test_the_terminal_leaves_a_row(data, environments, make, monkeypatch, capsys
     del published["time"], created["time"]
     nobody = {"token": None, "name": None}
     assert created == nobody | {"action": "token.create", "project": None, "target": None, "detail": f"casa ({token.id}): management", "status": 201}
-    assert published == nobody | {"action": "function.publish", "project": "p", "target": "f", "detail": "0001", "status": 200}
+    assert published == nobody | {"action": "function.publish", "project": "p", "target": "f", "detail": "1", "status": 200}
     assert all(secret.encode() not in file.read_bytes() for file in (data / "actions").iterdir())

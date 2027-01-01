@@ -218,7 +218,7 @@ def publish(project: Path, name: str, lock: str | None = None) -> str:
             if file.is_file():
                 file.chmod(file.stat().st_mode & ~0o222)
         latest = max((int(v.name) for v in versions.iterdir() if v.name.isdigit()), default=0)
-        number = f"{latest + 1:04d}"
+        number = str(latest + 1)
         if lock is not None:
             file = versions / f"{copy.name}.lock"
             file.write_text(lock, encoding="utf-8")

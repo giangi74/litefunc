@@ -1,12 +1,12 @@
 /** The page with all the projects, and the one of a project: what they contain and what is in service. */
 
 import {
-  $, accessSign, address, api, callsText, canLeavePage, chip, contentsText, countText, el, errorText, formatDate, icon, itemChip, launchIcon, notIsolated, part, project, queued, readServer, serviceChips, setAddress, showPage, stoppedPart, t, variablesChip,
+  $, accessSign, address, api, callsText, canLeavePage, chip, contentsText, countText, el, errorText, formatDate, icon, itemChip, launchIcon, notIsolated, part, project, queued, readServer, serviceChips, setAddress, showPage, stoppedPart, t, variablesChip, versionName, versionPart,
 } from "./console.js";
 import { createdOn } from "./deployments.js";
 
 /** The active version of a deployment, in its label. */
-const activePart = (version, problem) => part("version", version, t(problem ? "deployment.stopped" : "deployment.in_service", { version }));
+const activePart = (version, problem) => versionPart(version, t(problem ? "deployment.stopped" : "deployment.in_service", { version }));
 
 const PARTS = {
   deployments: ({ name, active, functions, chains, variables, problem, calls, errors }) => [
@@ -18,7 +18,7 @@ const PARTS = {
   ],
   functions: ({ name, tags, latest, scheduled, public: open, deployments }) => [
     [
-      itemChip(`functions/${name}`, [latest ? part("version", latest, `${t("header.latest")}: ${latest}`) : part("none", t("header.never"))], launchIcon(scheduled)),
+      itemChip(`functions/${name}`, [latest ? versionPart(latest, `${t("header.latest")}: ${versionName(latest)}`) : part("none", t("header.never"))], launchIcon(scheduled)),
       ...(scheduled ? [] : [accessSign(open)]), ...tags.map((tag) => el("span", { class: "tag" }, tag)),
     ],
     inService(serviceChips(deployments, latest, open)),

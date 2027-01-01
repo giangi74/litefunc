@@ -129,7 +129,7 @@
   <li>Accanto a <b>Deployment</b> premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#add"/></svg> <b>Nuovo deployment</b> e scrivi il nome, per esempio <code>negozio</code>: sotto leggi come inizieranno gli indirizzi.</li>
   <li>Spunta le funzioni e le catene da includere. Per ogni funzione la versione è l'ultima se non ne scegli un'altra; una funzione mai pubblicata non si può includere.</li>
   <li>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#go"/></svg> <b>Crea e controlla</b>. Si apre una pagina che dice che cosa cambia: niente è ancora attivo.</li>
-  <li>Leggi <b>Da controllare prima</b> se c'è. Poi conferma in basso con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> «Attiva la 0001»: da quel momento la versione risponde alle chiamate. Con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#cancel"/></svg> <b>Annulla</b> la versione resta nel deployment e la attivi quando vuoi, con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Attiva</b> nella sua riga.</li>
+  <li>Leggi <b>Da controllare prima</b> se c'è. Poi conferma in basso con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> «Attiva la v1»: da quel momento la versione risponde alle chiamate. Con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#cancel"/></svg> <b>Annulla</b> la versione resta nel deployment e la attivi quando vuoi, con <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Attiva</b> nella sua riga.</li>
 </ol>
 <p>Se qualcosa non va, per esempio un nome già usato, la pagina dice perché e le scelte restano. Se passi a un'altra pagina prima di averla creata, la console chiede se scartare ciò che hai scelto.</p>
 <p>Prima di attivare, la pagina ti avvisa. Dice quali indirizzi smetteranno di rispondere, quali risponderanno a chiunque o solo a chi ha un token, quali funzioni tornano a una versione più vecchia, quali variabili mancheranno (anche tra quelle richieste da una funzione), quali funzioni partiranno a orario, quali non partiranno più o resteranno sospese, che cosa non è mai stato provato o ha fallito l'ultima prova. <b>Vedi le modifiche</b> mostra le righe cambiate. Una versione che non può rispondere non si può attivare e la pagina dice perché.</p>
@@ -165,7 +165,7 @@ with urllib.request.urlopen(request) as response:
 </code></pre>
 <p>Serve anche se chiami dallo stesso computer. Al posto di <code>lf_...</code> metti il segreto. Tienilo in una variabile d'ambiente (come <code>TOKEN</code> qui sopra): non nel codice e non nell'indirizzo. La funzione non lo riceve.</p>
 <p>L'indirizzo intero è nella pagina del deployment, accanto al nome della funzione: <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#copy"/></svg> <b>Copia</b> lo mette negli appunti.</p>
-<p>A chi presenta un token con <code>call</code> la risposta dice anche quale versione ha risposto, nell'intestazione <code>x-deployment</code>: per esempio <code>negozio/0002</code>.</p>
+<p>A chi presenta un token con <code>call</code> la risposta dice anche quale versione ha risposto, nell'intestazione <code>x-deployment</code>: per esempio <code>negozio/2</code>.</p>
 
 <h3>Farla rispondere a chiunque</h3>
 <p>A volte chi chiama non può avere un token: chi segue un collegamento o invia un modulo dal tuo sito o un servizio che ti avvisa quando succede qualcosa. In quel caso rendi pubblica la funzione. Non basta invece per uno script nelle pagine del tuo sito se il sito ha un altro indirizzo: di norma il browser non gli lascia leggere la risposta.</p>
@@ -173,7 +173,7 @@ with urllib.request.urlopen(request) as response:
   <li>Nella scheda <b>Impostazioni</b>, alla voce <b>Chi può chiamarla</b>, scegli <b>Chiunque</b> e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#save"/></svg> <b>Salva</b>. In <code>function.yaml</code> compare <code>public: true</code>.</li>
   <li>Premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#publish"/></svg> <b>Pubblica</b>. Chi chiama riceve ancora la risposta di prima.</li>
   <li>In alto apri l'elenco dei deployment e premi <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#deployments"/></svg> «Metti in negozio». Se la funzione non è ancora in nessun deployment premi <b>Metti online</b>.</li>
-  <li>La pagina che si apre avvisa che l'indirizzo «risponderà a chiunque, senza token». Se è ciò che vuoi, conferma con «Attiva la 0002».</li>
+  <li>La pagina che si apre avvisa che l'indirizzo «risponderà a chiunque, senza token». Se è ciò che vuoi, conferma con «Attiva la v2».</li>
 </ol>
 <p>Da quel momento risponde a tutta Internet se il server è raggiungibile. Lo ricorda <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#public"/></svg>, il mondo, accanto al nome nella pagina del progetto e in quella del deployment. C'è anche la scritta <b>Senza token</b> sopra il titolo della funzione. Se invece serve un token c'è <svg class="icon" aria-hidden="true"><use href="/console/icons.svg#token"/></svg>, la chiave, con la scritta <b>Con token</b>. Per tornare indietro scegli <b>Chi ha un token</b> e ripeti gli stessi passi oppure riattiva la versione di prima.</p>
 <p>Una funzione pubblica può essere chiamata quante volte si vuole. Così riempie la coda del suo deployment: con troppe chiamate, anche le altre funzioni di quel deployment rispondono 503. Un limite si mette nel proxy, il programma che riceve le richieste da Internet e le passa a LiteFunc.</p>
@@ -603,7 +603,7 @@ def handler(event, context):
 <p>Si registra tutto ciò che cambia qualcosa o esegue codice, per esempio pubblicare una funzione, attivare una versione, salvare un file, fare una prova, creare o revocare un token. Ciò che si legge soltanto no, tranne i valori delle variabili e le registrazioni del <a href="/console/guide/it.html#debug">debug</a>. Si registra anche un tentativo che non riesce, a meno che la richiesta non avesse un token valido: non si sa di chi è. Le chiamate alle funzioni sono nel <a href="/console/guide/it.html#log">Log</a>.</p>
 <ul>
   <li><b>Token</b>: il nome e, accanto, l'identificativo. Due token possono avere lo stesso nome. <b>Terminale</b>, senza identificativo, indica i comandi <code>litefunc token create</code> e <code>litefunc publish</code>, che si registrano solo se riescono.</li>
-  <li><b>Azione</b>: che cosa è stato fatto. Sotto ci può essere un dettaglio: la versione di prima e quella di dopo (come <code>0001 → 0002</code>), il numero di una versione nuova, un nome nuovo, i file, i permessi di un token nuovo. Se i file sono più di cinque leggi i primi cinque e quanti sono gli altri. I segreti dei token e il contenuto dei file non ci sono mai: se qualcuno mette per sbaglio il segreto di un token in un indirizzo, al suo posto c'è <code>?</code>. Nemmeno i valori delle variabili, tranne in un caso, spiegato più sotto.</li>
+  <li><b>Azione</b>: che cosa è stato fatto. Sotto ci può essere un dettaglio: la versione di prima e quella di dopo (come <code>v1 → v2</code>), il numero di una versione nuova, un nome nuovo, i file, i permessi di un token nuovo. Se i file sono più di cinque leggi i primi cinque e quanti sono gli altri. I segreti dei token e il contenuto dei file non ci sono mai: se qualcuno mette per sbaglio il segreto di un token in un indirizzo, al suo posto c'è <code>?</code>. Nemmeno i valori delle variabili, tranne in un caso, spiegato più sotto.</li>
   <li><b>Dove</b>: il progetto e ciò che l'azione riguardava.</li>
   <li><b>Esito</b>: «Rifiutata 403» vuol dire che il token non aveva il permesso. Ogni altro errore è «Non riuscita», con il suo numero.</li>
 </ul>
@@ -840,11 +840,11 @@ ask("POST", "/deployments/live/activate", change)
 <table class="operations">
   <thead><tr><th>Operazione</th><th>Che cosa fa</th><th>Permesso</th></tr></thead>
   <tbody>
-    <tr><td><code>POST /api/projects/shop/<wbr>functions/orders/<wbr>publish</code></td><td>Pubblica la bozza. Risponde <code>{"version": "0004"}</code>.</td><td><code>deploy</code>, anche su un solo deployment</td></tr>
-    <tr><td><code>POST /api/projects/shop/<wbr>deployments</code></td><td>Crea un deployment con la sua prima versione, da attivare: <code>{"name": "live", "functions": {"orders": "0004"}, "chains": {}, "variables": "produzione"}</code>. Per ogni catena vanno il nome e il testo, per esempio <code>{"invoices": "steps: …"}</code>; senza variabili si scrive <code>null</code>.</td><td><code>deploy</code> sul progetto</td></tr>
+    <tr><td><code>POST /api/projects/shop/<wbr>functions/orders/<wbr>publish</code></td><td>Pubblica la bozza. Risponde <code>{"version": "4"}</code>.</td><td><code>deploy</code>, anche su un solo deployment</td></tr>
+    <tr><td><code>POST /api/projects/shop/<wbr>deployments</code></td><td>Crea un deployment con la sua prima versione, da attivare: <code>{"name": "live", "functions": {"orders": "4"}, "chains": {}, "variables": "produzione"}</code>. Per ogni catena vanno il nome e il testo, per esempio <code>{"invoices": "steps: …"}</code>; senza variabili si scrive <code>null</code>.</td><td><code>deploy</code> sul progetto</td></tr>
     <tr><td><code>POST /api/deployments/live/<wbr>versions</code></td><td>Aggiunge una versione: gli stessi dati, senza <code>name</code>.</td><td><code>deploy</code></td></tr>
-    <tr><td><code>GET /api/deployments/live/<wbr>versions/0012/run/orders</code></td><td>Prova una funzione o una catena di quella versione, senza attivarla. Metodo e dati sono quelli di una chiamata vera.</td><td><code>deploy</code></td></tr>
-    <tr><td><code>POST /api/deployments/live/<wbr>activate</code></td><td>Attiva una versione: <code>{"version": "0012", "active": "0011"}</code>. In <code>active</code> va quella attiva adesso o <code>null</code> se non ce n'è.</td><td><code>deploy</code></td></tr>
+    <tr><td><code>GET /api/deployments/live/<wbr>versions/12/run/orders</code></td><td>Prova una funzione o una catena di quella versione, senza attivarla. Metodo e dati sono quelli di una chiamata vera.</td><td><code>deploy</code></td></tr>
+    <tr><td><code>POST /api/deployments/live/<wbr>activate</code></td><td>Attiva una versione: <code>{"version": "12", "active": "11"}</code>. In <code>active</code> va quella attiva adesso o <code>null</code> se non ce n'è.</td><td><code>deploy</code></td></tr>
     <tr><td><code>PUT /api/deployments/live/<wbr>paused/report</code><br><code>DELETE /api/deployments/live/<wbr>paused/report</code></td><td>Sospende una funzione a orario o la riprende.</td><td><code>deploy</code></td></tr>
     <tr><td><code>PUT /api/deployments/live/<wbr>debug/orders</code><br><code>DELETE /api/deployments/live/<wbr>debug/orders</code></td><td>Accende il <a href="/console/guide/it.html#debug">debug</a> di una funzione o lo spegne. Per accenderlo si mandano i due limiti, <code>{"minutes": 60, "calls": 100}</code>: al massimo 720 minuti e 500 chiamate. Se è già acceso riparte da zero.</td><td>un token di gestione</td></tr>
     <tr><td><code>DELETE /api/deployments/live/<wbr>debug/orders/<wbr>recordings</code></td><td>Elimina le registrazioni della funzione in quel deployment e spegne il debug se è acceso.</td><td>un token di gestione</td></tr>
@@ -902,7 +902,7 @@ ask("POST", "/deployments/live/activate", change)
   "cpu": 3.1, "memory": 118000000, "memory_limit": 8000000000,
   "queue": {"running": 2, "waiting": 0, "refused": 0},
   "disks": [{"name": "data", "free": 52000000000, "total": 100000000000}],
-  "deployments": [{"name": "live", "project": "shop", "version": "0012", "ready": true}],
+  "deployments": [{"name": "live", "project": "shop", "version": "12", "ready": true}],
   "functions": [{"deployment": "live", "name": "orders", "kind": "function", "ready": true,
                  "calls": 120, "failed": 2, "rejected": 5, "slow_ms": 340}],
   "schedules_checked": "2026-12-27T16:20:00Z",

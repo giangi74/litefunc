@@ -31,7 +31,7 @@ def publish_example(data, project, deploy, environments, monkeypatch):
 
 def test_hello(publish_example, capsys):
     client = publish_example("hello")
-    assert capsys.readouterr().out == "p/hello 0001\n"
+    assert capsys.readouterr().out == "p/hello 1\n"
     assert client.get("/d/hello").json() == {"message": "Hello, world!"}
     assert TestClient(client.app).get("/d/hello").status_code == 200  # it is public
     assert client.get("/d/hello", params={"name": "Ada"}).json() == {"message": "Hello, Ada!"}

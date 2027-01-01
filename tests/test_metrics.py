@@ -40,13 +40,13 @@ def outcome(status=200, ms=5):
 def test_what_counts_as_finished(tmp_path):
     log, now = CallLog(tmp_path / "r.db"), time.time()
     d = {"project": "p", "deployment": "d"}
-    log.add("long", "f", "0001", now - 900, outcome(504, 900_000), **d)  # began long ago, has just ended
-    log.add("first", "f", "0001", now - 20, outcome(500, 10), **d, final=False)
-    log.add("second", "f", "0001", now - 10, outcome(200, 20), **d, attempt=2)
-    log.add("bad", "f", "0001", now, outcome(422, 30), **d)
-    log.add("chain", "chains/c", "0001", now, outcome(), **d)
-    log.add("trial", "f", "0001", now, outcome(500), **d, test=True)
-    log.add("scheduled", "f", "0001", now, outcome(500), **d, schedule=1)
+    log.add("long", "f", "1", now - 900, outcome(504, 900_000), **d)  # began long ago, has just ended
+    log.add("first", "f", "1", now - 20, outcome(500, 10), **d, final=False)
+    log.add("second", "f", "1", now - 10, outcome(200, 20), **d, attempt=2)
+    log.add("bad", "f", "1", now, outcome(422, 30), **d)
+    log.add("chain", "chains/c", "1", now, outcome(), **d)
+    log.add("trial", "f", "1", now, outcome(500), **d, test=True)
+    log.add("scheduled", "f", "1", now, outcome(500), **d, schedule=1)
     log.db.execute("INSERT INTO calls (id, function, start, duration_ms, status, deployment) VALUES ('old', 'f', ?, 1, 500, 'd')", (now,))
     assert log.finished(now - 300) == {
         ("d", "f"): {"calls": 3, "failed": 1, "rejected": 1, "slow_ms": 900_000},
@@ -59,13 +59,13 @@ def test_last_start_of_a_schedule(tmp_path):
     log, now = CallLog(tmp_path / "r.db"), time.time()
     d = {"project": "p", "deployment": "d", "schedule": 1}
     assert log.last_start("p", "d", "f", 1) is None
-    log.add("skipped", "f", "0001", now - 60, outcome(409), **d)
-    log.add("long", "f", "0001", now - 120, outcome(200), **d)  # ends after the one that was skipped because of it
+    log.add("skipped", "f", "1", now - 60, outcome(409), **d)
+    log.add("long", "f", "1", now - 120, outcome(200), **d)  # ends after the one that was skipped because of it
     assert log.last_start("p", "d", "f", 1) == (now - 60, 409)
-    log.add("attempt", "f", "0001", now - 5, outcome(500), **d, final=False)
-    log.add("trial", "f", "0001", now, outcome(500), **d, test=True)
+    log.add("attempt", "f", "1", now - 5, outcome(500), **d, final=False)
+    log.add("trial", "f", "1", now, outcome(500), **d, test=True)
     assert log.last_start("p", "d", "f", 1) == (now - 60, 409)
-    log.add("retried", "f", "0001", now - 3, outcome(200), **d, attempt=2)
+    log.add("retried", "f", "1", now - 3, outcome(200), **d, attempt=2)
     assert log.last_start("p", "d", "f", 1) == (now - 3, 200)
     assert log.last_start("p", "d", "f", 2) is None and log.last_start("p", "other", "f", 1) is None
     assert log.last_start("other", "d", "f", 1) is None  # a deleted project may have used the same names
@@ -92,16 +92,16 @@ def asked_at_once(*questions) -> list:
 
 def test_two_readings_at_once(tmp_path):
     log, now = CallLog(tmp_path / "r.db"), time.time()
-    log.add("a", "f", "0001", now, outcome(200), project="p", deployment="d", schedule=1)
-    log.add("b", "g", "0001", now, outcome(500), project="p", deployment="d", schedule=1)
+    log.add("a", "f", "1", now, outcome(200), project="p", deployment="d", schedule=1)
+    log.add("b", "g", "1", now, outcome(500), project="p", deployment="d", schedule=1)
     assert not asked_at_once((lambda: log.last_start("p", "d", "f", 1), (now, 200)), (lambda: log.last_start("p", "d", "g", 1), (now, 500)))
 
 
 def test_two_dashboards_at_once(tmp_path):
     log, now = CallLog(tmp_path / "r.db"), time.time()
     for n in range(20):
-        log.add(f"p{n}", "f", "0001", now, outcome(200), project="p", deployment="d")
-        log.add(f"q{n}", "f", "0001", now, outcome(500), project="q", deployment="d")
+        log.add(f"p{n}", "f", "1", now, outcome(200), project="p", deployment="d")
+        log.add(f"q{n}", "f", "1", now, outcome(500), project="q", deployment="d")
 
     def stats(project):
         return log.stats(project, {"d"}, set(), [now - 60], tests=False)["totals"]
@@ -178,7 +178,7 @@ def test_a_healthy_service(client, data, project, make, write_chain, deploy):
     assert all(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", found[key]) for key in ("token_expires", "schedules_checked"))
 
     log = client.app.state.console.history
-    log.add("s", "report", "0001", 1_800_000_000, outcome(500), project="p", deployment="d", schedule=1)
+    log.add("s", "report", "1", 1_800_000_000, outcome(500), project="p", deployment="d", schedule=1)
     [row] = metrics_of(client.app, data)["schedules"]
     assert (row["last"], row["status"]) == ("2027-01-15T08:00:00Z", 500)
 
@@ -263,7 +263,7 @@ def test_missing_project(client, data, project, make, write_chain, deploy):
 
 def test_missing_version(client, data, project, make, write_chain, deploy):
     service(project, make, write_chain, deploy)
-    shutil.rmtree(project / "functions/f/versions/0002")  # the one in the deployment
+    shutil.rmtree(project / "functions/f/versions/2")  # the one in the deployment
     found = metrics_of(client.app, data)
     assert found["deployments"][0]["ready"] is True
     assert {f["name"]: f["ready"] for f in found["functions"]} == {"c": False, "f": False, "report": True}
@@ -275,19 +275,19 @@ def two_deployments(data, deploy) -> None:
 
 
 @pytest.mark.parametrize("damage, owner, version", [
-    ("version", "p", "0001"), ("every version", None, "0001"), ("missing", "p", "0009"), ("junk", "p", None), ("unreadable", "p", None),
+    ("version", "p", "1"), ("every version", None, "1"), ("missing", "p", "9"), ("junk", "p", None), ("unreadable", "p", None),
 ])  # fmt: skip
 def test_damaged_deployment(client, data, deploy, damage, owner, version):
     two_deployments(data, deploy)
     folder = data / "deployments/d"
     if damage in ("version", "every version"):
         if damage == "version":
-            shutil.copy(folder / "versions/0001.yaml", folder / "versions/0002.yaml")
-        file = folder / "versions/0001.yaml"
+            shutil.copy(folder / "versions/1.yaml", folder / "versions/2.yaml")
+        file = folder / "versions/1.yaml"
         file.chmod(0o644)
         file.write_text("{")
     elif damage == "missing":
-        (folder / "active").write_text("0009")
+        (folder / "active").write_text("9")
     elif damage == "junk":
         (folder / "active").write_text("\udcff /secret/path", errors="surrogateescape")
     else:
@@ -298,7 +298,7 @@ def test_damaged_deployment(client, data, deploy, damage, owner, version):
     found = metrics_of(client.app, data)
     assert found["deployments"] == [
         {"name": "d", "project": owner, "version": version, "ready": False},
-        {"name": "other", "project": "p", "version": "0001", "ready": True},
+        {"name": "other", "project": "p", "version": "1", "ready": True},
     ]
     assert [(f["deployment"], f["ready"]) for f in found["functions"]] == [("other", True)]
 
@@ -330,8 +330,8 @@ def test_every_schedule_stopped(client, data, project, make, write_chain, deploy
 def test_damaged_options(data, environments, deploy, project):
     """No schedule starts, and it is not what the user wants: who has some must be warned."""
     deploy("f")
-    create_deployment(data, "p", "plain", {"functions": {"f": "0001"}, "chains": {}, "variables": None})
-    activate(data, "plain", "0001")
+    create_deployment(data, "p", "plain", {"functions": {"f": "1"}, "chains": {}, "variables": None})
+    activate(data, "plain", "1")
     deploy("report", yaml="schedule: {timezone: Europe/Rome, times: [{cron: '0 7 * * *'}]}")
     (data / "settings.json").write_text("{")
     found = metrics_of(create_app(data, environments), data)
@@ -377,9 +377,9 @@ def test_a_refused_outcome_of_a_schedule_is_seen(client, data, deploy, monkeypat
     deploy("f", yaml=DAILY)
     log = client.app.routes[-1].endpoint.call_log
     launch = {"project": "p", "deployment": "d", "schedule": 1}
-    log.add("yesterday", "f", "0001", time.time() - 86400, outcome(200), **launch)
+    log.add("yesterday", "f", "1", time.time() - 86400, outcome(200), **launch)
     log_takes(0)
-    log.add("today", "f", "0001", time.time(), outcome(500), **launch)
+    log.add("today", "f", "1", time.time(), outcome(500), **launch)
     log_takes(None)
     later = time.time() + 8 * 3600  # for example, the computer has slept
     monkeypatch.setattr(time, "time", lambda: later)
@@ -395,7 +395,7 @@ def test_a_log_that_cannot_grow(client, data, deploy):
     pages = log.db.execute("PRAGMA page_count").fetchone()[0]
     log.db.execute(f"PRAGMA max_page_count = {pages}")
     big = Outcome(200, None, {}, b"", None, "x" * 100_000, 5)
-    client.app.routes[-1].endpoint.call_log.add("big", "f", "0001", time.time(), big, project="p", deployment="d")
+    client.app.routes[-1].endpoint.call_log.add("big", "f", "1", time.time(), big, project="p", deployment="d")
     assert reader(client.app, data).get("/api/metrics").status_code == 500
 
 
@@ -443,9 +443,9 @@ def test_an_old_sample_is_not_repeated(cgroup, data, environments):
 @pytest.mark.parametrize("part, key", [("functions", 'API_KEY = "SECRET-code"'), ("chains", "return SECRET /Users/x/path")])
 def test_nothing_private_comes_out_of_a_damaged_key(client, data, deploy, part, key):
     deploy("f", yaml=DAILY)
-    version = data / "deployments/d/versions/0001.yaml"
+    version = data / "deployments/d/versions/1.yaml"
     content = yaml.safe_load(version.read_text())
-    content[part][key] = "0001" if part == "functions" else "steps: [{function: f}]"
+    content[part][key] = "1" if part == "functions" else "steps: [{function: f}]"
     version.chmod(0o644)
     version.write_text(yaml.safe_dump(content))
     found = metrics_of(client.app, data)
@@ -458,7 +458,7 @@ def test_nothing_private_comes_out_of_a_damaged_key(client, data, deploy, part, 
 def test_nothing_private_comes_out_of_the_log(client, data, deploy, column, schedule):
     deploy("f", yaml=DAILY)
     log = client.app.state.console.history
-    log.add("x", "f", "0001", time.time(), outcome(), project="p", deployment="d", schedule=schedule)
+    log.add("x", "f", "1", time.time(), outcome(), project="p", deployment="d", schedule=schedule)
     log.db.execute(f"UPDATE calls SET {column} = 'SECRET-log'")
     r = reader(client.app, data).get("/api/metrics")
     assert r.status_code == 500 and "SECRET" not in r.text, r.text
@@ -478,13 +478,13 @@ def test_nothing_private_comes_out(client, data, project, write_chain, deploy):
         assert "SECRET" not in r.text and str(data) not in r.text and str(data.resolve()) not in r.text, r.text
 
     clean()
-    version = data / "deployments/d/versions/0001.yaml"
+    version = data / "deployments/d/versions/1.yaml"
     content = yaml.safe_load(version.read_text())
     content["chains"]["broken"] = "steps: SECRET-chain"
     version.chmod(0o644)
     version.write_text(yaml.safe_dump(content))
     clean()
-    file = project / "functions/f/versions/0001/function.yaml"
+    file = project / "functions/f/versions/1/function.yaml"
     file.chmod(0o644)
     file.write_text("SECRET-settings: [")
     clean()
@@ -493,7 +493,7 @@ def test_nothing_private_comes_out(client, data, project, write_chain, deploy):
     clean()
     (data / "deployments/d/active").write_text("SECRET-active")
     clean()
-    (data / "deployments/d/active").write_text("0001")
+    (data / "deployments/d/active").write_text("1")
     version.write_text("project: /SECRET/project\nfunctions: {}\nchains: {}\n")
     clean()
     version.write_text("SECRET-version: [")

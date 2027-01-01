@@ -65,10 +65,10 @@ def test_health(client):
 def test_sum_and_call_log(client, deploy, data):
     deploy("sum", SUM)
     r = client.post("/d/sum", json={"a": 2, "b": 3})
-    assert (r.status_code, r.text, r.headers["x-version"]) == (200, "5", "0001")
+    assert (r.status_code, r.text, r.headers["x-version"]) == (200, "5", "1")
     row = CallLog(data / "calls.db").recent()[0]
     assert (row["id"], row["function"], row["version"], row["status"], row["error"]) == (
-        r.headers["x-call-id"], "sum", "0001", 200, None,
+        r.headers["x-call-id"], "sum", "1", 200, None,
     )  # fmt: skip
 
 
@@ -77,7 +77,7 @@ def test_new_version_applies_at_once(client, deploy):
     assert client.get("/d/f").text == "1"
     deploy("f", "def handler(event, context): return 2")
     r = client.get("/d/f")
-    assert (r.text, r.headers["x-version"]) == ("2", "0002")
+    assert (r.text, r.headers["x-version"]) == ("2", "2")
 
 
 @pytest.mark.parametrize("url, path", [("/d/f", ""), ("/d/f/", "/"), ("/d/f/a/b", "/a/b"), ("/d/f/citt%C3%A0", "/città")])
@@ -116,7 +116,7 @@ def test_malformed_form(client, deploy):
 def test_not_found_says_why(client, deploy, data, make):
     deploy("f", "def handler(e, c): return 1")
     make("never-published")
-    create_deployment(data, "p", "idle", {"functions": {"f": "0001"}, "chains": {}, "variables": None})
+    create_deployment(data, "p", "idle", {"functions": {"f": "1"}, "chains": {}, "variables": None})
     for url, word in {
         "/f": "deployment «f» non esiste", "/idle/f": "nessuna versione attiva", "/d/g": "«g»", "/d/never-published": "«never-published»",
         "/d": "indirizzo", "/d/": "indirizzo", "/chains/c": "«chains»", "/api": "«api»", "/..%2F..%2Fx": "«..»",
@@ -131,7 +131,7 @@ def test_publishing_and_saving_change_no_deployment(client, deploy, make, projec
     publish(project, "f")
     write_chain("c", "f", "f")
     r = client.post("/d/c")
-    assert (client.get("/d/f").text, r.text, r.headers["x-version"], r.headers["x-deployment"]) == ("old", "old", "0001", "d/0001")
+    assert (client.get("/d/f").text, r.text, r.headers["x-version"], r.headers["x-deployment"]) == ("old", "old", "1", "d/1")
 
 
 def test_same_function_in_two_projects(client, make, project, data):
@@ -141,17 +141,17 @@ def test_same_function_in_two_projects(client, make, project, data):
     for name in ("p", "q"):
         create_variables(data / "projects" / name, "v")
         variables_file(data / "projects" / name, "v").write_text(f"WHO={name}")
-        create_deployment(data, name, f"in-{name}", {"functions": {"f": "0001"}, "chains": {}, "variables": "v"})
-        activate(data, f"in-{name}", "0001")
+        create_deployment(data, name, f"in-{name}", {"functions": {"f": "1"}, "chains": {}, "variables": "v"})
+        activate(data, f"in-{name}", "1")
     assert (client.get("/in-p/f").text, client.get("/in-q/f").text) == ("p", "q")
     log = CallLog(data / "calls.db")
     assert [(r["project"], r["deployment"], r["deployment_version"], r["test"]) for r in log.recent("f")] == [
-        ("q", "in-q", "0001", 0), ("p", "in-p", "0001", 0),
+        ("q", "in-q", "1", 0), ("p", "in-p", "1", 0),
     ]  # fmt: skip
     assert [len(log.recent("f", project=p)) for p in ("p", "q", "r")] == [1, 1, 0]
 
 
-@pytest.mark.parametrize("missing", ["functions/f/versions/0001", "variables/v.env"])
+@pytest.mark.parametrize("missing", ["functions/f/versions/1", "variables/v.env"])
 def test_missing_piece_of_a_deployment(client, deploy, project, missing):
     create_variables(project, "v")
     deploy("f", "def handler(e, c): return 1")
@@ -164,7 +164,7 @@ def test_method_not_allowed(client, deploy):
     deploy("f", ECHO)
     r = client.delete("/d/f")
     assert error(r, 405)["function"] == "f"
-    assert (r.headers["allow"], r.headers["x-version"]) == ("GET, POST", "0001")
+    assert (r.headers["allow"], r.headers["x-version"]) == ("GET, POST", "1")
 
 
 def test_methods_chosen_by_the_function(client, deploy):
@@ -291,7 +291,7 @@ RETRY = "retry: {attempts: 2, wait: 0}"
 def test_a_function_knows_its_call(client, deploy):
     deploy("f", ABOUT)
     r = client.get("/d/f")
-    assert r.json() == [r.headers["x-call-id"], "f", "0001", "d", False, 1, None]
+    assert r.json() == [r.headers["x-call-id"], "f", "1", "d", False, 1, None]
 
 
 def test_retry_until_it_works(client, deploy, data, flaky):
@@ -534,7 +534,7 @@ def test_scheduled_function_has_no_address(client, deploy, write_chain, data):
 
 def test_library_that_cannot_be_installed_is_not_retried(client, deploy, make, project, data):
     deploy("f", yaml=RETRY)
-    version = project / "functions/f/versions/0001"
+    version = project / "functions/f/versions/1"
     version.chmod(0o755)
     (version / "requirements.txt").chmod(0o644)
     (version / "requirements.txt").write_text("--no-index\nmissing==1.0\n")
@@ -580,8 +580,8 @@ def test_a_busy_deployment_does_not_refuse_the_others(deploy, data, environments
     outside.open.clear()
     deploy("slow", f"def handler(event, context):\n    {outside.ask("'here'")}")
     deploy("f", "def handler(event, context): return 1")
-    create_deployment(data, "p", "other", {"functions": {"f": "0001"}, "chains": {}, "variables": None})
-    activate(data, "other", "0001")
+    create_deployment(data, "p", "other", {"functions": {"f": "1"}, "chains": {}, "variables": None})
+    activate(data, "other", "1")
     app = create_app(data, environments)
 
     async def scenario():
@@ -601,7 +601,7 @@ def test_a_busy_deployment_does_not_refuse_the_others(deploy, data, environments
 def test_one_deployment_uses_every_place(deploy, data, environments, outside):
     outside.open.clear()
     deploy("slow", f"def handler(event, context):\n    {outside.ask("'here'")}")
-    create_deployment(data, "p", "off", {"functions": {"slow": "0001"}, "chains": {}, "variables": None})  # no version is active
+    create_deployment(data, "p", "off", {"functions": {"slow": "1"}, "chains": {}, "variables": None})  # no version is active
     app = create_app(data, environments)
 
     async def scenario():
@@ -618,8 +618,8 @@ def test_one_deployment_uses_every_place(deploy, data, environments, outside):
 
 def test_a_disk_that_does_not_answer_leaves_the_places_as_they_are(deploy, data, environments, monkeypatch):
     deploy("f")
-    create_deployment(data, "p", "other", {"functions": {"f": "0001"}, "chains": {}, "variables": None})
-    activate(data, "other", "0001")
+    create_deployment(data, "p", "other", {"functions": {"f": "1"}, "chains": {}, "variables": None})
+    activate(data, "other", "1")
     engine = create_app(data, environments).routes[-1].endpoint
     asyncio.run(engine.tick())
     assert engine.places.shared
@@ -689,9 +689,9 @@ def test_a_stuck_function_does_not_stop_the_others(deploy, data, environments):
 def test_call_log_keeps_thirty_days(tmp_path):
     call_log = CallLog(tmp_path / "r.db")
     outcome = Outcome(200, None, {}, b"", None, "log", 5)
-    call_log.add("old", "f", "0001", time.time() - 31 * 86400, outcome)
-    call_log.add("newer", "f", "0001", time.time(), outcome)
-    call_log.add("other", "g", "0001", time.time() + 1, outcome)
+    call_log.add("old", "f", "1", time.time() - 31 * 86400, outcome)
+    call_log.add("newer", "f", "1", time.time(), outcome)
+    call_log.add("other", "g", "1", time.time() + 1, outcome)
     assert [r["id"] for r in call_log.recent()] == ["other", "newer"]
     assert [r["id"] for r in call_log.recent("f")] == ["newer"]
     assert len(call_log.recent(limit=1)) == 1
@@ -704,7 +704,7 @@ def test_the_rows_of_the_schedules_wait_for_the_disk(tmp_path, monkeypatch, caps
 
     def add(id, status, **launch):
         clock[0] += 60
-        spool.add(id, "f", "0001", clock[0] - 5, Outcome(status, None, {}, b"", None, "log of " + id, 5), **launch)
+        spool.add(id, "f", "1", clock[0] - 5, Outcome(status, None, {}, b"", None, "log of " + id, 5), **launch)
 
     def attempts():
         return len(capsys.readouterr().err.splitlines())
@@ -733,7 +733,7 @@ def test_not_too_many_rows_wait(tmp_path, log_takes):
     spool = Spool(tmp_path / "engines/main/calls")
     log_takes(0)
     for n in range(1002):
-        spool.add(str(n), "f", "0001", time.time(), Outcome(200, None, {}, b"", None, "", 5), schedule=1)
+        spool.add(str(n), "f", "1", time.time(), Outcome(200, None, {}, b"", None, "", 5), schedule=1)
     log_takes(None)
     spool.retry()
     found = [row["id"] for row in CallLog(tmp_path / "r.db").recent(limit=2000)]
@@ -745,8 +745,8 @@ def test_a_refusal_is_seen_even_during_the_readings(tmp_path, lock):
     """They share the connection, where a thread can clear the error of another before Python has read it."""
     call_log = CallLog(tmp_path / "r.db")
     outcome = Outcome(500, None, {}, b"", None, "", 5)
-    call_log.add("s", "f", "0001", time.time(), outcome, project="p", deployment="d", schedule=1)
-    call_log.add("c", "f", "0001", time.time(), outcome, project="p", deployment="d")
+    call_log.add("s", "f", "1", time.time(), outcome, project="p", deployment="d", schedule=1)
+    call_log.add("c", "f", "1", time.time(), outcome, project="p", deployment="d")
     call_log.db.execute("PRAGMA busy_timeout = 2")
     other = sqlite3.connect(tmp_path / "r.db", autocommit=True)
     other.execute(f"BEGIN {lock}")
@@ -761,7 +761,7 @@ def test_a_refusal_is_seen_even_during_the_readings(tmp_path, lock):
     with ThreadPoolExecutor(2) as pool:
         readings = [pool.submit(read) for _ in range(2)]
         while time.monotonic() < end:
-            if call_log.add("x", "f", "0001", time.time(), outcome):
+            if call_log.add("x", "f", "1", time.time(), outcome):
                 missing.append("writing")
         for reading in readings:
             reading.result()
@@ -784,11 +784,11 @@ def test_older_call_log_gets_the_new_columns(tmp_path):
     with sqlite3.connect(tmp_path / "r.db") as db:
         db.execute("""CREATE TABLE calls (id TEXT PRIMARY KEY, function TEXT, version TEXT, start REAL,
                       duration_ms INTEGER, status INTEGER, error TEXT, log TEXT)""")
-        db.execute("INSERT INTO calls VALUES ('old', 'f', '0001', ?, 5, 200, NULL, 'kept')", (time.time() - 60,))
+        db.execute("INSERT INTO calls VALUES ('old', 'f', '1', ?, 5, 200, NULL, 'kept')", (time.time() - 60,))
     for id in ("a", "b"):  # the second time there is nothing left to add
         extra = {"schedule": 2, "attempt": 3, "token": "0a1b2c3d", "token_name": "caller"} if id == "b" else {}
         CallLog(tmp_path / "r.db").add(
-            id, "f", "0002", time.time(), Outcome(200, None, {}, b"", None, "", 7, 3, 4096), project="p", deployment="d", deployment_version="0001",
+            id, "f", "2", time.time(), Outcome(200, None, {}, b"", None, "", 7, 3, 4096), project="p", deployment="d", deployment_version="1",
             test=id == "b", **extra,
         )  # fmt: skip
     call_log = CallLog(tmp_path / "r.db")
@@ -796,7 +796,7 @@ def test_older_call_log_gets_the_new_columns(tmp_path):
     assert call_log.get("old")["log"] == "kept" and call_log.get("a")["duration_ms"] == 7
     assert call_log.get("old")["ended"] is None and time.time() - 60 < call_log.get("a")["ended"] <= time.time()
     assert [(r["project"], r["deployment"], r["deployment_version"], r["test"]) for r in call_log.recent()] == [
-        ("p", "d", "0001", 1), ("p", "d", "0001", 0), (None, None, None, 0),
+        ("p", "d", "1", 1), ("p", "d", "1", 0), (None, None, None, 0),
     ]  # fmt: skip
     assert [(r["schedule"], r["attempt"]) for r in call_log.recent()] == [(2, 3), (None, 1), (None, 1)]
     assert [(r["token"], r["token_name"]) for r in call_log.recent()] == [("0a1b2c3d", "caller"), (None, None), (None, None)]
@@ -817,13 +817,13 @@ def written(path, content):
 
 @pytest.mark.parametrize("damage, where", [
     (lambda project: shutil.rmtree(project / "functions/f"), "names"),
-    (lambda project: shutil.rmtree(project / "functions/f/versions/0001"), "names"),
-    (written("functions/f/versions/0001/function.yaml", b"timeout: ["), "names"),
+    (lambda project: shutil.rmtree(project / "functions/f/versions/1"), "names"),
+    (written("functions/f/versions/1/function.yaml", b"timeout: ["), "names"),
     (lambda project: (project / "variables/v.env").unlink(), "variables"),
     (written("variables/v.env", b"secret-without-equals"), "variables"),
     (written("variables/v.env", b"A=secret\xff"), "variables"),
     (lambda project: (project / "variables/v.env").chmod(0), "variables"),
-    (lambda project: (project / "functions/f/versions/0001/function.yaml").chmod(0), "names"),
+    (lambda project: (project / "functions/f/versions/1/function.yaml").chmod(0), "names"),
 ])  # fmt: skip
 def test_problems_are_those_of_a_real_call(client, data, project, deploy, write_chain, damage, where):
     create_variables(project, "v")
@@ -876,7 +876,7 @@ def test_who_can_call(anonymous, deploy, data, write_chain):
     write_chain("c", "f")
     deploy("f")
     (data / "projects/q").mkdir()
-    create_deployment(data, "p", "other", {"functions": {"f": "0001"}, "chains": {}, "variables": None})
+    create_deployment(data, "p", "other", {"functions": {"f": "1"}, "chains": {}, "variables": None})
     everything_else = [permission for permission in PERMISSIONS if permission != "call"]
     for headers, status, reason in (
         ({}, 401, "serve un token con il permesso call"),
@@ -903,14 +903,14 @@ def test_who_can_call(anonymous, deploy, data, write_chain):
 def test_a_token_does_not_follow_a_deployment_to_another_project(anonymous, deploy, data, project):
     deploy("f")
     shutil.copytree(project, data / "projects/q")
-    parts = {"functions": {"f": "0001"}, "chains": {}, "variables": None}
+    parts = {"functions": {"f": "1"}, "chains": {}, "variables": None}
     create_deployment(data, "p", "live", parts)
-    activate(data, "live", "0001")
+    activate(data, "live", "1")
     headers = token(data, {"p/live": ["call"]})
     assert anonymous.get("/live/f", headers=headers).status_code == 200
     delete_deployment(data, "live")
     create_deployment(data, "q", "live", parts)
-    activate(data, "live", "0001")
+    activate(data, "live", "1")
     bare(anonymous.get("/live/f", headers=headers), 403)
 
 
@@ -919,7 +919,7 @@ def test_nothing_is_revealed_without_a_token(anonymous, deploy, data, project, w
     deploy("open", yaml="public: true")
     write_chain("c", "f")
     deploy("f", yaml="max_request: 1\nmethods: [GET]")
-    create_deployment(data, "p", "idle", {"functions": {"f": "0001"}, "chains": {}, "variables": None})
+    create_deployment(data, "p", "idle", {"functions": {"f": "1"}, "chains": {}, "variables": None})
 
     def answer(method, url, **request):
         r = anonymous.request(method, url, **request)
@@ -938,10 +938,10 @@ def test_nothing_is_revealed_without_a_token(anonymous, deploy, data, project, w
         assert answer("POST", "/d/f", content=b"x", headers={"content-type": "multipart/form-data"}) == expected
 
     check()
-    settings, deployed = project / "functions/open/versions/0001/function.yaml", data / "deployments/d"
+    settings, deployed = project / "functions/open/versions/1/function.yaml", data / "deployments/d"
     for file, text in (
         (settings, "public: true\ntimeout: ["), (settings, "public: true\nother: 1"), (settings, "public: !!bool x"), (settings, "public: 'true'"),
-        (deployed / "versions/0003.yaml", "project: [private"), (deployed / "active", "x"), (data / "tokens.json", "{"),
+        (deployed / "versions/3.yaml", "project: [private"), (deployed / "active", "x"), (data / "tokens.json", "{"),
     ):  # fmt: skip
         if file.exists():
             file.chmod(0o644)
@@ -955,13 +955,13 @@ def test_a_release_that_cannot_be_loaded_leaves_one_line(anonymous, deploy, data
     callers = ({}, {TOKEN_HEADER: "lf_invented"}, expired_token(data))
     refused = [bare(anonymous.get("/missing/f", headers=headers), 401) for headers in callers]
     assert capsys.readouterr().err == ""
-    file = data / "deployments/d/versions/0001.yaml"
+    file = data / "deployments/d/versions/1.yaml"
     file.chmod(0o644)
     file.write_text("project: [reserved")
     for headers, message in zip(callers, refused, strict=True):
         assert bare(anonymous.get("/d/f", headers=headers), 401) == message
         [line] = capsys.readouterr().err.splitlines()
-        assert "la versione «0001» del deployment «d» non è leggibile" in line and "[reserved" in line
+        assert "la versione «1» del deployment «d» non è leggibile" in line and "[reserved" in line
 
 
 def test_a_name_that_does_not_exist_with_a_token(anonymous, deploy, data):
@@ -973,7 +973,7 @@ def test_a_name_that_does_not_exist_with_a_token(anonymous, deploy, data):
     callers = [(token(data, permissions), shown) for permissions, shown in (
         ({"q": ["read"]}, False), ({"p/d": ["call"]}, False), ({"*": ["call"]}, True), (None, True),
     )]  # fmt: skip
-    file = data / "deployments/d/versions/0001.yaml"
+    file = data / "deployments/d/versions/1.yaml"
     file.chmod(0o644)
     file.write_text("project: [private")
     for headers, shown in callers:
@@ -990,7 +990,7 @@ def test_public_function(anonymous, deploy, data):
         r = anonymous.get("/d/f", headers=headers)
         assert r.status_code == 200 and TOKEN_HEADER not in r.json() and r.headers["x-call-id"], headers
         shown = {name: r.headers.get(name) for name in ("x-version", "x-deployment")}
-        assert shown == ({"x-version": "0001", "x-deployment": "d/0001"} if headers is allowed else {"x-version": None, "x-deployment": None})
+        assert shown == ({"x-version": "1", "x-deployment": "d/1"} if headers is allowed else {"x-version": None, "x-deployment": None})
     (data / "tokens.json").write_text("{")
     r = anonymous.get("/d/f", headers=allowed)
     assert r.status_code == 200 and "x-version" not in r.headers
@@ -1034,7 +1034,7 @@ def test_details_only_with_a_token(anonymous, deploy, data, code, status, shown)
     assert ("for everyone" in message) == shown and not any(word in message for word in ("private", "handler.py", "orders", "tempo"))
     detailed = anonymous.get("/d/orders", headers=token(data, {"p/d": ["call"]}))
     e = error(detailed, status)
-    assert (e["function"], e["deployment"], detailed.headers["x-version"]) == ("orders", "d", "0001")
+    assert (e["function"], e["deployment"], detailed.headers["x-version"]) == ("orders", "d", "1")
     assert shown or e["message"] != message
     log = CallLog(data / "calls.db")
     assert log.get(r.headers["x-call-id"])["error"] == log.get(e["call"])["error"] == e["message"]
@@ -1056,7 +1056,7 @@ def test_a_call_that_stops_before_running_is_found_in_the_log(anonymous, deploy,
     for r, reason in ((broken, "errore interno"), (anonymous.get("/d/f"), "variabili «v»")):
         assert reason not in bare(r, 500)
         row = log.get(r.headers["x-call-id"])
-        assert reason in row["error"] and (row["function"], row["version"], row["status"], row["deployment"]) == ("f", "0001", 500, "d")
+        assert reason in row["error"] and (row["function"], row["version"], row["status"], row["deployment"]) == ("f", "1", 500, "d")
 
 
 def test_a_full_service_says_so_to_everyone(deploy, data, environments):

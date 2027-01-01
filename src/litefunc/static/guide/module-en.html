@@ -139,7 +139,7 @@ def handler(event, context):
     <tr><td><code>context.due</code></td><td>The scheduled start time, a <code>datetime</code> in the schedule's time zone. It is the same in every attempt. <code>None</code> if it did not start on a schedule.</td></tr>
     <tr><td><code>context.previous</code></td><td>The previous scheduled start, for the same time. <code>None</code> otherwise.</td></tr>
     <tr><td><code>context.function</code></td><td>The name of the function.</td></tr>
-    <tr><td><code>context.version</code></td><td>The running version, for example <code>"0003"</code>, or <code>"draft"</code> for the draft.</td></tr>
+    <tr><td><code>context.version</code></td><td>The running version, for example <code>"3"</code>, or <code>"draft"</code> for the draft.</td></tr>
     <tr><td><code>context.deployment</code></td><td>The name of the deployment. <code>None</code> if you run a draft, or a chain from its page.</td></tr>
   </tbody>
 </table>

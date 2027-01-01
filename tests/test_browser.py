@@ -181,8 +181,8 @@ def test_run_publish_and_error_line(console, project):
     expect(console.locator("#outcome")).to_contain_text("OK 200")
     expect(console.locator("#result-body")).to_contain_text("ciao")
     console.click("#publish")
-    expect(console.locator("#latest")).to_have_text("ultima versione 0001")
-    expect(console.locator("#toast")).to_contain_text("creata la versione 0001. Per usarla, aggiungila a un deployment")
+    expect(console.locator("#latest")).to_have_text("ultima versione v1")
+    expect(console.locator("#toast")).to_contain_text("creata la versione 1. Per usarla, aggiungila a un deployment")
     edit(console, "handler.py", "def handler(event, context): return 1 / 0")
     console.keyboard.press("ControlOrMeta+Enter")
     expect(console.locator("#outcome")).to_contain_text("Errore 500")
@@ -1017,21 +1017,21 @@ def test_the_state_has_a_sign(console, data, project, write_chain, scheme):
 
     expect_sign("mai pubblicata", False)
     console.click("#publish")
-    expect(console.locator("#latest")).to_have_text("ultima versione 0001")
+    expect(console.locator("#latest")).to_have_text("ultima versione v1")
     expect_sign("non online", False)
     write_chain("festa", "alfa")
-    parts = {"functions": {"alfa": "0001"}, "chains": {"festa": (project / "chains/festa.yaml").read_text()}, "variables": None}
+    parts = {"functions": {"alfa": "1"}, "chains": {"festa": (project / "chains/festa.yaml").read_text()}, "variables": None}
     console.reload()
     open_chain(console, "festa")
     expect_sign("catena: per usarla, includila in un deployment", False)
     create_deployment(data, "p", "negozio", parts)
-    activate(data, "negozio", "0001")
+    activate(data, "negozio", "1")
     console.reload()
     expect_sign("Online:", True)
     console.click("#functions >> text=alfa")
     expect(console.locator("#title")).to_have_text("alfa")
     expect_sign("Online:", True)
-    shutil.rmtree(project / "functions/alfa/versions/0001")
+    shutil.rmtree(project / "functions/alfa/versions/1")
     console.reload()
     expect(uses(console)).to_contain_text("negozio non risponde")
     expect_sign("non online", False)
@@ -1179,7 +1179,7 @@ def get_zip(page, *options):
 
 def test_function_is_downloaded_with_the_chosen_parts(console, project):
     console.click("#publish")
-    expect(console.locator("#latest")).to_have_text("ultima versione 0001")
+    expect(console.locator("#latest")).to_have_text("ultima versione v1")
     section(console, "Impostazioni")
     console.fill("#timeout", "7")
     more(console, "#download")
@@ -1189,7 +1189,7 @@ def test_function_is_downloaded_with_the_chosen_parts(console, project):
     console.click("#dialog-buttons >> text=Annulla")
     z = get_zip(console)
     assert b"timeout: 7" in z.read("alfa/draft/function.yaml")
-    assert "alfa/versions/0001/handler.py" in z.namelist() and "alfa/logs/calls.csv" not in z.namelist()
+    assert "alfa/versions/1/handler.py" in z.namelist() and "alfa/logs/calls.csv" not in z.namelist()
     assert "alfa/logs/calls.csv" in get_zip(console, "Log di esecuzione", "Storico").namelist()
 
 
@@ -1198,7 +1198,7 @@ def test_zip_is_uploaded_after_a_preview(console, project, tmp_path):
     with zipfile.ZipFile(file, "w") as z:
         for path, text in {
             "alfa/draft/handler.py": "altro", "nuova/draft/handler.py": "def handler(e, c): return 'dallo zip'",
-            "nuova/variables.env": "KEY=segreto\n", "nuova/versions/0001/handler.py": "", "nuova/versions/0002/handler.py": "", "Errata!/draft/handler.py": "",
+            "nuova/variables.env": "KEY=segreto\n", "nuova/versions/1/handler.py": "", "nuova/versions/2/handler.py": "", "Errata!/draft/handler.py": "",
         }.items():  # fmt: skip
             z.writestr(path, text)
     before = draft(project, "handler.py").read_text()
@@ -1266,7 +1266,7 @@ def test_dashboard(console, project, make, deploy, calls):
     console.click("#dialog-buttons >> text=Scarta")
     expect(console.locator("#title")).to_have_text("dashboard")
     expect(console.locator("#calls tr")).to_have_count(1)
-    expect(console.locator("#calls td:nth-child(2)")).to_have_text("d 0001 · caller")
+    expect(console.locator("#calls td:nth-child(2)")).to_have_text("d v1 · caller")
     assert console.url.endswith("#/p/functions/dashboard/log")
     console.click("#open-dashboard")
     expect(console.locator("#dashboard")).to_be_visible()
@@ -1768,7 +1768,7 @@ def test_buttons_with_consequences_have_icon_and_text(console, project):
     }.items():  # fmt: skip
         check(selector, text)
     console.click("#deployment-versions >> text=Attiva")
-    for selector, text in {"#activation-cancel": "Annulla", "#activation-try": "Prova la 0001", "#activation-confirm": "Attiva la 0001"}.items():
+    for selector, text in {"#activation-cancel": "Annulla", "#activation-try": "Prova la v1", "#activation-confirm": "Attiva la v1"}.items():
         check(selector, text)
     console.click("#functions >> text=alfa")
     section(console, "Versioni")
@@ -1862,11 +1862,11 @@ def test_compare_versions(console, project, make):
     expect(handler.locator(".removed .line")).to_have_text("    return '<img src=x onerror=alert(1)>'")  # the latest, at once
     expect(handler.locator(".added .line")).to_have_text("    return 'bozza'")
 
-    console.click("#versions tr:has-text('0001') .square")  # with the draft
+    console.click("#versions tr:has-text('v1') .square")  # with the draft
     expect(handler.locator(".removed .line")).to_have_text("    return 'ciao'")
     expect(handler.locator(".added .line")).to_have_text("    return 'bozza'")
 
-    console.select_option("#diff-to", "0002")  # with another version
+    console.select_option("#diff-to", "2")  # with another version
     expect(handler.locator(".added .line")).to_have_text("    return '<img src=x onerror=alert(1)>'")  # as text
     expect(console.locator("#diff img")).to_have_count(0)
     assert handler.locator("tr:not(.hunk)").all_inner_texts()[0].split("\t")[:2] == ["1", "1"]
@@ -1887,20 +1887,20 @@ def test_compare_versions(console, project, make):
 
     # a second choice before the answer to the first one
     console.evaluate("() => { const f = fetch; window.fetch = async (...a) => { await new Promise((r) => setTimeout(r, 300)); return f(...a); }; }")
-    console.select_option("#diff-from", "0002")
-    console.select_option("#diff-to", "0001")
+    console.select_option("#diff-from", "2")
+    console.select_option("#diff-to", "1")
     expect(handler.locator(".added .line")).to_have_text("    return 'ciao'")
-    expect(console.locator("#diff-to")).to_have_value("0001")
+    expect(console.locator("#diff-to")).to_have_value("1")
 
-    console.select_option("#diff-to", "0002")
-    expect(console.locator("#diff")).to_have_text("Nessuna differenza tra 0002 e 0002.")
+    console.select_option("#diff-to", "2")
+    expect(console.locator("#diff")).to_have_text("Nessuna differenza tra v2 e v2.")
 
     # what changes the versions or the draft compares again
-    console.select_option("#diff-from", "0001")
+    console.select_option("#diff-from", "1")
     console.select_option("#diff-to", "draft")
     expect(handler.locator(".added .line")).to_have_text("    return 'bozza'")
-    console.click("#versions tr:has-text('0001') .load")
-    expect(console.locator("#diff")).to_have_text("Nessuna differenza tra 0001 e bozza.")
+    console.click("#versions tr:has-text('v1') .load")
+    expect(console.locator("#diff")).to_have_text("Nessuna differenza tra v1 e bozza.")
     draft(project, "handler.py").write_text("def handler(event, context):\n    return 'altrove'\n")
     console.click("#publish")
     expect(console.locator("#versions tr")).to_have_count(3)
@@ -1915,13 +1915,13 @@ def test_after_publishing_the_new_version_is_compared(console, project):
     console.reload()
     section(console, "Versioni")
     left = console.locator("#diff-from")
-    expect(left).to_have_value("0002")
+    expect(left).to_have_value("2")
     console.click("#publish")
-    expect(left).to_have_value("0003")
-    left.select_option("0001")
+    expect(left).to_have_value("3")
+    left.select_option("1")
     console.click("#publish")
     expect(console.locator("#versions tr")).to_have_count(4)
-    expect(left).to_have_value("0001")
+    expect(left).to_have_value("1")
 
 
 def test_bringing_a_version_into_the_draft_compares_once(console, project):
@@ -1945,7 +1945,7 @@ def test_versions_published_elsewhere_arrive_in_the_list(console, project):
     publish(project, "alfa")
     console.evaluate("dispatchEvent(new Event('focus'))")
     expect(console.locator("#versions tr")).to_have_count(2)
-    expect(console.locator("#diff-from")).to_have_value("0002")
+    expect(console.locator("#diff-from")).to_have_value("2")
 
 
 def test_versions_are_compared_once(console, project):
@@ -2001,11 +2001,11 @@ def test_opening_versions_writes_nothing(console, project, what):
     console.sent.clear()
     section(console, "Versioni")
     expect(notice).to_have_text("Ci sono modifiche non salvate.Salva e confronta")
-    console.click("#versions tr:has-text('0001') .square")
-    expect(console.locator("#diff-from")).to_have_value("0001")
+    console.click("#versions tr:has-text('v1') .square")
+    expect(console.locator("#diff-from")).to_have_value("1")
     expect(notice).to_be_visible()
-    console.select_option("#diff-to", "0002")  # the draft does not matter here
-    expect(box).to_have_text("Nessuna differenza tra 0001 e 0002.")
+    console.select_option("#diff-to", "2")  # the draft does not matter here
+    expect(box).to_have_text("Nessuna differenza tra v1 e v2.")
     expect(notice).to_have_count(0)
     console.select_option("#diff-to", "draft")
     expect(notice).to_be_visible()
@@ -2037,8 +2037,8 @@ def test_version_into_draft_and_draft_set_aside(console, project, make):
     expect(console.locator("#stash-title")).to_be_hidden()
     console.click("#versions .load")
     expect(console.locator("#toast")).to_contain_text("Quella di prima è in «Da parte»")
-    expect(console.locator("#stashes td").first).to_have_text("bozza prima della 0001")
-    expect(console.locator("#latest")).to_have_text("ultima versione 0001")
+    expect(console.locator("#stashes td").first).to_have_text("bozza prima della v1")
+    expect(console.locator("#latest")).to_have_text("ultima versione v1")
     section(console, "Impostazioni")
     expect(console.locator("#timeout")).to_have_value("30")
     section(console, "Codice")
@@ -2065,7 +2065,7 @@ def test_version_into_draft_and_draft_set_aside(console, project, make):
     console.click("#stashes >> text=Elimina >> nth=1")
     console.click("#dialog-buttons .primary")
     expect(console.locator("#stashes tr")).to_have_count(1)
-    expect(console.locator("#diff-from")).to_have_value("0001")  # what it was showing is gone
+    expect(console.locator("#diff-from")).to_have_value("1")  # what it was showing is gone
     expect(console.locator("#diff details", has_text="handler.py").locator(".removed .line")).to_have_text("    return 'ciao'")
 
 
@@ -2396,15 +2396,15 @@ def deployed(console, data, project):
     publish(project, "alfa")
     create_variables(project, "prod")
     variables_file(project, "prod").write_text("KEY=uno")
-    create_deployment(data, "p", "negozio", {"functions": {"alfa": "0001"}, "chains": {}, "variables": "prod"})
-    activate(data, "negozio", "0001")
+    create_deployment(data, "p", "negozio", {"functions": {"alfa": "1"}, "chains": {}, "variables": "prod"})
+    activate(data, "negozio", "1")
     console.reload()
     console.wait_for_selector(".view-line")
 
 
 def test_saving_variables_in_use_warns(console, deployed, project):
     console.click("#variables >> text=prod")
-    expect(console.locator("#variables-deployments li")).to_have_text(["negozio 0001 (attiva)"])
+    expect(console.locator("#variables-deployments li")).to_have_text(["negozio v1 (attiva)"])
     variables_tab(console, "Testo")
     console.fill("#variables-text", "KEY=due\nALTRO=x")
     console.click("#save-variables")
@@ -2427,7 +2427,7 @@ def test_saving_variables_in_use_warns(console, deployed, project):
 
     console.click("#delete-variables")
     console.click("#dialog-buttons .primary")
-    expect(console.locator("#toast")).to_contain_text("negozio/0001")
+    expect(console.locator("#toast")).to_contain_text("negozio v1")
     assert (project / "variables/prod.env").exists()
 
 
@@ -2435,7 +2435,7 @@ def test_saving_variables_in_use_warns(console, deployed, project):
 def test_removing_a_variable_that_a_function_needs(console, deployed, data, project, make, strict):
     make("alfa", yaml=f"variables: {{ names: [KEY], strict: {str(strict).lower()} }}")
     create_version(data, "negozio", {"functions": {"alfa": publish(project, "alfa")}, "chains": {}, "variables": "prod"})
-    activate(data, "negozio", "0002")
+    activate(data, "negozio", "2")
     console.click("#variables >> text=prod")
     console.click("#variables-rows .delete-row")
     console.click("#save-variables")
@@ -2574,10 +2574,10 @@ def test_creating_and_deleting_a_group(console, project):
 
 def test_variables_used_through_a_group(both, data, project):
     publish(project, "alfa")
-    create_deployment(data, "p", "negozio", {"functions": {"alfa": "0001"}, "chains": {}, "variables": "both"})
-    activate(data, "negozio", "0001")
+    create_deployment(data, "p", "negozio", {"functions": {"alfa": "1"}, "chains": {}, "variables": "both"})
+    activate(data, "negozio", "1")
     both.click("#variables >> text=common")
-    expect(both.locator("#variables-deployments li")).to_have_text(["negozio 0001 (attiva) both"])
+    expect(both.locator("#variables-deployments li")).to_have_text(["negozio v1 (attiva) both"])
     field(both, 0, "value").fill("tre")
     field(both, 1, "value").fill("en")
     both.click("#save-variables")
@@ -3071,11 +3071,11 @@ def test_chain_is_tried_with_the_chosen_versions(chain, make):
     expect(chain.locator("#outcome")).to_contain_text("Errore 500")
     section(chain, "Test")
     expect(chain.locator("#chain-versions label")).to_have_count(2)
-    chain.select_option("#chain-versions [data-step=beta]", "0001")
+    chain.select_option("#chain-versions [data-step=beta]", "1")
     chain.click("#run")
     expect(chain.locator("#outcome")).to_contain_text("OK 200")
     section(chain, "Log")
-    expect(chain.locator("#calls tr").first).to_contain_text("bozza, 0001")
+    expect(chain.locator("#calls tr").first).to_contain_text("bozza, v1")
 
     section(chain, "Codice")
     edit_chain(chain, "steps:\n- function: beta")
@@ -3083,7 +3083,7 @@ def test_chain_is_tried_with_the_chosen_versions(chain, make):
     expect(chain.locator("#toast")).to_have_text("Catena salvata")
     section(chain, "Test")
     expect(chain.locator("#chain-versions label")).to_have_count(1)
-    expect(chain.locator("#chain-versions [data-step=beta]")).to_have_value("0001")
+    expect(chain.locator("#chain-versions [data-step=beta]")).to_have_value("1")
     chain.click("#functions >> text=alfa")
     expect(chain.locator("#chain-versions")).to_be_hidden()
 
@@ -3092,10 +3092,10 @@ def test_chain_is_tried_with_the_chosen_versions(chain, make):
 
 
 def new_deployment(page, name, **versions):
-    """Creates it with the given versions of the functions; without any, with alfa 0001. It is not active."""
+    """Creates it with the given versions of the functions; without any, with alfa 1. It is not active."""
     page.click("#new-deployment")
     page.fill("#compose-name", name)
-    for function, version in (versions or {"alfa": "0001"}).items():
+    for function, version in (versions or {"alfa": "1"}).items():
         include(page, function, version)
     page.click("#compose-create")
     page.click("#activation-cancel")
@@ -3183,7 +3183,7 @@ def test_a_deployment_born_meanwhile_stops_the_deletion(console, data, project):
     console.click("#open-project")
     console.click("#delete-project")
     expect(console.locator("#dialog-content input")).to_be_focused()
-    create_deployment(data, "p", "d", {"functions": {"alfa": "0001"}, "chains": {}, "variables": None})
+    create_deployment(data, "p", "d", {"functions": {"alfa": "1"}, "chains": {}, "variables": None})
     console.fill("#dialog-content input", "p")
     console.keyboard.press("Enter")
     expect(console.locator("#dialog-error")).to_contain_text("ha dei deployment: d")
@@ -3198,13 +3198,13 @@ def test_deployment_from_creation_to_rollback(console, project, calls):
     expect(console.locator("#compose-error")).to_contain_text("almeno una funzione")
     expect(console.locator("#compose-name")).to_have_value("negozio")
     console.fill("#compose-name", "occupato")
-    create_deployment(console.data, "p", "occupato", {"functions": {"alfa": "0001"}, "chains": {}, "variables": None})
-    include(console, "alfa", "0001")
+    create_deployment(console.data, "p", "occupato", {"functions": {"alfa": "1"}, "chains": {}, "variables": None})
+    include(console, "alfa", "1")
     console.click("#compose-create")
     expect(console.locator("#compose-error")).to_contain_text("esiste già")
-    expect(console.locator("[data-function=alfa]")).to_have_value("0001")
+    expect(console.locator("[data-function=alfa]")).to_have_value("1")
     console.fill("#compose-name", "negozio")
-    created(console, "0001")
+    created(console, "1")
     expect(console.locator("#deployment-versions tr")).to_have_count(1)
     expect(console.locator("#deployment-active")).to_have_text("Nessuna versione attiva")
     expect(console.locator("#deployment-address")).to_contain_text(f"{console.base}/negozio/ non risponde")
@@ -3217,7 +3217,7 @@ def test_deployment_from_creation_to_rollback(console, project, calls):
     expect(console.locator("#activation-now")).to_contain_text("non risponde")
     expect(console.locator("#activation-changes tr")).to_contain_text("+ aggiunta")
     console.click("#activation-confirm")
-    expect(console.locator("#deployment-active")).to_have_text("Online 0001")
+    expect(console.locator("#deployment-active")).to_have_text("Online v1")
     expect(console.locator("#deployment-versions tr")).to_have_count(0)
     expect(console.locator("#deployment-service header button")).to_have_text(["Prova"])
     assert call().text() == "ciao"
@@ -3225,10 +3225,10 @@ def test_deployment_from_creation_to_rollback(console, project, calls):
     draft(project, "handler.py").write_text("def handler(event, context): return 'nuovo'")
     publish(project, "alfa")
     console.click("#new-version")
-    expect(console.locator("#compose-functions").get_by_role("img", name="disponibile 0002")).to_have_text("0002")
-    console.select_option("[data-function=alfa]", "0002")
+    expect(console.locator("#compose-functions").get_by_role("img", name="disponibile v2")).to_have_text("v2")
+    console.select_option("[data-function=alfa]", "2")
     expect(console.locator("#compose-functions").get_by_role("img")).to_have_count(0)
-    created(console, "0002")
+    created(console, "2")
     expect(console.locator("#deployment-versions tr")).to_have_count(1)
     console.click("#deployment-versions tr:first-child >> text=Prova")
     console.click("#run-deployment")
@@ -3240,11 +3240,11 @@ def test_deployment_from_creation_to_rollback(console, project, calls):
     expect(console.locator("#activation-changes tr").first).to_contain_text("OK 200")  # the trial of this version
     expect(console.locator("#activation-warnings")).to_be_hidden()
     console.click("#activation-confirm")
-    expect(console.locator("#deployment-active")).to_have_text("Online 0002")
+    expect(console.locator("#deployment-active")).to_have_text("Online v2")
     assert call().text() == "nuovo"
     console.click("#deployment-versions tr:last-child >> text=Attiva")
     console.click("#activation-confirm")
-    expect(console.locator("#deployment-active")).to_have_text("Online 0001")
+    expect(console.locator("#deployment-active")).to_have_text("Online v1")
     assert call().text() == "ciao"
 
 
@@ -3254,27 +3254,27 @@ def test_chain_in_a_deployment_keeps_its_text(chain, data, project, calls):
     expect(chain.locator("#toast")).to_have_text("Catena salvata")
     chain.click("#new-deployment")
     chain.fill("#compose-name", "negozio")
-    include(chain, "alfa", "0001")
+    include(chain, "alfa", "1")
     chain.check("[data-include='chains/festa']")
     chain.click("#compose-create")
     expect(chain.locator("#compose-error")).to_contain_text("la funzione «beta» non fa parte del deployment")
-    include(chain, "beta", "0001")
-    created(chain, "0001")
-    expect(chain.locator("#deployment-versions .chips .chip")).to_have_text(["alfa 0001", "beta 0001", "festa"])
+    include(chain, "beta", "1")
+    created(chain, "1")
+    expect(chain.locator("#deployment-versions .chips .chip")).to_have_text(["alfa v1", "beta v1", "festa"])
 
     draft(project, "handler.py", "beta").write_text("def handler(event, context):\n    return event.text + '!'\n")
     publish(project, "beta")
     (project / "chains/festa.yaml").write_text("steps:\n- function: alfa")
     chain.click("#new-version")
     expect(chain.locator("#compose-chains")).to_contain_text("modificata nel progetto")
-    expect(chain.locator("[data-chain=festa] option:checked")).to_have_text("come in 0001")
-    chain.select_option("[data-function=beta]", "0002")
-    created(chain, "0002")
+    expect(chain.locator("[data-chain=festa] option:checked")).to_have_text("come in v1")
+    chain.select_option("[data-function=beta]", "2")
+    created(chain, "2")
     chain.click("#new-version")
     chain.select_option("[data-chain=festa]", label="attuale del progetto")
-    created(chain, "0003")
+    created(chain, "3")
     expect(chain.locator("#deployment-versions tr")).to_have_count(3)
-    for version, result in {"0001": "ciao!", "0002": "ciao!", "0003": "ciao"}.items():
+    for version, result in {"1": "ciao!", "2": "ciao!", "3": "ciao"}.items():
         activate(data, "negozio", version)
         assert calls.post(f"{chain.base}/negozio/festa").text() == result
 
@@ -3295,18 +3295,18 @@ def test_compose_opens_from_its_address(console, shop, data):
     console.reload()
     expect(console.locator("#compose-title")).to_have_text("Nuovo deployment")
     expect(console.locator("#compose-functions input:checked")).to_have_count(0)
-    expect(console.locator("[data-function=alfa]")).to_have_value("0002")  # the latest
+    expect(console.locator("[data-function=alfa]")).to_have_value("2")  # the latest
 
-    create_deployment(data, "p", "new", {"functions": {"alfa": "0001"}, "chains": {}, "variables": None})
+    create_deployment(data, "p", "new", {"functions": {"alfa": "1"}, "chains": {}, "variables": None})
     compose(console, "shop")
     assert console.url.endswith("#/p/deployments/shop/new-version")
     console.reload()
     expect(console.locator("#compose-title")).to_have_text("Nuova versione di «shop»")
     expect(console).to_have_title("shop · p – LiteFunc")
     expect(console.locator("#deployments [aria-current=true]")).to_have_text("shop")
-    expect(console.locator("#compose-page")).to_contain_text("Le scelte partono da quelle della versione 0001.")
+    expect(console.locator("#compose-page")).to_contain_text("Le scelte partono da quelle della versione 1.")
     expect(console.locator("#compose-name")).to_be_hidden()
-    expect(console.locator("[data-function=alfa]")).to_have_value("0001")
+    expect(console.locator("[data-function=alfa]")).to_have_value("1")
     expect(console.locator("#compose-variables")).to_have_value("prod")
     checked = console.locator("#compose-page input:checked")
     assert checked.evaluate_all("boxes => boxes.map((box) => box.dataset.include)") == ["functions/alfa", "functions/beta", "chains/festa"]
@@ -3322,7 +3322,7 @@ def test_compose_keeps_the_choices_when_refused(console, shop, data):
     expect(where).to_have_text(f"Le funzioni risponderanno sotto {console.base}/")
     console.fill("#compose-name", "shop")
     expect(where).to_have_text(f"Le funzioni risponderanno sotto {console.base}/shop/")
-    include(console, "alfa", "0001")
+    include(console, "alfa", "1")
     console.check("[data-include='chains/festa']")
     console.select_option("#compose-variables", "prova")
     console.click("#compose-create")
@@ -3332,7 +3332,7 @@ def test_compose_keeps_the_choices_when_refused(console, shop, data):
     expect(console.locator("#compose-create")).to_be_enabled()
     expect(console.locator("#compose-name")).to_have_value("shop")
     expect(console.locator("[data-include='functions/alfa']")).to_be_checked()
-    expect(console.locator("[data-function=alfa]")).to_have_value("0001")
+    expect(console.locator("[data-function=alfa]")).to_have_value("1")
     expect(console.locator("[data-include='chains/festa']")).to_be_checked()
     expect(console.locator("#compose-variables")).to_have_value("prova")
 
@@ -3343,11 +3343,11 @@ def test_compose_keeps_the_choices_when_refused(console, shop, data):
     console.unroute("**/projects/p/deployments")
     console.click("#compose-create")
     expect(error).to_contain_text("gamma")
-    include(console, "gamma", "0001")
-    created(console, "0001")
+    include(console, "gamma", "1")
+    created(console, "1")
     expect(console.locator("#deployments li")).to_have_text(["altro", "shop"])
-    found = yaml.safe_load((data / "deployments/altro/versions/0001.yaml").read_text())
-    assert (found["functions"], list(found["chains"]), found["variables"]) == ({"alfa": "0001", "gamma": "0001"}, ["festa"], "prova")
+    found = yaml.safe_load((data / "deployments/altro/versions/1.yaml").read_text())
+    assert (found["functions"], list(found["chains"]), found["variables"]) == ({"alfa": "1", "gamma": "1"}, ["festa"], "prova")
     assert active_version(data, "altro") is None
 
 
@@ -3355,36 +3355,36 @@ def test_an_equal_version_is_not_created_twice(console, shop, data):
     versions = lambda: sorted(f.stem for f in (data / "deployments/shop/versions").iterdir())  # noqa: E731
     compose(console, "shop")
     console.click("#compose-create")
-    expect(console.locator("#compose-error")).to_have_text("È uguale alla versione 0001, online: cambia qualcosa.")
+    expect(console.locator("#compose-error")).to_have_text("È uguale alla versione 1, online: cambia qualcosa.")
     expect(console.locator("#compose-error")).to_be_focused()
     console.uncheck("[data-include='functions/beta']")
-    include(console, "alfa", "0002")
-    include(console, "gamma", "0001")
+    include(console, "alfa", "2")
+    include(console, "gamma", "1")
     console.select_option("[data-chain=festa]", "now")
     console.click("#compose-create")  # there is already one like that, and it is not active
-    expect(console.locator("#activation-title")).to_have_text("Attiva la versione 0002")
-    assert versions() == ["0001", "0002"] and active_version(data, "shop") == "0001"
+    expect(console.locator("#activation-title")).to_have_text("Attiva la versione 2")
+    assert versions() == ["1", "2"] and active_version(data, "shop") == "1"
 
     compose(console, "shop")
-    create_version(data, "shop", {"functions": {"alfa": "0001"}, "chains": {}, "variables": None})  # by someone else, meanwhile
-    activate(data, "shop", "0003")
+    create_version(data, "shop", {"functions": {"alfa": "1"}, "chains": {}, "variables": None})  # by someone else, meanwhile
+    activate(data, "shop", "3")
     for kind, name in (("functions", "beta"), ("chains", "festa")):
         console.uncheck(f"[data-include='{kind}/{name}']")
     console.select_option("#compose-variables", "")
     console.click("#compose-create")
-    expect(console.locator("#compose-error")).to_contain_text("È uguale alla versione 0003, online")
-    assert versions() == ["0001", "0002", "0003"]
+    expect(console.locator("#compose-error")).to_contain_text("È uguale alla versione 3, online")
+    assert versions() == ["1", "2", "3"]
 
 
 def test_a_version_prepared_before_another_was_activated(console, shop, data):
     """What was active when the page was opened no longer is: the page of the activation says what goes back."""
     compose(console, "shop")
-    activate(data, "shop", "0002")
+    activate(data, "shop", "2")
     console.select_option("#compose-variables", "prova")
     console.click("#compose-create")
-    expect(console.locator("#activation-title")).to_have_text("Attiva la versione 0003")
-    expect(console.locator("#activation-warnings")).to_contain_text("alfa torna dalla 0002 alla 0001.")
-    assert active_version(data, "shop") == "0002"
+    expect(console.locator("#activation-title")).to_have_text("Attiva la versione 3")
+    expect(console.locator("#activation-warnings")).to_contain_text("alfa torna dalla v2 alla v1.")
+    assert active_version(data, "shop") == "2"
 
 
 def test_what_is_gone_from_the_project_stays_in_the_list(console, shop, data, project):
@@ -3397,15 +3397,15 @@ def test_what_is_gone_from_the_project_stays_in_the_list(console, shop, data, pr
         expect(console.locator(".choice", has=console.locator(f"[data-include='{name}']"))).to_contain_text("non è più nel progetto")
     expect(console.locator("[data-chain=festa]")).to_have_count(0)  # there is only the one of the version
     expect(console.locator("#compose-variables option:checked")).to_have_text("prod (non è più nel progetto)")
-    include(console, "alfa", "0002")
+    include(console, "alfa", "2")
     console.click("#compose-create")
     expect(console.locator("#compose-error")).to_contain_text("beta")
     console.uncheck("[data-include='functions/beta']")
     console.select_option("#compose-variables", "prova")
     console.click("#compose-create")
-    expect(console.locator("#activation-title")).to_have_text("Attiva la versione 0003")
-    found = yaml.safe_load((data / "deployments/shop/versions/0003.yaml").read_text())
-    assert found["functions"] == {"alfa": "0002"} and list(found["chains"]) == ["festa"]
+    expect(console.locator("#activation-title")).to_have_text("Attiva la versione 3")
+    found = yaml.safe_load((data / "deployments/shop/versions/3.yaml").read_text())
+    assert found["functions"] == {"alfa": "2"} and list(found["chains"]) == ["festa"]
 
 
 def test_compose_without_published_functions(console, project):
@@ -3443,12 +3443,12 @@ def test_creating_is_sent_once(console, shop, data):
     waiting = []
     console.route("**/deployments/shop/versions", waiting.append)
     compose(console, "shop")
-    include(console, "alfa", "0002")
+    include(console, "alfa", "2")
     console.dblclick("#compose-create")
     expect(console.locator("#compose-create")).to_be_disabled()
     console.wait_for_timeout(200)
     waiting.pop().continue_()
-    expect(console.locator("#activation-title")).to_have_text("Attiva la versione 0003")
+    expect(console.locator("#activation-title")).to_have_text("Attiva la versione 3")
     assert waiting == []
 
     console.click("#new-deployment")
@@ -3465,12 +3465,12 @@ def test_creating_is_sent_once(console, shop, data):
     console.click("#compose-create")
     console.wait_for_timeout(200)
     waiting[1].continue_()
-    expect(console.locator("#activation-title")).to_have_text("Attiva la versione 0001")
-    assert len(waiting) == 2 and not (data / "deployments/shop/versions/0004.yaml").exists()
+    expect(console.locator("#activation-title")).to_have_text("Attiva la versione 1")
+    assert len(waiting) == 2 and not (data / "deployments/shop/versions/4.yaml").exists()
 
 
 def test_nothing_is_created_from_a_page_left_behind(console, shop, data):
-    create_deployment(data, "p", "fermo", {"functions": {"alfa": "0001"}, "chains": {}, "variables": None})
+    create_deployment(data, "p", "fermo", {"functions": {"alfa": "1"}, "chains": {}, "variables": None})
     console.reload()
     compose(console, "fermo")
     waiting = []
@@ -3484,7 +3484,7 @@ def test_nothing_is_created_from_a_page_left_behind(console, shop, data):
     console.unroute("**/api/home")
     compose(console, "fermo")
     console.click("#compose-create")
-    expect(console.locator("#activation-title")).to_have_text("Attiva la versione 0001")
+    expect(console.locator("#activation-title")).to_have_text("Attiva la versione 1")
 
 
 def test_leaving_compose_asks(console, shop):
@@ -3526,7 +3526,7 @@ def test_leaving_compose_asks(console, shop):
 
 def test_choices_cannot_change_while_they_are_sent(console, shop, data):
     compose(console, "shop")
-    include(console, "alfa", "0002")
+    include(console, "alfa", "2")
     held = []
     console.route("**/deployments/shop/versions", held.append)
     with console.expect_request("**/deployments/shop/versions"):
@@ -3542,7 +3542,7 @@ def test_what_was_created_is_not_created_again(console, shop, data, how):
     """The deployment is there, but the page to activate it does not arrive: trying again finds it."""
     console.click("#new-deployment")
     console.fill("#compose-name", "negozio")
-    include(console, "alfa", "0002")
+    include(console, "alfa", "2")
     refused = []
 
     def once(route):
@@ -3560,14 +3560,14 @@ def test_what_was_created_is_not_created_again(console, shop, data, how):
     expect(console.locator("#compose-name")).to_be_disabled()
     console.click("#compose-create")
     expect(console.locator("#activation-title")).to_be_visible()
-    assert [file.name for file in (data / "deployments/negozio/versions").iterdir()] == ["0001.yaml"]
+    assert [file.name for file in (data / "deployments/negozio/versions").iterdir()] == ["1.yaml"]
 
 
 def test_the_version_in_service_wins_over_an_equal_one(console, shop, data):
     """Two equal versions can exist: if one of them is active there is nothing to activate."""
     versions = data / "deployments/shop/versions"
     active = active_version(data, "shop")
-    shutil.copy(versions / f"{active}.yaml", versions / "0009.yaml")
+    shutil.copy(versions / f"{active}.yaml", versions / "9.yaml")
     compose(console, "shop")
     console.click("#compose-create")
     expect(console.locator("#compose-error")).to_have_text(f"È uguale alla versione {active}, online: cambia qualcosa.")
@@ -3575,14 +3575,14 @@ def test_the_version_in_service_wins_over_an_equal_one(console, shop, data):
 
 def test_the_choices_survive_the_end_of_the_session(console, shop):
     compose(console, "shop")
-    include(console, "alfa", "0002")
+    include(console, "alfa", "2")
     expire(console)
     console.click("#compose-create")
     log_in_again(console)
     expect(console.locator("#compose-page")).to_be_visible()
-    expect(console.locator("[data-function=alfa]")).to_have_value("0002")
+    expect(console.locator("[data-function=alfa]")).to_have_value("2")
     console.click("#compose-create")
-    expect(console.locator("#activation-title")).to_have_text("Attiva la versione 0003")
+    expect(console.locator("#activation-title")).to_have_text("Attiva la versione 3")
 
 
 def test_compose_with_the_keyboard_only(console, shop, data):
@@ -3603,13 +3603,13 @@ def test_compose_with_the_keyboard_only(console, shop, data):
     expect(focused).to_have_attribute("data-include", "functions/alfa")
     press("Tab")
     expect(focused).to_have_attribute("data-function", "alfa")
-    console.keyboard.type("0001")
-    expect(focused).to_have_value("0001")
+    console.keyboard.type("v1")
+    expect(focused).to_have_value("1")
     press("Tab", "Tab", "Tab", "Tab")  # beta, gamma and festa: without the tick there is no version to choose
     expect(focused).to_have_id("compose-cancel")
     press("Tab", "Enter")
-    expect(console.locator("#activation-title")).to_have_text("Attiva la versione 0001")
-    assert yaml.safe_load((data / "deployments/nuovo/versions/0001.yaml").read_text())["functions"] == {"alfa": "0001"}
+    expect(console.locator("#activation-title")).to_have_text("Attiva la versione 1")
+    assert yaml.safe_load((data / "deployments/nuovo/versions/1.yaml").read_text())["functions"] == {"alfa": "1"}
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
@@ -3621,7 +3621,7 @@ def test_compose_fits(service, data, project, make, write_chain, locale, scheme)
     create_variables(project, "g" * 63)
     old = "steps:\n- function: " + name
     write_chain(chain, text=old + "\n# due\n")
-    create_deployment(data, "p", name, {"functions": {name: "0001"}, "chains": {chain: old}, "variables": "g" * 63})
+    create_deployment(data, "p", name, {"functions": {name: "1"}, "chains": {chain: old}, "variables": "g" * 63})
     page = service(locale=locale)
     page.emulate_media(color_scheme=scheme)
     page.set_viewport_size({"width": 800, "height": 600})
@@ -3698,8 +3698,8 @@ def test_public_is_visible(chain, project, data):
     chain.click("#dialog-buttons >> text=Usa quella su disco")
     expect(chain.locator("#kind")).to_have_text("Catena · Con token")
     (project / "chains/festa.yaml").write_text("public: true\n" + text)
-    create_deployment(data, "p", "negozio", {"functions": {"alfa": "0002", "beta": "0001"}, "chains": {"festa": "public: true\n" + text}, "variables": None})
-    activate(data, "negozio", "0001")
+    create_deployment(data, "p", "negozio", {"functions": {"alfa": "2", "beta": "1"}, "chains": {"festa": "public: true\n" + text}, "variables": None})
+    activate(data, "negozio", "1")
     chain.reload()  # the menu does not know the new deployment yet
     chain.wait_for_selector(".view-line")
     chain.click("#open-project")
@@ -3716,13 +3716,13 @@ def test_what_still_answers_anyone_is_visible(chain, project, data):
     publish(project, "alfa")
     text = "steps:\n- function: alfa\n"
     (project / "chains/festa.yaml").write_text("public: true\n" + text)
-    create_deployment(data, "p", "negozio", {"functions": {"alfa": "0002"}, "chains": {"festa": "public: true\n" + text}, "variables": None})
-    activate(data, "negozio", "0001")
+    create_deployment(data, "p", "negozio", {"functions": {"alfa": "2"}, "chains": {"festa": "public: true\n" + text}, "variables": None})
+    activate(data, "negozio", "1")
     chain.goto(f"{chain.base}/console#/p/functions/alfa/settings")
     chain.reload()
     globe = chain.locator("#service").get_by_role("img", name="Risponde a chiunque, senza token")
     expect(chain.locator("#kind")).to_have_text("Funzione HTTP · Senza token")
-    expect(uses(chain).locator(".chip")).to_have_text("negozio 0002")
+    expect(uses(chain).locator(".chip")).to_have_text("negozio v2")
     chain.keyboard.press("Escape")
     expect(globe).to_have_count(0)  # the title already says it
     chain.get_by_role("group", name="Chi può chiamarla").get_by_label("Chi ha un token").check()
@@ -3746,7 +3746,7 @@ def test_activation_warns_about_open_addresses(console, project, data):
     draft(project, "function.yaml").write_text("public: true\nschedule:\n  timezone: UTC\n  times:\n  - cron: 0 7 * * *\n")
     publish(project, "alfa")
     parts = {"chains": {}, "variables": None}
-    for number in ("0001", "0002", "0002", "0003"):
+    for number in ("1", "2", "2", "3"):
         create = create_version if (data / "deployments/negozio").exists() else create_deployment
         create(data, *([] if create is create_version else ["p"]), "negozio", {"functions": {"alfa": number}, **parts})
     opens, closes = "/negozio/alfa risponderà a chiunque, senza token.", "/negozio/alfa risponderà solo a chi ha un token."
@@ -3758,13 +3758,13 @@ def test_activation_warns_about_open_addresses(console, project, data):
         for text in (opens, closes):
             expect(console.locator("#activation-warnings li", has_text=text)).to_have_count(int(text == expected))
 
-    read("0002", opens)  # the first activation opens too
-    activate(data, "negozio", "0001")
-    read("0002", opens)
-    activate(data, "negozio", "0002")
-    read("0001", closes)
-    read("0003", None)  # the same
-    read("0004", None)  # no address any more: the warning about the schedule says it
+    read("2", opens)  # the first activation opens too
+    activate(data, "negozio", "1")
+    read("2", opens)
+    activate(data, "negozio", "2")
+    read("1", closes)
+    read("3", None)  # the same
+    read("4", None)  # no address any more: the warning about the schedule says it
 
 
 def test_deployment_is_tried_with_a_saved_test(console, make, project):
@@ -3778,9 +3778,9 @@ def test_deployment_is_tried_with_a_saved_test(console, make, project):
     console.wait_for_selector(".view-line")
     console.click("#new-deployment")
     console.fill("#compose-name", "negozio")
-    include(console, "alfa", "0001")
+    include(console, "alfa", "1")
     console.select_option("#compose-variables", "prod")
-    created(console, "0001")
+    created(console, "1")
     expect(console.locator("#deployment-versions").get_by_role("link", name="Variabili prod")).to_be_visible()
     console.click("#deployment-versions >> text=Prova")
     expect(console.locator("#deployment-test")).to_have_value("uno")
@@ -3803,7 +3803,7 @@ def test_deployment_log_and_deletion(console, data, project, deployed, calls):
     expect(console.locator("#deployment-outcome")).to_contain_text("OK 200")
     console.click("#deployment-tabs >> text=Log")
     expect(console.locator("#deployment-calls tr")).to_have_count(1)  # the real one
-    expect(console.locator("#deployment-calls td:nth-child(-n+4)")).to_have_text([re.compile("."), "alfa 0001 · caller", "0001", "200"])
+    expect(console.locator("#deployment-calls td:nth-child(-n+4)")).to_have_text([re.compile("."), "alfa v1 · caller", "v1", "200"])
     console.click("#deployment-calls button")
     expect(console.locator("#deployment-call-log")).to_have_text(re.compile(r"^Chiamata \w{32} · Token: caller \([0-9a-f]{8}\)\s+Nessun messaggio\.$"))
     console.reload()  # the address keeps the page
@@ -3811,17 +3811,17 @@ def test_deployment_log_and_deletion(console, data, project, deployed, calls):
 
     console.click("#new-version")
     console.select_option("#compose-variables", "")
-    created(console, "0002")
+    created(console, "2")
     expect(console.locator("#deployment-versions tr")).to_have_count(1)
-    expect(console.locator("#deployment-versions tr").first).to_contain_text("0002")
-    create_version(data, "negozio", {"functions": {"alfa": "0001"}, "chains": {}, "variables": "prod"})  # the console would not
+    expect(console.locator("#deployment-versions tr").first).to_contain_text("v2")
+    create_version(data, "negozio", {"functions": {"alfa": "1"}, "chains": {}, "variables": "prod"})  # the console would not
     console.click("#deployments >> text=negozio")
-    expect(console.locator("#deployment-versions tr:first-child .changes")).to_have_text("uguale alla 0001")
+    expect(console.locator("#deployment-versions tr:first-child .changes")).to_have_text("uguale alla v1")
     console.click("#deployment-versions tr:first-child >> text=Elimina")
     confirm(console)
     expect(console.locator("#deployment-versions tr")).to_have_count(1)
     console.click("#deployment-versions tr:first-child >> text=Elimina")
-    expect(console.locator("#dialog-title")).to_contain_text("0002")
+    expect(console.locator("#dialog-title")).to_contain_text("versione 2")
     confirm(console)
     expect(console.locator("#deployment-versions tr")).to_have_count(0)
     write_name(console, "#delete-deployment", "negozio")
@@ -3831,36 +3831,36 @@ def test_deployment_log_and_deletion(console, data, project, deployed, calls):
 
 
 def test_unreadable_version_shows_why(console, data, deployed):
-    file = data / "deployments/negozio/versions/0002.yaml"
+    file = data / "deployments/negozio/versions/2.yaml"
     file.write_text("functions: [")
     console.click("#deployments >> text=negozio")
     expect(console.locator("#deployment-versions tr").first).to_contain_text("non è leggibile")
     expect(console.locator("#deployment-versions tr:first-child button")).to_have_text(["Elimina"])
     console.click("#new-version")  # starts from the active one
-    expect(console.locator("[data-function=alfa]")).to_have_value("0001")
+    expect(console.locator("[data-function=alfa]")).to_have_value("1")
     expect(console.locator("#compose-variables")).to_have_value("prod")
     console.select_option("#compose-variables", "")
-    created(console, "0003")
+    created(console, "3")
     expect(console.locator("#deployment-versions tr")).to_have_count(2)
 
-    file = data / "deployments/negozio/versions/0001.yaml"
+    file = data / "deployments/negozio/versions/1.yaml"
     file.chmod(0o644)
     file.write_text("functions: [")
     console.click("#deployments >> text=negozio")
-    expect(console.locator("#deployment-active")).to_have_text("Versione 0001 attiva ma non risponde")
+    expect(console.locator("#deployment-active")).to_have_text("Versione 1 attiva ma non risponde")
     expect(console.locator("#deployment-service")).to_contain_text("non è leggibile")
-    expect(console.locator("#deployment-versions tr").first).to_contain_text("alfa 0001")  # nothing to compare with
+    expect(console.locator("#deployment-versions tr").first).to_contain_text("alfa v1")  # nothing to compare with
     expect(console.locator("#deployment-versions .changes")).to_have_count(0)
     file.unlink()
     console.click("#deployments >> text=negozio")
-    expect(console.locator("#deployment-service")).to_contain_text("la versione «0001» del deployment «negozio» non esiste")
+    expect(console.locator("#deployment-service")).to_contain_text("la versione «1» del deployment «negozio» non esiste")
 
 
 def test_result_stays_with_its_deployment(console, data, make, project):
     make("alfa", "import time\ndef handler(event, context):\n    time.sleep(1.5)\n    return 1 / 0\n")
     publish(project, "alfa")
     for name in ("uno", "due"):
-        create_deployment(data, "p", name, {"functions": {"alfa": "0001"}, "chains": {}, "variables": None})
+        create_deployment(data, "p", name, {"functions": {"alfa": "1"}, "chains": {}, "variables": None})
     console.reload()
     console.wait_for_selector(".view-line")
     console.click("#deployments >> text=uno")
@@ -3875,9 +3875,9 @@ def test_result_stays_with_its_deployment(console, data, make, project):
 
 
 def test_dashboard_opens_the_log_of_a_chain_that_is_only_deployed(chain, data, project, calls):
-    parts = {"functions": {"alfa": "0001"}, "chains": {"festa": "steps:\n- function: alfa"}, "variables": None}
+    parts = {"functions": {"alfa": "1"}, "chains": {"festa": "steps:\n- function: alfa"}, "variables": None}
     create_deployment(data, "p", "negozio", parts)
-    activate(data, "negozio", "0001")
+    activate(data, "negozio", "1")
     calls.post(f"{chain.base}/negozio/festa")
     (project / "chains/festa.yaml").unlink()
     chain.goto(f"{chain.base}/console#/p/dashboard")
@@ -4021,25 +4021,25 @@ def test_function_says_what_is_in_service(console, data, project):
     expect(console.locator("#status")).to_have_text("mai pubblicata")
     console.click("#publish")
     expect(service).to_have_text("non onlineMetti online")
-    create_deployment(data, "p", "negozio", {"functions": {"alfa": "0001"}, "chains": {}, "variables": None})
-    activate(data, "negozio", "0001")
+    create_deployment(data, "p", "negozio", {"functions": {"alfa": "1"}, "chains": {}, "variables": None})
+    activate(data, "negozio", "1")
     console.click("#publish")
     expect(service).to_have_text("Online:1 deployment 1")
-    expect(uses(console).locator(".chip")).to_have_text("negozio 0001")
-    expect(uses(console).get_by_role("link", name="negozio versione 0001 della funzione disponibile 0002")).to_be_visible()
+    expect(uses(console).locator(".chip")).to_have_text("negozio v1")
+    expect(uses(console).get_by_role("link", name="negozio versione 1 della funzione disponibile v2")).to_be_visible()
     console.click("#editor .view-lines")
     console.keyboard.insert_text("mia")
-    create_version(data, "negozio", {"functions": {"alfa": "0002"}, "chains": {}, "variables": None})
-    activate(data, "negozio", "0002")
+    create_version(data, "negozio", {"functions": {"alfa": "2"}, "chains": {}, "variables": None})
+    activate(data, "negozio", "2")
     uses(console).locator(".chip").click()
     expect(console.locator("#deployment-title")).to_have_text("negozio")
     console.click("#functions >> text=alfa")
-    expect(uses(console).locator(".chip")).to_have_text("negozio 0002")
-    expect(uses(console).locator(".uses")).to_have_text("negozio 0002aggiornato")
+    expect(uses(console).locator(".chip")).to_have_text("negozio v2")
+    expect(uses(console).locator(".uses")).to_have_text("negozio v2aggiornato")
     console.keyboard.press("Escape")
     expect(console.locator("#editor .view-lines")).to_contain_text("mia")
     expect(console.locator("#files .unsaved")).to_have_count(1)
-    shutil.rmtree(project / "functions/alfa/versions/0002")
+    shutil.rmtree(project / "functions/alfa/versions/2")
     console.click("#open-monitor")
     console.click("#functions >> text=alfa")
     expect(service).to_have_text("non online1 deployment 1")
@@ -4075,7 +4075,7 @@ def put_in(page):
 
 @pytest.fixture
 def shop(console, data, project, make, write_chain):
-    """The deployment shop answers with 0001. In 0002 beta is gone, alfa is newer, gamma is added and festa has one more step."""
+    """The deployment shop answers with 1. In 2 beta is gone, alfa is newer, gamma is added and festa has one more step."""
     make("beta")
     make("gamma")
     for name in ("alfa", "alfa", "beta", "gamma"):
@@ -4086,9 +4086,9 @@ def shop(console, data, project, make, write_chain):
         create_variables(project, name)
         variables_file(project, name).write_text(text)
     old, new = "steps:\n- function: alfa\n", "steps:\n- function: alfa\n- function: gamma\n"
-    create_deployment(data, "p", "shop", {"functions": {"alfa": "0001", "beta": "0001"}, "chains": {"festa": old}, "variables": "prod"})
-    activate(data, "shop", "0001")
-    create_version(data, "shop", {"functions": {"alfa": "0002", "gamma": "0001"}, "chains": {"festa": new}, "variables": "prod"})
+    create_deployment(data, "p", "shop", {"functions": {"alfa": "1", "beta": "1"}, "chains": {"festa": old}, "variables": "prod"})
+    activate(data, "shop", "1")
+    create_version(data, "shop", {"functions": {"alfa": "2", "gamma": "1"}, "chains": {"festa": new}, "variables": "prod"})
     write_chain("festa", text=new)
     console.reload()
     console.wait_for_selector(".view-line")
@@ -4099,7 +4099,7 @@ def test_project_page_shows_what_it_contains(console, shop, data, project, make,
     (project / "chains/rotta.yaml").write_text("steps: [")
     create_variables(project, "guasto")
     variables_file(project, "guasto").write_text("solo-un-segreto")
-    create_deployment(data, "p", "fermo", {"functions": {"alfa": "0001"}, "chains": {}, "variables": "prova"})
+    create_deployment(data, "p", "fermo", {"functions": {"alfa": "1"}, "chains": {}, "variables": "prova"})
     calls.get(f"{console.base}/shop/alfa")
     console.click("#open-project")
 
@@ -4109,9 +4109,9 @@ def test_project_page_shows_what_it_contains(console, shop, data, project, make,
             expect(row).to_contain_text(text)
         return row
 
-    check("deployments", "shop", "0001", "2 funzioni, 1 catena", "prod", "1 chiamata", f"{console.base}/shop/")
+    check("deployments", "shop", "1", "2 funzioni, 1 catena", "prod", "1 chiamata", f"{console.base}/shop/")
     check("deployments", "fermo", "Nessuna versione attiva", "non risponde")
-    check("functions", "alfa", "alfa 0002", "shop 0001").get_by_role("img", name="disponibile 0002").wait_for()
+    check("functions", "alfa", "alfa v2", "shop v1").get_by_role("img", name="disponibile v2").wait_for()
     check("functions", "bozza", "mai pubblicata", "no")
     check("chains", "festa", "alfa → gamma", "shop").get_by_role("img", name="modificata nel progetto").wait_for()
     check("chains", "rotta", "YAML")
@@ -4120,7 +4120,7 @@ def test_project_page_shows_what_it_contains(console, shop, data, project, make,
     check("variables", "guasto", "riga 1")
     expect(console.locator("#project-page")).not_to_contain_text("segreto")
 
-    (project / "functions/beta/versions/0001").rename(project / "functions/beta/versions/lost")
+    (project / "functions/beta/versions/1").rename(project / "functions/beta/versions/lost")
     console.click("#open-project")
     check("deployments", "shop", "non risponde: beta")
     check("chains", "festa").get_by_role("link", name="festa", exact=True).click()
@@ -4159,12 +4159,12 @@ def test_address_is_copied_only_where_the_browser_allows(console, shop):
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_the_parts_of_a_label_are_readable(console, shop, data, scheme):
     """On every page, and also in a row under the mouse: a label must not take its colour and disappear."""
-    create_deployment(data, "p", "fermo", {"functions": {"alfa": "0001"}, "chains": {}, "variables": "prova"})
-    activate(data, "fermo", "0001")
+    create_deployment(data, "p", "fermo", {"functions": {"alfa": "1"}, "chains": {}, "variables": "prova"})
+    activate(data, "fermo", "1")
     variables_file(data / "projects/p", "prova").unlink()
     console.emulate_media(color_scheme=scheme)
     seen = set()
-    pages = ["#/", "#/p", "#/p/functions/alfa/code", "#/p/deployments/shop/versions", "#/p/deployments/shop/activate/0002", "#/p/deployments/shop/new-version", "#/p/variables/prod"]
+    pages = ["#/", "#/p", "#/p/functions/alfa/code", "#/p/deployments/shop/versions", "#/p/deployments/shop/activate/2", "#/p/deployments/shop/new-version", "#/p/variables/prod"]
     for address in pages:
         console.goto(f"{console.base}/console{address}")
         console.reload()
@@ -4196,11 +4196,11 @@ def test_long_names_in_the_labels(console, project, make, write_chain, data):
     make(long)
     publish(project, long)
     publish(project, long)
-    create_deployment(data, "p", "d" * 40, {"functions": {long: "0001"}, "chains": {}, "variables": None})
-    activate(data, "d" * 40, "0001")
-    create_version(data, "d" * 40, {"functions": {long: "0002"}, "chains": {}, "variables": None})
+    create_deployment(data, "p", "d" * 40, {"functions": {long: "1"}, "chains": {}, "variables": None})
+    activate(data, "d" * 40, "1")
+    create_version(data, "d" * 40, {"functions": {long: "2"}, "chains": {}, "variables": None})
     console.set_viewport_size({"width": 800, "height": 700})
-    for address in ("", "/p", f"/p/functions/{long}/code", f"/p/deployments/{'d' * 40}/versions", f"/p/deployments/{'d' * 40}/activate/0002"):
+    for address in ("", "/p", f"/p/functions/{long}/code", f"/p/deployments/{'d' * 40}/versions", f"/p/deployments/{'d' * 40}/activate/2"):
         console.goto(f"{console.base}/console#{address or '/'}")
         console.reload()
         expect(console.locator("main:visible .chip").first).to_be_visible()
@@ -4218,8 +4218,8 @@ def test_the_log_of_a_deployment_tells_the_two_versions_apart(console, project, 
     console.click("#deployments >> text=d")
     console.click("#deployment-tabs >> text=Log")
     row = console.locator("#deployment-calls tr").first
-    expect(row.locator(".chip.functions")).to_have_text("alfa 0002")
-    expect(row.locator(".chip.deployments")).to_have_text("0001")
+    expect(row.locator(".chip.functions")).to_have_text("alfa v2")
+    expect(row.locator(".chip.deployments")).to_have_text("v1")
     expect(console.locator("#deployment-tab-log th").nth(2)).to_have_text("Deployment")
 
 
@@ -4229,37 +4229,37 @@ def test_deployment_page_shows_what_answers(console, shop, project, calls):
     card = console.locator("#deployment-service")
     title = console.locator("#deployment-active")
     alfa, beta, festa = (card.locator("tr", has_text=name) for name in ("alfa", "beta", "festa"))
-    expect(title).to_have_text("Online 0001")
+    expect(title).to_have_text("Online v1")
     expect(card).to_contain_text("1 chiamata")
     expect(card.locator(".facts .chip")).to_have_text("prod")
-    expect(alfa.get_by_role("img", name="disponibile 0002")).to_have_text("0002")
+    expect(alfa.get_by_role("img", name="disponibile v2")).to_have_text("v2")
     expect(alfa).to_contain_text(f"{console.base}/shop/alfa")
     expect(festa.get_by_role("img", name="modificata nel progetto")).to_be_visible()
     expect(festa).to_contain_text("solo POST")
     other = console.locator("#deployment-versions tr")
     expect(other).to_have_count(1)
-    expect(other.locator(".changes .chip")).to_have_text(["alfa 0001 → 0002", "− beta", "+ gamma 0001", "festa modificata"])
-    expect(other.locator("details .chip")).to_have_text(["alfa 0002", "gamma 0001", "festa", "prod"])
+    expect(other.locator(".changes .chip")).to_have_text(["alfa v1 → v2", "− beta", "+ gamma v1", "festa modificata"])
+    expect(other.locator("details .chip")).to_have_text(["alfa v2", "gamma v1", "festa", "prod"])
 
-    shutil.rmtree(project / "functions/beta/versions/0001")
+    shutil.rmtree(project / "functions/beta/versions/1")
     (project / "chains/festa.yaml").unlink()
     console.click("#deployments >> text=shop")
-    expect(title).to_have_text("Versione 0001 attiva ma non tutto risponde")
+    expect(title).to_have_text("Versione 1 attiva ma non tutto risponde")
     expect(beta).to_contain_text("non risponde: la versione")
     expect(festa).to_contain_text("non è più nel progetto")
     variables_file(project, "prod").unlink()
     console.click("#deployments >> text=shop")
-    expect(title).to_have_text("Versione 0001 attiva ma non risponde")
+    expect(title).to_have_text("Versione 1 attiva ma non risponde")
     expect(card).to_contain_text("le variabili «prod» non esistono")
 
 
 @pytest.mark.parametrize("after, expected", [
-    ({"functions": {"a": "0001"}, "chains": {}, "variables": "x"}, ["uguale alla 0001"]),
-    ({"functions": {"a": "0001"}, "chains": {}, "variables": None}, ["Variabili x → nessuna"]),
-    ({"functions": {"b": "0001"}, "chains": {"a": "steps"}, "variables": "x"}, ["− a", "+ b 0001", "+ a"]),
+    ({"functions": {"a": "1"}, "chains": {}, "variables": "x"}, ["uguale alla v1"]),
+    ({"functions": {"a": "1"}, "chains": {}, "variables": None}, ["Variabili x → nessuna"]),
+    ({"functions": {"b": "1"}, "chains": {"a": "steps"}, "variables": "x"}, ["− a", "+ b v1", "+ a"]),
 ])  # fmt: skip
 def test_differences_between_versions(console, after, expected):
-    before = {"version": "0001", "functions": {"a": "0001"}, "chains": {}, "variables": "x"}
+    before = {"version": "1", "functions": {"a": "1"}, "chains": {}, "variables": "x"}
     script = """async ([before, after]) => {
         const { changeList, differences } = await import("/console/deployments.js");
         return [...changeList(differences(before, after), before.version).children].map((node) => node.textContent);
@@ -4271,9 +4271,9 @@ def test_deployment_page_with_long_names(console, data, make, project):
     name = "a" * 63
     make(name)
     publish(project, name)
-    parts = {"functions": {name: "0001"}, "chains": {}, "variables": None}
+    parts = {"functions": {name: "1"}, "chains": {}, "variables": None}
     create_deployment(data, "p", name, parts)
-    activate(data, name, "0001")
+    activate(data, name, "1")
     create_version(data, name, parts)
     console.set_viewport_size({"width": 800, "height": 700})
     console.goto(f"{console.base}/console#/p/deployments/{name}")
@@ -4289,10 +4289,10 @@ def test_activation_page_shows_the_consequences(console, shop, data, calls):
     console.click("#deployment-versions >> text=Attiva")
     page, changes = console.locator("#activation-page"), console.locator("#activation-changes")
     expect(page.locator(".kind")).to_have_text("Deployment shop · p")
-    expect(page.locator("h1")).to_have_text("Attiva la versione 0002")
+    expect(page.locator("h1")).to_have_text("Attiva la versione 2")
     expect(console).to_have_title("shop · p – LiteFunc")
     expect(console.locator("#dialog")).to_be_hidden()
-    for panel, version, contents in (("now", "0001", "2 funzioni, 1 catena"), ("next", "0002", "2 funzioni, 1 catena")):
+    for panel, version, contents in (("now", "v1", "2 funzioni, 1 catena"), ("next", "v2", "2 funzioni, 1 catena")):
         expect(console.locator(f"#activation-{panel}")).to_contain_text(version)
         expect(console.locator(f"#activation-{panel}")).to_contain_text(contents)
         expect(console.locator(f"#activation-{panel} .chip")).to_have_text("prod")
@@ -4300,6 +4300,7 @@ def test_activation_page_shows_the_consequences(console, shop, data, calls):
         re.compile("/shop/beta smetterà di rispondere.*1 chiamata"), re.compile("nessuna prova di questa versione: alfa, gamma, festa"),
     ])  # fmt: skip
     expect(changes.locator("tr", has_text="− tolta")).to_contain_text("beta")
+    expect(changes.locator("tr", has_text="alfa").first.locator("td:nth-child(n+3):nth-child(-n+4)")).to_have_text(["v1", "v2"])
     expect(changes.locator("tr", has_text="festa")).to_contain_text("alfa → gamma")
     expect(console.locator("#activation-same")).to_have_text("Restano uguali: prod")
     expect(changes.locator(".diff .line")).to_have_count(0)
@@ -4319,43 +4320,43 @@ def test_activation_page_shows_the_consequences(console, shop, data, calls):
         changes.locator("summary", has_text="Vedi le modifiche").nth(i).click()
     expect(changes.locator(".diff .added .line").nth(1)).to_have_text("- function: gamma")
     assert console.evaluate(colours) == changed  # as on a page opened with this theme
-    assert active_version(data, "shop") == "0001"
+    assert active_version(data, "shop") == "1"
 
     console.reload()  # the address keeps the page
     console.click("#activation-confirm")
-    expect(console.locator("#deployment-active")).to_have_text("Online 0002")
-    expect(console.locator("#toast")).to_have_text("«shop»: attiva la versione 0002")
-    assert active_version(data, "shop") == "0002"
+    expect(console.locator("#deployment-active")).to_have_text("Online v2")
+    expect(console.locator("#toast")).to_have_text("«shop»: attiva la versione 2")
+    assert active_version(data, "shop") == "2"
     console.click("#deployment-versions >> text=Attiva")
-    expect(console.locator("#activation-warnings")).to_contain_text("alfa torna dalla 0002 alla 0001")
+    expect(console.locator("#activation-warnings")).to_contain_text("alfa torna dalla v2 alla v1")
     console.click("#activation-cancel")
     expect(console.locator("#deployment-page")).to_be_visible()
-    assert active_version(data, "shop") == "0002"
+    assert active_version(data, "shop") == "2"
 
 
 def test_activation_read_before_another_one_is_refused(console, shop, data):
-    create_version(data, "shop", {"functions": {"alfa": "0001"}, "chains": {}, "variables": "prova"})
-    console.goto(f"{console.base}/console#/p/deployments/shop/activate/0003")
+    create_version(data, "shop", {"functions": {"alfa": "1"}, "chains": {}, "variables": "prova"})
+    console.goto(f"{console.base}/console#/p/deployments/shop/activate/3")
     console.reload()
     expect(console.locator("#activation-warnings")).to_contain_text("Variabili che non ci saranno più: ALTRO")
     expect(console.locator("#activation-changes tr", has_text="Variabili")).to_contain_text("prova")
-    expect(console.locator("#activation-same")).to_have_text("Restano uguali: alfa 0001")
+    expect(console.locator("#activation-same")).to_have_text("Restano uguali: alfa v1")
     expect(console.locator("#activation-page")).not_to_contain_text("segreto")
-    activate(data, "shop", "0002")
+    activate(data, "shop", "2")
     console.click("#activation-confirm")
     expect(console.locator("#toast")).to_contain_text("nel frattempo")
-    expect(console.locator("#activation-now")).to_contain_text("0002")
+    expect(console.locator("#activation-now")).to_contain_text("v2")
     expect(console.locator("#activation-confirm")).to_be_enabled()
-    assert active_version(data, "shop") == "0002"
+    assert active_version(data, "shop") == "2"
 
 
 def test_activation_of_what_cannot_answer(console, shop, project):
-    shutil.rmtree(project / "functions/gamma/versions/0001")
+    shutil.rmtree(project / "functions/gamma/versions/1")
     console.click("#deployments >> text=shop")
     console.click("#deployment-versions >> text=Attiva")
     expect(console.locator("#activation-warnings li").first).to_contain_text("non può rispondere: gamma")
     expect(console.locator("#activation-confirm")).to_be_disabled()
-    shutil.rmtree(project / "functions/beta/versions/0001")  # now the active one cannot answer either
+    shutil.rmtree(project / "functions/beta/versions/1")  # now the active one cannot answer either
     console.reload()
     expect(console.locator("#activation-now .error")).to_contain_text("non risponde: beta")
 
@@ -4367,9 +4368,9 @@ def test_activation_without_the_variables_that_a_function_needs(console, shop, d
     file = variables_file(project, "prod")
     before = file.read_text()
     file.write_text("ALTRO=segreto\nSERVE=segreto")
-    create_version(data, "shop", {"functions": {"alfa": "0003", "gamma": "0002"}, "chains": {}, "variables": "prod"})
+    create_version(data, "shop", {"functions": {"alfa": "3", "gamma": "2"}, "chains": {}, "variables": "prod"})
     file.write_text("ALTRO=segreto")
-    console.goto(f"{console.base}/console#/p/deployments/shop/activate/0003")
+    console.goto(f"{console.base}/console#/p/deployments/shop/activate/3")
     console.reload()
     warnings = console.locator("#activation-warnings li")
     expect(warnings.first).to_have_text("«alfa» non può andare online. Variabili che mancano in «prod»: SERVE")
@@ -4386,20 +4387,20 @@ def test_activation_when_a_name_changes_kind(console, data, project, make):
     make("beta")
     publish(project, "alfa")
     publish(project, "beta")
-    create_deployment(data, "p", "shop", {"functions": {"alfa": "0001", "beta": "0001"}, "chains": {}, "variables": None})
-    activate(data, "shop", "0001")
-    create_version(data, "shop", {"functions": {"beta": "0001"}, "chains": {"alfa": "steps:\n- function: beta"}, "variables": None})
-    console.goto(f"{console.base}/console#/p/deployments/shop/activate/0002")
+    create_deployment(data, "p", "shop", {"functions": {"alfa": "1", "beta": "1"}, "chains": {}, "variables": None})
+    activate(data, "shop", "1")
+    create_version(data, "shop", {"functions": {"beta": "1"}, "chains": {"alfa": "steps:\n- function: beta"}, "variables": None})
+    console.goto(f"{console.base}/console#/p/deployments/shop/activate/2")
     console.reload()
     expect(console.locator("#activation-changes tr", has_text="alfa")).to_have_count(2)
     expect(console.locator("#activation-warnings li")).to_have_text(["Nel log non c'è nessuna prova di questa versione: alfa."])
 
 
 def test_activation_counts_the_trials_of_this_version(console, shop, data):
-    console.goto(f"{console.base}/console#/p/deployments/shop/activate/0002")
+    console.goto(f"{console.base}/console#/p/deployments/shop/activate/2")
     console.reload()
     console.click("#activation-try")
-    expect(console.locator("#deployment-version")).to_have_value("0002")
+    expect(console.locator("#deployment-version")).to_have_value("2")
     console.select_option("#deployment-target", "chains/festa")
     console.click("#run-deployment")  # its steps, alfa and gamma, count too
     expect(console.locator("#deployment-outcome")).to_contain_text("OK 200")
@@ -4408,7 +4409,7 @@ def test_activation_counts_the_trials_of_this_version(console, shop, data):
     expect(console.locator("#activation-changes tr", has_text="alfa").first).to_contain_text("OK 200")
     expect(console.locator("#activation-warnings li")).to_have_count(1)  # only beta, which stops answering
     failed = Outcome(500, "x", {}, b"", None, "", 5)
-    CallLog(data / "calls.db").add("t", "gamma", "0001", time.time() + 1, failed, project="p", deployment="shop", deployment_version="0002", test=True)
+    CallLog(data / "calls.db").add("t", "gamma", "1", time.time() + 1, failed, project="p", deployment="shop", deployment_version="2", test=True)
     console.reload()
     expect(console.locator("#activation-warnings li").nth(1)).to_have_text("Ultima prova fallita: gamma.")
     expect(console.locator("#activation-changes tr", has_text="gamma").first).to_contain_text("Errore 500")
@@ -4445,11 +4446,11 @@ def test_the_trial_reads_again_a_choice_it_could_not_read(console, shop):
     assert sent.value.url.endswith("/run/festa")
 
 
-@pytest.mark.parametrize("version", ["0009", "0001", "x"])
+@pytest.mark.parametrize("version", ["9", "1", "x"])
 def test_activation_of_a_missing_or_active_version(console, shop, version):
     console.goto(f"{console.base}/console#/p/deployments/shop/activate/{version}")
     console.reload()
-    expect(console.locator("#deployment-active")).to_have_text("Online 0001")
+    expect(console.locator("#deployment-active")).to_have_text("Online v1")
 
 
 def test_project_page_after_the_session_expires(console):
@@ -4467,7 +4468,7 @@ def test_project_page_after_the_session_expires(console):
 
 def test_project_page_never_shows_old_data(console, shop):
     console.click("#open-project")
-    expect(console.locator("#overview-deployments")).to_contain_text("0001")
+    expect(console.locator("#overview-deployments")).to_contain_text("v1")
     console.route("**/overview", lambda route: route.abort())
     for again in (lambda: console.click("#open-project"), console.reload):
         again()
@@ -4476,7 +4477,7 @@ def test_project_page_never_shows_old_data(console, shop):
         expect(console.locator("#overview")).to_be_hidden()
     console.unroute("**/overview")
     console.click("#open-project")
-    expect(console.locator("#overview-deployments")).to_contain_text("0001")
+    expect(console.locator("#overview-deployments")).to_contain_text("v1")
     expect(console.locator("#overview-error")).to_have_text("")
 
 
@@ -4484,60 +4485,60 @@ def test_put_a_new_version_in_a_deployment(console, shop, data, calls):
     answer = lambda: calls.get(f"{console.base}/shop/alfa").text()  # noqa: E731
     before = answer()
     put_in(console)
-    expect(console.locator("#activation-title")).to_contain_text("0003")
-    found = yaml.safe_load((data / "deployments/shop/versions/0003.yaml").read_text())
-    assert found["functions"] == {"alfa": "0002", "beta": "0001"} and found["variables"] == "prod" and "gamma" not in found["chains"]["festa"]
-    assert answer() == before and active_version(data, "shop") == "0001"
+    expect(console.locator("#activation-title")).to_contain_text("versione 3")
+    found = yaml.safe_load((data / "deployments/shop/versions/3.yaml").read_text())
+    assert found["functions"] == {"alfa": "2", "beta": "1"} and found["variables"] == "prod" and "gamma" not in found["chains"]["festa"]
+    assert answer() == before and active_version(data, "shop") == "1"
     console.click("#activation-cancel")
     console.click("#functions >> text=alfa")
     put_in(console)  # the same one again: no duplicates
-    expect(console.locator("#activation-title")).to_contain_text("0003")
-    assert not (data / "deployments/shop/versions/0004.yaml").exists()
+    expect(console.locator("#activation-title")).to_contain_text("versione 3")
+    assert not (data / "deployments/shop/versions/4.yaml").exists()
 
     with console.expect_response("**/functions/alfa"):  # read before the activation, or the button would rightly go away
         console.click("#functions >> text=alfa")
     expect(console.locator("#service-menu .put-in")).to_have_text("Metti in shop")
-    activate(data, "shop", "0002")  # by someone else, while this page is open: it already has alfa 0002
+    activate(data, "shop", "2")  # by someone else, while this page is open: it already has alfa 2
     put_in(console)
     expect(console.locator("#deployment-page")).to_be_visible()
-    assert not (data / "deployments/shop/versions/0004.yaml").exists()
+    assert not (data / "deployments/shop/versions/4.yaml").exists()
 
 
 def test_put_in_never_goes_back(console, shop, data, project):
     """Someone else has published and activated something newer while this page was open."""
     publish(project, "alfa")
-    activate(data, "shop", create_version(data, "shop", {"functions": {"alfa": "0003"}, "chains": {}, "variables": None}))
+    activate(data, "shop", create_version(data, "shop", {"functions": {"alfa": "3"}, "chains": {}, "variables": None}))
     put_in(console)
     expect(console.locator("#deployment-title")).to_have_text("shop")
-    assert not (data / "deployments/shop/versions/0004.yaml").exists()
+    assert not (data / "deployments/shop/versions/4.yaml").exists()
 
 
 def test_put_in_starts_from_what_is_active_now(console, shop, data):
-    third = create_version(data, "shop", {"functions": {"alfa": "0001", "gamma": "0001"}, "chains": {}, "variables": "prova"})
+    third = create_version(data, "shop", {"functions": {"alfa": "1", "gamma": "1"}, "chains": {}, "variables": "prova"})
     activate(data, "shop", third)
     put_in(console)
-    expect(console.locator("#activation-title")).to_contain_text("0004")
-    found = yaml.safe_load((data / "deployments/shop/versions/0004.yaml").read_text())
-    assert found["functions"] == {"alfa": "0002", "gamma": "0001"} and found["variables"] == "prova"
+    expect(console.locator("#activation-title")).to_contain_text("versione 4")
+    found = yaml.safe_load((data / "deployments/shop/versions/4.yaml").read_text())
+    assert found["functions"] == {"alfa": "2", "gamma": "1"} and found["variables"] == "prova"
 
 
 def test_chain_put_in_asks_for_what_is_missing(console, shop, data, project):
     open_chain(console, "festa")
     put_in(console)  # it uses gamma, which is not in the active version
     expect(console.locator("#compose-note")).to_have_text("La catena usa anche gamma: è già scelta l'ultima versione.")
-    expect(console.locator("[data-function=alfa]")).to_have_value("0001")
+    expect(console.locator("[data-function=alfa]")).to_have_value("1")
     expect(console.locator("[data-chain=festa]")).to_have_value("now")
     expect(console.locator("[data-include='functions/gamma']")).to_be_checked()
-    expect(console.locator("[data-function=gamma]")).to_have_value("0001")
+    expect(console.locator("[data-function=gamma]")).to_have_value("1")
     console.click("#compose-create")
-    expect(console.locator("#activation-title")).to_contain_text("0003")
-    found = yaml.safe_load((data / "deployments/shop/versions/0003.yaml").read_text())
-    assert found["chains"]["festa"] == (project / "chains/festa.yaml").read_text() and found["functions"]["gamma"] == "0001"
+    expect(console.locator("#activation-title")).to_contain_text("versione 3")
+    found = yaml.safe_load((data / "deployments/shop/versions/3.yaml").read_text())
+    assert found["chains"]["festa"] == (project / "chains/festa.yaml").read_text() and found["functions"]["gamma"] == "1"
 
 
 def test_publishing_says_who_still_has_the_old_version(console, shop):
     console.click("#publish")
-    expect(console.locator("#toast")).to_have_text("«alfa»: creata la versione 0003. Chi chiama usa ancora quella di prima.")
+    expect(console.locator("#toast")).to_have_text("«alfa»: creata la versione 3. Chi chiama usa ancora quella di prima.")
     expect(console.locator("#service-menu .put-in")).to_have_count(1)
 
 
@@ -4547,16 +4548,16 @@ def test_the_summary_says_what_needs_attention(console, data, project):
     publish(project, "alfa")
     draft(project, "function.yaml").write_text("")
     publish(project, "alfa")
-    for name, version, variables in (("aperto", "0001", None), ("buono", "0002", None), ("rotto", "0002", "manca")):
+    for name, version, variables in (("aperto", "1", None), ("buono", "2", None), ("rotto", "2", "manca")):
         create_variables(project, "manca") if variables else None
         create_deployment(data, "p", name, {"functions": {"alfa": version}, "chains": {}, "variables": variables})
-        activate(data, name, "0001")
+        activate(data, name, "1")
     variables_file(project, "manca").unlink()
     console.reload()
     summary = console.get_by_role("button", name="3 deployment non risponde: 1 Risponde a chiunque, senza token: 1 da aggiornare: 1")
     expect(summary).to_be_visible()
     summary.click()
-    expect(console.locator(".uses > *")).to_have_text(["aperto 0001", "Metti in aperto", "buono 0002", "aggiornato", "rotto non risponde", ""])
+    expect(console.locator(".uses > *")).to_have_text(["aperto v1", "Metti in aperto", "buono v2", "aggiornato", "rotto non risponde", ""])
     expect(console.get_by_role("group", name="Deployment online")).to_be_visible()
 
 
@@ -4565,8 +4566,8 @@ def test_the_summary_stays_on_one_line(console, data, project):
     publish(project, "alfa")
     publish(project, "alfa")
     for i in range(30):
-        create_deployment(data, "p", f"{i:02}-" + "d" * 60, {"functions": {"alfa": "0002" if i < 3 else "0001"}, "chains": {}, "variables": None})
-        activate(data, f"{i:02}-" + "d" * 60, "0001")
+        create_deployment(data, "p", f"{i:02}-" + "d" * 60, {"functions": {"alfa": "2" if i < 3 else "1"}, "chains": {}, "variables": None})
+        activate(data, f"{i:02}-" + "d" * 60, "1")
     for width, height in ((800, 600), (1280, 800)):
         console.set_viewport_size({"width": width, "height": height})
         console.reload()
@@ -4588,14 +4589,14 @@ def test_a_double_click_in_the_menu_does_nothing_else(console, shop):
     x, y = max(under["x"], box["x"]) + 20, max(under["y"], box["y"]) + 5
     assert x < min(under["x"] + under["width"], box["x"] + box["width"]) and y < min(under["y"] + under["height"], box["y"] + box["height"])
     console.mouse.dblclick(x, y)
-    expect(console.locator("#activation-title")).to_contain_text("0003")
+    expect(console.locator("#activation-title")).to_contain_text("versione 3")
     expect(console.locator("#files-dialog")).to_be_hidden()
 
 
 def test_put_in_for_each_deployment_that_is_behind(console, shop, data):
-    for name, version in (("vecchio", "0001"), ("nuovo", "0002"), ("rotto", "0001")):
+    for name, version in (("vecchio", "1"), ("nuovo", "2"), ("rotto", "1")):
         create_deployment(data, "p", name, {"functions": {"alfa": version}, "chains": {}, "variables": "prova" if name == "rotto" else None})
-        activate(data, name, "0001")
+        activate(data, name, "1")
     variables_file(data / "projects/p", "prova").unlink()
     console.reload()
     expect(uses(console).locator(".put-in")).to_have_text(["Metti in rotto", "Metti in shop", "Metti in vecchio"])
@@ -4603,16 +4604,16 @@ def test_put_in_for_each_deployment_that_is_behind(console, shop, data):
     console.click("text=Metti in rotto")  # its variables are gone: the service refuses the version, and the user chooses another one
     expect(console.locator("#compose-error")).to_contain_text("prova")
     expect(console.locator("#compose-error")).to_be_focused()
-    expect(console.locator("[data-function=alfa]")).to_have_value("0002")
+    expect(console.locator("[data-function=alfa]")).to_have_value("2")
     expect(console.locator("#compose-variables option:checked")).to_have_text("prova (non è più nel progetto)")
     with console.expect_response("**/deployments/rotto/versions"):
         console.click("#compose-create")  # nothing chosen: refused again, never without variables in silence
     expect(console.locator("#compose-error")).to_contain_text("prova")
     console.select_option("#compose-variables", "prod")
     console.click("#compose-create")
-    expect(console.locator("#activation-title")).to_contain_text("0002")
-    assert yaml.safe_load((data / "deployments/rotto/versions/0002.yaml").read_text())["variables"] == "prod"
-    assert active_version(data, "rotto") == "0001"
+    expect(console.locator("#activation-title")).to_contain_text("versione 2")
+    assert yaml.safe_load((data / "deployments/rotto/versions/2.yaml").read_text())["variables"] == "prod"
+    assert active_version(data, "rotto") == "1"
 
 
 @pytest.fixture
@@ -4622,8 +4623,8 @@ def two(console, data, project, make):
     for name in ("alfa", "beta"):
         publish(project, name)
     for name in ("uno", "due"):
-        create_deployment(data, "p", name, {"functions": {"beta": "0001"}, "chains": {}, "variables": None})
-        activate(data, name, "0001")
+        create_deployment(data, "p", name, {"functions": {"beta": "1"}, "chains": {}, "variables": None})
+        activate(data, name, "1")
     console.reload()
     console.wait_for_selector(".view-line")
 
@@ -4644,13 +4645,13 @@ def test_put_in_service_without_deployments(console, data, calls):
     expect(console.locator("#compose-title")).to_have_text("Nuovo deployment")
     expect(console.locator("#compose-name")).to_be_focused()
     expect(console.locator("[data-include='functions/alfa']")).to_be_checked()
-    expect(console.locator("[data-function=alfa]")).to_have_value("0001")
+    expect(console.locator("[data-function=alfa]")).to_have_value("1")
     console.keyboard.type("negozio")
     console.keyboard.press("Enter")
-    expect(console.locator("#activation-title")).to_have_text("Attiva la versione 0001")
+    expect(console.locator("#activation-title")).to_have_text("Attiva la versione 1")
     assert calls.get(f"{console.base}/negozio/alfa").status == 404 and active_version(data, "negozio") is None
     console.click("#activation-confirm")
-    expect(console.locator("#deployment-active")).to_have_text("Online 0001")
+    expect(console.locator("#deployment-active")).to_have_text("Online v1")
     assert calls.get(f"{console.base}/negozio/alfa").text() == "ciao"
     console.click("#functions >> text=alfa")
     expect(console.locator("#service")).to_have_text("Online:1 deployment")
@@ -4661,14 +4662,14 @@ def test_put_in_service_in_one_of_two(console, two, data, calls):
     items = console.locator("#service-menu button")
     expect(items).to_have_text(["in due", "in uno", "in un nuovo deployment"])
     items.nth(1).click()
-    expect(console.locator("#activation-title")).to_have_text("Attiva la versione 0002")
+    expect(console.locator("#activation-title")).to_have_text("Attiva la versione 2")
     expect(console.locator("#activation-name")).to_have_text("uno")
     expect(console.locator("#service-menu")).to_be_hidden()
-    assert versions_of(data, "uno") == {"0001": {"beta": "0001"}, "0002": {"alfa": "0001", "beta": "0001"}}
-    assert versions_of(data, "due") == {"0001": {"beta": "0001"}}
-    assert calls.get(f"{console.base}/uno/alfa").status == 404 and active_version(data, "uno") == "0001"
+    assert versions_of(data, "uno") == {"1": {"beta": "1"}, "2": {"alfa": "1", "beta": "1"}}
+    assert versions_of(data, "due") == {"1": {"beta": "1"}}
+    assert calls.get(f"{console.base}/uno/alfa").status == 404 and active_version(data, "uno") == "1"
     console.click("#activation-confirm")
-    expect(console.locator("#deployment-active")).to_have_text("Online 0002")
+    expect(console.locator("#deployment-active")).to_have_text("Online v2")
     assert calls.get(f"{console.base}/uno/alfa").text() == "ciao" and calls.get(f"{console.base}/due/alfa").status == 404
 
 
@@ -4680,27 +4681,27 @@ def test_put_in_service_in_a_new_one(console, two, data):
     assert checked.evaluate_all("boxes => boxes.map((box) => box.dataset.include)") == ["functions/alfa"]
     console.fill("#compose-name", "tre")
     console.click("#compose-create")
-    expect(console.locator("#activation-title")).to_have_text("Attiva la versione 0001")
-    assert versions_of(data, "tre") == {"0001": {"alfa": "0001"}} and active_version(data, "tre") is None
+    expect(console.locator("#activation-title")).to_have_text("Attiva la versione 1")
+    assert versions_of(data, "tre") == {"1": {"alfa": "1"}} and active_version(data, "tre") is None
 
 
 def test_put_in_service_where_nothing_is_active(console, project, data, make):
     make("beta")
     publish(project, "alfa"), publish(project, "beta"), publish(project, "beta")
-    create_deployment(data, "p", "fermo", {"functions": {"beta": "0001"}, "chains": {}, "variables": None})
-    create_version(data, "fermo", {"functions": {"beta": "0002"}, "chains": {}, "variables": None})
-    (data / "deployments/fermo/versions/0003.yaml").write_text("functions: [")
+    create_deployment(data, "p", "fermo", {"functions": {"beta": "1"}, "chains": {}, "variables": None})
+    create_version(data, "fermo", {"functions": {"beta": "2"}, "chains": {}, "variables": None})
+    (data / "deployments/fermo/versions/3.yaml").write_text("functions: [")
     console.reload()
     console.wait_for_selector("#tabs [role=tab]")
     console.click("#service .put-in")
     console.click("#service-menu >> text=in fermo")
     expect(console.locator("#compose-title")).to_have_text("Nuova versione di «fermo»")
-    expect(console.locator("#compose-about")).to_have_text("Le scelte partono da quelle della versione 0002.")
+    expect(console.locator("#compose-about")).to_have_text("Le scelte partono da quelle della versione 2.")
     expect(console.locator("#compose-page input:checked")).to_have_count(2)
     expect(console.locator("#compose-error")).to_be_empty()
     console.click("#compose-create")
-    expect(console.locator("#activation-title")).to_have_text("Attiva la versione 0004")
-    assert yaml.safe_load((data / "deployments/fermo/versions/0004.yaml").read_text())["functions"] == {"alfa": "0001", "beta": "0002"}
+    expect(console.locator("#activation-title")).to_have_text("Attiva la versione 4")
+    assert yaml.safe_load((data / "deployments/fermo/versions/4.yaml").read_text())["functions"] == {"alfa": "1", "beta": "2"}
     assert active_version(data, "fermo") is None
 
 
@@ -4722,7 +4723,7 @@ def test_put_a_chain_in_service_with_its_functions(console, two, data, project, 
     assert "bozza" in (project / "chains/festa.yaml").read_text()  # saved first
     expect(console.locator("[data-include='chains/festa']")).to_be_checked()
     expect(console.locator("[data-include='functions/alfa']")).to_be_checked()
-    expect(console.locator("[data-function=alfa]")).to_have_value("0002")
+    expect(console.locator("[data-function=alfa]")).to_have_value("2")
     expect(console.locator("[data-include='functions/bozza']")).to_be_disabled()
     name = "tre" if new else "uno"
     if new:
@@ -4741,7 +4742,7 @@ def test_put_a_chain_in_service_with_its_functions(console, two, data, project, 
         console.fill("#compose-name", name)
     console.click("#compose-create")
     expect(console.locator("#activation-title")).to_be_visible()
-    assert list(versions_of(data, name).values())[-1] == {"alfa": "0002", "beta": "0001"}
+    assert list(versions_of(data, name).values())[-1] == {"alfa": "2", "beta": "1"}
     assert calls.post(f"{console.base}/{name}/festa").status == 404
     console.click("#activation-confirm")
     expect(console.locator("#deployment-active")).to_contain_text("Online")
@@ -4788,7 +4789,7 @@ def test_the_menu_works_from_the_keyboard(console, two, data):
     button.focus()
     press("Enter", "Tab", "Tab", "Enter")
     expect(console.locator("#activation-name")).to_have_text("uno")
-    assert active_version(data, "uno") == "0001"
+    assert active_version(data, "uno") == "1"
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
@@ -4796,7 +4797,7 @@ def test_the_menu_stays_in_the_window(console, project, data, scheme):
     publish(project, "alfa")
     draft(project, "handler.py", "alfa").parent.parent.rename(project / "functions" / ("w" * 63))
     for i in range(30):
-        create_deployment(data, "p", f"{i:02}-" + "d" * 60, {"functions": {"w" * 63: "0001"}, "chains": {}, "variables": None})
+        create_deployment(data, "p", f"{i:02}-" + "d" * 60, {"functions": {"w" * 63: "1"}, "chains": {}, "variables": None})
     console.emulate_media(color_scheme=scheme)
     for width, height in ((800, 600), (1280, 800)):
         console.set_viewport_size({"width": width, "height": height})
@@ -4836,26 +4837,26 @@ def test_nothing_is_put_in_from_a_page_left_behind(console, shop, data):
     expect(console.locator("#home-page")).to_be_visible()
     console.wait_for_timeout(300)
     expect(console.locator("#home-page")).to_be_visible()
-    assert not (data / "deployments/shop/versions/0003.yaml").exists()
+    assert not (data / "deployments/shop/versions/3.yaml").exists()
 
 
 def test_put_in_saves_the_chain_first(console, shop, data, project):
-    create_version(data, "shop", {"functions": {"alfa": "0001", "gamma": "0001"}, "chains": {"festa": "steps:\n- function: alfa\n"}, "variables": "prod"})
-    activate(data, "shop", "0003")
+    create_version(data, "shop", {"functions": {"alfa": "1", "gamma": "1"}, "chains": {"festa": "steps:\n- function: alfa\n"}, "variables": "prod"})
+    activate(data, "shop", "3")
     open_chain(console, "festa")
     edit_chain(console, "steps:\n- function: gamma\n")
     put_in(console)
-    expect(console.locator("#activation-title")).to_contain_text("0004")
+    expect(console.locator("#activation-title")).to_contain_text("versione 4")
     saved = (project / "chains/festa.yaml").read_text()
     assert "gamma" in saved and "alfa" not in saved
-    assert yaml.safe_load((data / "deployments/shop/versions/0004.yaml").read_text())["chains"]["festa"] == saved
+    assert yaml.safe_load((data / "deployments/shop/versions/4.yaml").read_text())["chains"]["festa"] == saved
 
 
 def test_console_opens_on_the_home(console, shop, data):
     (data / "projects/sito-nuovo").mkdir()
     shutil.copytree(data / "projects/p", data / "projects/magazzino")
-    create_deployment(data, "magazzino", "scorte", {"functions": {"alfa": "0001"}, "chains": {}, "variables": "prova"})
-    activate(data, "scorte", "0001")
+    create_deployment(data, "magazzino", "scorte", {"functions": {"alfa": "1"}, "chains": {}, "variables": "prova"})
+    activate(data, "scorte", "1")
     variables_file(data / "projects/magazzino", "prova").unlink()
     console.goto(f"{console.base}/console")
     console.reload()
@@ -4863,8 +4864,8 @@ def test_console_opens_on_the_home(console, shop, data):
     expect(console).to_have_title("Home – LiteFunc")
     rows = console.locator("#home-projects tr")
     expect(rows).to_have_count(3)
-    expect(rows.nth(0)).to_contain_text("scorte 0001 non risponde")
-    expect(rows.nth(1).locator("td")).to_have_text(["p", "shop 0001", "3 funzioni, 1 catena", "0 chiamate"])
+    expect(rows.nth(0)).to_contain_text("scorte v1 non risponde")
+    expect(rows.nth(1).locator("td")).to_have_text(["p", "shop v1", "3 funzioni, 1 catena", "0 chiamate"])
     expect(rows.nth(2).locator("td")).to_have_text(["sito-nuovo", "nessuno", "vuoto", "–"])
     rows.nth(0).locator(".chip").click()
     expect(console.locator("#deployment-title")).to_have_text("scorte")
@@ -4956,8 +4957,8 @@ def test_variables_and_put_in_with_the_keyboard_only(console, shop, data, projec
     press("Tab", "Tab")
     expect(console.locator(":focus")).to_have_text("Metti in shop")
     press("Enter")
-    expect(console.locator("#activation-title")).to_contain_text("0003")
-    assert active_version(data, "shop") == "0001"
+    expect(console.locator("#activation-title")).to_contain_text("versione 3")
+    assert active_version(data, "shop") == "1"
 
 
 @pytest.mark.parametrize("control, title", [(".put-in", "#activation-title"), (".chip", "#deployment-title")])
@@ -4967,7 +4968,7 @@ def test_redrawing_the_header_keeps_the_focus(console, shop, control, title):
     console.evaluate("() => { document.activeElement.dataset.old = ''; window.dispatchEvent(new Event('focus')); }")
     expect(console.locator("[data-old]")).to_have_count(0)
     console.keyboard.press("Enter")
-    expect(console.locator(title)).to_contain_text("0003" if control == ".put-in" else "shop")
+    expect(console.locator(title)).to_contain_text("versione 3" if control == ".put-in" else "shop")
 
 
 def test_the_focus_comes_back_after_the_work(console, shop):
@@ -4992,7 +4993,7 @@ def test_the_focus_comes_back_after_the_work(console, shop):
     console.click("#overview-functions >> text=beta")
     expect(console.locator("#title")).to_have_text("beta")
     waiting[1].continue_()
-    expect(console.locator("#toast")).to_contain_text("creata la versione 0005")
+    expect(console.locator("#toast")).to_contain_text("creata la versione 5")
     expect(console.locator("#publish")).not_to_be_focused()  # there it is the button of beta
     console.click("#deployments >> text=shop")
     console.click("#deployment-tabs >> text=Prova")
@@ -5028,7 +5029,7 @@ def test_the_click_that_comes_back_to_the_window(console, shop):
         console.evaluate("() => window.dispatchEvent(new Event('focus'))")
     console.wait_for_timeout(200)
     console.mouse.up()
-    expect(console.locator("#activation-title")).to_contain_text("0003")
+    expect(console.locator("#activation-title")).to_contain_text("versione 3")
 
 
 @pytest.mark.parametrize("address", ["functions/alfa/code", "chains/festa/test", "variables/prod"])
@@ -5075,7 +5076,7 @@ def test_put_in_never_drops_a_chain(console, shop, data, project, broken):
     put_in(console)
     expect(console.locator("#toast")).to_contain_text("«festa»")
     expect(console.locator("#work")).to_be_visible()
-    assert not (data / "deployments/shop/versions/0003.yaml").exists()
+    assert not (data / "deployments/shop/versions/3.yaml").exists()
 
 
 def test_put_in_through_the_page_makes_no_duplicates(console, shop, data):
@@ -5083,14 +5084,14 @@ def test_put_in_through_the_page_makes_no_duplicates(console, shop, data):
     for press in (console.dblclick, console.click):
         uses(console)
         press("#service-menu .put-in")
-        include(console, "gamma", "0001")
+        include(console, "gamma", "1")
         console.click("#compose-create")
-        expect(console.locator("#activation-title")).to_contain_text("0003")
+        expect(console.locator("#activation-title")).to_contain_text("versione 3")
         console.wait_for_timeout(400)  # the second of the two clicks does not open the page again
         expect(console.locator("#activation-page")).to_be_visible()
         console.click("#activation-cancel")
         open_chain(console, "festa")
-    assert not (data / "deployments/shop/versions/0004.yaml").exists()
+    assert not (data / "deployments/shop/versions/4.yaml").exists()
 
 
 def test_put_in_waits_for_the_publication(console, shop):
@@ -5101,7 +5102,7 @@ def test_put_in_waits_for_the_publication(console, shop):
         console.click("#publish")
     expect(console.locator("#service-menu .put-in")).to_be_disabled()  # it would take the version before the new one
     waiting[0].continue_()
-    expect(uses(console).get_by_role("img", name="disponibile 0003")).to_be_visible()
+    expect(uses(console).get_by_role("img", name="disponibile v3")).to_be_visible()
     expect(console.locator("#service-menu .put-in")).to_be_enabled()
 
 
@@ -5355,8 +5356,8 @@ def test_an_address_written_by_hand(console, shop, data):
         ("/p/functions/alfa/nowhere", "/p/functions/alfa/versions", "work"),
         ("/p/chains/festa/settings", "/p/chains/festa/code", "work"),
         ("/p/variables/prod", "/p/variables/prod", "variables-page"),
-        ("/p/deployments/shop/activate/0002", "/p/deployments/shop/activate/0002", "activation-page"),
-        ("/p/deployments/shop/activate/0001", "/p/deployments/shop/versions", "deployment-page"),  # it is already active
+        ("/p/deployments/shop/activate/2", "/p/deployments/shop/activate/2", "activation-page"),
+        ("/p/deployments/shop/activate/1", "/p/deployments/shop/versions", "deployment-page"),  # it is already active
         ("/p/deployments/shop/new-version", "/p/deployments/shop/new-version", "compose-page"),
         ("/p/new-deployment", "/p/new-deployment", "compose-page"),
         ("/p/functions/gone/log", "/p", "project-page"),
@@ -5393,9 +5394,9 @@ def test_back_after_creating_a_version(console, shop):
     at(console, "monitor", "monitor")
     console.click("#new-deployment")
     console.fill("#compose-name", "negozio")
-    include(console, "alfa", "0001")
+    include(console, "alfa", "1")
     console.click("#compose-create")
-    at(console, "/p/deployments/negozio/activate/0001", "activation-page")
+    at(console, "/p/deployments/negozio/activate/1", "activation-page")
     console.go_back()  # not to the form, which has already been sent
     at(console, "/p/deployments/negozio/versions", "deployment-page")
     console.go_back()
@@ -5406,7 +5407,7 @@ def test_back_after_creating_a_version(console, shop):
     compose(console, "shop")
     console.uncheck("[data-include='functions/beta']")
     console.click("#compose-create")
-    at(console, "/p/deployments/shop/activate/0003", "activation-page")
+    at(console, "/p/deployments/shop/activate/3", "activation-page")
     console.go_back()
     at(console, "/p/deployments/shop/versions", "deployment-page")
 
@@ -5418,32 +5419,32 @@ def test_back_after_activating(console, shop, data):
     compose(console, "shop")
     console.uncheck("[data-include='functions/beta']")
     console.click("#compose-create")
-    at(console, "/p/deployments/shop/activate/0003", "activation-page")
+    at(console, "/p/deployments/shop/activate/3", "activation-page")
     console.click("#activation-confirm")
-    expect(console.locator("#toast")).to_contain_text("0003")
+    expect(console.locator("#toast")).to_contain_text("versione 3")
     at(console, "/p/deployments/shop/versions", "deployment-page")
     console.go_back()
     at(console, "monitor", "monitor")
 
     console.click("#functions >> text=alfa")  # from a page that is not the deployment
     at(console, "/p/functions/alfa/code", "work")
-    write_address(console, "/p/deployments/shop/activate/0001")
-    at(console, "/p/deployments/shop/activate/0001", "activation-page")
+    write_address(console, "/p/deployments/shop/activate/1")
+    at(console, "/p/deployments/shop/activate/1", "activation-page")
     console.click("#activation-confirm")
     at(console, "/p/deployments/shop/versions", "deployment-page")
     console.go_back()
     at(console, "/p/functions/alfa/code", "work")
-    assert active_version(data, "shop") == "0001"
+    assert active_version(data, "shop") == "1"
 
 
 def test_activating_when_the_browser_forgot_the_step_before(console, shop, data):
     """It keeps only the latest steps: going back does nothing then, and the console must not wait for it."""
     console.click("#deployments >> text=shop")
     console.click("#deployment-versions >> text=Attiva")
-    at(console, "/p/deployments/shop/activate/0002", "activation-page")
+    at(console, "/p/deployments/shop/activate/2", "activation-page")
     console.evaluate("history.back = () => {}")
     console.click("#activation-confirm")
-    expect(console.locator("#toast")).to_contain_text("0002")
+    expect(console.locator("#toast")).to_contain_text("versione 2")
     at(console, "/p/deployments/shop/versions", "deployment-page")
     console.click("#open-monitor")
     at(console, "monitor", "monitor")
@@ -5457,16 +5458,16 @@ def test_back_while_activating(console, shop, data):
     at(console, "/p/functions/alfa/code", "work")
     console.click("#deployments >> text=shop")
     console.click("#deployment-versions >> text=Attiva")
-    at(console, "/p/deployments/shop/activate/0002", "activation-page")
+    at(console, "/p/deployments/shop/activate/2", "activation-page")
     held = hold(console, "**/deployments/shop/activate")
     with console.expect_request("**/deployments/shop/activate"):
         console.click("#activation-confirm")
     console.evaluate("history.go(-2)")
     expect(console).to_have_url(f"{console.base}/console#/p/functions/alfa/code")
     held[0].continue_()
-    expect(console.locator("#toast")).to_contain_text("0002")
+    expect(console.locator("#toast")).to_contain_text("versione 2")
     at(console, "/p/functions/alfa/code", "work")
-    assert active_version(data, "shop") == "0002"
+    assert active_version(data, "shop") == "2"
 
 
 def test_back_after_not_activating(console, shop):
@@ -5474,7 +5475,7 @@ def test_back_after_not_activating(console, shop):
     at(console, "monitor", "monitor")
     console.click("#deployments >> text=shop")
     console.click("#deployment-versions >> text=Attiva")
-    at(console, "/p/deployments/shop/activate/0002", "activation-page")
+    at(console, "/p/deployments/shop/activate/2", "activation-page")
     console.click("#activation-cancel")
     at(console, "/p/deployments/shop/versions", "deployment-page")
     console.go_back()
@@ -6115,8 +6116,8 @@ def report(console, data, project, make):
     make("report", yaml=EVERY_DAY)
     for name in ("report", "alfa"):
         publish(project, name)
-    create_deployment(data, "p", "shop", {"functions": {"alfa": "0001", "report": "0001"}, "chains": {}, "variables": None})
-    activate(data, "shop", "0001")
+    create_deployment(data, "p", "shop", {"functions": {"alfa": "1", "report": "1"}, "chains": {}, "variables": None})
+    activate(data, "shop", "1")
     console.reload()
     console.wait_for_selector(".view-line")
     return console
@@ -6180,7 +6181,7 @@ def test_pause_is_visible_everywhere(report, data):
     expect(resume.locator(".icon")).to_be_visible()
     expect(row).not_to_contain_text("prossima")
     expect(mark).to_have_attribute("title", "Funzioni a orario sospese")
-    assert active_version(data, "shop") == "0001"
+    assert active_version(data, "shop") == "1"
     for warning in visit(report):
         expect(warning).to_contain_text("Funzioni a orario sospese")
         expect(warning.locator("li")).to_have_text(re.compile(r"report.*shop · dal \d\d/\d\d/\d\d"))
@@ -6208,10 +6209,10 @@ def test_activation_of_schedules(report, data, project, make):
     make("beta", yaml="schedule: { timezone: UTC, times: [{ cron: '*/15 * * * *' }] }")
     for name in ("alfa", "beta"):
         publish(project, name)
-    create_version(data, "shop", {"functions": {"alfa": "0002", "beta": "0001", "report": "0001"}, "chains": {}, "variables": None})
-    create_version(data, "shop", {"functions": {"alfa": "0001"}, "chains": {}, "variables": None})
+    create_version(data, "shop", {"functions": {"alfa": "2", "beta": "1", "report": "1"}, "chains": {}, "variables": None})
+    create_version(data, "shop", {"functions": {"alfa": "1"}, "chains": {}, "variables": None})
     warnings = report.locator("#activation-warnings li")
-    report.goto(f"{report.base}/console#/p/deployments/shop/activate/0002")
+    report.goto(f"{report.base}/console#/p/deployments/shop/activate/2")
     report.reload()
     expect(warnings.filter(has_text="alfa partirà a orario: lun, mar, mer, gio, ven alle 07:00; il giorno 1 del mese alle 06:30 (Europe/Rome).")).to_have_count(1)
     expect(warnings.filter(has_text="beta partirà a orario: ogni 15 minuti (UTC).")).to_have_count(1)
@@ -6221,7 +6222,7 @@ def test_activation_of_schedules(report, data, project, make):
     pause(data, "shop", "report")
     report.reload()
     expect(warnings.filter(has_text="report resterà sospesa.")).to_have_count(1)
-    report.goto(f"{report.base}/console#/p/deployments/shop/activate/0003")
+    report.goto(f"{report.base}/console#/p/deployments/shop/activate/3")
     report.reload()
     expect(warnings.filter(has_text="report non partirà più a orario.")).to_have_count(1)
     expect(warnings.filter(has_text="/shop/report")).to_have_count(0)  # it never had an address
@@ -6231,17 +6232,17 @@ def test_log_says_schedule_and_attempt(report, data):
     log = CallLog(data / "calls.db")
     caller = {"token": "0a1b2c3d", "token_name": "caller"}
     for id, extra in (("a", {}), ("b", {"schedule": 1}), ("c", {"schedule": 2, "attempt": 3}), ("d", {"attempt": 2, **caller})):
-        log.add(id, "report", "0001", time.time(), Outcome(200, None, {}, b"", None, "", 1), project="p", deployment="shop", deployment_version="0001", **extra)
+        log.add(id, "report", "1", time.time(), Outcome(200, None, {}, b"", None, "", 1), project="p", deployment="shop", deployment_version="1", **extra)
     report.click("#functions >> text=report")
     section(report, "Log")
-    expect(report.locator("#calls tr td:nth-child(2)")).to_have_text(["shop 0001 · tentativo 2 · caller", "shop 0001 · orario 2 · tentativo 3", "shop 0001 · orario 1", "shop 0001"])
+    expect(report.locator("#calls tr td:nth-child(2)")).to_have_text(["shop v1 · tentativo 2 · caller", "shop v1 · orario 2 · tentativo 3", "shop v1 · orario 1", "shop v1"])
     for id, line in (("a", "Chiamata a"), ("d", "Chiamata d · Token: caller (0a1b2c3d)")):
         report.locator("#calls tr", has=report.get_by_text(id, exact=True)).get_by_role("button").click()
         expect(report.locator("#call-log > .muted")).to_have_text(line)
     report.click("#deployments >> text=shop")
     section_of = report.locator("#deployment-tabs >> text=Log")
     section_of.click()
-    expect(report.locator("#deployment-calls tr td:nth-child(2)")).to_have_text(["report 0001 · tentativo 2 · caller", "report 0001 · orario 2 · tentativo 3", "report 0001 · orario 1", "report 0001"])
+    expect(report.locator("#deployment-calls tr td:nth-child(2)")).to_have_text(["report v1 · tentativo 2 · caller", "report v1 · orario 2 · tentativo 3", "report v1 · orario 1", "report v1"])
 
 
 @pytest.fixture
@@ -6278,7 +6279,7 @@ def test_only_errors_in_the_log(failed, data, address):
     name = {"functions/alfa/log": "alfa", "chains/festa/log": "chains/festa", "deployments/d/log": "alfa"}[address]
 
     def add(id, status, ago):
-        log.add(id, name, "0001", time.time() - ago, Outcome(status, None, {}, b"", None, "", 1), project="p", deployment="d", deployment_version="0001")
+        log.add(id, name, "1", time.time() - ago, Outcome(status, None, {}, b"", None, "", 1), project="p", deployment="d", deployment_version="1")
 
     for i in range(120):
         add(f"fine-{i}", 200, 1000 + i)
@@ -6316,10 +6317,10 @@ def test_the_log_does_not_scroll_sideways(failed, data, width):
     log = CallLog(data / "calls.db")
     outcome = Outcome(500, None, {}, b"", "a-word-that-is-too-long-for-a-column-of-the-table" * 3, "", 123456, 12345, 512 << 20)
     html = "<b>" + "x" * 57 + "</b>"
-    called = (("alfa", "0001"), ("chains/festa", "0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008"), ("x" * 63, "0001"))
+    called = (("alfa", "1"), ("chains/festa", "1, 2, 3, 4, 5, 6, 7, 8"), ("x" * 63, "1"))
     for i, (name, version, caller) in enumerate((*function, caller) for function in called for caller in ("w" * 64, html)):
         extra = {"schedule": 2, "attempt": 3, "token": "0a1b2c3d", "token_name": caller}
-        log.add(f"{i}" * 32, name, version, time.time(), outcome, project="p", deployment="d", deployment_version="0001", **extra)
+        log.add(f"{i}" * 32, name, version, time.time(), outcome, project="p", deployment="d", deployment_version="1", **extra)
     failed.set_viewport_size({"width": width, "height": 700})
     for address, rows in LOGS.items():
         failed.goto(f"{failed.base}/console#/p/{address}")
@@ -6620,7 +6621,7 @@ def test_the_recorded_calls_are_found_among_many(recorded, calls, data):
     log = CallLog(data / "calls.db")
 
     def add(id, status):
-        log.add(id, "beta", "0001", time.time() + 1, Outcome(status, None, {}, b"", None, "", 1), project="p", deployment="d", deployment_version="0001")
+        log.add(id, "beta", "1", time.time() + 1, Outcome(status, None, {}, b"", None, "", 1), project="p", deployment="d", deployment_version="1")
 
     for i in range(105):
         add(f"later-{i}", 200)
@@ -6822,7 +6823,7 @@ def test_late_messages_do_not_fill_another_panel(recorded, calls):
 
 
 def test_another_deployment_does_not_show_the_open_recording(recorded, calls, data):
-    parts = {"functions": {"alfa": "0001"}, "chains": {}, "variables": None}
+    parts = {"functions": {"alfa": "1"}, "chains": {}, "variables": None}
     create_deployment(data, "p", "e", parts)
     id = call_id(calls.post(f"{recorded.base}/d/alfa", data="ciao"))
     open_log(recorded)
@@ -7702,17 +7703,17 @@ def test_activity_shows_who_did_what(browser, console, shop, data, monkeypatch):
     expect(console.locator("#open-tokens + #open-activity")).to_have_text("Attività")
     token, secret = Tokens(data).create("release script", "client", {"p": ["deploy"]}, None)
     release, who = browser.new_context(extra_http_headers={TOKEN_HEADER: secret}), f"release script {token.id}"
-    assert release.request.post(f"{console.base}/api/deployments/shop/activate", data={"version": "0002", "active": "0001"}).status == 204
+    assert release.request.post(f"{console.base}/api/deployments/shop/activate", data={"version": "2", "active": "1"}).status == 204
     open_activity(console)
     expect(console.locator("#open-activity")).to_have_attribute("aria-current", "true")
     rows = console.locator("#action-rows tr")
-    activated = [re.compile(r"^\d\d/\d\d/\d\d, \d\d:\d\d:\d\d$"), who, "Versione attivata 0001 → 0002", "p / shop", "OK"]
+    activated = [re.compile(r"^\d\d/\d\d/\d\d, \d\d:\d\d:\d\d$"), who, "Versione attivata v1 → v2", "p / shop", "OK"]
     expect(rows).to_have_count(1)
     expect(rows.locator("td")).to_have_text(activated, use_inner_text=True)
     expect(rows.locator("td:nth-child(2) .muted")).to_have_text(token.id)
 
     assert release.request.get(f"{console.base}/api/projects/p/variables/prod").status == 403
-    assert release.request.post(f"{console.base}/api/deployments/shop/activate", data={"version": "0002", "active": "0001"}).status == 409
+    assert release.request.post(f"{console.base}/api/deployments/shop/activate", data={"version": "2", "active": "1"}).status == 409
     release.close()
     monkeypatch.setenv("LITEFUNC_DATA", str(data))
     main(["token", "create", "portatile"])
@@ -8003,7 +8004,7 @@ def test_a_token_revoked_before_the_start_asks_for_another(outside, data):
 @pytest.mark.parametrize("held, start, done", [
     ("**/api/projects/p/overview", "#open-project", None),
     ("**/api/projects/p/functions/alfa/run*", "#run", "#run"),
-    ("**/api/deployments/d/versions/0001/run/alfa*", "#run-deployment", "#run-deployment"),
+    ("**/api/deployments/d/versions/1/run/alfa*", "#run-deployment", "#run-deployment"),
 ], ids=["page", "trial of a draft", "trial of a version"])  # fmt: skip
 def test_a_late_refusal_keeps_the_new_token(outside, data, deploy, held, start, done):
     """The answer is about the token of before: it says nothing about the one in use."""
@@ -8068,8 +8069,8 @@ def test_nothing_works_without_the_token(outside, data, project):
     expect(token_field(outside)).to_be_visible()
     assert [r.url for r in api_requests()] == [f"{outside.base}/api/languages"]
     publish(project, "alfa")
-    create_deployment(data, "p", "negozio", {"functions": {"alfa": "0001"}, "chains": {}, "variables": None})
-    activate(data, "negozio", "0001")
+    create_deployment(data, "p", "negozio", {"functions": {"alfa": "1"}, "chains": {}, "variables": None})
+    activate(data, "negozio", "1")
     token, secret = management(data)
     enter(outside, secret)
     outside.wait_for_selector(".view-line")
@@ -8097,13 +8098,13 @@ def test_functions_address(service, data, project, functions_url):
     log_in(page)
     address = f"{'https://functions.example.com' if functions_url else 'http://localhost:8080'}/negozio/"
     publish(project, "alfa")
-    create_deployment(data, "p", "negozio", {"functions": {"alfa": "0001"}, "chains": {}, "variables": None})
+    create_deployment(data, "p", "negozio", {"functions": {"alfa": "1"}, "chains": {}, "variables": None})
     page.goto(f"{page.base}/console#/p/deployments/negozio")
     page.reload()
     expect(page.locator("#deployment-address")).to_contain_text(address)
     page.click("#deployment-versions >> text=Attiva")
     expect(page.locator("#activation-now")).to_contain_text(address)
-    activate(data, "negozio", "0001")
+    activate(data, "negozio", "1")
     page.goto(f"{page.base}/console#/p/deployments/negozio")
     page.reload()
     expect(page.locator("#deployment-service")).to_contain_text(f"{address}alfa")
@@ -8257,7 +8258,7 @@ def test_shortening_the_log_asks_first(console, data):
     expect(console.locator("#toast")).to_have_text("Impostazioni salvate")
     log = CallLog(data / "calls.db", 365)
     for days in (1, 40, 50, 200):
-        log.add(f"{days}", "alfa", "0001", time.time() - days * 86400, Outcome(200, None, {}, b"", None, "", 1), project="p")
+        log.add(f"{days}", "alfa", "1", time.time() - days * 86400, Outcome(200, None, {}, b"", None, "", 1), project="p")
     console.select_option("#server-log", "30")
     console.click("#save-server")
     expect(console.locator("#dialog-content")).to_contain_text("Chiamate che spariranno: 3.")

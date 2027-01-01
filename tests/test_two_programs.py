@@ -185,7 +185,7 @@ def test_no_name_is_reserved(data, environments, deploy):
     deploy("f", "def handler(event, context): return context.deployment")
     client = TestClient(create_engine(data, environments), headers={TOKEN_HEADER: management_token(data)})
     for name in ("api", "console", "health"):
-        create_deployment(data, "p", name, {"functions": {"f": "0001"}, "chains": {}, "variables": None})
-        activate(data, name, "0001")
+        create_deployment(data, "p", name, {"functions": {"f": "1"}, "chains": {}, "variables": None})
+        activate(data, name, "1")
         assert client.get(f"/{name}/f").text == name
     assert client.get("/health").json() == {"ok": True}

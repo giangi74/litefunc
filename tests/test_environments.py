@@ -48,8 +48,8 @@ def test_publish_refuses_libraries_without_a_version(make, project, environments
 
 def test_publish_locks_the_dependencies_too(make, project, environments):
     make("f", requirements="python-dateutil==2.9.0.post0\n")
-    assert asyncio.run(publish_draft(environments, project, "f")) == "0001"
-    lock = project / "functions/f/versions/0001.lock"
+    assert asyncio.run(publish_draft(environments, project, "f")) == "1"
+    lock = project / "functions/f/versions/1.lock"
     assert {line.split("==")[0] for line in lock.read_text().splitlines()} == {"python-dateutil", "six"}
     assert not lock.stat().st_mode & 0o222
 
@@ -57,7 +57,7 @@ def test_publish_locks_the_dependencies_too(make, project, environments):
 def test_options_stay_in_the_lock(make, project, environments):
     make("f", requirements="--extra-index-url https://pypi.org/simple  # why\nsix==1.17.0\n")
     asyncio.run(publish_draft(environments, project, "f"))
-    lock = project / "functions/f/versions/0001.lock"
+    lock = project / "functions/f/versions/1.lock"
     assert lock.read_text().splitlines() == ["--extra-index-url https://pypi.org/simple", "six==1.17.0"]
 
 
@@ -65,7 +65,7 @@ def test_version_keeps_its_libraries(make, project, tmp_path):
     make("f", requirements="six\n")
     publish(project, "f", "six==1.16.0\n")
     for _ in range(2):  # the second time the environment is built again
-        python = asyncio.run(prepare(tmp_path / "env", project / "functions/f/versions/0001"))
+        python = asyncio.run(prepare(tmp_path / "env", project / "functions/f/versions/1"))
         found = subprocess.run([python, "-c", "import six; print(six.__version__)"], capture_output=True, text=True)
         assert found.stdout == "1.16.0\n"
         shutil.rmtree(python.parents[1])
@@ -78,10 +78,10 @@ def test_version_finds_the_libraries_it_ships(make, add_wheel, project, tmp_path
     draft = make("f", requirements=OFFLINE)
     add_wheel(draft, "mylib", "mydep")
     add_wheel(draft, "mydep")
-    assert asyncio.run(publish_draft(tmp_path / "env", project, "f")) == "0001"
+    assert asyncio.run(publish_draft(tmp_path / "env", project, "f")) == "1"
     shutil.rmtree(draft / "wheels")  # the version has its own copy
     shutil.rmtree(tmp_path / "env")
-    python = asyncio.run(prepare(tmp_path / "env", project / "functions/f/versions/0001"))
+    python = asyncio.run(prepare(tmp_path / "env", project / "functions/f/versions/1"))
     assert subprocess.run([python, "-c", "import mylib, mydep"], capture_output=True).returncode == 0
 
 

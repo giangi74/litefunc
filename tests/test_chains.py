@@ -151,13 +151,13 @@ def test_three_functions_in_a_row(client, deploy, data, write_chain):
     write_chain("c", {"function": "append", "params": {"x": "-b"}}, "upper", {"function": "append", "params": {"x": "-c"}})
     deploy()
     r = client.post("/d/c", content="a")
-    assert (r.status_code, r.text, r.headers["x-version"]) == (200, "A-B-c", "0001, 0002, 0001")
+    assert (r.status_code, r.text, r.headers["x-version"]) == (200, "A-B-c", "1, 2, 1")
     assert r.headers["content-security-policy"].startswith("sandbox")
 
     [row] = CallLog(data / "calls.db").recent("chains/c")
-    assert (row["id"], row["status"], row["version"]) == (r.headers["x-call-id"], 200, "0001, 0002, 0001")
+    assert (row["id"], row["status"], row["version"]) == (r.headers["x-call-id"], 200, "1, 2, 1")
     log = CallLog(data / "calls.db").get(row["id"])["log"]
-    assert log.index("append") < log.index("log of -b") < log.index("upper") < log.index("log of -c")
+    assert log.index("[1] append v1: 200") < log.index("log of -b") < log.index("[2] upper v2: 200") < log.index("log of -c")
     assert len(CallLog(data / "calls.db").recent("append")) == 2
 
 
@@ -188,7 +188,7 @@ def test_a_step_knows_its_own_call(client, deploy, data, write_chain):
     deploy()
     r = client.post("/d/c")
     [row] = CallLog(data / "calls.db").recent("f")
-    assert r.json() == [row["id"], "f", "0001", "d", False, 1, None] and row["id"] != r.headers["x-call-id"]
+    assert r.json() == [row["id"], "f", "1", "d", False, 1, None] and row["id"] != r.headers["x-call-id"]
 
 
 def test_a_step_has_no_period(client, deploy, write_chain):
@@ -239,7 +239,7 @@ def test_error_names_the_step(client, deploy, data, outside, code, yaml, status,
 @pytest.mark.parametrize("damage", ["removed", "broken"])
 def test_nothing_runs_if_a_later_step_cannot(client, deploy, project, tmp_path, outside, damage, write_chain):
     write_chain("c", "first", "second")
-    make_second = project / "functions/second/versions/0001"
+    make_second = project / "functions/second/versions/1"
     deploy_first = f"def handler(e, c): {outside.ask("'ran'")}"
     write_chain("c", "first")
     deploy("first", deploy_first)
@@ -274,7 +274,7 @@ def test_a_step_can_close_the_chain(client, deploy, data, outside, write_chain):
     deploy()
     r = client.post("/d/c")
     assert (r.status_code, r.json(), r.headers["x-own"]) == (200, {"orders": 0}, "1")
-    assert r.headers["x-version"] == "0001, 0001, 0001" and outside.messages == []
+    assert r.headers["x-version"] == "1, 1, 1" and outside.messages == []
     calls = CallLog(data / "calls.db")
     [row] = calls.recent("chains/c")
     assert (row["status"], row["error"]) == (200, None)
@@ -348,9 +348,9 @@ def test_errors_of_the_chain(client, deploy, data, write_chain):
     r = client.get("/d/c")
     error(r, 405, chain="c", deployment="d")
     assert r.headers["allow"] == "POST"
-    file = data / "deployments/d/versions/0001.yaml"
+    file = data / "deployments/d/versions/1.yaml"
     file.chmod(0o644)
-    file.write_text(json.dumps({"project": "p", "functions": {"f": "0001"}, "chains": {"c": "steps: [", "d": "steps: [{function: g}]"}}))  # by hand
+    file.write_text(json.dumps({"project": "p", "functions": {"f": "1"}, "chains": {"c": "steps: [", "d": "steps: [{function: g}]"}}))  # by hand
     assert "YAML" in error(client.post("/d/c"), 500, chain="c")["message"]
     error(client.post("/d/d"), 500, chain="d", function="g", step=1)
 
@@ -369,17 +369,17 @@ def test_version_activated_while_running(data, client, deploy, outside, write_ch
     deploy("second", "def handler(e, c): return 'old'")
     write_chain("c", "first", "second")
     before = deploy("first", f"def handler(e, c): {outside.ask("'first'")}")
-    assert deploy("second", "def handler(e, c): return 'new'") == "0003"
+    assert deploy("second", "def handler(e, c): return 'new'") == "3"
     activate(data, "d", before)
     outside.open.clear()
     with ThreadPoolExecutor(1) as pool:
         call = pool.submit(client.post, "/d/c")
         while not outside.messages and not call.done():
             time.sleep(0.01)
-        activate(data, "d", "0003")
+        activate(data, "d", "3")
         outside.open.set()
         r = call.result()
-    assert (r.text, r.headers["x-version"], r.headers["x-deployment"]) == ("old", "0001, 0001", "d/0002")
+    assert (r.text, r.headers["x-version"], r.headers["x-deployment"]) == ("old", "1, 1", "d/2")
     assert client.get("/d/second").text == "new"
 
 
@@ -447,7 +447,7 @@ def test_public_chain_with_protected_functions(anonymous, client, deploy, write_
     assert (r.status_code, r.text) == (200, "A!") and not {"x-version", "x-deployment"} & set(r.headers)
     for step in ("one", "two"):
         error(anonymous.post(f"/d/{step}", content="a"), 401)
-    assert client.post("/d/c", content="a").headers["x-version"] == "0001, 0001"
+    assert client.post("/d/c", content="a").headers["x-version"] == "1, 1"
     error(anonymous.post("/d/c/x"), 404)
     r = anonymous.get("/d/c")
     assert "POST" in error(r, 405)["message"] and r.headers["allow"] == "POST"
@@ -493,8 +493,8 @@ def test_a_public_chain_that_cannot_start(anonymous, client, deploy, data, proje
 def test_a_damaged_public_chain_is_closed(anonymous, deploy, data, write_chain):
     public_chain(write_chain, "f")
     deploy("f")
-    file = data / "deployments/d/versions/0001.yaml"
+    file = data / "deployments/d/versions/1.yaml"
     file.chmod(0o644)
     for text in ("steps: [", "steps: [{function: f}]\npublic: yes", "public: true"):
-        file.write_text(json.dumps({"project": "p", "functions": {"f": "0001"}, "chains": {"c": text}}))
+        file.write_text(json.dumps({"project": "p", "functions": {"f": "1"}, "chains": {"c": text}}))
         assert "token" in error(anonymous.post("/d/c"), 401)["message"]

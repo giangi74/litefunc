@@ -2,7 +2,7 @@
  * The page that composes a version: of a new deployment or, with its name, of one that exists. It creates it, and never activates it.
  * This module and console.js import each other: use what is imported only inside functions.
  */
-import { $, api, canLeavePage, editForm, el, errorText, functionsOrigin, holdFocus, loadSidebar, nameInput, newerPart, project, queued, setAddress, showPage, t } from "./console.js";
+import { $, api, canLeavePage, editForm, el, errorText, functionsOrigin, holdFocus, loadSidebar, nameInput, newerPart, project, queued, setAddress, showPage, t, versionName } from "./console.js";
 import { NOTHING, openActivation } from "./activation.js";
 import { equalVersion, openDeployment, startingVersion } from "./deployments.js";
 import { showProject } from "./overview.js";
@@ -67,7 +67,7 @@ const options = (pairs) => pairs.map(([value, text]) => el("option", { value }, 
 /** A function: the version is among those of the project, or the one chosen before even if it is gone. */
 function functionRow(name, versions, chosen) {
   const all = !chosen || versions.includes(chosen) ? versions : [...versions, chosen];
-  const select = all.length ? el("select", { "data-function": name }, ...options(all.map((version) => [version, version]))) : null;
+  const select = all.length ? el("select", { "data-function": name }, ...options(all.map((version) => [version, versionName(version)]))) : null;
   if (chosen) select.value = chosen;
   const note = () => {
     if (!select) return t("deployment.unpublished");

@@ -76,20 +76,20 @@ def download(client, query=""):
 
 
 ALWAYS = {"f/draft/handler.py", "f/draft/function.yaml", "f/draft/requirements.txt", "f/draft/rules/logo.bin",
-          "f/tests/uno.json", "f/versions/0003/handler.py", "f/versions/0003/function.yaml", "f/versions/0003/requirements.txt",
-          "f/versions/0003.lock"}  # fmt: skip
+          "f/tests/uno.json", "f/versions/3/handler.py", "f/versions/3/function.yaml", "f/versions/3/requirements.txt",
+          "f/versions/3.lock"}  # fmt: skip
 
 
 def test_export_without_options(client, function):
     z = download(client)
     assert set(z.namelist()) == ALWAYS
-    assert z.read("f/versions/0003/handler.py").endswith(b"# 3\n") and z.read("f/draft/handler.py").endswith(b"# draft\n")
+    assert z.read("f/versions/3/handler.py").endswith(b"# 3\n") and z.read("f/draft/handler.py").endswith(b"# draft\n")
     assert b"segreto" not in b"".join(z.read(n) for n in z.namelist())
 
 
 def test_export_history(client, function):
     z = download(client, "?history=1")
-    assert {n.split("/")[2] for n in z.namelist() if n.startswith("f/versions/")} == {"0001", "0002", "0003", "0003.lock"}
+    assert {n.split("/")[2] for n in z.namelist() if n.startswith("f/versions/")} == {"1", "2", "3", "3.lock"}
 
 
 def test_export_files(make, tmp_path):
@@ -117,7 +117,7 @@ def test_export_logs(client, function, code, delimiter):
     text = download(client, "?logs=1").read("f/logs/calls.csv").decode("utf-8-sig")
     rows = list(csv.DictReader(io.StringIO(text), delimiter=delimiter))
     assert list(rows[0]) == ["id", "date_utc", "version", "status", "duration_ms", "cpu_ms", "memory_bytes", "error", "log"]
-    assert [(r["version"], r["status"]) for r in rows] == [("0003", "200"), ("draft", "200")]
+    assert [(r["version"], r["status"]) for r in rows] == [("3", "200"), ("draft", "200")]
     assert rows[0]["log"] == "'=riga\n"  # a spreadsheet would run it as a formula
     assert len(rows[0]["date_utc"]) == len("2026-12-24 10:00:00")
     assert "caller" not in text and "console" not in text  # who called stays here
@@ -137,28 +137,28 @@ def test_round_trip_on_another_instance(client, function, tmp_path, environments
     other.mkdir(parents=True)
     c.log_in()
     assert c.post("/api/projects/p/packages/inspect", content=content).json() == [
-        {"name": "f", "state": "new", "files": 4, "version": "0003", "variables": [], "extra": True}
+        {"name": "f", "state": "new", "files": 4, "version": "3", "variables": [], "extra": True}
     ]
     assert not (other / "functions").exists()
     assert c.post("/api/projects/p/packages", content=content).json() == ["f"]
     copy = other / "functions/f"
-    expected = {k: v for k, v in tree(function).items() if "__pycache__" not in k and not k.startswith(("versions/0001", "versions/0002", "stash/"))}
+    expected = {k: v for k, v in tree(function).items() if "__pycache__" not in k and not k.startswith(("versions/1", "versions/2", "stash/"))}
     assert tree(copy) == expected
-    assert not (copy / "versions/0003/handler.py").stat().st_mode & 0o222 and not (copy / "versions/0003.lock").stat().st_mode & 0o222
-    assert publish(other, "f") == "0004"
+    assert not (copy / "versions/3/handler.py").stat().st_mode & 0o222 and not (copy / "versions/3.lock").stat().st_mode & 0o222
+    assert publish(other, "f") == "4"
     assert list((other / "functions").iterdir()) == [copy]
 
 
 def test_zip_of_an_earlier_release(tmp_path):
     """It names the version in use, and holds variables that now belong to the project."""
     file = pack({
-        "f/draft/handler.py": "", "f/active": "0001", "f/versions/0001/handler.py": "1", "f/versions/0002/handler.py": "2",
+        "f/draft/handler.py": "", "f/active": "1", "f/versions/1/handler.py": "1", "f/versions/2/handler.py": "2",
         "f/variables.env": "# old: secret-1\nKEY=secret-2\nURL=",
     })  # fmt: skip
     [found] = packages.inspect_package(tmp_path, file)
-    assert (found["version"], found["variables"], found["extra"]) == ("0001", ["KEY", "URL"], True) and "secret" not in str(found)
+    assert (found["version"], found["variables"], found["extra"]) == ("1", ["KEY", "URL"], True) and "secret" not in str(found)
     packages.import_package(tmp_path, file)
-    assert set(tree(tmp_path / "functions/f")) == {"draft/handler.py", "versions/0001/handler.py"}
+    assert set(tree(tmp_path / "functions/f")) == {"draft/handler.py", "versions/1/handler.py"}
 
 
 @pytest.mark.parametrize("settings, names", [
@@ -171,12 +171,12 @@ def test_preview_names_the_variables_to_create(tmp_path, settings, names):
 
 
 def test_only_the_libraries_of_the_loaded_version(tmp_path):
-    files = {f"f/versions/{n}/handler.py": n for n in ("0002", "0010", "0009")} | {"f/versions/0009.lock": "six==1", "f/versions/0011.lock": "six==2"}
+    files = {f"f/versions/{n}/handler.py": n for n in ("2", "10", "9")} | {"f/versions/9.lock": "six==1", "f/versions/11.lock": "six==2"}
     file = pack({"f/draft/handler.py": "", "f/variables.env": "wrong", **files})
     [found] = packages.inspect_package(tmp_path, file)
-    assert (found["version"], found["variables"]) == ("0010", [])
+    assert (found["version"], found["variables"]) == ("10", [])
     packages.import_package(tmp_path, file)
-    assert set(tree(tmp_path / "functions/f")) == {"draft/handler.py", "versions/0010/handler.py"}
+    assert set(tree(tmp_path / "functions/f")) == {"draft/handler.py", "versions/10/handler.py"}
 
 
 def test_name_of_an_existing_chain(project, write_chain):
@@ -200,16 +200,16 @@ def test_states(project):
         "Wrong!/draft/handler.py": "", "Chains/draft/handler.py": "", "handler-only/handler.py": "",
         "__MACOSX/a/draft/._handler.py": "", "a/draft/.DS_Store": "", "a/draft/__pycache__/x.pyc": "",
         "b\\draft\\handler.py": "3",  # old Windows tools
-        "c/draft/handler.py": "", "c/active": "0009", "d/draft/handler.py": "", "d/active": "../../x", "d/versions/0001/handler.py": "",
+        "c/draft/handler.py": "", "c/active": "9", "d/draft/handler.py": "", "d/active": "../../x", "d/versions/1/handler.py": "",
     })  # fmt: skip
     assert {p["name"]: (p["state"], p["files"], p["version"]) for p in packages.inspect_package(project, file)} == {
         "Wrong!": ("invalid", 0, None), "Chains": ("invalid", 0, None), "handler-only": ("empty", 0, None),
-        "a": ("new", 2, None), "b": ("new", 1, None), "c": ("new", 1, None), "d": ("new", 1, "0001"),
+        "a": ("new", 2, None), "b": ("new", 1, None), "c": ("new", 1, None), "d": ("new", 1, "1"),
     }  # fmt: skip
     assert packages.import_package(project, file) == ["a", "b", "c", "d"]
     assert tree(project / "functions") == {
         "a/draft/handler.py": b"1", "a/draft/deep/x.txt": b"2", "b/draft/handler.py": b"3", "c/draft/handler.py": b"", "d/draft/handler.py": b"",
-        "d/versions/0001/handler.py": b"",
+        "d/versions/1/handler.py": b"",
     }  # fmt: skip
 
 
@@ -276,7 +276,7 @@ def test_template_can_be_loaded_back(client, project, code):
 
 @pytest.mark.parametrize("files", [
     {"a/draft/x": "", "a/draft/x/y": ""}, {"a/draft/x/y": "", "a/draft/x": ""}, {f"a/draft/{'x' * 300}": ""},
-    {"a/draft/x": "", "a/active": "0001", "a/versions/0001/handler.py": "1", "a/versions/0001/HANDLER.PY": "2", "a/versions/0001/handler.py/x": ""},
+    {"a/draft/x": "", "a/active": "1", "a/versions/1/handler.py": "1", "a/versions/1/HANDLER.PY": "2", "a/versions/1/handler.py/x": ""},
 ])  # fmt: skip
 def test_impossible_names_leave_nothing(client, project, files):
     r = client.post("/api/projects/p/packages", content=pack(files).read())
@@ -307,7 +307,7 @@ def test_what_stays_in_the_zip_does_not_count_in_the_limits(project, monkeypatch
     monkeypatch.setattr(packages, "MAX_UNPACKED", 100)
     monkeypatch.setattr(packages, "MAX_FILES", 3)
     old = {f"a/versions/000{n}/handler.py": "x" * 90 for n in range(1, 6)}
-    file = pack({"a/draft/handler.py": "1", "a/logs/calls.csv": "x" * 500, "a/active": "0005", **old})
+    file = pack({"a/draft/handler.py": "1", "a/logs/calls.csv": "x" * 500, "a/active": "5", **old})
     assert packages.import_package(project, file) == ["a"]
     with pytest.raises(ValueError):
         packages.import_package(project, pack({f"b/draft/{n}": "" for n in range(4)}))
@@ -328,7 +328,7 @@ def test_large_logs_are_exported_a_little_at_a_time(project, make):
     make("f")
     log = CallLog(project / "calls.db")
     for number in range(300):
-        log.add(str(number), "f", "0001", time.time(), Outcome(200, None, {}, b"", None, "x" * 100_000, 1))
+        log.add(str(number), "f", "1", time.time(), Outcome(200, None, {}, b"", None, "x" * 100_000, 1))
     file = io.BytesIO()
     tracemalloc.start()
     try:

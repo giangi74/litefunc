@@ -65,9 +65,9 @@ Then open **Monitor**: under **Function isolation** it should say **Active**. Th
 
 The project `examples` contains two commented functions to get you started. To put them online:
 
-1. In the console, open the `examples` project, then open `hello` and press **Publish**: this creates version 0001. Do the same with `text-stats`.
-2. Next to **Deployments** press **+**, type the name `demo`, choose version 0001 of both and press **Create version**.
-3. In the version's row press **Activate**, then confirm with **Activate 0001** in the page that opens.
+1. In the console, open the `examples` project, then open `hello` and press **Publish**: this creates version 1. Do the same with `text-stats`.
+2. Next to **Deployments** press **+**, type the name `demo`, choose version 1 of both and press **Create version**.
+3. In the version's row press **Activate**, then confirm with **Activate v1** in the page that opens.
 4. In the menu, under **Server**, press **Tokens**, then **New token**. Type a name, tick `call` in the `examples` row, press **Create token** and copy the secret.
 
 `hello` is public, because its `function.yaml` has `public: true`, so it responds to anyone. `text-stats` is not: it requires a token, even from this computer. Replace `lf_...` with your secret:
@@ -93,7 +93,7 @@ Publishing a function, or editing a chain, does not change what callers get. To 
 
 A deployment stores the version numbers of the functions and a copy of the chains' text, not the code: this is why a function in use cannot be deleted. For variables it stores only the name, so you can still edit them: a new value takes effect on the next call, even for existing versions. Before saving, the console warns you and tells you which deployments are affected.
 
-Every response has an `x-call-id` header with the call ID. Callers whose token has the `call` permission also get `x-version` and `x-deployment`, for example `demo/0002`.
+Every response has an `x-call-id` header with the call ID. Callers whose token has the `call` permission also get `x-version` and `x-deployment`, for example `demo/2`.
 
 ## Before you rely on it
 

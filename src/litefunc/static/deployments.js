@@ -5,7 +5,7 @@
 import {
   $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, defaultTest, dotted, el, errorText, FORM, formatDate, formatNumber, formatPairs, functionPath, functionsOrigin, holdFocus, icon, isChain, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
   nameOf, newerPart, noResult, openTest, parsePairs, part, project, queued, readResponse, readServer, readTest, renderCalls, renderResult, renderTabs,
-  setAddress, showPage, t, toast, variablesChip, versionChip,
+  setAddress, showPage, t, toast, variablesChip, versionChip, versionName, versionPart,
 } from "./console.js";
 import { NOTHING, openActivation } from "./activation.js";
 import { openCompose } from "./compose.js";
@@ -119,7 +119,7 @@ function serviceRow(name, { functions, chains }) {
   const known = inProject !== undefined;
   const newer = known && (version ? Number(inProject[0]) > Number(version) : inProject !== chains[name]);
   const label = [
-    [version && part("version", version), newer && newerPart(version && inProject[0], true)],
+    [version && versionPart(version), newer && newerPart(version && inProject[0], true)],
     version ? launchIcon(name in schedules) : icon("chains"),
   ];
   const kind = version ? "functions" : "chains";
@@ -206,7 +206,7 @@ const SIGNS = { added: "+", removed: "−" };
 export function changeList(changes, version) {
   const none = t("run.no_variables");
   const parts = {
-    functions: ({ change, before, after }) => [change === "changed" && part("was", before), change !== "removed" && part("now", change === "added" ? after : `→ ${after}`)],
+    functions: ({ change, before, after }) => [change === "changed" && part("was", versionName(before)), change !== "removed" && part("now", change === "added" ? versionName(after) : `→ ${versionName(after)}`)],
     chains: ({ change }) => [change === "changed" && part("now", t("deployment.chain_change"))],
     variables: ({ before, after }) => [part("was", before ?? none), part("now", `→ ${after ?? none}`)],
   };
@@ -220,7 +220,7 @@ export function changeList(changes, version) {
 
 function versionRow({ version, error, created, ...parts }, base) {
   const contents = error ?? el("div", { class: "chips" },
-    ...Object.entries(parts.functions).map(([name, number]) => chip("functions", name, [part("version", number)])),
+    ...Object.entries(parts.functions).map(([name, number]) => chip("functions", name, [versionPart(number)])),
     ...Object.keys(parts.chains).map((name) => chip("chains", name)),
     ...(parts.variables ? [variablesChip(parts.variables)] : []));
   const compared = base && !error;
@@ -328,7 +328,7 @@ async function renderTrial(version = $("deployment-version").value) {
   };
   const readable = deployment.versions.filter((v) => !v.error);
   const chosen = readable.find((v) => v.version === version) ?? readable.find((v) => v.active) ?? readable[0];
-  const label = (v) => (v.active ? `${v.version} (${t("deployment.active")})` : v.version);
+  const label = (v) => (v.active ? `${versionName(v.version)} (${t("deployment.active")})` : versionName(v.version));
   fill("deployment-version", readable.map((v) => [v.version, label(v)]), chosen.version);
 
   const ids = [...Object.keys(chosen.functions).map((name) => `functions/${name}`), ...Object.keys(chosen.chains).map((name) => `chains/${name}`)];
@@ -394,7 +394,7 @@ async function loadDeploymentCalls() {
   $("deployment-log-caption").textContent = caption;
   renderCalls(calls, empty, $("deployment-calls"), $("deployment-call-log"), (call) => {
     const chain = isChain(call.function);
-    return [dotted(chip(chain ? "chains" : "functions", nameOf(call.function), [!chain && part("version", call.version)]), launchText(call), call.token_name), versionChip("deployments", call.deployment_version)];
+    return [dotted(chip(chain ? "chains" : "functions", nameOf(call.function), [!chain && versionPart(call.version)]), launchText(call), call.token_name), versionChip("deployments", call.deployment_version)];
   }, t("log.deployment"), openCall);
 }
 

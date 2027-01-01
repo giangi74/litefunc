@@ -371,7 +371,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         return found
 
     def listed(used: list[dict]) -> str:
-        return ", ".join(f"{d['name']}/{d['version']}" for d in used)
+        return ", ".join(f"{d['name']} v{d['version']}" for d in used)
 
     @api("GET", "/metrics", needs="monitor")
     async def metrics_state(request):
@@ -611,7 +611,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
     async def new_deployment(request):
         [name] = await fields(request, name=str)
         version = create_deployment(data, project(request).name, name, await requested_parts(request))
-        request.state.detail = f"{name} {version}"
+        request.state.detail = f"{name} v{version}"
         return JSONResponse({"version": version}, 201)
 
     @api("GET", "/deployments/{name}", needs="read")
@@ -661,13 +661,14 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
 
     @api("POST", "/deployments/{name}/versions", needs="deploy", action="deployment.version")
     async def new_version(request):
-        version = request.state.detail = create_version(data, request.path_params["name"], await requested_parts(request))
+        version = create_version(data, request.path_params["name"], await requested_parts(request))
+        request.state.detail = f"v{version}"
         return JSONResponse({"version": version}, 201)
 
     @api("DELETE", "/deployments/{name}/versions/{version}", needs="write", action="deployment.delete_version")
     async def remove_version(request):
         delete_version(data, request.path_params["name"], request.path_params["version"])
-        request.state.detail = request.path_params["version"]
+        request.state.detail = f"v{request.path_params['version']}"
 
     @api("POST", "/deployments/{name}/activate", needs="deploy", action="deployment.activate")
     async def activate_version(request):
@@ -678,7 +679,7 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
         if active != active_version(data, name):
             raise EngineError(409, t("deployment.changed", name=name))
         activate(data, name, version)
-        request.state.detail = f"{active or '–'} → {version}"
+        request.state.detail = f"{f'v{active}' if active else '–'} → v{version}"
 
     @api("GET", "/deployments/{name}/versions/{version}/activation", needs="read")
     async def before_activating(request):
@@ -867,14 +868,15 @@ def console_routes(engine: Engine, functions_url: str | None) -> list[Route | Mo
 
     @api("POST", "/projects/{project}/functions/{name}/publish", needs="publish", action="function.publish")
     async def publish(request):
-        version = request.state.detail = await publish_draft(engine.executor.environments, project(request), request.path_params["name"])
+        version = await publish_draft(engine.executor.environments, project(request), request.path_params["name"])
+        request.state.detail = f"v{version}"
         return {"version": version}
 
     @api("POST", "/projects/{project}/functions/{name}/load", needs="write", action="function.load")
     async def load_draft(request):
         [side] = await fields(request, side=str)
         loaded = drafts.load_draft(project(request), request.path_params["name"], side)
-        request.state.detail = side
+        request.state.detail = f"v{side}" if side.isdigit() else side
         return loaded
 
     @api("POST", "/projects/{project}/functions/{name}/stash", needs="write", action="function.stash")

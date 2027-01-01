@@ -14,7 +14,7 @@ import { canLeaveVariables, connectVariablesPage, openVariables, variablesHaveUn
 export {
   $, accessSign, action, address, api, ask, askAndSend, askToDelete, buildRequest, callsText, canLeavePage, chip, contentsText, countText, defaultTest, diffFile, dotted, download, editForm, editor, el, encodePath, errorText, FIXED, fn, forgetFile, FORM, formatDate, formatNumber, formatPairs, formatSize, functionPath, functionsOrigin, holdFocus, icon, isChain, isDirty, itemChip, launchIcon, launchText, leaveFor, loadSidebar,
   nameInput, nameOf, newerPart, noResult, notIsolated, offerToSave, openFile, openForm, openTabs, openTest, parsePairs, part, project, queued, readResponse, readServer, readTest, redraw, renderCalls, renderResult, renderTabs, resolveConflict, saveFile, serviceChips,
-  setAddress, setContent, showPage, stoppedPart, syncWithDisk, t, toast, usualOrigin, variables, variablesChip, versionChip,
+  setAddress, setContent, showPage, stoppedPart, syncWithDisk, t, toast, usualOrigin, variables, variablesChip, versionChip, versionName, versionPart,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -171,12 +171,15 @@ const part = (look, content, hint) => el("span", { class: look, ...(hint && { ro
 const chip = (kind, name, parts = [], { href, image = icon(kind) } = {}) =>
   el(href ? "a" : "span", { class: `${href ? "place " : ""}chip ${kind}`, href }, el("span", { class: "who" }, image, name), ...parts.filter(Boolean).flatMap((p) => [" ", p]));
 
+/** How a version is written: the service only has its number. */
+const versionName = (version) => (version === "draft" ? t("log.draft") : `v${version}`);
+const versionPart = (version, hint) => part("version", versionName(version), hint);
 /** The number of a version without a name, where it is clear which one it is. */
-const versionChip = (kind, version) => el("span", { class: `chip ${kind}` }, part("version", [icon(kind), version]));
+const versionChip = (kind, version) => el("span", { class: `chip ${kind}` }, part("version", [icon(kind), versionName(version)]));
 
 /** The project has something newer than what is in service: a version of a function or, without `version`, another text of a chain. */
 const newerPart = (version, shown = false) =>
-  part(`newer ${version ? "functions" : "chains"}`, [icon("newer"), shown && version ? version : ""], version ? t("deployment.available", { version }) : t("deployment.modified"));
+  part(`newer ${version ? "functions" : "chains"}`, [icon("newer"), shown && version ? versionName(version) : ""], version ? t("deployment.available", { version }) : t("deployment.modified"));
 const stoppedPart = () => part("stopped", [icon("warning"), t("service.stopped")]);
 
 /** What is there, with a dot between one and the other. */
@@ -1039,7 +1042,7 @@ function serviceChips(uses, latest = null, open = true) {
     const parts = problem
       ? [stoppedPart()]
       : [
-          version && part("version functions", [icon("functions"), version], t("service.function_version", { version })),
+          version && part("version functions", [icon("functions"), versionName(version)], t("service.function_version", { version })),
           isBehind(use, latest) && newerPart(version && latest),
           paused !== null && part("paused", icon("pause"), t("paused.short")),
           use.public && !open && part("open variables", icon("public"), t("public.hint")),
@@ -1874,7 +1877,7 @@ function renderChainVersions() {
     box,
     ...used.map(({ name, versions }) => {
       const select = el("select", { "data-step": name, onchange: () => (fn.chosen[name] = select.value) },
-        el("option", { value: "draft" }, t("log.draft")), ...versions.map((version) => el("option", {}, version)));
+        el("option", { value: "draft" }, t("log.draft")), ...versions.map((version) => el("option", { value: version }, versionName(version))));
       return el("label", {}, el("span", {}, name), " ", select);
     }),
   );
@@ -2323,8 +2326,8 @@ async function loadCalls() {
   $("log-caption").textContent = errors ? t("log.caption_errors") : t("log.caption");
   renderCalls(calls, errors ? t("log.no_errors") : t("log.empty"), $("calls"), $("call-log"), (call) => {
     const { test, deployment, deployment_version: version } = call;
-    const used = isChain(owner.id) || call.version === "draft" ? call.version.replaceAll("draft", t("log.draft")) : versionChip("functions", call.version);
-    return [dotted(test && t("log.trial"), deployment && chip("deployments", deployment, [part("version", version)]), launchText(call), call.token_name), used];
+    const used = isChain(owner.id) || call.version === "draft" ? call.version.split(", ").map(versionName).join(", ") : versionChip("functions", call.version);
+    return [dotted(test && t("log.trial"), deployment && chip("deployments", deployment, [versionPart(version)]), launchText(call), call.token_name), used];
   });
 }
 
@@ -2417,9 +2420,8 @@ async function renderVersions() {
 const stashName = ({ name, version }) => name || (version ? t("stash.before", { version }) : t("stash.unnamed"));
 
 function sideName(side) {
-  if (side === "draft") return t("log.draft");
   const stash = fn.stash.find((s) => s.id === side);
-  return stash ? `${stashName(stash)}, ${formatDate(stash.date)}` : side;
+  return stash ? `${stashName(stash)}, ${formatDate(stash.date)}` : versionName(side);
 }
 
 async function stashDraft() {

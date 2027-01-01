@@ -82,8 +82,8 @@ def test_params_and_variables_reach_the_function(play, deploy, project):
     """, at(("0 7 * * *", {"a": "1", "b": ["x", "y"]})))  # fmt: skip
     [row] = play((T - 60, T))
     assert (row["function"], row["status"], row["error"]) == ("report", 204, None)
-    assert (row["version"], row["schedule"], row["attempt"], row["test"]) == ("0001", 1, 1, 0)
-    assert (row["project"], row["deployment"], row["deployment_version"]) == ("p", "d", "0001")
+    assert (row["version"], row["schedule"], row["attempt"], row["test"]) == ("1", 1, 1, 0)
+    assert (row["project"], row["deployment"], row["deployment_version"]) == ("p", "d", "1")
     assert (row["token"], row["token_name"]) == (None, None)  # nobody called it
 
 
@@ -169,7 +169,7 @@ def test_a_new_version_does_not_overlap_the_old_one(play, deploy, data):
         await engine.start_due(T, T + 60)
 
     rows = play((T - 60, T), before_waiting=new_version)
-    assert [(row["version"], row["schedule"], row["status"]) for row in sorted(rows, key=lambda row: row["status"])] == [("0001", 1, 204), ("0002", 2, 409)]
+    assert [(row["version"], row["schedule"], row["status"]) for row in sorted(rows, key=lambda row: row["status"])] == [("1", 1, 204), ("2", 2, 409)]
 
 
 def test_every_schedule_runs_even_if_the_service_is_busy(play, deploy):
@@ -183,18 +183,18 @@ def test_what_cannot_start_is_in_the_log(play, deploy, project):
     deploy("report", OK, SEVEN)
     variables_file(project, "v").unlink()
     [row] = play((T - 60, T))
-    assert (row["function"], row["version"], row["schedule"], row["status"]) == ("report", "0001", 1, 500) and "«v»" in row["error"]
+    assert (row["function"], row["version"], row["schedule"], row["status"]) == ("report", "1", 1, 500) and "«v»" in row["error"]
 
 
 def test_a_broken_deployment_does_not_stop_the_others(data, deploy):
     deploy("report", OK, SEVEN)
     for name in ("a-broken", "idle", "no-version", "z-good"):
-        create_deployment(data, "p", name, {"functions": {"report": "0001"}, "chains": {}, "variables": None})
+        create_deployment(data, "p", name, {"functions": {"report": "1"}, "chains": {}, "variables": None})
         if name != "idle":
-            activate(data, name, "0001")
-    (data / "deployments/no-version/active").write_text("0009")
+            activate(data, name, "1")
+    (data / "deployments/no-version/active").write_text("9")
     (data / "deployments/notes.txt").write_text("")
-    file = data / "deployments/a-broken/versions/0001.yaml"
+    file = data / "deployments/a-broken/versions/1.yaml"
     file.chmod(0o644)
     file.write_text("[")
     assert [s.release.deployment for s in due(data, T - 60, T)] == ["d", "z-good"]
@@ -205,8 +205,8 @@ def two(data, deploy):
     """The deployments d, with report and other, and z-good, only with other. All start every minute."""
     for name in ("other", "report"):
         deploy(name, OK, at(("* * * * *", {})))
-    create_deployment(data, "p", "z-good", {"functions": {"other": "0001"}, "chains": {}, "variables": None})
-    activate(data, "z-good", "0001")
+    create_deployment(data, "p", "z-good", {"functions": {"other": "1"}, "chains": {}, "variables": None})
+    activate(data, "z-good", "1")
 
 
 @pytest.fixture
@@ -231,7 +231,7 @@ def disk(monkeypatch):
     return _disk
 
 
-FILES = ["/d/active", "/d/versions/0002.yaml", "/d/paused.json", "/report/versions/0001/function.yaml"]
+FILES = ["/d/active", "/d/versions/2.yaml", "/d/paused.json", "/report/versions/1/function.yaml"]
 
 
 def turns(data, count):
@@ -421,7 +421,7 @@ def restarted(data, environments, now, monkeypatch, turns=1, until=None, meanwhi
 
 
 CUT = {
-    "project": "p", "deployment": "d", "deployment_version": "0003", "function": "report", "version": "0001",
+    "project": "p", "deployment": "d", "deployment_version": "3", "function": "report", "version": "1",
     "schedule": 2, "timezone": "Europe/Rome", "at": T - 1800,
 }  # fmt: skip
 
@@ -433,7 +433,7 @@ def test_a_start_missed_while_off_is_in_the_log(data, environments, deploy, monk
     rows.sort(key=lambda r: r["schedule"])  # written in the same moment
     assert [(r["schedule"], r["status"], r["test"]) for r in rows] == [(1, 503, 0), (2, 503, 0)]  # once each, however many
     assert "2026-12-28 06:00" in rows[0]["error"] and "2026-12-28 07:10" in rows[0]["error"] and "Europe/Rome" in rows[0]["error"]
-    assert (rows[0]["project"], rows[0]["deployment"], rows[0]["function"], rows[0]["version"]) == ("p", "d", "report", "0001")
+    assert (rows[0]["project"], rows[0]["deployment"], rows[0]["function"], rows[0]["version"]) == ("p", "d", "report", "1")
 
 
 @pytest.mark.parametrize("cron, checked", [
@@ -511,7 +511,7 @@ def test_a_run_cut_by_a_crash_is_in_the_log(data, environments, deploy, monkeypa
     deploy("report", OK, SEVEN)
     state(data, T - 1800, CUT, CUT | {"schedule": 1, "at": T - 1200})
     rows = restarted(data, environments, T - 600, monkeypatch, turns=0)  # at once, before the first turn
-    assert [(r["schedule"], r["status"], r["version"], r["deployment_version"]) for r in rows] == [(2, 503, "0001", "0003"), (1, 503, "0001", "0003")]
+    assert [(r["schedule"], r["status"], r["version"], r["deployment_version"]) for r in rows] == [(2, 503, "1", "3"), (1, 503, "1", "3")]
     assert "2026-12-28 06:30" in rows[0]["error"] and "2026-12-28 06:40" in rows[1]["error"] and "Europe/Rome" in rows[0]["error"]
     assert saved(data) == {"checked": pytest.approx(T - 600, abs=5), "running": []}
 
@@ -604,7 +604,7 @@ def test_a_refused_outcome_is_written_at_the_next_turn(data, environments, deplo
     """Otherwise the last outcome known would be that of the day before."""
     deploy("report", "def handler(event, context): raise RuntimeError('no')", at(("1 7 * * *", {})))
     release = {"project": "p", "deployment": "d", "schedule": 1}
-    CallLog(data / "calls.db").add("yesterday", "report", "0001", T - 86340, Outcome(200, None, {}, b"", None, "", 5), **release)
+    CallLog(data / "calls.db").add("yesterday", "report", "1", T - 86340, Outcome(200, None, {}, b"", None, "", 5), **release)
     log_takes(0)
     found = []
 
@@ -695,7 +695,7 @@ def test_the_state_on_disk(play, deploy, data):
         found.extend((saved(data), engine.engine))
 
     play((T - 60, T), before_waiting=look)
-    assert found[0] == {"checked": T, "running": [CUT | {"deployment_version": "0001", "at": T}]}
+    assert found[0] == {"checked": T, "running": [CUT | {"deployment_version": "1", "at": T}]}
     assert found[1].schedules_checked == T
     assert saved(data) == {"checked": T, "running": []}
 

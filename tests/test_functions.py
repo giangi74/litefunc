@@ -170,7 +170,7 @@ def test_rejected_names(project, name):
 
 def test_publish_numbers_versions(make, project):
     make("f")
-    assert [publish(project, "f"), publish(project, "f")] == ["0001", "0002"]
+    assert [publish(project, "f"), publish(project, "f")] == ["1", "2"]
     assert sorted(p.name for p in (project / "functions/f").iterdir()) == ["draft", "versions"]  # nothing says which one is in use
 
 
@@ -181,7 +181,7 @@ def test_version_does_not_follow_the_draft(make, project):
     (draft / "__pycache__").mkdir()
     publish(project, "f")
     (draft / "handler.py").write_text("edited")
-    version = project / "functions/f/versions/0001"
+    version = project / "functions/f/versions/1"
     assert (version / "handler.py").read_text() == "ORIGINAL = 1"
     assert (version / "handler.py").stat().st_mode & 0o777 == 0o444
     assert (version / "rules/a.txt").read_text() == "a"
@@ -194,7 +194,7 @@ def test_broken_draft_leaves_the_version_alone(make, project):
     (draft / "handler.py").unlink()
     with pytest.raises(ValueError, match="handler.py"):
         publish(project, "f")
-    assert [c.name for c in (project / "functions/f/versions").iterdir()] == ["0001"]
+    assert [c.name for c in (project / "functions/f/versions").iterdir()] == ["1"]
 
 
 def test_variables():
@@ -230,11 +230,11 @@ NAMES = [("p", "f"), ("functions", "functions"), ("draft", "draft"), ("stash", "
 @pytest.mark.parametrize("project, function", NAMES)
 def test_project_of(project, function, data):
     folder = data / "projects" / project / "functions" / function
-    for part in ("draft", "versions/0001", "stash/stash-0123456789ab/draft"):
+    for part in ("draft", "versions/1", "stash/stash-0123456789ab/draft"):
         assert project_of(folder / part) == project, part
 
 
-@pytest.mark.parametrize("folder", ["", "p", "p/functions/f", "p/chains/f/draft", "p/functions/f/tests/0001", "p/functions/f/stash/stash-01", "f/draft"])
+@pytest.mark.parametrize("folder", ["", "p", "p/functions/f", "p/chains/f/draft", "p/functions/f/tests/1", "p/functions/f/stash/stash-01", "f/draft"])
 def test_project_of_another_folder(folder, data):
     with pytest.raises(ValueError):
         project_of(data / "projects" / folder)

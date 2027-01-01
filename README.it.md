@@ -65,9 +65,9 @@ Apri poi **Monitor**: alla voce **Isolamento delle funzioni** deve dire **Attivo
 
 Il progetto `examples` contiene due funzioni commentate da cui partire. Per farle rispondere:
 
-1. Nella console, con il progetto `examples` aperto, apri `hello` e premi **Pubblica**: nasce la versione 0001. Fai lo stesso con `text-stats`.
-2. Accanto a **Deployment** premi **+**, scrivi il nome `demo`, scegli la versione 0001 di entrambe e premi **Crea versione**.
-3. Nella riga della versione premi **Attiva**, poi conferma con **Attiva la 0001** nella pagina che si apre.
+1. Nella console, con il progetto `examples` aperto, apri `hello` e premi **Pubblica**: nasce la versione 1. Fai lo stesso con `text-stats`.
+2. Accanto a **Deployment** premi **+**, scrivi il nome `demo`, scegli la versione 1 di entrambe e premi **Crea versione**.
+3. Nella riga della versione premi **Attiva**, poi conferma con **Attiva la v1** nella pagina che si apre.
 4. Nel menu, sotto **Server**, premi **Token**, poi **Nuovo token**. Scrivi un nome, spunta `call` nella riga di `examples`, premi **Crea token** e copia il segreto.
 
 `hello` è pubblica e risponde a chiunque: nel suo `function.yaml` c'è `public: true`. `text-stats` no: vuole il token, anche da questo stesso computer. Al posto di `lf_...` metti il segreto:
@@ -93,7 +93,7 @@ Pubblicare una funzione o modificare una catena non cambia ciò che risponde a c
 
 Un deployment conserva i numeri di versione delle funzioni e una copia del testo delle catene, non del codice: per questo una funzione in uso non si può eliminare. Delle variabili conserva solo il nome. Restano modificabili: un valore nuovo vale dalla chiamata successiva, anche per le versioni già create. Prima di salvare, la console avvisa e dice quali deployment cambiano.
 
-Ogni risposta ha l'intestazione `x-call-id`, il numero della chiamata. Chi presenta un token con `call` riceve anche `x-version` e `x-deployment`, per esempio `demo/0002`.
+Ogni risposta ha l'intestazione `x-call-id`, il numero della chiamata. Chi presenta un token con `call` riceve anche `x-version` e `x-deployment`, per esempio `demo/2`.
 
 ## Prima di usarlo davvero
 

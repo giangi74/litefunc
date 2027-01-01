@@ -2,7 +2,7 @@
  * The page of some variables: those of an environment, with one name for all of them.
  * This module and console.js import each other: use what is imported only inside functions.
  */
-import { $, api, ask, askAndSend, canLeavePage, chip, el, icon, itemChip, leaveFor, loadSidebar, nameInput, nameOf, offerToSave, part, project, queued, redraw, renderTabs, resolveConflict, setAddress, showPage, t, toast, variablesChip } from "./console.js";
+import { $, api, ask, askAndSend, canLeavePage, chip, el, icon, itemChip, leaveFor, loadSidebar, nameInput, nameOf, offerToSave, part, project, queued, redraw, renderTabs, resolveConflict, setAddress, showPage, t, toast, variablesChip, versionPart } from "./console.js";
 import { showProject } from "./overview.js";
 import { edgeSpaces, hasSecrets, isBlank, readText, rowErrors, writeText } from "./variables.js";
 
@@ -193,7 +193,7 @@ export function showUses(page, { deployments, tests }) {
   const through = (use) => (use.through ? [" ", variablesChip(use.through)] : []);
   redraw(
     $(`${page}-deployments`),
-    ...deployments.map((d) => el("li", {}, itemChip(`deployments/${d.name}`, [part("version", d.version)]), d.active ? ` (${t("deployment.active")})` : "", ...through(d))),
+    ...deployments.map((d) => el("li", {}, itemChip(`deployments/${d.name}`, [versionPart(d.version)]), d.active ? ` (${t("deployment.active")})` : "", ...through(d))),
   );
   $(`${page}-unused`).hidden = deployments.length > 0;
   redraw($(`${page}-tests`), ...tests.map((test) => el("li", {}, chip(test.id.split("/")[0], nameOf(test.id), [], { href: `#/${project}/${test.id}/test` }), ` · ${test.test}`, ...through(test))));

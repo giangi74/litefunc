@@ -222,18 +222,18 @@ def create_deployment(data: Path, project: str, name: str, parts: dict) -> str:
     copy = folder.with_name(f".tmp-{uuid.uuid4().hex}")
     try:
         (copy / "versions").mkdir(parents=True)
-        _write(copy, release, "0001")
+        _write(copy, release, "1")
         copy.rename(folder)
     finally:
         shutil.rmtree(copy, ignore_errors=True)
-    return "0001"
+    return "1"
 
 
 def create_version(data: Path, name: str, parts: dict) -> str:
     folder = _folder(data, name)
     release = _checked(data, parts | {"project": deployment_project(data, name)}, name)
     last = int((folder / "last").read_text()) if (folder / "last").exists() else 0
-    number = f"{max([last, *map(int, _numbers(folder))]) + 1:04d}"
+    number = str(max([last, *map(int, _numbers(folder))]) + 1)
     _write(folder, release, number)
     return number
 

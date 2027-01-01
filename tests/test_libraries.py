@@ -69,7 +69,7 @@ def test_what_someone_uses_stays(data, project, install, folder, home):
 
     asyncio.run(clean(data, folder))
     functions = project / "functions"
-    drafts = (functions / "f/draft", functions / "f/versions/0001", functions / "g/draft")
+    drafts = (functions / "f/draft", functions / "f/versions/1", functions / "g/draft")
     assert names(home) == {environment_name(d) for d in drafts} | {stashed.name}
 
     (functions / "g/draft/requirements.txt").write_text("")

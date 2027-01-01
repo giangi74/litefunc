@@ -1,7 +1,7 @@
 /** The page to read before activating a version of a deployment: activating changes at once what answers to the callers. */
 
 import {
-  $, action, api, callsText, canLeavePage, chip, contentsText, diffFile, el, formatDate, functionsOrigin, leaveFor, part, project, queued, setAddress, showPage, t, toast, variablesChip,
+  $, action, api, callsText, canLeavePage, chip, contentsText, diffFile, el, formatDate, functionsOrigin, leaveFor, part, project, queued, setAddress, showPage, t, toast, variablesChip, versionName, versionPart,
 } from "./console.js";
 import { createdOn, differences, openDeployment, tryVersion } from "./deployments.js";
 import { cronText } from "./schedule.js";
@@ -59,7 +59,7 @@ export async function openActivation(name, version, created = false) {
   $("activation-changes").replaceChildren(...items.flatMap((change) => changeRows(change, found, about)));
   const changed = new Set(changes.map(({ kind, name }) => `${kind}/${name}`));
   const same = ["functions", "chains"].flatMap((kind) =>
-    Object.keys(next[kind]).filter((item) => !changed.has(`${kind}/${item}`)).map((item) => chip(kind, item, [kind === "functions" && part("version", next.functions[item])])));
+    Object.keys(next[kind]).filter((item) => !changed.has(`${kind}/${item}`)).map((item) => chip(kind, item, [kind === "functions" && versionPart(next.functions[item])])));
   if (readable?.variables && readable.variables === next.variables) same.push(variablesChip(next.variables));
   $("activation-same").replaceChildren(...(!items.length ? [t("activation.nothing", { version: now?.version })] : same.length ? [t("activation.same"), ...same.flatMap((label) => [" ", label])] : []));
 
@@ -99,7 +99,7 @@ const reasons = ({ variables, names }) => (variables ? [variables] : Object.entr
 function panel(title, { version, created, functions, chains, variables }, problem = null) {
   return [
     el("p", { class: "muted" }, t(title)),
-    el("h3", {}, version),
+    el("h3", {}, versionName(version)),
     ...(problem ? [el("p", { class: "error" }, `${t("service.stopped")}: ${problem}`)] : []),
     el("p", {}, t("deployment.created_on", { date: createdOn(created) })),
     el("p", {}, contentsText(Object.keys(functions).length, Object.keys(chains).length)),
@@ -157,7 +157,7 @@ function changeRows(change, { calls }, { trials, steps, chains }) {
   const value = (side, content) => {
     if (content === null) return kind === "variables" ? muted(t("run.no_variables")) : nothing.cloneNode(true);
     if (kind === "chains") return steps[side][name]?.join(" → ") ?? nothing.cloneNode(true);
-    return el("span", { class: `chip ${kind}` }, part(side === "before" ? "was" : "now", content));
+    return el("span", { class: `chip ${kind}` }, part(side === "before" ? "was" : "now", kind === "functions" ? versionName(content) : content));
   };
   const trial = trials[logName(change)];
   const outcome = trial && `${trial.status < 400 ? t("result.ok") : t("result.failed")} ${trial.status}`;
@@ -179,7 +179,7 @@ function changeRows(change, { calls }, { trials, steps, chains }) {
   const read = action(async () => {
     if (!details.open || box.childElementCount) return;
     const files = kind === "chains" ? [chains[name]] : await api("GET", `/projects/${project}/functions/${name}/diff/${before}/${after}`);
-    box.replaceChildren(...(files.length ? await Promise.all(files.map(diffFile)) : [muted(t("diff.same", { before, after }))]));
+    box.replaceChildren(...(files.length ? await Promise.all(files.map(diffFile)) : [muted(t("diff.same", { before: versionName(before), after: versionName(after) }))]));
   });
   const details = el("details", { ontoggle: read }, el("summary", {}, t("activation.see")), box);
   return [row, el("tr", { class: "more" }, el("td", { colSpan: 6 }, details))];

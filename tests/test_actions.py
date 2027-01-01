@@ -28,11 +28,11 @@ def codes(data, **filters):
 
 def test_a_row(data):
     before = time.time()
-    actions.add(data, "deployment.activate", 204, token=TOKEN, project="shop", target="live", detail="0001 → 0002")
+    actions.add(data, "deployment.activate", 204, token=TOKEN, project="shop", target="live", detail="v1 → v2")
     [row] = actions.read(data)["actions"]
     assert before <= row.pop("time") <= time.time()
     assert row == {"token": "bb42380c", "name": "release script", "action": "deployment.activate",
-                   "project": "shop", "target": "live", "detail": "0001 → 0002", "status": 204}  # fmt: skip
+                   "project": "shop", "target": "live", "detail": "v1 → v2", "status": 204}  # fmt: skip
     assert stat.S_IMODE(month(data).stat().st_mode) == 0o600
     assert stat.S_IMODE((data / "actions").stat().st_mode) == 0o700
 
