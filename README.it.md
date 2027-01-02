@@ -130,6 +130,6 @@ LiteFunc ha la licenza [MIT](LICENSE). Fa eccezione `docker/seccomp.json`, che v
 
 ## Com'è nato questo progetto
 
-LiteFunc è progettato al 100% da un umano e realizzato al 100% dall'AI. Le idee, i requisiti e ogni decisione sono miei. Codice, test automatici e documentazione li ha scritti un'AI, [Claude Code](https://claude.com/claude-code), sotto la mia guida. Molte delle prove sul campo le ho fatte io e ho rivisto alcune parti salienti del codice.
+LiteFunc è progettato al 100% da me (un umano 🙂) e realizzato al 100% dall'AI. Le idee, i requisiti e ogni decisione sono miei. Codice, test automatici e documentazione li ha scritti un'AI, [Claude Code](https://claude.com/claude-code), sotto la mia guida. Molte delle prove sul campo le ho fatte io e ho rivisto alcune parti salienti del codice.
 
 Tienine conto e leggi [Prima di usarlo davvero](#prima-di-usarlo-davvero).
