@@ -433,6 +433,7 @@ steps:
   <thead><tr><th>Modello</th><th>Che cosa fa</th><th>Che cosa gli serve</th></tr></thead>
   <tbody>
     <tr><td><b>Riceve e restituisce JSON</b></td><td>Controlla i dati e risponde.</td><td>Un JSON con <code>name</code></td></tr>
+    <tr><td><b>Una semplice API</b></td><td>Risponde in base al metodo e a ciò che segue il nome della funzione: <code>GET</code> dà l'elenco, <code>GET /1</code> una sola voce, <code>POST /1/order</code> calcola il totale di un ordine. Per tutto il resto l'errore è 404. Ha già un test per ognuno dei tre casi.</td><td>Per l'ordine un JSON con <code>quantity</code>. I dati di esempio sono nel codice. Quelli veri vanno in un database perché una funzione non conserva niente tra una chiamata e l'altra</td></tr>
     <tr><td><b>Riceve un file</b></td><td>Dice nome, tipo e dimensione.</td><td>Un file nel campo <code>file</code></td></tr>
     <tr><td><b>Chiama un sito</b></td><td>Legge un dato da un altro servizio.</td><td>Niente</td></tr>
     <tr><td><b>Manda un'email</b></td><td>Invia un messaggio con il tuo server di posta. La connessione è sempre cifrata.</td><td>Un JSON con <code>to</code>, <code>subject</code> e <code>text</code>; le variabili <code>SMTP_HOST</code>, <code>SMTP_USER</code>, <code>SMTP_PASSWORD</code> e <code>MAIL_FROM</code>. Anche <code>SMTP_PORT</code> se non è 587</td></tr>
@@ -858,7 +859,7 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td><code>POST /api/projects</code></td><td>Crea un progetto: <code>{"name": "shop"}</code>.</td><td><code>write</code> su tutti i progetti</td></tr>
     <tr><td><code>DELETE /api/projects/shop</code></td><td>Elimina il progetto se non ha deployment.</td><td><code>write</code></td></tr>
     <tr><td><code>GET /api/projects/shop/<wbr>functions</code><br><code>GET /api/projects/shop/<wbr>chains</code></td><td>Elenca le funzioni o le catene.</td><td><code>read</code></td></tr>
-    <tr><td><code>POST /api/projects/shop/<wbr>functions</code></td><td>Crea una funzione: <code>{"name": "orders", "template": "json"}</code>. I modelli di LiteFunc sono <code>json</code>, <code>file</code>, <code>site</code>, <code>email</code>, <code>webhook</code>, <code>uptime</code>, <code>csv</code> e <code>form</code>; per i tuoi si scrive il nome che gli hai dato.</td><td><code>write</code></td></tr>
+    <tr><td><code>POST /api/projects/shop/<wbr>functions</code></td><td>Crea una funzione: <code>{"name": "orders", "template": "json"}</code>. I modelli di LiteFunc sono <code>json</code>, <code>api</code>, <code>file</code>, <code>site</code>, <code>email</code>, <code>webhook</code>, <code>uptime</code>, <code>csv</code> e <code>form</code>; per i tuoi si scrive il nome che gli hai dato.</td><td><code>write</code></td></tr>
     <tr><td><code>GET /api/templates</code></td><td>Elenca i modelli, con nome, titolo e descrizione. <code>builtin</code> è <code>true</code> per quelli di LiteFunc.</td><td>uno qualsiasi</td></tr>
     <tr><td><code>POST /api/templates</code></td><td>Salva come modello la bozza e i test di una funzione: <code>{"name": "report", "description": "…", "project": "shop", "function": "orders"}</code>.</td><td>un token di gestione</td></tr>
     <tr><td><code>DELETE /api/templates/report</code></td><td>Elimina un modello tuo. Quelli di LiteFunc non si eliminano.</td><td>un token di gestione</td></tr>

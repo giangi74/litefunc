@@ -440,6 +440,26 @@ def test_csv_template(client, data, project, deploy, content, rows):
         error(client.post("/d/csv", files={"file": ("a.csv", not_csv)}), 422)
 
 
+def test_api_template(client, data, project, deploy):
+    template(data, project, "api")
+    publish(project, "api")
+    deploy()
+    products = client.get("/d/api").json()
+    assert list(products) == ["1", "2"] and client.get("/d/api/").json() == products
+    assert client.get("/d/api/2").json() == client.get("/d/api/2/").json() == products["2"]
+    order = client.post("/d/api/2/order", json={"quantity": 3})
+    assert order.json() == {"product": products["2"]["name"], "quantity": 3, "total": 4.8}
+    for wrong in ({"quantity": 0}, {"quantity": "3"}, {}):
+        error(client.post("/d/api/2/order", json=wrong), 422)
+    for method, path in (("GET", "/3"), ("GET", "/2/order"), ("GET", "/2/x"), ("POST", ""), ("POST", "/2"), ("POST", "/3/order")):
+        assert error(client.request(method, f"/d/api{path}", json={"quantity": 1}), 404)["message"].endswith(f": {method} {path or '/'}")
+    error(client.delete("/d/api/2"), 405)
+    tests = [json.loads(file.read_text()) for file in sorted((project / "functions/api/tests").iterdir())]  # they come with the template
+    answers = [client.request(test["method"], f"/d/api{test['path']}", content=test.get("body")) for test in tests]
+    assert [answer.json() for answer in answers] == [products, products["1"], {"product": products["1"]["name"], "quantity": 2, "total": 2.4}]
+    assert sorted(file.name for file in (project / "functions/api/draft").iterdir()) == ["function.yaml", "handler.py", "requirements.txt"]
+
+
 def test_form_template(client, data, project, deploy):
     template(data, project, "form")
     publish(project, "form")

@@ -1,0 +1,6 @@
+{
+  "method": "POST",
+  "path": "/1/order",
+  "type": "application/json",
+  "body": "{\"quantity\": 2}"
+}

@@ -14,7 +14,7 @@ from litefunc.schedules import Retry
 
 def test_every_built_in_template_is_listed():
     assert set(drafts.BUILT_IN) == {folder.name for folder in drafts.TEMPLATES.iterdir()}
-    assert list(drafts.BUILT_IN) == ["json", "file", "site", "email", "webhook", "uptime", "csv", "form"]
+    assert list(drafts.BUILT_IN) == ["json", "api", "file", "site", "email", "webhook", "uptime", "csv", "form"]
 
 
 @pytest.mark.parametrize("template", drafts.BUILT_IN)

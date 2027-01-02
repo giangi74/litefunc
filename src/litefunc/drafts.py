@@ -35,6 +35,7 @@ from litefunc.i18n import t
 TEMPLATES = Path(__file__).parent / "templates"
 BUILT_IN = {  # the folders of TEMPLATES, in the order of the list: the keys of title and description
     "json": ("new_function.json", "template.json.about"),
+    "api": ("new_function.api", "template.api.about"),
     "file": ("new_function.file", "template.file.about"),
     "site": ("new_function.site", "template.site.about"),
     "email": ("new_function.email", "template.email.about"),
@@ -132,7 +133,9 @@ def create(data: Path, project: Path, name: str, template: str) -> None:
     if template not in BUILT_IN:
         raise EngineError(422, t("template.not_found", name=template))
     folder.mkdir(parents=True)
-    shutil.copytree(TEMPLATES / template, folder / "draft", ignore=shutil.ignore_patterns(*EXCLUDED))
+    shutil.copytree(TEMPLATES / template, folder / "draft", ignore=shutil.ignore_patterns(*EXCLUDED, "tests"))
+    if (tests := TEMPLATES / template / "tests").is_dir():
+        shutil.copytree(tests, folder / "tests")
     handler = folder / "draft/handler.py"
     handler.write_text(translate(handler.read_text(encoding="utf-8")), encoding="utf-8")
 

@@ -53,7 +53,7 @@ def handler(event: Event, context: Context):
   <thead><tr><th>Che cosa</th><th>Contenuto</th></tr></thead>
   <tbody>
     <tr><td><code>event.method</code></td><td>Il metodo HTTP, per esempio <code>GET</code>.</td></tr>
-    <tr><td><code>event.path</code></td><td>La parte dell'indirizzo dopo il nome: <code>/a/b</code> per <code>/saluti/a/b</code>. Vuota se manca.</td></tr>
+    <tr><td><code>event.path</code></td><td>La parte dell'indirizzo dopo il nome: <code>/a/b</code> per <code>/saluti/a/b</code>. Vuota se manca. Il modello <a href="/console/guide/it.html#templates"><b>Una semplice API</b></a> la usa per scegliere la risposta.</td></tr>
     <tr><td><code>event.params</code></td><td>Un dizionario con i parametri dell'indirizzo e i campi del modulo. I valori sono sempre testo; se un nome si ripete, una lista di testi. Per leggerne uno solo c'è <code>event.param()</code>.</td></tr>
     <tr><td><code>event.headers</code></td><td>Un dizionario con le intestazioni. I nomi sono in minuscolo: <code>event.headers.get("user-agent")</code>. Il token di chi chiama non c'è: LiteFunc lo toglie.</td></tr>
     <tr><td><code>event.body</code></td><td>Il corpo così com'è arrivato, in byte.</td></tr>

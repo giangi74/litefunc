@@ -53,7 +53,7 @@ def handler(event: Event, context: Context):
   <thead><tr><th>What</th><th>Content</th></tr></thead>
   <tbody>
     <tr><td><code>event.method</code></td><td>The HTTP method, for example <code>GET</code>.</td></tr>
-    <tr><td><code>event.path</code></td><td>The part of the address after the name: <code>/a/b</code> for <code>/greetings/a/b</code>. Empty if there is none.</td></tr>
+    <tr><td><code>event.path</code></td><td>The part of the address after the name: <code>/a/b</code> for <code>/greetings/a/b</code>. Empty if there is none. The template <a href="/console/guide/en.html#templates"><b>A simple API</b></a> uses it to choose the response.</td></tr>
     <tr><td><code>event.params</code></td><td>A dictionary with the query parameters and the form fields. Values are always text, or a list of texts when a name is repeated. To read a single parameter, use <code>event.param()</code>.</td></tr>
     <tr><td><code>event.headers</code></td><td>A dictionary with the headers. Names are lowercase: <code>event.headers.get("user-agent")</code>. The caller's token is not included: LiteFunc removes it.</td></tr>
     <tr><td><code>event.body</code></td><td>The body as received, in bytes.</td></tr>

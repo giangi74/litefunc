@@ -8681,7 +8681,7 @@ def test_save_use_and_delete_a_template(console, project):
 
     console.click("#open-templates")
     expect(console).to_have_title("Modelli – LiteFunc")
-    expect(console.locator("#template-rows-builtin tr")).to_have_count(8)
+    expect(console.locator("#template-rows-builtin tr")).to_have_count(9)
     expect(console.locator("#template-rows-builtin button")).to_have_count(0)
     expect(console.locator("#template-rows-own")).to_contain_text("Dice <b>ciao</b>")
     console.reload()

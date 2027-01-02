@@ -433,6 +433,7 @@ steps:
   <thead><tr><th>Template</th><th>What it does</th><th>What it needs</th></tr></thead>
   <tbody>
     <tr><td><b>Receives and returns JSON</b></td><td>Checks the data and responds.</td><td>A JSON with <code>name</code></td></tr>
+    <tr><td><b>A simple API</b></td><td>Responds according to the method and to what follows the function's name: <code>GET</code> returns the list, <code>GET /1</code> a single item, <code>POST /1/order</code> works out the total of an order. Anything else is a 404 error. It comes with a test for each of the three cases.</td><td>For the order, a JSON with <code>quantity</code>. The sample data is in the code. Real data belongs in a database, because a function keeps nothing between calls</td></tr>
     <tr><td><b>Receives a file</b></td><td>Returns its name, type and size.</td><td>A file in the field <code>file</code></td></tr>
     <tr><td><b>Calls a site</b></td><td>Reads data from another service.</td><td>Nothing</td></tr>
     <tr><td><b>Sends an email</b></td><td>Sends a message through your mail server. The connection is always encrypted.</td><td>A JSON with <code>to</code>, <code>subject</code> and <code>text</code>; the variables <code>SMTP_HOST</code>, <code>SMTP_USER</code>, <code>SMTP_PASSWORD</code> and <code>MAIL_FROM</code>, and <code>SMTP_PORT</code> if it is not 587</td></tr>
@@ -858,7 +859,7 @@ ask("POST", "/deployments/live/activate", change)
     <tr><td><code>POST /api/projects</code></td><td>Creates a project: <code>{"name": "shop"}</code>.</td><td><code>write</code> on all projects</td></tr>
     <tr><td><code>DELETE /api/projects/shop</code></td><td>Deletes the project, if it has no deployments.</td><td><code>write</code></td></tr>
     <tr><td><code>GET /api/projects/shop/<wbr>functions</code><br><code>GET /api/projects/shop/<wbr>chains</code></td><td>Lists the functions, or the chains.</td><td><code>read</code></td></tr>
-    <tr><td><code>POST /api/projects/shop/<wbr>functions</code></td><td>Creates a function: <code>{"name": "orders", "template": "json"}</code>. LiteFunc's built-in templates are <code>json</code>, <code>file</code>, <code>site</code>, <code>email</code>, <code>webhook</code>, <code>uptime</code>, <code>csv</code> and <code>form</code>; for your own, use the name you gave them.</td><td><code>write</code></td></tr>
+    <tr><td><code>POST /api/projects/shop/<wbr>functions</code></td><td>Creates a function: <code>{"name": "orders", "template": "json"}</code>. LiteFunc's built-in templates are <code>json</code>, <code>api</code>, <code>file</code>, <code>site</code>, <code>email</code>, <code>webhook</code>, <code>uptime</code>, <code>csv</code> and <code>form</code>; for your own, use the name you gave them.</td><td><code>write</code></td></tr>
     <tr><td><code>GET /api/templates</code></td><td>Lists the templates, with name, title and description. <code>builtin</code> is <code>true</code> for the built-in ones.</td><td>any</td></tr>
     <tr><td><code>POST /api/templates</code></td><td>Saves the draft and the tests of a function as a template: <code>{"name": "report", "description": "…", "project": "shop", "function": "orders"}</code>.</td><td>a management token</td></tr>
     <tr><td><code>DELETE /api/templates/report</code></td><td>Deletes one of your templates. The built-in ones cannot be deleted.</td><td>a management token</td></tr>
