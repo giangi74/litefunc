@@ -929,7 +929,7 @@
   "test.delete_text": "Il test «{name}» sarà cancellato.",
   "test.choice": "Test:",
   "test.with_variables": "con le variabili:",
-  "test.new": "nuovo test",
+  "test.new": "+ Nuovo test",
   "test.unnamed": "(senza nome)",
   "test.unreadable": "Il test «{name}» non è leggibile",
   "test.file_unreadable": "«{name}» non si può leggere",

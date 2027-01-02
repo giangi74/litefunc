@@ -1801,7 +1801,7 @@ async function openTest(id, test) {
 function renderTestChoice() {
   $("test-choice").replaceChildren(
     ...fn.tests.map((t) => el("option", { value: t.name }, t.name)),
-    el("option", { value: "" }, fn.tests.length ? t("test.new") : t("test.unnamed")),
+    ...(fn.tests.length ? [el("hr"), el("option", { value: "" }, t("test.new"))] : [el("option", { value: "" }, t("test.unnamed"))]),
   );
   $("test-choice").value = fn.test;
   $("delete-test").disabled = !fn.test;

@@ -54,6 +54,7 @@ Up to 0.11.0 this is a summary, written afterwards. **Warning** marks what chang
 - The log of functions, chains and deployments no longer stops at 100 calls: two buttons add the 100 older or the 100 newer ones, and **Go to** jumps to a day and time. In the API, `before`, `after` and `limit` do the same.
 - In the **Test** tab of a deployment, **Copy as curl** copies the chosen test as a command for the terminal: it calls the real address and does not contain the token.
 - A new template, “A simple API”: the response depends on the method and on what follows the function's name in the address.
+- In the **Test:** menu, a line sets “+ New test” apart from the saved tests: before, it looked like one of them.
 
 ### 0.20.0 (2026-12-30)
 
@@ -195,6 +196,7 @@ Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò
 - Il log di funzioni, catene e deployment non si ferma più a 100 chiamate: due pulsanti aggiungono le 100 più vecchie o le 100 più recenti e **Vai al** salta a un giorno e a un'ora. Nelle API `before`, `after` e `limit` fanno la stessa cosa.
 - Nella scheda **Prova** di un deployment, **Copia come curl** copia il test scelto come comando per il terminale: chiama l'indirizzo vero e non contiene il token.
 - Un modello nuovo, «Una semplice API»: la risposta dipende dal metodo e da ciò che segue il nome della funzione nell'indirizzo.
+- Nel menu **Test:**, «+ Nuovo test» è staccato dai test salvati con una riga: prima sembrava uno di loro.
 
 ### 0.20.0 (30-12-2026)
 

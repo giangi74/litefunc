@@ -7619,7 +7619,8 @@ def test_the_name_of_the_test_is_checked_in_the_dialog(echo, project):
     name.fill("altro")
     confirm.click()
     expect(echo.locator("#test-choice")).to_have_value("altro")
-    expect(echo.locator("#test-choice option")).to_have_text(["altro", "ordine", "nuovo test"])
+    expect(echo.locator("#test-choice option")).to_have_text(["altro", "ordine", "+ Nuovo test"])
+    expect(echo.locator("#test-choice hr + option")).to_have_text("+ Nuovo test")  # it is not one of the tests: a line sets it apart
     assert saved_test(project, "altro") == {"method": "POST", "path": "", "params": [["a", "1"]], "type": "", "body": "", "fields": [], "files": []}
 
 
@@ -7740,7 +7741,7 @@ def test_the_test_being_written_is_not_lost(echo, project, answer):
         expect(choice).to_have_value("ordine")
         expect(params).to_have_value("a=1")
         expect_marks(echo)
-    expect(choice.locator("option")).to_have_text(["ordine", "uno", "zeta", "nuovo test"])
+    expect(choice.locator("option")).to_have_text(["ordine", "uno", "zeta", "+ Nuovo test"])
     assert saved_test(project).get("params") == ([["mio", "1"]] if answer == "Salva" else None)
 
 
