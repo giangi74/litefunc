@@ -4,11 +4,13 @@ import asyncio
 import html
 import http.client
 import json
+import os
 import pathlib
 import random
 import re
 import shutil
 import socket
+import subprocess
 import threading
 import time
 import unicodedata
@@ -4306,6 +4308,102 @@ def test_address_is_copied_only_where_the_browser_allows(console, shop):
     console.reload()
     expect(console.locator("#overview-deployments")).to_contain_text("/shop/")
     expect(console.locator("[data-tip='address.copy']")).to_have_count(0)
+
+
+RECEIVED = """
+def handler(event, context):
+    files = {name: [file.name, file.type, open(file.path).read()] for name, file in event.files.items()}
+    body = None if files else event.body.decode()
+    type = event.headers.get("content-type", "").split(";")[0]
+    return {"method": event.method, "path": event.path, "params": event.params, "type": type, "body": body, "files": files}
+"""
+TO_COPY = {
+    "a": {"method": "GET", "path": "/a b/è'", "params": [["nome", "l'Ada & \"C\""], ["a[0]", "{1,2}"], ["a[0]", "$HOME"]]},
+    "b": {"method": "POST", "type": "application/json", "body": "{\"a\": \"l'uno \\\\\\\\ due\\n\",\n \"b\": \"$TOKEN `id` !x %s\"}"},
+    "c": {"method": "PUT", "type": "text/plain", "body": "@listino.csv\\'\\\\'\\"},
+    "d": {"method": "POST"},
+    "e": {"method": "DELETE", "type": "text/plain", "body": ""},
+    "f": {
+        "method": "POST",
+        "type": "multipart/form-data",
+        "fields": [["campo", "@listino.csv"], ["campo", "<è = 2;type=x"], ["vuoto", ""]],
+        "files": [{"field": "listino", "name": "listino.csv", "type": "text/csv", "base64": "eDt5"}, {"field": "altro", "name": "l'al;tro, \"2\".txt", "type": "", "base64": "eDt5"}],
+    },
+}
+
+
+def copied(page):
+    """The command that the button copies."""
+    page.evaluate("navigator.clipboard.writeText('')")
+    page.click("#copy-curl")
+    page.wait_for_function("navigator.clipboard.readText()")
+    return page.evaluate("navigator.clipboard.readText()")
+
+
+def test_the_copied_command_sends_what_the_trial_sends(console, deploy, data, project, tmp_path):
+    deploy("alfa", RECEIVED, "methods: [GET, POST, PUT, DELETE]")
+    for name, test in TO_COPY.items():
+        (project / "functions/alfa/tests").mkdir(exist_ok=True)
+        (project / f"functions/alfa/tests/{name}.json").write_text(json.dumps(test), encoding="utf-8")
+        for file in test.get("files", []):
+            (tmp_path / file["name"]).write_text("x;y")
+    console.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    console.goto(f"{console.base}/console#/p/deployments/d/trial")
+    console.reload()
+    secret = call_token(data)
+    shells = [shell for shell in ("sh", "bash", "zsh", "fish") if shutil.which(shell)]
+    for name in (*TO_COPY, ""):
+        console.select_option("#deployment-test", name)
+        command = copied(console)
+        assert secret not in command and '-H "X-LiteFunc-Token: $TOKEN"' in command
+        expect(console.locator("#toast")).to_have_text("Comando copiato: legge il token dalla variabile TOKEN")
+        with console.expect_response("**/run/alfa**") as trial:
+            console.click("#run-deployment")
+        expected = trial.value.json()
+        assert trial.value.status == 200, expected
+        for shell in shells:
+            done = subprocess.run([shell, "-c", command], cwd=tmp_path, env={**os.environ, "TOKEN": secret}, capture_output=True, text=True)
+            assert json.loads(done.stdout) == expected, (name, shell, command, done.stderr)
+
+
+def test_the_copied_command_never_reads_files_elsewhere(console, deploy, project):
+    """A test can come with the package of someone else."""
+    deploy("alfa", yaml="public: true")
+    (project / "functions/alfa/tests").mkdir(exist_ok=True)
+    wrong = {"method": "POST; id", "type": "multipart/form-data", "files": [{"field": "f", "name": "../../.ssh/id_rsa", "type": "", "base64": ""}]}
+    (project / "functions/alfa/tests/a.json").write_text(json.dumps(wrong))
+    console.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    console.goto(f"{console.base}/console#/p/deployments/d/trial")
+    console.reload()
+    assert copied(console) == f"curl -X 'POST; id' '{console.base}/d/alfa' \\\n  -F 'f=@id_rsa;type=application/octet-stream'"  # public: no token either
+    expect(console.locator("#toast")).to_have_text("Comando copiato")
+
+
+def test_no_command_for_what_the_address_does_not_answer(report, data, environments):
+    button, why = report.locator("#copy-curl"), report.locator("#no-curl")
+    create_version(data, "shop", {"functions": {"alfa": "1"}, "chains": {}, "variables": None})
+    report.goto(f"{report.base}/console#/p/deployments/shop/trial")
+    report.reload()
+    report.select_option("#deployment-target", "functions/alfa")
+    expect(button).to_be_enabled()
+    expect(why).to_be_empty()
+    report.select_option("#deployment-target", "functions/report")
+    expect(button).to_be_disabled()
+    expect(button).to_have_accessible_description("Parte a orario: non ha un indirizzo")
+    button.click(force=True)
+    expect(report.locator("#toast")).to_be_empty()
+    report.select_option("#deployment-version", "2")
+    expect(why).to_have_text("All'indirizzo risponde la v1")
+    shutil.rmtree(data / "projects/p/functions/alfa/versions/1")
+    report.reload()
+    report.select_option("#deployment-target", "functions/alfa")
+    expect(why).to_contain_text("non risponde: ")
+    expect(button).to_be_disabled()
+    report.add_init_script("Object.defineProperty(Navigator.prototype, 'clipboard', { value: undefined })")
+    report.reload()
+    expect(report.locator("#run-deployment")).to_be_visible()
+    expect(button).to_be_hidden()
+    expect(why).to_be_hidden()
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])

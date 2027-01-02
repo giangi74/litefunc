@@ -332,6 +332,47 @@ export async function tryVersion(version) {
   await showDeploymentTab("trial");
 }
 
+/** Why the address does not answer with what the form has: then there is no command to copy. */
+function whyNoCurl(version, name) {
+  const { active, problems, schedules } = deployment;
+  if (!active) return t("deployment.none_active");
+  if (version !== active) return t("curl.other_version", { version: versionName(active) });
+  if (name in schedules) return t("curl.schedule");
+  const problem = problems.variables ?? problems.names[name];
+  return problem ? `${t("service.stopped")}: ${problem}` : "";
+}
+
+/** For bash, zsh and fish, where a backslash between quotes counts if another one or a quote follows it. */
+const forShell = (text) => `'${text.replace(/\\(?=[\\']|$)|'/g, "'\\$&'")}'`;
+
+/** A test as a command that calls the real address. The token is never in it. `open` is for what answers without one. */
+function curlCommand(test, path, open) {
+  const [url, { method, headers, body }] = buildRequest(test, path);
+  const how = { GET: "", HEAD: "--head " }[method] ?? `-X ${/^[A-Z]+$/.test(method) ? method : forShell(method)} `;
+  const parts = [`curl ${how}${forShell(functionsOrigin() + url.slice("/api".length))}`];
+  if (!open) parts.push('-H "X-LiteFunc-Token: $TOKEN"');
+  if (headers["Content-Type"]) parts.push(`-H ${forShell(`Content-Type: ${headers["Content-Type"]}`)}`);
+  if (typeof body === "string") parts.push(`--data-raw ${forShell(body)}`);
+  for (const [name, value] of body instanceof FormData ? body : []) {
+    if (typeof value === "string") parts.push(`--form-string ${forShell(`${name}=${value}`)}`);
+    else {
+      const file = value.name.split(/[\\/]/).at(-1); // never a path: a test can come from someone else
+      const written = /[;,"]/.test(file) ? `"${file.replaceAll('"', '\\"')}"` : file;
+      parts.push(`-F ${forShell(`${name}=@${written};type=${value.type || "application/octet-stream"}`)}`); // or curl guesses it from the name
+    }
+  }
+  return parts.join(" \\\n  ");
+}
+
+async function copyCurl() {
+  const chosen = await chosenTest();
+  if (!chosen || $("copy-curl").ariaDisabled === "true") return;
+  const { owner, id, test } = chosen;
+  const open = owner.public.includes(nameOf(id));
+  await navigator.clipboard.writeText(curlCommand(test, `/${owner.name}/${nameOf(id)}`, open));
+  toast(t(open ? "curl.copied_open" : "curl.copied"));
+}
+
 /** Fills the form of the trials. What was chosen stays, as far as it still exists. */
 async function renderTrial(version = $("deployment-version").value) {
   $("deployment-trial").disabled = Boolean(deployment.running);
@@ -349,6 +390,10 @@ async function renderTrial(version = $("deployment-version").value) {
 
   const ids = [...Object.keys(chosen.functions).map((name) => `functions/${name}`), ...Object.keys(chosen.chains).map((name) => `chains/${name}`)];
   const id = fill("deployment-target", ids.map((key) => [key, nameOf(key)]), $("deployment-target").value);
+  const reason = whyNoCurl(chosen.version, nameOf(id));
+  $("copy-curl").hidden = $("no-curl").hidden = !navigator.clipboard; // only on localhost or https
+  $("copy-curl").setAttribute("aria-disabled", String(Boolean(reason)));
+  $("no-curl").textContent = reason;
   const { tests, settings } = await api("GET", functionPath("", id)).catch((e) => {
     if (e.status !== 404) throw e;
     return { tests: [] }; // a chain can be gone from the project: the deployment has its own copy
@@ -358,20 +403,26 @@ async function renderTrial(version = $("deployment-version").value) {
   deployment.trial = { id, tests, settings };
 }
 
-async function runDeployment() {
+/** The test that the form offers now, or null if there is nothing to do with it: the user has moved on, or a trial is running. */
+async function chosenTest() {
   const owner = deployment;
   const isRead = () => owner.trial?.id === $("deployment-target").value;
   // what was just chosen is read first, and again if that failed: or the previous choice would run
   await queued(() => deployment !== owner || isRead() || renderTrial(), false)();
-  if (deployment !== owner || owner.running || !isRead()) return;
+  if (deployment !== owner || owner.running || !isRead()) return null;
   const { id, tests, settings } = owner.trial;
   const saved = tests.find((test) => test.name === $("deployment-test").value);
-  let test;
   try {
-    test = saved ? readTest(saved.text) : defaultTest(id, settings ?? null); // a chain has none: never those of the open function
+    return { owner, id, test: saved ? readTest(saved.text) : defaultTest(id, settings ?? null) }; // a chain has none: never those of the open function
   } catch {
     throw new Error(t("test.unreadable", { name: saved.name }));
   }
+}
+
+async function runDeployment() {
+  const chosen = await chosenTest();
+  if (!chosen) return;
+  const { owner, id, test } = chosen;
   const request = buildRequest(test, deploymentPath(`/versions/${$("deployment-version").value}/run/${nameOf(id)}`));
   clearTrial();
   const giveBack = holdFocus();
@@ -602,6 +653,7 @@ export function connectPages() {
   for (const [id, work] of Object.entries(commands)) $(id).onclick = queued(() => work(), false);
   $("save-recording").onclick = action(saveAsTest);
   $("run-deployment").onclick = action(runDeployment);
+  $("copy-curl").onclick = action(copyCurl);
   for (const id of ["deployment-version", "deployment-target"]) $(id).onchange = queued(() => (clearTrial(), renderTrial()), false);
   $("deployment-test").onchange = clearTrial;
   $("only-deployment-errors").onchange = $("only-recorded").onchange = queued(loadDeploymentCalls, false);
