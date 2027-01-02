@@ -4,7 +4,7 @@
 # The image, for the engine and the console. An exact tag: with latest, Nomad would try to download it every time
 variable "image" {
   type    = string
-  default = "ghcr.io/giangi74/litefunc:0.20.0"
+  default = "ghcr.io/giangi74/litefunc:0.30.0"
 }
 
 job "litefunc" {

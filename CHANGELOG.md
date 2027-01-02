@@ -6,7 +6,7 @@
 
 Up to 0.11.0 this is a summary, written afterwards. **Warning** marks what changes for those who update.
 
-### To be released
+### 0.30.0 (2027-01-02)
 
 - **Warning:** function and deployment versions are now numbered 1, 2, 3 instead of 0001, 0002, 0003. The console shows them as **v1**, **v2**, **v3**. The API, the `x-version` and `x-deployment` headers and `context.version` have only the number, always as a string: for example `"2"`. Existing versions keep their number, and after 0003 comes 4.
 - The files that come with a function, such as a price list or an image, can be uploaded, downloaded, moved, renamed and deleted from the console, with **Files**. You can also drag them from your computer, folders included. A file can be up to 20 MB, a draft up to 50 MB and 1000 files.
@@ -149,7 +149,7 @@ Number given afterwards: at the time this point had no version of its own.
 
 Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò che cambia per chi aggiorna.
 
-### Da pubblicare
+### 0.30.0 (02-01-2027)
 
 - **Attenzione:** le versioni di funzioni e deployment si numerano 1, 2, 3 e non più 0001, 0002, 0003. Nella console sono **v1**, **v2**, **v3**. Nelle API, nelle intestazioni `x-version` e `x-deployment` e in `context.version` c'è solo il numero, sempre come testo: per esempio `"2"`. Le versioni già create restano come sono e dopo la 0003 viene la 4.
 - I file che accompagnano una funzione (per esempio un listino o un'immagine) si caricano, si scaricano, si spostano, si rinominano e si eliminano dalla console, con **File**. Si possono anche trascinare dal computer, cartelle comprese. Un file arriva a 20 MB, una bozza a 50 MB e 1000 file.
