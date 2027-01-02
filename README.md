@@ -124,12 +124,12 @@ git pull &&
 
 To pin a version, replace `latest` with its number in `compose.yaml`. The list is on the [image page](https://github.com/giangi74/litefunc/pkgs/container/litefunc).
 
-## License
-
-LiteFunc is released under the [MIT](LICENSE) license, except for `docker/seccomp.json`, which comes from [moby/profiles](https://github.com/moby/profiles) and is under the [Apache 2.0](docker/LICENSE.seccomp) license.
-
 ## How this project was made
 
 LiteFunc is 100% designed by me (a human 🙂) and 100% implemented by AI. The ideas, the requirements and every decision are mine. The code, the automated tests and the documentation were written by an AI, [Claude Code](https://claude.com/claude-code), under my direction. I did much of the hands-on testing myself and reviewed some key parts of the code.
 
 Keep this in mind, and read [Before you rely on it](#before-you-rely-on-it).
+
+## License
+
+LiteFunc is released under the [MIT](LICENSE) license, except for `docker/seccomp.json`, which comes from [moby/profiles](https://github.com/moby/profiles) and is under the [Apache 2.0](docker/LICENSE.seccomp) license.
