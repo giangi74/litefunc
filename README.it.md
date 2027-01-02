@@ -127,3 +127,9 @@ Per restare su una versione precisa, in `compose.yaml` scrivi il suo numero al p
 ## Licenza
 
 LiteFunc ha la licenza [MIT](LICENSE). Fa eccezione `docker/seccomp.json`, che viene da [moby/profiles](https://github.com/moby/profiles) e ha la licenza [Apache 2.0](docker/LICENSE.seccomp).
+
+## Com'è nato questo progetto
+
+LiteFunc è progettato al 100% da un umano e realizzato al 100% dall'AI. Le idee, i requisiti e ogni decisione sono miei. Codice, test automatici e documentazione li ha scritti un'AI, [Claude Code](https://claude.com/claude-code), sotto la mia guida. Molte delle prove sul campo le ho fatte io e ho rivisto alcune parti salienti del codice.
+
+Tienine conto e leggi [Prima di usarlo davvero](#prima-di-usarlo-davvero).
