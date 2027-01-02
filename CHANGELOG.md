@@ -55,6 +55,7 @@ Up to 0.11.0 this is a summary, written afterwards. **Warning** marks what chang
 - In the **Test** tab of a deployment, **Copy as curl** copies the chosen test as a command for the terminal: it calls the real address and does not contain the token.
 - A new template, “A simple API”: the response depends on the method and on what follows the function's name in the address.
 - In the **Test:** menu, a line sets “+ New test” apart from the saved tests: before, it looked like one of them.
+- In the example job for Nomad the image is written only once, in the `image` variable at the top of the file.
 
 ### 0.20.0 (2026-12-30)
 
@@ -197,6 +198,7 @@ Fino alla 0.11.0 questo è un riassunto, scritto dopo. **Attenzione** segna ciò
 - Nella scheda **Prova** di un deployment, **Copia come curl** copia il test scelto come comando per il terminale: chiama l'indirizzo vero e non contiene il token.
 - Un modello nuovo, «Una semplice API»: la risposta dipende dal metodo e da ciò che segue il nome della funzione nell'indirizzo.
 - Nel menu **Test:**, «+ Nuovo test» è staccato dai test salvati con una riga: prima sembrava uno di loro.
+- Nel job di esempio per Nomad l'immagine si scrive una volta sola, nella variabile `image` in cima al file.
 
 ### 0.20.0 (30-12-2026)
 

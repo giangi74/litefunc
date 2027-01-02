@@ -38,9 +38,9 @@
 
    `host_network` gives the name `local` to the address 127.0.0.1, which the job uses for its ports. `volumes` allows jobs to use folders on the server: it applies to every job, not just this one.
 
-3. Choose the image, in `image`, the same for both tasks. The prebuilt one is `ghcr.io/giangi74/litefunc`, for Intel, AMD and ARM processors: Nomad downloads it for you. After the colon, write the number of a [published version](https://github.com/giangi74/litefunc/pkgs/container/litefunc), not `latest`: Nomad would download it again at every start, and the version could change without your asking.
+3. Choose the image, in the `image` variable at the top of the file: it applies to both tasks. The prebuilt one is `ghcr.io/giangi74/litefunc`, for Intel, AMD and ARM processors: Nomad downloads it for you. After the colon, write the number of a [published version](https://github.com/giangi74/litefunc/pkgs/container/litefunc), not `latest`: Nomad would download it again at every start, and the version could change without your asking.
 
-   If you changed the code or the `Dockerfile`, build the image yourself on the server, with an exact tag, for example the date, and write that one in `image`. `--pull` downloads the latest base images, even if the server already has old ones.
+   If you changed the code or the `Dockerfile`, build the image yourself on the server, with an exact tag, for example the date, and write that one in the variable. `--pull` downloads the latest base images, even if the server already has old ones.
 
    ```bash
    docker build --pull --target service -t litefunc:2026-12-29 .
@@ -75,7 +75,7 @@ The data is in `/srv/litefunc/data`, or in the folder you chose, instead of `dat
 
 **Restarting it**, for example after changing a server setting. You need `nomad job restart`: `nomad job run` on an unchanged job does not restart anything.
 
-**Updating it.** Make a backup, write the number of the new version in the two `image` lines and run `nomad job run litefunc.nomad.hcl`: the old one stops, then the new one starts. If you build the image yourself, give it a new tag every time; the previous one stays on the server: delete it with `docker rmi` when you no longer need it.
+**Updating it.** Make a backup, write the number of the new version in the `image` variable and run `nomad job run litefunc.nomad.hcl`: the old one stops, then the new one starts. If you build the image yourself, give it a new tag every time; the previous one stays on the server: delete it with `docker rmi` when you no longer need it.
 
 If you change the job, leave these settings as they are:
 

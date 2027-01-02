@@ -1,5 +1,12 @@
 # Example job for Nomad: it does what compose.yaml does with Docker. The steps are in docs/nomad.md.
 # Examples to change: the name of the server, the image, the folder of the data, the address of the port and the memory.
+
+# The image, for the engine and the console. An exact tag: with latest, Nomad would try to download it every time
+variable "image" {
+  type    = string
+  default = "ghcr.io/giangi74/litefunc:0.20.0"
+}
+
 job "litefunc" {
   group "litefunc" {
     # never two copies together, so no canary either: every schedule would start twice
@@ -70,8 +77,7 @@ job "litefunc" {
       }
 
       config {
-        # an exact tag: with latest, Nomad would try to download it every time
-        image = "ghcr.io/giangi74/litefunc:0.20.0"
+        image = var.image
         ports = ["http"]
         # The folder of the server comes before the colon. The engine only reads the data, and writes in its own folder: engines
         # must be there before the first start
@@ -120,8 +126,7 @@ job "litefunc" {
       }
 
       config {
-        # the same as the engine
-        image        = "ghcr.io/giangi74/litefunc:0.20.0"
+        image        = var.image
         command      = "litefunc"
         args         = ["console"]
         ports        = ["console"]
